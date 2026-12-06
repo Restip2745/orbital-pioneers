@@ -261,6 +261,7 @@ window.addEventListener('keydown', e => {
     else view.setFocus({ kind: 'planet' })
     hud.render(true)
   } else if (e.key === 'Escape') {
+    if (hud.closeDialog()) return
     view.select(null)
     hud.render(true)
   }

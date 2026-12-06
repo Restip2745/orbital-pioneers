@@ -72,6 +72,8 @@ export interface LanderEstimate {
  * The whole simulation. Pure TypeScript, no rendering. The renderer and UI
  * read `state` and call the command methods; nothing else mutates it.
  */
+const BASE_NAMES = ['新曙光', '遠望', '赤岩', '寒泉', '晨星', '鐵砧', '拓荒者', '霜谷', '長堤', '灰原', '北辰', '希望', '方舟灣', '風蝕台', '燈塔', '綠洲']
+
 export class Game {
   readonly planet: PlanetArchetype
   readonly tier: TechTier
@@ -420,6 +422,27 @@ export class Game {
     return ok()
   }
 
+  /** Names already taken by bases and outposts on their way down. */
+  private takenNames(): Set<string> {
+    const s = this.state
+    return new Set([...s.bases.map(b => b.name), ...s.missions.filter(m => m.name).map(m => m.name!)])
+  }
+
+  /** A fresh default name: the next unused one from the list, then numbered. */
+  suggestBaseName(): string {
+    const taken = this.takenNames()
+    const free = BASE_NAMES.find(n => !taken.has(n))
+    return free ?? this.uniqueBaseName(BASE_NAMES[0])
+  }
+
+  /** Append "-2", "-3"… if the name is already used. */
+  uniqueBaseName(name: string): string {
+    const taken = this.takenNames()
+    const n = name.trim() || BASE_NAMES[0]
+    if (!taken.has(n)) return n
+    for (let i = 2; ; i++) if (!taken.has(`${n}-${i}`)) return `${n}-${i}`
+  }
+
   foundOutpost(col: number, row: number, name: string, colonists: number, robots: number): Result {
     const s = this.state
     const kit = this.tier.outpostKit
@@ -443,6 +466,7 @@ export class Game {
     p.colonists = awake
     p.robots = robots
     const m = this.newMission('outpost', col, row, p, est.ascentProp, this.tier.lander.descentHours)
+    name = this.uniqueBaseName(name)
     m.name = name
     this.log('info', `建站任務「${name}」出發：${awake} 名殖民者、${robots} 台機器人，目標 ${this.tileName(col, row)}。`)
     return ok()

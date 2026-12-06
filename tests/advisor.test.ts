@@ -46,3 +46,17 @@ describe('site advisor', () => {
     expect(text).toMatch(/冰層開採機/)
   })
 })
+
+describe('base names', () => {
+  it('suggests unused names and numbers duplicates', () => {
+    const g = new Game({ seed: 'names', missionId: 'hibernation', arrivalIncDeg: 50 })
+    g.advance(g.solSeconds * 10)
+    const [a, b] = topSites(g, 2)
+    const first = g.suggestBaseName()
+    expect(g.foundOutpost(a.col, a.row, first, 4, 1).ok).toBe(true)
+    expect(g.suggestBaseName()).not.toBe(first)
+    expect(g.foundOutpost(b.col, b.row, first, 4, 1).ok).toBe(true)
+    const names = g.state.missions.filter(m => m.kind === 'outpost').map(m => m.name)
+    expect(names).toEqual([first, `${first}-2`])
+  })
+})

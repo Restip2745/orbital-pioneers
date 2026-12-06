@@ -6,6 +6,7 @@ import { DEG } from '../sim/geo'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
 import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
 import { Tutorial } from './tutorial'
+import { icon } from './icons'
 
 export interface Controller {
   speedIndex: number
@@ -27,7 +28,8 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
 ]
 
 type LeftTab = 'status' | 'orbit' | 'fab'
-type BaseTab = 'overview' | 'build' | 'transport'
+type BaseTab = 'overview' | 'build'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport'
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -35,6 +37,16 @@ const f2 = (v: number) => v.toFixed(2)
 const t = (v: number) => (v >= 100 ? f0(v) : v >= 10 ? f1(v) : f2(v))
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+
+/**
+ * One cell of a compact stat grid: icon + value. The name (and an optional
+ * explanation) shows in a popover on hover, so the grid stays dense.
+ */
+function st(ic: string, name: string, value: string, o: { cls?: string; tip?: string; sub?: string; wide?: boolean } = {}): string {
+  return `<div class="st${o.wide ? ' wide' : ''}" data-tip="${esc(name)}${o.tip ? '|' + esc(o.tip) : ''}">${icon(ic)}<span><b class="${o.cls ?? ''}">${value}</b>${o.sub ? `<small>${o.sub}</small>` : ''}</span></div>`
+}
+const grid = (cells: string[]) => `<div class="sg">${cells.join('')}</div>`
+const STOCK_ICON: Record<string, string> = { metals: 'metals', polymers: 'polymers', parts: 'parts', water: 'water', food: 'food', oxygen: 'oxygen', methalox: 'methalox' }
 
 /**
  * The DOM heads-up display. Panels re-render a few times a second from game
@@ -51,6 +63,8 @@ export class Hud {
   private transportForm: Record<string, number> = {}
   private lastLogLen = -1
   private rightKey = ''
+  private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number } | null = null
+  private dlgEl!: HTMLElement
   /** Pointer held down inside the HUD: hold re-renders so the click lands. */
   private pressing = false
   private cache = new WeakMap<HTMLElement, string>()
@@ -86,6 +100,12 @@ export class Hud {
     root.addEventListener('input', e => this.onInput(e))
     root.addEventListener('change', e => this.onInput(e))
     this.tutorial = new Tutorial(root, game, view, () => this.render(true))
+    this.dlgEl = document.createElement('div')
+    this.dlgEl.className = 'dlg-bg'
+    this.dlgEl.hidden = true
+    root.appendChild(this.dlgEl)
+    this.dlgEl.addEventListener('click', e => { if (e.target === this.dlgEl) this.closeDialog() })
+    this.installTooltip(root)
     root.hidden = false
     this.render()
   }
@@ -144,9 +164,11 @@ export class Hud {
         this.renderMapbar()
         break
       case 'orbit': this.run(g.setOrbit(this.orbitForm.alt, this.orbitForm.inc), '軌道機動已執行'); break
-      case 'probe': if (sel) this.afterLaunch(g.launchProbe(sel.col, sel.row)); break
-      case 'recon': if (sel) this.afterLaunch(g.launchRecon(sel.col, sel.row, this.reconForm.robots, this.reconForm.crew, this.reconForm.sols)); break
-      case 'outpost': if (sel) this.afterLaunch(g.foundOutpost(sel.col, sel.row, this.outpostForm.name || '新前哨', this.outpostForm.colonists, this.outpostForm.robots)); break
+      case 'dlg': if (sel) this.openDialog(arg as DialogKind, sel.col, sel.row); break
+      case 'dlgclose': this.closeDialog(); break
+      case 'probe': { const d = this.dialog; if (d) this.launch(g.launchProbe(d.col, d.row)); break }
+      case 'recon': { const d = this.dialog; if (d) this.launch(g.launchRecon(d.col, d.row, this.reconForm.robots, this.reconForm.crew, this.reconForm.sols)); break }
+      case 'outpost': { const d = this.dialog; if (d) this.launch(g.foundOutpost(d.col, d.row, this.outpostForm.name, this.outpostForm.colonists, this.outpostForm.robots)); break }
       case 'build': {
         const base = sel && g.baseAt(sel.col, sel.row)
         if (base) this.run(g.queueBuilding(base.id, arg))
@@ -158,16 +180,17 @@ export class Hud {
         break
       }
       case 'transport': {
-        const base = sel && g.baseAt(sel.col, sel.row)
+        const d = this.dialog
+        const base = d && g.baseAt(d.col, d.row)
         if (base) {
           const r = g.transport(base.id, this.payload())
           if (r.ok) this.transportForm = {}
-          this.afterLaunch(r)
+          this.launch(r)
         }
         break
       }
       case 'trpreset': this.transportPreset(arg); break
-      case 'advtr': this.baseTab = 'transport'; this.transportPreset(arg); break
+      case 'advtr': if (sel) { this.openDialog('transport', sel.col, sel.row); this.transportPreset(arg) } break
       case 'gotosite': {
         const [col, row] = arg.split(',').map(Number)
         this.view.select({ col, row })
@@ -188,9 +211,133 @@ export class Hud {
     }
   }
 
-  private afterLaunch(r: { ok: boolean; msg: string }): void {
+  /** Run a launch command from a dialog; close it on success. */
+  private launch(r: { ok: boolean; msg: string }): void {
+    if (r.ok) this.closeDialog()
     this.run(r)
     if (r.ok && this.ctl.autoSlow && this.ctl.speedIndex > 2) this.ctl.setSpeed(2)
+  }
+
+  // ── Dialogs ─────────────────────────────────────────────────────────────
+
+  get dialogOpen(): boolean {
+    return !!this.dialog
+  }
+
+  openDialog(kind: DialogKind, col: number, row: number): void {
+    const prevSpeed = this.dialog ? this.dialog.prevSpeed : this.ctl.speedIndex
+    this.dialog = { kind, col, row, prevSpeed }
+    if (kind === 'outpost') this.outpostForm.name = this.game.suggestBaseName()
+    this.ctl.setSpeed(0)
+    this.renderDialog()
+  }
+
+  closeDialog(): boolean {
+    if (!this.dialog) return false
+    const prev = this.dialog.prevSpeed
+    this.dialog = null
+    document.getElementById('tip')!.hidden = true
+    this.dlgEl.hidden = true
+    this.dlgEl.innerHTML = ''
+    this.ctl.setSpeed(prev)
+    return true
+  }
+
+  private renderDialog(): void {
+    const d = this.dialog
+    if (!d) return
+    const g = this.game
+    const sh = g.state.ship
+    const v = g.tileView(d.col, d.row)
+    const base = g.baseAt(d.col, d.row)
+    const place = base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `地區 ${g.tileName(d.col, d.row)}`
+    let title = '', desc = '', body = '', confirm = '', disabled = false
+    if (d.kind === 'probe') {
+      title = '投放穿透式探測器'
+      desc = '探測器從軌道直接撞入地表，貫穿風化層取得冰層深度、地基承載力與土壤毒性。一次性使用，約 10% 失效。'
+      body = grid([
+        st('probe', '探測器庫存', `${sh.probes}`),
+        st('scan', '目前資料', v.surveyed ? '已確認' : `軌道 ${pct(v.scan)}`),
+        st('clock', '預計抵達', '約 1 小時'),
+      ])
+      confirm = '投放'
+      disabled = sh.probes < 1 || v.surveyed
+    } else if (d.kind === 'recon') {
+      const rf = this.reconForm
+      const mass = rf.robots * g.cargoMass('robot') + rf.crew * 0.1
+      title = '派遣偵查隊'
+      desc = '登陸艇送偵查隊下去，調查這一格與周圍 8 格，並在停留期間累積環境研究。船員研究較快，但會累積輻射劑量。'
+      body = `
+        <div class="frm">
+          <label><span>${icon('robot')} 機器人 <span class="muted">（船上 ${sh.robots}）</span></span><input type="number" min="0" max="${sh.robots}" value="${rf.robots}" data-field="recon.robots"></label>
+          <label><span>${icon('person')} 船員 <span class="muted">（現有 ${sh.crew}）</span></span><input type="number" min="0" max="${Math.max(0, sh.crew - 1)}" value="${rf.crew}" data-field="recon.crew"></label>
+          <label><span>${icon('clock')} 停留</span><select data-field="recon.sols">${[3, 5, 10, 20].map(n => `<option value="${n}" ${n === rf.sols ? 'selected' : ''}>${n} sol</option>`).join('')}</select></label>
+        </div>
+        <div class="estimate" data-est="recon">${this.estText(g.landerEstimate(d.col, d.row, mass), mass)}</div>`
+      confirm = '出發'
+      disabled = g.landersFree() < 1
+    } else if (d.kind === 'outpost') {
+      const of = this.outpostForm
+      const kit = g.tier.outpostKit
+      const mass = kit.massT + of.robots * g.cargoMass('robot')
+      title = '建立前哨'
+      desc = `送下一套前哨登陸套件（${kit.massT} t）：可容納 ${kit.housing} 人的充氣居住艙與太陽能陣列。殖民者在出發時從休眠中喚醒。`
+      body = `
+        <div class="frm">
+          <label class="full"><span>基地名稱</span><input type="text" value="${esc(of.name)}" data-field="outpost.name"></label>
+          <label><span>${icon('stasis')} 喚醒殖民者 <span class="muted">（最多 ${kit.housing}）</span></span><input type="number" min="0" max="${kit.housing}" value="${of.colonists}" data-field="outpost.colonists"></label>
+          <label><span>${icon('robot')} 機器人 <span class="muted">（船上 ${sh.robots}）</span></span><input type="number" min="0" max="4" value="${of.robots}" data-field="outpost.robots"></label>
+        </div>
+        <div class="estimate" data-est="outpost">${this.estText(g.landerEstimate(d.col, d.row, mass), mass)}</div>
+        ${!v.surveyed ? '<div class="hint warn">這一格的地面狀況還沒確認，登陸風險包含未知的軟土與陡坡。</div>' : ''}`
+      confirm = `建立前哨（套件 ${sh.outpostKits}）`
+      disabled = sh.outpostKits < 1 || g.landersFree() < 1 || !!v.polarCap
+    } else if (base) {
+      title = '安排運輸'
+      desc = '用登陸艇從飛船送人員與物資下去。殖民者在出發前喚醒（成功率約 97%）。基地有登陸墊和足夠甲烷液氧時，回程燃料由地面加注。'
+      body = this.transportForm_(base)
+      confirm = '派出登陸艇'
+      disabled = g.landersFree() < 1
+    }
+    this.dlgEl.innerHTML = `<div class="dlg panel">
+      <div class="dlg-art">${illustration(d.kind)}</div>
+      <div class="dlg-main">
+        <div class="dlg-head"><h2>${title}</h2><span class="muted">${place}</span></div>
+        <p class="hint">${desc}</p>
+        ${body}
+        <div class="dlg-foot">
+          <span class="muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 時間已暫停</span>
+          <button data-action="dlgclose">取消</button>
+          <button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>
+        </div>
+      </div></div>`
+    this.dlgEl.hidden = false
+  }
+
+  private installTooltip(root: HTMLElement): void {
+    const tip = document.createElement('div')
+    tip.id = 'tip'
+    tip.hidden = true
+    document.body.appendChild(tip)
+    let cur: HTMLElement | null = null
+    root.addEventListener('mouseover', e => {
+      const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null
+      if (el === cur) return
+      cur = el
+      if (!el) { tip.hidden = true; return }
+      const [name, desc] = el.dataset.tip!.split('|')
+      tip.innerHTML = `<b>${esc(name)}</b>${desc ? `<div>${esc(desc)}</div>` : ''}`
+      tip.hidden = false
+      const r = el.getBoundingClientRect()
+      const w = tip.offsetWidth, h = tip.offsetHeight
+      let x = r.left + r.width / 2 - w / 2
+      x = Math.max(6, Math.min(window.innerWidth - w - 6, x))
+      let y = r.bottom + 6
+      if (y + h > window.innerHeight - 6) y = r.top - h - 6
+      tip.style.left = `${x}px`
+      tip.style.top = `${y}px`
+    })
+    root.addEventListener('mouseleave', () => { cur = null; tip.hidden = true })
   }
 
   private payload(): TransportPayload {
@@ -207,8 +354,8 @@ export class Hud {
 
   private transportPreset(kind: string): void {
     const g = this.game
-    const sel = this.view.selected
-    const base = sel && g.baseAt(sel.col, sel.row)
+    const d = this.dialog
+    const base = d && g.baseAt(d.col, d.row)
     if (!base) return
     const sh = g.state.ship
     const room = Math.max(0, base.rates.housing - g.basePopulation(base) - g.incomingPeople(base.id))
@@ -219,7 +366,7 @@ export class Hud {
     if (kind === 'reactor') this.transportForm = { reactorCore: 1, metals: 4, parts: 3, polymers: 2 }
     if (kind === 'embryos') this.transportForm = { embryos: Math.min(sh.embryos, 2000), robots: 4, parts: 3 }
     if (kind === 'clear') this.transportForm = {}
-    this.renderRight(true)
+    this.renderDialog()
   }
 
   // ── Render ──────────────────────────────────────────────────────────────
@@ -294,40 +441,35 @@ export class Hud {
     const loadFrac = sh.powerUse / T.ship.reactorKw
     const crewFoodSols = sh.crew > 0 ? sh.stock.food / (sh.crew * PERSON.food) : Infinity
     return `
-      <h3>反應爐與電力</h3>
-      <table class="kv">
-        <tr><td>反應爐輸出</td><td class="${powerOk ? '' : 'bad'}">${f0(sh.powerUse)} / ${f0(sh.powerGen)} kW</td></tr>
-        <tr><td colspan="2"><div class="bar ${loadFrac > 0.9 ? 'bad' : loadFrac > 0.7 ? 'warn' : ''}"><i style="width:${Math.min(100, loadFrac * 100)}%"></i></div></td></tr>
-        <tr><td>剩餘燃料</td><td class="${sh.reactorYears < 3 ? 'bad' : sh.reactorYears < 8 ? 'warn' : ''}">${f1(sh.reactorYears)} 滿功率年</td></tr>
-        <tr class="sub"><td>以目前負載估計</td><td>約 ${f1(sh.reactorYears / Math.max(0.2, loadFrac))} 地球年</td></tr>
-      </table>
-      <h3>推進</h3>
-      <table class="kv">
-        <tr><td>氫推進劑（主引擎）</td><td>${t(sh.hydrogen)} t</td></tr>
-        <tr><td>剩餘 Δv</td><td>${f0(g.shipDeltaV())} m/s</td></tr>
-        <tr><td>甲烷液氧（登陸艇）</td><td>${t(sh.stock.methalox)} t</td></tr>
-        <tr><td>總質量</td><td>${f0(g.shipMass())} t</td></tr>
-      </table>
+      <h3>反應爐與推進</h3>
+      ${grid([
+        st('reactor', '反應爐負載', `${f0(sh.powerUse)} / ${f0(sh.powerGen)} kW`, { cls: powerOk ? '' : 'bad', wide: true, tip: '目前用電 / 反應爐可輸出功率' }),
+        st('fuel', '反應爐燃料', `${f1(sh.reactorYears)} 年`, { cls: sh.reactorYears < 3 ? 'bad' : sh.reactorYears < 8 ? 'warn' : '', sub: `目前負載可撐 ${f0(sh.reactorYears / Math.max(0.2, loadFrac))} 年`, tip: '以滿功率計算的剩餘燃料年數' }),
+      ])}
+      <div class="bar ${loadFrac > 0.9 ? 'bad' : loadFrac > 0.7 ? 'warn' : ''}" style="margin:2px 0 6px"><i style="width:${Math.min(100, loadFrac * 100)}%"></i></div>
+      ${grid([
+        st('hydrogen', '氫推進劑', `${t(sh.hydrogen)} t`, { tip: '主引擎（核熱火箭）用，變軌時消耗' }),
+        st('dv', '剩餘 Δv', `${f0(g.shipDeltaV())} m/s`, { tip: '以目前質量與剩餘氫計算的速度變化量' }),
+        st('mass', '飛船總質量', `${f0(g.shipMass())} t`),
+        st('methalox', '甲烷液氧', `${t(sh.stock.methalox)} t`, { tip: '登陸艇燃料，每趟下降與回程都要消耗' }),
+        st('lander', '登陸艇待命', `${g.landersFree()} / ${sh.landers}`),
+        st('probe', '探測器', `${sh.probes}`),
+      ])}
       <h3>人員與貨艙</h3>
-      <table class="kv">
-        <tr><td>清醒船員</td><td>${sh.crew} 人</td></tr>
-        <tr class="sub"><td>累積輻射劑量</td><td>${f0(sh.crewDose)} mSv</td></tr>
-        <tr><td>休眠人類</td><td>${f0(sh.stasis)}</td></tr>
-        <tr><td>胚胎</td><td>${f0(sh.embryos)}</td></tr>
-        <tr><td>機器人</td><td>${f0(sh.robots)}</td></tr>
-        <tr><td>登陸艇</td><td>${g.landersFree()} / ${sh.landers} 待命</td></tr>
-        <tr><td>探測器</td><td>${sh.probes}</td></tr>
-        <tr><td>前哨登陸套件</td><td>${sh.outpostKits}</td></tr>
-        <tr><td>反應爐芯</td><td>${sh.items.reactorCore ?? 0}</td></tr>
-      </table>
-      <h3>物資</h3>
-      <table class="kv">
-        ${(['metals', 'polymers', 'parts', 'water', 'food', 'oxygen'] as (keyof Stock)[]).map(k => `<tr><td>${STOCK_NAMES[k]}</td><td>${t(sh.stock[k])} t</td></tr>`).join('')}
-        <tr class="sub"><td>船員食物可撐</td><td>${crewFoodSols === Infinity ? '—' : f0(crewFoodSols) + ' sol'}</td></tr>
-      </table>
-      <h3>環境研究</h3>
-      <div class="hint">累積 <b class="num">${f1(g.state.research)}</b> 點。偵查隊與地面人員會持續累積。</div>
-      ${RESEARCH.map(r => `<div class="card"><div class="title"><b>${r.name}</b><span class="badge ${g.state.unlocked.includes(r.id) ? 'good' : ''}">${g.state.unlocked.includes(r.id) ? '已解鎖' : r.at + ' 點'}</span></div><div class="desc">${r.effect}</div></div>`).join('')}
+      ${grid([
+        st('person', '清醒船員', `${sh.crew}`, { sub: `劑量 ${f0(sh.crewDose)} mSv`, tip: '操作飛船、可參加偵查隊；在軌道上會累積輻射劑量' }),
+        st('stasis', '休眠人類', f0(sh.stasis)),
+        st('embryo', '胚胎', f0(sh.embryos)),
+        st('robot', '機器人', f0(sh.robots)),
+        st('kit', '前哨登陸套件', `${sh.outpostKits}`),
+        st('core', '反應爐芯', `${sh.items.reactorCore ?? 0}`, { tip: '每個 2 t，送到地面才能蓋小型核分裂堆' }),
+      ])}
+      <h3>物資（t）</h3>
+      ${grid((['metals', 'polymers', 'parts', 'water', 'food', 'oxygen'] as (keyof Stock)[]).map(k =>
+        st(STOCK_ICON[k], STOCK_NAMES[k], t(sh.stock[k]), k === 'food' && crewFoodSols !== Infinity ? { sub: `船員 ${f0(crewFoodSols)} sol` } : {})))}
+      <h3>環境研究 <span class="num muted" style="text-transform:none">${f1(g.state.research)} 點</span></h3>
+      <div class="hint">偵查隊與地面人員會持續累積研究點數。</div>
+      ${RESEARCH.map(r => `<div class="card compact" data-tip="${esc(r.name)}|${esc(r.effect)}"><div class="title"><b>${r.name}</b><span class="badge ${g.state.unlocked.includes(r.id) ? 'good' : ''}">${g.state.unlocked.includes(r.id) ? '已解鎖' : r.at + ' 點'}</span></div></div>`).join('')}
     `
   }
 
@@ -407,11 +549,10 @@ export class Hud {
     const head = this.tileHeader(sel.col, sel.row, !!base)
     let body = ''
     if (base) {
-      const tabs: [BaseTab, string][] = [['overview', '概況'], ['build', '建造'], ['transport', '運輸']]
+      const tabs: [BaseTab, string][] = [['overview', '概況'], ['build', '建造']]
       body = `<div class="tabs" style="padding-left:0;margin:0 -12px 6px;padding-left:12px">${tabs.map(([k, l]) => `<button data-action="basetab" data-arg="${k}" class="${k === this.baseTab ? 'active' : ''}">${l}</button>`).join('')}</div>`
       if (this.baseTab === 'overview') body += this.baseOverview(base)
-      else if (this.baseTab === 'build') body += this.baseBuild(base)
-      else body += this.baseTransport(base)
+      else body += this.baseBuild(base)
     } else {
       body = this.siteSection(sel.col, sel.row) + this.tileInfo(sel.col, sel.row) + this.tileActions(sel.col, sel.row)
     }
@@ -447,64 +588,51 @@ export class Hud {
         <div class="bar ${a.blockers.length ? 'bad' : ''}" style="flex:1;margin-left:8px"><i style="width:${a.blockers.length ? 100 : Math.round(a.score * 100)}%"></i></div>
         <span class="num muted" style="margin-left:6px">${a.blockers.length ? '—' : Math.round(a.score * 100)}</span></div>
       <div class="hint">${a.summary}</div>
-      <div class="factors">${a.factors.map(f => `<div><b>${f.label}</b> <span class="${f.value >= 0.6 ? 'good' : f.value < 0.3 ? 'warn' : ''}">${f.value >= 0.6 ? '佳' : f.value < 0.3 ? '差' : '普通'}</span><span class="muted"> · ${f.text}</span></div>`).join('')}
-      ${a.blockers.map(b => `<div class="bad">✕ ${b}</div>`).join('')}</div>`
+      ${grid(a.factors.map(f => st(FACTOR_ICON[f.label] ?? 'scan', f.label, f.value >= 0.6 ? '佳' : f.value < 0.3 ? '差' : '普通', { cls: f.value >= 0.6 ? 'good' : f.value < 0.3 ? 'warn' : '', tip: f.text })))}
+      ${a.blockers.map(b => `<div class="bad" style="font-size:12px">✕ ${b}</div>`).join('')}`
   }
 
   private tileInfo(col: number, row: number): string {
     const g = this.game
     const v = g.tileView(col, row)
     if (v.scan <= 0 && !v.surveyed) return '<div class="empty">這一格還沒有被軌道掃描過。<br>調整軌道讓星下點軌跡經過這裡，或直接投放探測器。</div>'
-    const pm = (x: number | undefined, fmt: (n: number) => string, err: number, efmt = fmt) =>
-      x === undefined ? '<span class="muted">?</span>' : v.surveyed ? fmt(x) : `${fmt(x)} <span class="muted">±${efmt(err)}</span>`
     const e = v.error
-    return `<table class="kv">
-      <tr><td>平均高程</td><td>${pm(v.elevationKm, n => f1(n) + ' km', e * 2)}</td></tr>
-      <tr><td>坡度</td><td>${pm(v.slopeDeg, n => f1(n) + '°', e * 6)}</td></tr>
-      <tr><td>水冰訊號</td><td>${pm(v.ice, pct, e * 0.35)}</td></tr>
-      <tr><td>冰層深度</td><td>${v.iceDepthM === undefined ? '<span class="muted">需地面確認</span>' : f1(v.iceDepthM) + ' m'}</td></tr>
-      <tr><td>金屬礦豐度</td><td>${pm(v.metal, pct, e * 0.35)}</td></tr>
-      <tr><td>地表溫度</td><td>${pm(v.temperatureK, n => f0(n - 273.15) + ' °C', e * 8, n => f0(n) + ' °C')}</td></tr>
-      <tr><td>地表輻射</td><td>${f2(v.radiation ?? 0)} mSv/sol</td></tr>
-      <tr><td>地基承載力</td><td>${v.bearing === undefined ? '<span class="muted">需地面確認</span>' : `<span class="${v.bearing < 0.25 ? 'bad' : ''}">${pct(v.bearing)}</span>`}</td></tr>
-      <tr><td>過氯酸鹽毒性</td><td>${v.toxicity === undefined ? '<span class="muted">需地面確認</span>' : `<span class="${v.toxicity > 0.75 ? 'bad' : v.toxicity > 0.5 ? 'warn' : ''}">${pct(v.toxicity)}</span>`}</td></tr>
-      <tr><td>預估登陸風險</td><td class="${g.landingRisk(col, row) > 0.15 ? 'bad' : g.landingRisk(col, row) > 0.05 ? 'warn' : 'good'}">${pct(g.landingRisk(col, row))}</td></tr>
-    </table>`
+    const val = (x: number | undefined, fmt: (n: number) => string) => (x === undefined ? '<span class="muted">?</span>' : fmt(x))
+    const err = (x: number | undefined, s: string) => (x === undefined || v.surveyed ? undefined : `±${s}`)
+    const unk = '<span class="muted">待確認</span>'
+    const risk = g.landingRisk(col, row)
+    return `<h3>地區資料 <span class="muted" style="text-transform:none">${v.surveyed ? '地面實測' : '軌道估計'}</span></h3>
+      ${grid([
+        st('elevation', '平均高程', val(v.elevationKm, n => f1(n) + ' km'), { sub: err(v.elevationKm, f1(e * 2)) }),
+        st('slope', '坡度', val(v.slopeDeg, n => f1(n) + '°'), { sub: err(v.slopeDeg, f1(e * 6) + '°'), tip: `超過 ${g.tier.siting.maxSlopeDeg}° 登陸艇無法降落` }),
+        st('temp', '地表溫度', val(v.temperatureK, n => f0(n - 273.15) + ' °C'), { sub: err(v.temperatureK, f0(e * 8) + ' °C') }),
+        st('ice', '水冰訊號', val(v.ice, pct), { sub: err(v.ice, pct(e * 0.35)), tip: '中子能譜儀量到的地下水冰含量' }),
+        st('depth', '冰層深度', v.iceDepthM === undefined ? unk : f1(v.iceDepthM) + ' m', { tip: '越淺越容易開採，需地面確認' }),
+        st('metal', '金屬礦豐度', val(v.metal, pct), { sub: err(v.metal, pct(e * 0.35)) }),
+        st('bearing', '地基承載力', v.bearing === undefined ? unk : pct(v.bearing), { cls: v.bearing !== undefined && v.bearing < g.tier.siting.minBearing ? 'bad' : '', tip: '地面能不能撐住基地，需地面確認' }),
+        st('toxic', '過氯酸鹽毒性', v.toxicity === undefined ? unk : pct(v.toxicity), { cls: v.toxicity === undefined ? '' : v.toxicity > 0.75 ? 'bad' : v.toxicity > 0.5 ? 'warn' : '', tip: '影響溫室產量與居民健康，需地面確認' }),
+        st('radiation', '地表輻射', `${f2(v.radiation ?? 0)} mSv`, { tip: '每 sol 的地表劑量，未屏蔽的居民會持續累積' }),
+        st('risk', '預估登陸風險', pct(risk), { cls: risk > 0.15 ? 'bad' : risk > 0.05 ? 'warn' : 'good' }),
+      ])}`
   }
 
   private tileActions(col: number, row: number): string {
     const g = this.game
     const sh = g.state.ship
     const v = g.tileView(col, row)
-    const rf = this.reconForm, of = this.outpostForm
-    const reconMass = rf.robots * g.cargoMass('robot') + rf.crew * 0.1
-    const re = g.landerEstimate(col, row, reconMass)
-    const kitMass = g.tier.outpostKit.massT + of.robots * g.cargoMass('robot')
-    const oe = g.landerEstimate(col, row, kitMass)
-    const sols = [3, 5, 10, 20]
-    return `
-      <h3>穿透式探測器</h3>
-      <div class="hint">一次性，約 10% 失效。成功即取得這一格的地面真相。庫存 ${sh.probes}。</div>
-      <div class="row"><button data-action="probe" ${v.surveyed || sh.probes < 1 ? 'disabled' : ''}>投放探測器</button></div>
-      <h3>偵查隊</h3>
-      <div class="hint">登陸艇送偵查隊下去，調查這一格與周圍 8 格並累積環境研究。船員研究較快，但會累積輻射劑量。</div>
-      <div class="row"><label>機器人</label><input type="number" min="0" max="${sh.robots}" value="${rf.robots}" data-field="recon.robots"></div>
-      <div class="row"><label>船員（現有 ${sh.crew}）</label><input type="number" min="0" max="${Math.max(0, sh.crew - 1)}" value="${rf.crew}" data-field="recon.crew"></div>
-      <div class="row"><label>停留</label><select data-field="recon.sols">${sols.map(s => `<option value="${s}" ${s === rf.sols ? 'selected' : ''}>${s} sol</option>`).join('')}</select></div>
-      <div class="estimate" data-est="recon">${this.estText(re, reconMass, false)}</div>
-      <div class="row"><button data-action="recon" ${g.landersFree() < 1 ? 'disabled' : ''}>派遣偵查隊</button></div>
-      <h3>建立前哨</h3>
-      <div class="hint">送下一套前哨登陸套件（${g.tier.outpostKit.massT} t）：充氣居住艙（容納 ${g.tier.outpostKit.housing} 人）＋太陽能陣列。殖民者在出發時從休眠中喚醒。</div>
-      <div class="row"><label>基地名稱</label><input type="text" value="${esc(of.name)}" data-field="outpost.name" style="width:120px"></div>
-      <div class="row"><label>喚醒殖民者（休眠 ${f0(sh.stasis)}）</label><input type="number" min="0" max="${g.tier.outpostKit.housing}" value="${of.colonists}" data-field="outpost.colonists"></div>
-      <div class="row"><label>機器人</label><input type="number" min="0" max="4" value="${of.robots}" data-field="outpost.robots"></div>
-      <div class="estimate" data-est="outpost">${this.estText(oe, kitMass, false)}</div>
-      <div class="row"><button class="primary" data-action="outpost" ${sh.outpostKits < 1 || g.landersFree() < 1 || v.polarCap ? 'disabled' : ''}>建立前哨（套件 ${sh.outpostKits}）</button></div>
-      ${!v.surveyed ? '<div class="hint warn">這一格的地面狀況還沒確認，登陸風險包含未知的軟土與陡坡。</div>' : ''}`
+    const free = g.landersFree()
+    const act = (kind: DialogKind, ic: string, label: string, note: string, disabled: boolean, primary = false) =>
+      `<button class="act ${primary ? 'primary' : ''}" data-action="dlg" data-arg="${kind}" ${disabled ? 'disabled' : ''}>${icon(ic)}<span><b>${label}</b><small>${note}</small></span></button>`
+    return `<h3>行動</h3>
+      <div class="acts">
+        ${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
+        ${act('recon', 'robot', '派遣偵查隊', `調查周圍 9 格 · 累積研究`, free < 1)}
+        ${act('outpost', 'kit', '建立前哨', `套件 ${sh.outpostKits} · 8 人居住艙`, sh.outpostKits < 1 || free < 1 || !!v.polarCap, true)}
+      </div>
+      ${!v.surveyed ? '<div class="hint warn">地面狀況還沒確認，建議先投放探測器。</div>' : ''}`
   }
 
-  private estText(e: ReturnType<Game['landerEstimate']>, mass: number, refuel: boolean): string {
-    void refuel
+  private estText(e: ReturnType<Game['landerEstimate']>, mass: number): string {
     return `酬載 ${f1(mass)} / ${this.game.tier.lander.payloadT} t<br>
       下降燃料 ${f1(e.descentProp)} t ＋ 回程燃料 ${f1(e.ascentProp)} t${e.groundRefuel ? '（地面加注）' : ''}<br>
       登陸風險 ${pct(e.risk)}`
@@ -512,20 +640,20 @@ export class Hud {
 
   private refreshEstimates(): void {
     const g = this.game
-    const sel = this.view.selected
-    if (!sel) return
-    const r = this.right.querySelector('[data-est="recon"]')
+    const d = this.dialog
+    if (!d) return
+    const r = this.dlgEl.querySelector('[data-est="recon"]')
     if (r) {
       const m = this.reconForm.robots * g.cargoMass('robot') + this.reconForm.crew * 0.1
-      r.innerHTML = this.estText(g.landerEstimate(sel.col, sel.row, m), m, false)
+      r.innerHTML = this.estText(g.landerEstimate(d.col, d.row, m), m)
     }
-    const o = this.right.querySelector('[data-est="outpost"]')
+    const o = this.dlgEl.querySelector('[data-est="outpost"]')
     if (o) {
       const m = g.tier.outpostKit.massT + this.outpostForm.robots * g.cargoMass('robot')
-      o.innerHTML = this.estText(g.landerEstimate(sel.col, sel.row, m), m, false)
+      o.innerHTML = this.estText(g.landerEstimate(d.col, d.row, m), m)
     }
-    const tr = this.right.querySelector('[data-est="transport"]')
-    const base = g.baseAt(sel.col, sel.row)
+    const tr = this.dlgEl.querySelector('[data-est="transport"]')
+    const base = g.baseAt(d.col, d.row)
     if (tr && base) tr.innerHTML = this.transportEst(base)
   }
 
@@ -537,49 +665,53 @@ export class Hud {
     const gest = b.gestating.reduce((a, c) => a + c.count, 0)
     const powerOk = r.powerGen >= r.powerUse
     const warnings: string[] = []
-    if (!powerOk) warnings.push('電力不足：工業設施降載，若連生命維持都不夠會有人凍死。')
+    if (!powerOk) warnings.push('電力不足：工業降載，生命維持也可能失效。')
     if (pop > r.housing) warnings.push('居住空間不足，暴露在外的人會死亡。')
-    if (pop > r.shielding && pop > 0) warnings.push(`${pop - Math.min(pop, r.shielding)} 人沒有覆土屏蔽，輻射劑量偏高。`)
-    if (r.inStorm) warnings.push('沙塵暴中，太陽能輸出大幅下降。')
+    if (pop > r.shielding && pop > 0) warnings.push(`${pop - Math.min(pop, r.shielding)} 人沒有覆土屏蔽。`)
+    if (r.inStorm) warnings.push('沙塵暴中，太陽能大幅下降。')
     for (const k of ['oxygen', 'food', 'water'] as (keyof Stock)[]) {
-      if (r.net[k] < 0) {
-        const sols = b.stock[k] / -r.net[k]
-        warnings.push(`${STOCK_NAMES[k]}淨消耗中，庫存約可撐 ${f0(sols)} sol。`)
-      }
+      if (r.net[k] < 0) warnings.push(`${STOCK_NAMES[k]}淨消耗中，約可撐 ${f0(b.stock[k] / -r.net[k])} sol。`)
     }
-    if (r.staffRatio < 1) warnings.push(`人手不足，設施只能以 ${pct(r.staffRatio)} 運轉。`)
+    if (r.staffRatio < 1) warnings.push(`人手不足，設施以 ${pct(r.staffRatio)} 運轉。`)
     const broken = b.buildings.filter(x => x.broken).length
     if (broken) warnings.push(`${broken} 座設施故障，需要零件修復。`)
     const advice = baseAdvice(g, b).slice(0, 3)
+    const net = (k: keyof Stock) => {
+      const v = r.net[k]
+      if (Math.abs(v) < 1e-6) return '<span class="muted">±0</span>'
+      return `<span class="${v < 0 ? 'bad' : 'good'}">${v > 0 ? '+' : '−'}${Math.abs(v) < 0.01 ? Math.abs(v).toFixed(4) : Math.abs(v).toFixed(2)}/sol</span>`
+    }
     return `
-      ${warnings.map(w => `<div class="card" style="border-color:var(--warn)"><span class="warn">${w}</span></div>`).join('')}
+      <div class="acts" style="margin-top:8px">
+        <button class="act primary" data-action="dlg" data-arg="transport" ${g.landersFree() < 1 ? 'disabled' : ''}>${icon('lander')}<span><b>安排運輸</b><small>從飛船送人員與物資下來</small></span></button>
+      </div>
+      ${warnings.length ? `<div class="card warnlist">${warnings.map(w => `<div>${icon('risk')}${w}</div>`).join('')}</div>` : ''}
       <h3>下一步建議</h3>
       ${advice.map(a => `<div class="card advice ${a.urgent ? 'urgent' : ''}"><div class="title"><b>${a.text}</b>
         ${a.build ? `<button class="primary" data-action="build" data-arg="${a.build}">建造</button>` : a.transport ? `<button class="primary" data-action="advtr" data-arg="${a.transport}">安排運輸</button>` : ''}</div>
         <div class="desc">${a.why}</div></div>`).join('')}
-      <h3>人口</h3>
-      <table class="kv">
-        <tr><td>成年人</td><td>${b.adults}</td></tr>
-        <tr><td>孩童</td><td>${kids}</td></tr>
-        <tr><td>培育中胚胎</td><td>${gest}</td></tr>
-        <tr><td>庫存胚胎</td><td>${f0(b.embryos)}</td></tr>
-        <tr><td>機器人</td><td>${b.robots}</td></tr>
-        <tr><td>居住容量</td><td class="${pop > r.housing ? 'bad' : ''}">${pop} / ${r.housing}</td></tr>
-        <tr><td>屏蔽容量</td><td>${Math.min(pop, r.shielding)} / ${r.shielding}</td></tr>
-        <tr><td>平均累積劑量</td><td class="${b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : ''}">${f0(b.dose)} mSv</td></tr>
-      </table>
+      <h3>人口與防護</h3>
+      ${grid([
+        st('person', '成年人', `${b.adults}`),
+        st('child', '孩童', `${kids}`),
+        st('robot', '機器人', `${b.robots}`),
+        st('house', '居住容量', `${pop} / ${r.housing}`, { cls: pop > r.housing ? 'bad' : '' }),
+        st('shield', '屏蔽容量', `${Math.min(pop, r.shielding)} / ${r.shielding}`, { cls: pop > r.shielding ? 'warn' : '', tip: '住在覆土屏蔽下的人數' }),
+        st('dose', '平均累積劑量', `${f0(b.dose)} mSv`, { cls: b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : '' }),
+        ...(gest || b.embryos ? [st('embryo', '培育中 / 庫存胚胎', `${gest} / ${f0(b.embryos)}`, { wide: true })] : []),
+      ])}
       <h3>電力與人力</h3>
-      <table class="kv">
-        <tr><td>發電 / 用電</td><td class="${powerOk ? 'good' : 'bad'}">${f0(r.powerGen)} / ${f0(r.powerUse)} kW</td></tr>
-        <tr class="sub"><td>太陽能係數</td><td>${pct(r.solarFactor)}</td></tr>
-        <tr><td>設施人手</td><td>${pct(r.staffRatio)}</td></tr>
-        <tr><td>可用建造人力</td><td>${f1(r.labor)} 工/sol</td></tr>
-      </table>
-      <h3>庫存（每 sol 淨變化）</h3>
-      <table class="kv">
-        ${STOCK_KEYS.map(k => `<tr><td>${STOCK_NAMES[k]}</td><td>${t(b.stock[k])} t <span class="${r.net[k] < -1e-6 ? 'bad' : r.net[k] > 1e-6 ? 'good' : 'muted'}">${r.net[k] >= 0 ? '+' : ''}${r.net[k] === 0 ? '0' : Math.abs(r.net[k]) < 0.01 ? r.net[k].toFixed(4) : r.net[k].toFixed(2)}</span></td></tr>`).join('')}
-        ${b.items.reactorCore ? `<tr><td>反應爐芯</td><td>${b.items.reactorCore}</td></tr>` : ''}
-      </table>`
+      ${grid([
+        st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true }),
+        st('sun', '太陽能係數', pct(r.solarFactor), { tip: '隨緯度、晝夜與沙塵暴變化' }),
+        st('staff', '設施人手', pct(r.staffRatio)),
+        st('labor', '建造人力', `${f1(r.labor)} 工/sol`, { wide: true }),
+      ])}
+      <h3>庫存（t）</h3>
+      ${grid([
+        ...STOCK_KEYS.map(k => st(STOCK_ICON[k], STOCK_NAMES[k], t(b.stock[k]), { sub: net(k) })),
+        ...(b.items.reactorCore ? [st('core', '反應爐芯', `${b.items.reactorCore}`)] : []),
+      ])}`
   }
 
   private baseBuild(b: BaseState): string {
@@ -624,34 +756,25 @@ export class Hud {
       居住空間尚餘 ${Math.max(0, b.rates.housing - g.basePopulation(b) - g.incomingPeople(b.id))} 人`
   }
 
-  private baseTransport(b: BaseState): string {
+  private transportForm_(b: BaseState): string {
     const g = this.game
     const sh = g.state.ship
     const f = this.transportForm
-    const field = (key: string, label: string, max: number, step = 1) =>
-      `<div class="row"><label>${label} <span class="muted num">(${step < 1 ? t(max) : f0(max)})</span></label><input type="number" min="0" step="${step}" max="${max}" value="${f[key] ?? 0}" data-field="tr.${key}"></div>`
+    const field = (key: string, ic: string, label: string, max: number, step = 1) =>
+      `<label><span>${icon(ic)} ${label} <span class="muted num">(${step < 1 ? t(max) : f0(max)})</span></span><input type="number" min="0" step="${step}" max="${max}" value="${f[key] ?? 0}" data-field="tr.${key}"></label>`
+    const presets: [string, string, string][] = [['people', 'stasis', '殖民者'], ['build', 'metals', '建材'], ['robots', 'robot', '機器人'], ['life', 'oxygen', '生命物資'], ['reactor', 'core', '反應爐芯'], ['embryos', 'embryo', '胚胎'], ['clear', 'risk', '清空']]
+    void b
     return `
-      <div class="hint">從飛船用登陸艇送東西下來。殖民者在出發前喚醒（成功率約 97%）。有登陸墊且基地有足夠甲烷液氧時，回程燃料由地面加注。</div>
-      <h3>快速組合</h3>
-      <div class="row" style="flex-wrap:wrap">
-        <button data-action="trpreset" data-arg="people">殖民者</button>
-        <button data-action="trpreset" data-arg="build">建材</button>
-        <button data-action="trpreset" data-arg="robots">機器人</button>
-        <button data-action="trpreset" data-arg="life">生命物資</button>
-        <button data-action="trpreset" data-arg="reactor">反應爐芯</button>
-        <button data-action="trpreset" data-arg="embryos">胚胎</button>
-        <button data-action="trpreset" data-arg="clear">清空</button>
+      <div class="presets">${presets.map(([k, ic, l]) => `<button data-action="trpreset" data-arg="${k}">${icon(ic)}${l}</button>`).join('')}</div>
+      <div class="frm three">
+        ${field('colonists', 'stasis', '殖民者', sh.stasis)}
+        ${field('crew', 'person', '船員', Math.max(0, sh.crew - 1))}
+        ${field('robots', 'robot', '機器人', sh.robots)}
+        ${field('embryos', 'embryo', '胚胎', sh.embryos)}
+        ${STOCK_KEYS.map(k => field(k, STOCK_ICON[k], STOCK_NAMES[k], sh.stock[k], 0.5)).join('')}
+        ${field('reactorCore', 'core', '反應爐芯', sh.items.reactorCore ?? 0)}
       </div>
-      <h3>人員</h3>
-      ${field('colonists', '喚醒殖民者', sh.stasis)}
-      ${field('crew', '船員', Math.max(0, sh.crew - 1))}
-      ${field('robots', '機器人', sh.robots)}
-      ${field('embryos', '胚胎', sh.embryos)}
-      <h3>物資（t）</h3>
-      ${STOCK_KEYS.map(k => field(k, STOCK_NAMES[k], sh.stock[k], 0.5)).join('')}
-      ${field('reactorCore', '反應爐芯（每個 2 t）', sh.items.reactorCore ?? 0)}
-      <div class="estimate" data-est="transport">${this.transportEst(b)}</div>
-      <button class="primary" data-action="transport" ${g.landersFree() < 1 ? 'disabled' : ''}>派出登陸艇</button>`
+      <div class="estimate" data-est="transport">${this.transportEst(b)}</div>`
   }
 
   private renderMapbar(force = true): void {
@@ -707,4 +830,36 @@ export class Hud {
 
 function gradeClass(a: SiteAssessment): string {
   return a.blockers.length ? 'bad' : a.grade === 'A' || a.grade === 'B' ? 'good' : a.grade === 'C' ? '' : 'warn'
+}
+
+const FACTOR_ICON: Record<string, string> = { 水源: 'ice', 日照: 'sun', 金屬礦: 'metal', 平坦度: 'slope', 溫度: 'temp', 土壤毒性: 'toxic' }
+
+/** Animated SVG vignette for an action dialog. */
+function illustration(kind: DialogKind): string {
+  const sky = `<defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#02050c"/><stop offset="1" stop-color="#1b1410"/></linearGradient>
+      <linearGradient id="gnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5a3a"/><stop offset="1" stop-color="#3a2416"/></linearGradient>
+      <radialGradient id="fl" cx=".5" cy="0" r="1"><stop offset="0" stop-color="#fff6c8"/><stop offset=".5" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff5a1e" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect width="440" height="150" fill="url(#sky)"/>
+    ${[[30, 20], [90, 45], [150, 15], [210, 38], [270, 22], [330, 50], [400, 18], [60, 70], [370, 80], [250, 65]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".9" fill="#cfe3ff" opacity=".7"/>`).join('')}
+    <path d="M0 118 Q60 108 120 114 T240 110 T360 116 T440 112 V150 H0z" fill="url(#gnd)"/>
+    <path d="M0 126 Q90 120 180 124 T440 122" stroke="#5a3a26" fill="none"/>`
+  const lander = `<g class="lander"><path d="M-9 0 L-5 -16 H5 L9 0 Z" fill="#c9d3de" stroke="#8796a6"/><path d="M-9 0 L-13 7 M9 0 L13 7" stroke="#8796a6" stroke-width="1.5"/><ellipse class="flame" cx="0" cy="4" rx="4" ry="9" fill="url(#fl)"/></g>`
+  let scene = ''
+  if (kind === 'probe') {
+    scene = `<g class="anim-probe"><path d="M0 -26 L0 0" stroke="#9fe3ff" stroke-width="2" opacity=".5"/><path d="M-3 -6 L0 2 L3 -6 Z" fill="#e8f4ff"/></g>
+      <circle class="anim-impact" cx="220" cy="114" r="3" fill="#ffd28a"/>`
+  } else if (kind === 'recon') {
+    scene = `<g transform="translate(200 0)"><g class="anim-descend">${lander}</g></g>
+      <g class="anim-rover"><rect x="-6" y="-5" width="12" height="5" rx="1" fill="#d7dde4"/><circle cx="-4" cy="1" r="1.6" fill="#555"/><circle cx="4" cy="1" r="1.6" fill="#555"/></g>`
+  } else if (kind === 'outpost') {
+    scene = `<g transform="translate(150 0)"><g class="anim-descend">${lander}</g></g>
+      <g transform="translate(270 114)"><path class="anim-dome" d="M-26 0 A26 20 0 0 1 26 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/>
+      <g class="anim-solar"><rect x="34" y="-10" width="22" height="8" fill="#2b4f86" stroke="#7fa6d8" transform="skewX(-20)"/><rect x="62" y="-10" width="22" height="8" fill="#2b4f86" stroke="#7fa6d8" transform="skewX(-20)"/></g></g>`
+  } else {
+    scene = `<g transform="translate(250 112)"><path d="M-24 0 A24 18 0 0 1 24 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/><rect x="30" y="-8" width="30" height="8" fill="#5c6670"/></g>
+      <g transform="translate(160 0)"><g class="anim-shuttle">${lander}</g></g>`
+  }
+  return `<svg viewBox="0 0 440 150" preserveAspectRatio="xMidYMid slice">${sky}${scene}</svg>`
 }
