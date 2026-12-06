@@ -88,6 +88,26 @@ export interface BaseState {
   dose: number
   buildings: BuildingState[]
   rates: BaseRates
+  /** Autonomous mode: the colonists queue buildings and ask for supplies themselves (default on). */
+  auto?: boolean
+  /** Buildings to start as soon as the materials are on hand (e.g. after a delivery). */
+  plan?: string[]
+  /** Earliest time the base may start another building on its own. */
+  nextAutoT?: number
+}
+
+export type RequestKind = 'build' | 'reactor' | 'people' | 'life' | 'robots' | 'embryos'
+
+/** A base asking the ship for something. The player decides what to send. */
+export interface SupplyRequest {
+  id: number
+  baseId: number
+  kind: RequestKind
+  title: string
+  why: string
+  /** Buildings the base wants to start once the delivery lands. */
+  forBuildings: string[]
+  t: number
 }
 
 export type MissionKind = 'probe' | 'recon' | 'outpost' | 'transport'
@@ -177,4 +197,8 @@ export interface GameState {
   nextId: number
   /** Optional guided tutorial progress (absent in older saves). */
   tutorial?: { step: number; enabled: boolean }
+  /** Open supply requests from bases. */
+  requests?: SupplyRequest[]
+  /** `${baseId}:${kind}` → time before which that base will not ask again. */
+  requestQuiet?: Record<string, number>
 }

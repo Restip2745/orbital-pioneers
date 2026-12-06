@@ -60,3 +60,27 @@ describe('base names', () => {
     expect(names).toEqual([first, `${first}-2`])
   })
 })
+
+describe('base autonomy', () => {
+  it('builds by itself and asks the ship for what it lacks', () => {
+    const g = new Game({ seed: 'AUTO1', missionId: 'hibernation', arrivalIncDeg: 50 })
+    g.advance(g.solSeconds * 10)
+    const s = topSites(g, 1)[0]
+    expect(g.foundOutpost(s.col, s.row, g.suggestBaseName(), 8, 2).ok).toBe(true)
+    let sent = 0
+    for (let sol = 0; sol < 40; sol++) {
+      g.advance(g.solSeconds)
+      for (const r of [...(g.state.requests ?? [])]) {
+        const b = g.state.bases.find(x => x.id === r.baseId)!
+        const p = g.suggestTransport(b, r.kind, r.forBuildings)
+        expect(g.payloadMass(p)).toBeLessThanOrEqual(g.tier.lander.payloadT)
+        if (g.transport(b.id, p).ok) { g.resolveRequest(r.id, 'sent'); sent++ } else g.resolveRequest(r.id, 'later')
+      }
+    }
+    const b = g.state.bases[0]
+    expect(sent).toBeGreaterThan(2)
+    for (const id of ['atmo', 'icemine', 'reactor']) expect(b.buildings.some(x => x.def === id)).toBe(true)
+    // No duplicate radiation shields queued for the same people.
+    expect(b.buildings.filter(x => x.def === 'berm' && !x.done).length).toBeLessThanOrEqual(1)
+  })
+})

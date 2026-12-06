@@ -211,3 +211,22 @@ button.act.primary small { color: #bfe9ff; }
 .anim-dome { transform-box: fill-box; transform-origin: 50% 100%; animation: dome 4s ease-out infinite; }
 .anim-solar { animation: solar 4s linear infinite; }
 .frm label > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.autorow { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; font-size: 12px; }
+.autorow.on { border-color: var(--good); }
+.autorow.on b { color: var(--good); }
+.autorow span { display: flex; align-items: center; gap: 6px; }
+.autorow svg { width: 15px; height: 15px; color: var(--accent); }
+@keyframes hook { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-40px); } }
+@keyframes rise { 0% { transform: scaleY(0.1); } 80%, 100% { transform: scaleY(1); } }
+@keyframes wave { 0% { opacity: 0; } 30% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes shipfly { 0% { transform: translate(-40px, 30px); } 100% { transform: translate(470px, 18px); } }
+.anim-hook { animation: hook 4s ease-in-out infinite; }
+.anim-rise { transform-box: fill-box; transform-origin: 50% 100%; animation: rise 4s ease-out infinite; }
+.anim-wave { animation: wave 1.8s ease-out infinite; }
+.anim-wave.d2 { animation-delay: 0.3s; }
+.anim-wave.d3 { animation-delay: 0.6s; }
+.anim-ship { animation: shipfly 9s linear infinite; }
+#tutorial[hidden] { display: none; }
+.dlg-foot { flex-wrap: wrap; }
+.dlg-foot > span { flex-basis: 100%; margin-bottom: 4px; }
+.dlg-foot > button:first-of-type { margin-left: auto; }

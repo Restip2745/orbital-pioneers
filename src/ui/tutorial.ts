@@ -71,6 +71,7 @@ export const STEPS: Step[] = [
   {
     title: '6. 先求活下去：氧氣與水',
     body: () => `前哨只有一頂充氣艙和少量物資，<b>氧氣會最先用完</b>。<br><br>
+      基地預設是 <b>自治模式</b>：居民會依需求自己安排建造；缺材料或人手時，會跳出 <b>請求對話框</b>，由你決定要從飛船送多少下去。<br><br>
       選取基地，在「概況」頁看 <b>下一步建議</b>，它會根據目前的庫存與缺口告訴你該做什麼，並附上按鈕。<br>
       現在要做的是：<b>大氣處理機</b>（製氧）與 <b>冰層開採機</b>（取水）。材料不夠時，建議會叫你按 <b>安排運輸</b>，用「建材」組合運下來。`,
     done: g => anyBase(g, ['atmo', 'icemine']),
@@ -175,9 +176,9 @@ export class Tutorial {
           ${auto ? '<span class="muted" style="margin-left:auto">完成後自動繼續</span>' : ''}
         </div>`
     }
+    this.el.hidden = !t.enabled
     if (html === this.last) return
     this.last = html
     this.el.innerHTML = html
-    this.el.hidden = !t.enabled
   }
 }

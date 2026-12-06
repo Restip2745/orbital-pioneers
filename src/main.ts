@@ -244,6 +244,8 @@ async function startGame(g: Game): Promise<void> {
 window.addEventListener('keydown', e => {
   if (!game || !view || !hud) return
   if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return
+  // While a dialog is open time stays paused; only Esc (close) works.
+  if (hud.dialogOpen && e.key !== 'Escape') return
   if (e.code === 'Space') {
     e.preventDefault()
     ctl.setSpeed(ctl.speedIndex === 0 ? 3 : 0)

@@ -2,6 +2,7 @@ import type { BuildingDef, MissionProfile, PlanetArchetype, TechTier, ResourceBa
 import { getPlanet, getTier, MISSION_PROFILES } from '../data/registry'
 import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terrain'
 import { Rng, hashSeed } from './rng'
+import { baseAdvice } from './advisor'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
 import {
   argLat, circularSpeed, deltaV, hohmannDv, inertialToFixed, orbitPosition, period,
@@ -9,7 +10,7 @@ import {
 } from './orbit'
 import {
   STOCK_KEYS, emptyStock, type BaseState, type BuildingState, type GameState, type Mission,
-  type MissionKind, type Stock, type TransportPayload, type LogEntry,
+  type MissionKind, type Stock, type TransportPayload, type LogEntry, type RequestKind, type SupplyRequest,
 } from './state'
 
 export interface Result {
@@ -179,6 +180,7 @@ export class Game {
       this.stepOrbit(t0, this.state.t)
       this.stepMissions()
       this.stepEconomy(dt / this.solSeconds)
+      this.stepGovernors()
       if (this.state.outcome) break
     }
     this.state.rng = this.rng.state
@@ -742,6 +744,194 @@ export class Game {
     if (env?.maxSlope !== undefined && tr.slopeDeg > env.maxSlope) return '坡度過大'
     if (env?.surfaces && !env.surfaces.some(t => this.planet.surface.includes(t))) return '地表類型不符'
     return ''
+  }
+
+
+  // ── Base autonomy ───────────────────────────────────────────────────────
+
+  isAuto(base: BaseState): boolean {
+    return base.auto !== false
+  }
+
+  setAuto(baseId: number, on: boolean): void {
+    const b = this.state.bases.find(x => x.id === baseId)
+    if (!b) return
+    b.auto = on
+    this.log('info', `「${b.name}」${on ? '改為自治：居民會自行安排建造並向飛船提出需求' : '改為由你直接指揮建造'}。`)
+  }
+
+  /** Start this building at the base as soon as the materials are there. */
+  planBuilding(baseId: number, defId: string): void {
+    const b = this.state.bases.find(x => x.id === baseId)
+    if (!b) return
+    b.plan ??= []
+    if (!b.plan.includes(defId)) b.plan.push(defId)
+  }
+
+  unplanBuilding(baseId: number, defId: string): void {
+    const b = this.state.bases.find(x => x.id === baseId)
+    if (b?.plan) b.plan = b.plan.filter(x => x !== defId)
+  }
+
+  /** What is missing at the base to start these buildings. */
+  shortfall(base: BaseState, defIds: string[]): { stock: Partial<Stock>; items: Record<string, number> } {
+    const need: Partial<Stock> = {}
+    const items: Record<string, number> = {}
+    for (const id of defIds) {
+      const def = this.buildingDef(id)
+      const cost = this.buildingCost(def)
+      for (const k of Object.keys(cost) as (keyof Stock)[]) need[k] = (need[k] ?? 0) + (cost[k] ?? 0)
+      if (def.requiresItem) items[def.requiresItem] = (items[def.requiresItem] ?? 0) + 1
+    }
+    const stock: Partial<Stock> = {}
+    for (const k of Object.keys(need) as (keyof Stock)[]) {
+      const miss = (need[k] ?? 0) - base.stock[k]
+      if (miss > 1e-6) stock[k] = Math.ceil(miss * 2) / 2
+    }
+    for (const k in items) {
+      items[k] = Math.max(0, items[k] - (base.items[k] ?? 0))
+      if (!items[k]) delete items[k]
+    }
+    return { stock, items }
+  }
+
+  /**
+   * The waiting buildings (in priority order) whose missing materials fit in
+   * one lander. A reactor core goes first if one is needed: it is small and
+   * unlocks a lot.
+   */
+  coverable(base: BaseState, forBuildings: string[]): string[] {
+    const sh = this.state.ship
+    const cap = this.tier.lander.payloadT
+    const core = forBuildings.find(id => {
+      const d = this.buildingDef(id)
+      return !!d.requiresItem && (base.items[d.requiresItem] ?? 0) < 1 && (sh.items[d.requiresItem] ?? 0) > 0
+    })
+    const order = core ? [core, ...forBuildings.filter(x => x !== core)] : forBuildings
+    let used: string[] = []
+    for (const id of order) {
+      const sf = this.shortfall(base, [...used, id])
+      let m = 0
+      for (const k of Object.keys(sf.stock) as (keyof Stock)[]) m += (sf.stock[k] ?? 0) * 1.1
+      for (const k in sf.items) m += sf.items[k] * 2
+      if (used.length && m > cap) break
+      used = [...used, id]
+    }
+    return used
+  }
+
+  /** A sensible lander load for a kind of need, limited by the ship's stock and the lander. */
+  suggestTransport(base: BaseState, kind: RequestKind | 'clear', forBuildings: string[] = []): TransportPayload {
+    const sh = this.state.ship
+    const p = emptyPayload()
+    const cap = this.tier.lander.payloadT
+    const room = Math.max(0, base.rates.housing - this.basePopulation(base) - this.incomingPeople(base.id))
+    const put = (k: keyof Stock, v: number) => { p.stock[k] = Math.min(sh.stock[k], Math.max(0, v)) }
+    if (kind === 'build' || kind === 'reactor') {
+      const used = this.coverable(base, forBuildings)
+      const sf = this.shortfall(base, used)
+      for (const k of Object.keys(sf.stock) as (keyof Stock)[]) put(k, (sf.stock[k] ?? 0) * 1.1)
+      for (const k in sf.items) p.items[k] = Math.max(p.items[k] ?? 0, Math.min(sh.items[k] ?? 0, sf.items[k]))
+      if (kind === 'reactor' && !p.items.reactorCore && (sh.items.reactorCore ?? 0) > 0) p.items.reactorCore = 1
+      // A lander trip costs tens of tonnes of methalox: top up a light load with general building stock.
+      const top = Math.max(0, cap * 0.8 - this.payloadMass(p))
+      if (top > 1) {
+        put('metals', (p.stock.metals ?? 0) + top * 0.5)
+        put('polymers', (p.stock.polymers ?? 0) + top * 0.3)
+        put('parts', (p.stock.parts ?? 0) + top * 0.2)
+      }
+    } else if (kind === 'people') {
+      p.colonists = Math.min(room, sh.stasis, this.tier.lander.passengers)
+      put('food', 0.5); put('oxygen', 0.5)
+    } else if (kind === 'life') {
+      const r = base.rates
+      for (const k of ['oxygen', 'water', 'food'] as (keyof Stock)[]) if (r.net[k] < 0) put(k, Math.ceil(-r.net[k] * 60 * 2) / 2)
+      if (!Object.keys(p.stock).length) { put('food', 3); put('oxygen', 3); put('water', 8) }
+      put('parts', 1)
+    } else if (kind === 'robots') {
+      p.robots = Math.min(sh.robots, 8)
+      put('parts', 1.5)
+    } else if (kind === 'embryos') {
+      p.embryos = Math.min(sh.embryos, 2000)
+      p.robots = Math.min(sh.robots, 4)
+      put('parts', 3)
+    }
+    // Round to half tonnes and keep within the lander's payload.
+    for (const k of STOCK_KEYS) if (p.stock[k] !== undefined) {
+      p.stock[k] = Math.round((p.stock[k] ?? 0) * 2) / 2
+      if (!p.stock[k]) delete p.stock[k]
+    }
+    // Trim the biggest item half a tonne at a time until the lander can lift it.
+    while (this.payloadMass(p) > cap + 1e-6) {
+      let big: keyof Stock | null = null
+      for (const k of STOCK_KEYS) if ((p.stock[k] ?? 0) > 0 && (!big || (p.stock[k] ?? 0) > (p.stock[big] ?? 0))) big = k
+      if (big) { p.stock[big] = (p.stock[big] ?? 0) - 0.5; if (!p.stock[big]) delete p.stock[big] }
+      else if (p.robots > 0) p.robots--
+      else if (p.embryos > 0) p.embryos = Math.max(0, p.embryos - 500)
+      else break
+    }
+    return p
+  }
+
+  /** Close a request: 'sent' (supplies on the way), 'later' (ask again soon) or 'no'. */
+  resolveRequest(id: number, how: 'sent' | 'later' | 'no'): void {
+    const s = this.state
+    const r = s.requests?.find(x => x.id === id)
+    if (!r) return
+    s.requests = s.requests!.filter(x => x !== r)
+    const quietSols = how === 'sent' ? 4 : how === 'later' ? 3 : 15
+    s.requestQuiet ??= {}
+    s.requestQuiet[`${r.baseId}:${r.kind}`] = s.t + quietSols * this.solSeconds
+    // A hand-run base starts the delivered buildings when the cargo lands; an
+    // autonomous one decides for itself.
+    const base = s.bases.find(b => b.id === r.baseId)
+    if (how === 'sent' && base && !this.isAuto(base)) for (const b of this.coverable(base, r.forBuildings)) this.planBuilding(r.baseId, b)
+  }
+
+  private stepGovernors(): void {
+    const s = this.state
+    for (const b of s.bases) {
+      // Planned buildings start as soon as their materials are on hand.
+      if (b.plan?.length) {
+        for (const id of [...b.plan]) {
+          if (!this.canBuild(b, id)) {
+            this.queueBuilding(b.id, id)
+            b.plan = b.plan.filter(x => x !== id)
+          }
+        }
+      }
+      if (!this.isAuto(b) || s.t < (b.nextAutoT ?? 0)) continue
+      b.nextAutoT = s.t + this.solSeconds * 0.5
+      const advice = baseAdvice(this, b)
+      const queued = b.buildings.filter(x => !x.done).length
+      if (queued < 2) {
+        const pick = advice.find(a => a.build && !this.canBuild(b, a.build))
+        if (pick?.build) {
+          const def = this.buildingDef(pick.build)
+          if (this.queueBuilding(b.id, pick.build).ok) this.log('info', `「${b.name}」自行決定建造${def.name}：${pick.why}`)
+        }
+      }
+      for (const a of advice) if (a.transport && this.raiseRequest(b, a.transport, a.text, a.why, a.waitingIds ?? [])) break
+    }
+  }
+
+  /** Returns true if the base has (or already had) this request open. */
+  private raiseRequest(b: BaseState, kind: RequestKind, title: string, why: string, forBuildings: string[]): boolean {
+    const s = this.state
+    s.requests ??= []
+    if (s.requests.some(r => r.baseId === b.id)) return true
+    if ((s.requestQuiet?.[`${b.id}:${kind}`] ?? 0) > s.t) return false
+    // Something already on the way to this base: wait for it first.
+    if (s.missions.some(m => m.kind === 'transport' && m.baseId === b.id && m.phase === 'descent')) return true
+    // Nothing the ship could send? Don't ask.
+    const p = this.suggestTransport(b, kind, forBuildings)
+    if (this.payloadMass(p) <= 0 && p.colonists === 0) return false
+    if (kind === 'people' && p.colonists < 6) return false
+    const r: SupplyRequest = { id: s.nextId++, baseId: b.id, kind, title, why, forBuildings, t: s.t }
+    s.requests.push(r)
+    this.log('warn', `「${b.name}」向方舟號提出請求：${title}。`)
+    this.onEvent('request', r)
+    return true
   }
 
   queueBuilding(baseId: number, defId: string): Result {

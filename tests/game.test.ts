@@ -63,6 +63,7 @@ describe('game', () => {
     if (g.state.bases.length === 0) return // unlucky crash landing is a valid outcome
     const base = g.state.bases[0]
     expect(base.adults).toBeGreaterThan(0)
+    g.setAuto(base.id, false) // this test drives the base by hand
     // Ship down supplies and a reactor core.
     g.advance(3600 * 12)
     const t = g.transport(base.id, {

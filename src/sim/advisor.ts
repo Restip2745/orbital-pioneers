@@ -114,53 +114,61 @@ export interface Advice {
   /** Suggest a transport preset. */
   transport?: 'build' | 'reactor' | 'people' | 'life' | 'robots' | 'embryos'
   urgent?: boolean
-  /** Buildings waiting on this delivery (internal). */
+  /** Names of buildings waiting on this delivery. */
   waitingFor?: string[]
+  /** Ids of buildings waiting on this delivery. */
+  waitingIds?: string[]
 }
 
 /** Ordered suggestions for what a base should do next. */
 export function baseAdvice(g: Game, b: BaseState): Advice[] {
   const out: Advice[] = []
   const r = b.rates
-  const has = (id: string) => b.buildings.some(x => x.def === id)
+  const has = (id: string) => b.buildings.some(x => x.def === id) || !!b.plan?.includes(id)
+  // Count what is already under construction so the same need isn't answered twice.
+  const queued = b.buildings.filter(x => !x.done).map(x => g.buildingDef(x.def))
+  const plannedShield = r.shielding + queued.reduce((a, d) => a + (d.shielding ?? 0), 0)
+  const plannedHousing = r.housing + queued.reduce((a, d) => a + (d.housing ?? 0), 0)
+  const powerQueued = queued.some(d => (d.power ?? 0) > 0 || (d.solarPeakKw ?? 0) > 0)
   const pop = g.basePopulation(b)
   const sh = g.state.ship
   const add = (a: Advice) => {
     if (a.build) {
       const why = g.canBuild(b, a.build)
       if (why) {
-        // Can't build yet: turn it into a shipping suggestion, merged with any
-        // other building that is waiting on the same delivery.
-        const core = why.includes('反應爐芯')
-        if (!core && !why.includes('不足')) return
-        const kind = core ? 'reactor' : 'build'
-        const name = g.buildingDef(a.build).name
-        const prev = out.find(o => o.transport === kind && o.waitingFor)
-        if (prev) {
-          prev.waitingFor!.push(name)
-          prev.why = `${core ? '反應爐芯還在飛船上' : '基地材料不足'}，要蓋${prev.waitingFor!.slice(0, 3).join('、')}${prev.waitingFor!.length > 3 ? '等設施' : ''}。用「建材」組合一次運 19 t 下去。`
-          prev.urgent ||= a.urgent
-          return
+        // Can't build yet for lack of materials: turn it into one shipping
+        // suggestion that collects every building waiting on a delivery.
+        const def = g.buildingDef(a.build)
+        const needsCore = !!def.requiresItem && (b.items[def.requiresItem] ?? 0) < 1
+        if (!needsCore && !why.includes('不足')) return
+        let prev = out.find(o => o.transport === 'build' && o.waitingFor)
+        if (!prev) {
+          prev = { text: '', why: '', transport: 'build', waitingFor: [], waitingIds: [], urgent: false }
+          out.push(prev)
         }
-        out.push({
-          text: core ? '從飛船運下反應爐芯' : '從飛船運下建材',
-          why: `${core ? '反應爐芯還在飛船上' : why}，要蓋${name}。`,
-          transport: kind,
-          urgent: a.urgent,
-          waitingFor: [name],
+        prev.waitingFor!.push(def.name)
+        prev.waitingIds!.push(a.build)
+        prev.urgent ||= a.urgent
+        const core = prev.waitingIds!.some(id => {
+          const d = g.buildingDef(id)
+          return !!d.requiresItem && (b.items[d.requiresItem] ?? 0) < 1
         })
+        const names = prev.waitingFor!
+        prev.text = core ? '從飛船運下建材與反應爐芯' : '從飛船運下建材'
+        prev.why = `基地缺材料，要蓋${names.slice(0, 3).join('、')}${names.length > 3 ? `等 ${names.length} 項設施` : ''}。`
         return
       }
     }
     out.push(a)
   }
 
+
   for (const k of ['oxygen', 'water', 'food'] as (keyof Stock)[]) {
     if (r.net[k] < 0 && b.stock[k] / -r.net[k] < 40) {
       out.push({ text: `運送${STOCK_NAMES[k]}救急`, why: `${STOCK_NAMES[k]}只夠約 ${Math.floor(b.stock[k] / -r.net[k])} sol。`, transport: 'life', urgent: true })
     }
   }
-  if (r.powerGen < r.powerUse) {
+  if (r.powerGen < r.powerUse && !powerQueued) {
     add(has('reactor') || (sh.items.reactorCore ?? 0) < 1
       ? { text: '加蓋太陽能陣列', why: '電力不足時工業設施會降載，生命維持也可能失效。', build: 'solar', urgent: true }
       : { text: '建造小型核分裂堆', why: '100 kW 穩定電力，不受夜晚與沙塵暴影響。', build: 'reactor', urgent: true })
@@ -171,13 +179,15 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     add({ text: '建造小型核分裂堆', why: '太陽能撐不起後續的溫室與工廠，需要穩定的基載電力。', build: 'reactor' })
   }
   if (!has('greenhouse')) add({ text: '建造加壓溫室', why: '自產食物，擺脫對飛船存糧的依賴。', build: 'greenhouse' })
-  if (pop > r.shielding) add({ text: '建造覆土屏蔽', why: `${pop - Math.min(pop, r.shielding)} 人每 sol 承受未屏蔽的輻射，劑量會累積成致癌風險。`, build: 'berm' })
+  if (pop > plannedShield) add({ text: '建造覆土屏蔽', why: `${pop - Math.min(pop, r.shielding)} 人每 sol 承受未屏蔽的輻射，劑量會累積成致癌風險。`, build: 'berm' })
   if (!has('pad')) add({ text: '建造登陸墊', why: '消除登陸風險，並讓登陸艇能在地面加注回程燃料。', build: 'pad' })
   if (!has('sabatier')) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧，每趟運輸可省下近 30 t 飛船燃料。', build: 'sabatier' })
-  if (sh.stasis > 0 && pop + g.incomingPeople(b.id) >= r.housing) {
+  const room = r.housing - pop - g.incomingPeople(b.id)
+  if (sh.stasis > 0 && plannedHousing - pop - g.incomingPeople(b.id) < 6) {
     add({ text: '加蓋居住艙', why: `居住容量已滿，船上還有 ${sh.stasis} 人在休眠。`, build: 'habitat' })
-  } else if (sh.stasis > 0 && pop < r.housing) {
-    out.push({ text: '喚醒並運送殖民者', why: `還有 ${r.housing - pop} 個床位，人越多建造越快。`, transport: 'people' })
+  }
+  if (sh.stasis > 0 && room >= 6) {
+    out.push({ text: '喚醒並運送殖民者', why: `還有 ${room} 個床位，人越多建造越快。`, transport: 'people' })
   }
   if (b.robots < 6 && sh.robots > 0) out.push({ text: '運送機器人', why: '機器人不需生命維持，是早期最划算的勞動力。', transport: 'robots' })
   if (!has('mine')) add({ text: '建造礦場與冶煉爐', why: '自產金屬，才能不靠飛船繼續擴建。', build: 'mine' })

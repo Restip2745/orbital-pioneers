@@ -1,7 +1,7 @@
 import type { Game } from '../sim/game'
 import { RESEARCH, STOCK_NAMES, PERSON } from '../sim/game'
 import type { SceneView, MapMode } from '../render/scene'
-import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload } from '../sim/state'
+import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
 import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
@@ -29,7 +29,7 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
 
 type LeftTab = 'status' | 'orbit' | 'fab'
 type BaseTab = 'overview' | 'build'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request'
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -63,7 +63,7 @@ export class Hud {
   private transportForm: Record<string, number> = {}
   private lastLogLen = -1
   private rightKey = ''
-  private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number } | null = null
+  private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number; defId?: string; reqId?: number } | null = null
   private dlgEl!: HTMLElement
   /** Pointer held down inside the HUD: hold re-renders so the click lands. */
   private pressing = false
@@ -169,9 +169,53 @@ export class Hud {
       case 'probe': { const d = this.dialog; if (d) this.launch(g.launchProbe(d.col, d.row)); break }
       case 'recon': { const d = this.dialog; if (d) this.launch(g.launchRecon(d.col, d.row, this.reconForm.robots, this.reconForm.crew, this.reconForm.sols)); break }
       case 'outpost': { const d = this.dialog; if (d) this.launch(g.foundOutpost(d.col, d.row, this.outpostForm.name, this.outpostForm.colonists, this.outpostForm.robots)); break }
-      case 'build': {
+      case 'dlgbuild': if (sel) this.openDialog('build', sel.col, sel.row, { defId: arg }); break
+      case 'buildgo': {
+        const d = this.dialog
+        const base = d && g.baseAt(d.col, d.row)
+        if (base && d.defId) this.launch(g.queueBuilding(base.id, d.defId))
+        break
+      }
+      case 'buildplan': {
+        const d = this.dialog
+        const base = d && g.baseAt(d.col, d.row)
+        if (base && d.defId) { g.planBuilding(base.id, d.defId); this.launch({ ok: true, msg: '' }); this.toast('已排入計畫，材料到齊就會開工。', 'good') }
+        break
+      }
+      case 'buildship': {
+        const d = this.dialog
+        const base = d && g.baseAt(d.col, d.row)
+        if (base && d.defId) {
+          const r = g.transport(base.id, this.payload())
+          if (r.ok) { g.planBuilding(base.id, d.defId); this.transportForm = {} }
+          this.launch(r)
+        }
+        break
+      }
+      case 'reqsend': case 'reqlater': case 'reqno': {
+        const d = this.dialog
+        const base = d && g.baseAt(d.col, d.row)
+        if (!d || d.reqId === undefined || !base) break
+        const id = d.reqId
+        if (a === 'reqsend') {
+          const r = g.transport(base.id, this.payload())
+          if (r.ok) { g.resolveRequest(id, 'sent'); this.transportForm = {}; d.reqId = undefined }
+          this.launch(r)
+        } else {
+          g.resolveRequest(id, a === 'reqlater' ? 'later' : 'no')
+          d.reqId = undefined
+          this.closeDialog()
+        }
+        break
+      }
+      case 'auto': {
         const base = sel && g.baseAt(sel.col, sel.row)
-        if (base) this.run(g.queueBuilding(base.id, arg))
+        if (base) { g.setAuto(base.id, !g.isAuto(base)); this.render(true) }
+        break
+      }
+      case 'unplan': {
+        const base = sel && g.baseAt(sel.col, sel.row)
+        if (base) { g.unplanBuilding(base.id, arg); this.render(true) }
         break
       }
       case 'cancel': {
@@ -215,7 +259,6 @@ export class Hud {
   private launch(r: { ok: boolean; msg: string }): void {
     if (r.ok) this.closeDialog()
     this.run(r)
-    if (r.ok && this.ctl.autoSlow && this.ctl.speedIndex > 2) this.ctl.setSpeed(2)
   }
 
   // ── Dialogs ─────────────────────────────────────────────────────────────
@@ -224,16 +267,38 @@ export class Hud {
     return !!this.dialog
   }
 
-  openDialog(kind: DialogKind, col: number, row: number): void {
+  /** Open a dialog; time stops until it closes, then resumes at the previous speed. */
+  openDialog(kind: DialogKind, col: number, row: number, extra: { defId?: string; reqId?: number } = {}): void {
     const prevSpeed = this.dialog ? this.dialog.prevSpeed : this.ctl.speedIndex
-    this.dialog = { kind, col, row, prevSpeed }
-    if (kind === 'outpost') this.outpostForm.name = this.game.suggestBaseName()
+    this.dialog = { kind, col, row, prevSpeed, ...extra }
+    const g = this.game
+    const base = g.baseAt(col, row)
+    if (kind === 'outpost') this.outpostForm.name = g.suggestBaseName()
+    if (kind === 'build' && base && extra.defId) this.transportForm = toForm(g.suggestTransport(base, 'build', [extra.defId]))
+    if (kind === 'request' && base) {
+      const r = g.state.requests?.find(x => x.id === extra.reqId)
+      if (r) this.transportForm = toForm(g.suggestTransport(base, r.kind, r.forBuildings))
+    }
     this.ctl.setSpeed(0)
     this.renderDialog()
   }
 
+  /** Show the oldest open supply request, if nothing else is open. */
+  private checkRequests(): void {
+    if (this.dialog) return
+    const g = this.game
+    const r = g.state.requests?.[0]
+    if (!r) return
+    const b = g.state.bases.find(x => x.id === r.baseId)
+    if (!b) { g.resolveRequest(r.id, 'no'); return }
+    this.view.select({ col: b.col, row: b.row })
+    this.openDialog('request', b.col, b.row, { reqId: r.id })
+  }
+
   closeDialog(): boolean {
     if (!this.dialog) return false
+    // Dismissing a request without answering means "ask me again later".
+    if (this.dialog.kind === 'request' && this.dialog.reqId !== undefined) this.game.resolveRequest(this.dialog.reqId, 'later')
     const prev = this.dialog.prevSpeed
     this.dialog = null
     document.getElementById('tip')!.hidden = true
@@ -251,7 +316,7 @@ export class Hud {
     const v = g.tileView(d.col, d.row)
     const base = g.baseAt(d.col, d.row)
     const place = base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `地區 ${g.tileName(d.col, d.row)}`
-    let title = '', desc = '', body = '', confirm = '', disabled = false
+    let title = '', desc = '', body = '', confirm = '', disabled = false, buttons = ''
     if (d.kind === 'probe') {
       title = '投放穿透式探測器'
       desc = '探測器從軌道直接撞入地表，貫穿風化層取得冰層深度、地基承載力與土壤毒性。一次性使用，約 10% 失效。'
@@ -292,6 +357,39 @@ export class Hud {
         ${!v.surveyed ? '<div class="hint warn">這一格的地面狀況還沒確認，登陸風險包含未知的軟土與陡坡。</div>' : ''}`
       confirm = `建立前哨（套件 ${sh.outpostKits}）`
       disabled = sh.outpostKits < 1 || g.landersFree() < 1 || !!v.polarCap
+    } else if (d.kind === 'build' && base && d.defId) {
+      const def = g.buildingDef(d.defId)
+      const cost = g.buildingCost(def)
+      const why = g.canBuild(base, d.defId)
+      const sf = g.shortfall(base, [d.defId])
+      const short = Object.keys(sf.stock).length > 0 || Object.keys(sf.items).length > 0
+      const envBlock = why && !short
+      title = `建造${def.name}`
+      desc = def.description
+      const cells = (Object.keys(cost) as (keyof Stock)[]).map(k => {
+        const miss = sf.stock[k]
+        return st(STOCK_ICON[k], STOCK_NAMES[k], `${t(cost[k] ?? 0)} t`, { cls: miss ? 'bad' : 'good', sub: miss ? `缺 ${t(miss)} t` : `庫存 ${t(base.stock[k])}` })
+      })
+      if (def.requiresItem) cells.push(st('core', '反應爐芯', '1', { cls: sf.items[def.requiresItem] ? 'bad' : 'good', sub: sf.items[def.requiresItem] ? '在飛船上' : '基地已有' }))
+      cells.push(st('labor', '工作量', `${def.labor} 工`, { sub: `約 ${f1(def.labor / Math.max(0.1, base.rates.labor))} sol`, tip: `目前建造人力 ${f1(base.rates.labor)} 工/sol` }))
+      body = `<h3>所需材料</h3>${grid(cells)}
+        <div class="hint">${buildingEffects(def)}</div>
+        ${envBlock ? `<div class="hint bad">${why}</div>` : ''}
+        ${short ? `<h3>從飛船補運</h3><div class="hint">基地材料不夠。下面已經依缺口填好一趟運輸（順便補滿登陸艇），可以調整；送達後會自動開工。</div>${this.transportForm_(base)}` : ''}`
+      if (envBlock) buttons = ''
+      else if (short) buttons = `<button data-action="buildplan" title="不派船，等其他運輸送到材料後自動開工">只排入計畫</button>
+        <button class="primary" data-action="buildship" ${g.landersFree() < 1 ? 'disabled' : ''}>運送並在到貨後開工</button>`
+      else buttons = `<button class="primary" data-action="buildgo">開始建造</button>`
+    } else if (d.kind === 'request' && base) {
+      const r = g.state.requests?.find(x => x.id === d.reqId)
+      title = `「${esc(base.name)}」的請求`
+      desc = r ? `<b>${esc(r.title)}</b>：${esc(r.why)}` : ''
+      const names = r ? g.coverable(base, r.forBuildings).map(id => g.buildingDef(id).name) : []
+      body = `${names.length ? `<div class="hint">這一趟的材料夠開工：${names.join('、')}${g.isAuto(base) ? '（居民會依優先順序自行開工）' : '（送達後自動開工）'}</div>` : ''}
+        <h3>要送什麼？</h3>${this.transportForm_(base)}`
+      buttons = `<button data-action="reqno" title="這陣子不要再問">不需要</button>
+        <button data-action="reqlater" title="幾個 sol 後再提醒">稍後再說</button>
+        <button class="primary" data-action="reqsend" ${g.landersFree() < 1 ? 'disabled' : ''}>派出登陸艇</button>`
     } else if (base) {
       title = '安排運輸'
       desc = '用登陸艇從飛船送人員與物資下去。殖民者在出發前喚醒（成功率約 97%）。基地有登陸墊和足夠甲烷液氧時，回程燃料由地面加注。'
@@ -307,8 +405,8 @@ export class Hud {
         ${body}
         <div class="dlg-foot">
           <span class="muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 時間已暫停</span>
-          <button data-action="dlgclose">取消</button>
-          <button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>
+          ${d.kind === 'request' ? '' : '<button data-action="dlgclose">取消</button>'}
+          ${buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')}
         </div>
       </div></div>`
     this.dlgEl.hidden = false
@@ -357,17 +455,10 @@ export class Hud {
     const d = this.dialog
     const base = d && g.baseAt(d.col, d.row)
     if (!base) return
-    const sh = g.state.ship
-    const room = Math.max(0, base.rates.housing - g.basePopulation(base) - g.incomingPeople(base.id))
-    if (kind === 'people') this.transportForm = { colonists: Math.min(room, sh.stasis, g.tier.lander.passengers), food: 0.5, oxygen: 0.5 }
-    if (kind === 'build') this.transportForm = { metals: 10, polymers: 5, parts: 4, robots: 0 }
-    if (kind === 'robots') this.transportForm = { robots: Math.min(sh.robots, 12), parts: 1.5 }
-    if (kind === 'life') this.transportForm = { food: 3, oxygen: 3, water: 8, parts: 2 }
-    if (kind === 'reactor') this.transportForm = { reactorCore: 1, metals: 4, parts: 3, polymers: 2 }
-    if (kind === 'embryos') this.transportForm = { embryos: Math.min(sh.embryos, 2000), robots: 4, parts: 3 }
-    if (kind === 'clear') this.transportForm = {}
+    this.transportForm = kind === 'clear' ? {} : toForm(g.suggestTransport(base, kind as SupplyRequest['kind']))
     this.renderDialog()
   }
+
 
   // ── Render ──────────────────────────────────────────────────────────────
 
@@ -388,6 +479,7 @@ export class Hud {
     this.renderLog()
     this.renderMissions()
     this.tutorial.render()
+    this.checkRequests()
   }
 
   private renderTop(): void {
@@ -682,13 +774,18 @@ export class Hud {
       return `<span class="${v < 0 ? 'bad' : 'good'}">${v > 0 ? '+' : '−'}${Math.abs(v) < 0.01 ? Math.abs(v).toFixed(4) : Math.abs(v).toFixed(2)}/sol</span>`
     }
     return `
+      <div class="autorow ${g.isAuto(b) ? 'on' : ''}" data-tip="自治模式|開啟時居民會依需求自行安排建造；缺材料或人手時，會跳出請求讓你決定要送什麼下去。">
+        <span>${icon('staff')} 自治模式：<b>${g.isAuto(b) ? '開' : '關'}</b></span>
+        <button data-action="auto">${g.isAuto(b) ? '改為手動' : '開啟自治'}</button>
+      </div>
+      ${b.plan?.length ? `<div class="card compact"><div class="hint">等材料到齊自動開工：</div>${b.plan.map(id => `<div class="title"><span>${g.buildingDef(id).name}</span><button data-action="unplan" data-arg="${id}">取消</button></div>`).join('')}</div>` : ''}
       <div class="acts" style="margin-top:8px">
         <button class="act primary" data-action="dlg" data-arg="transport" ${g.landersFree() < 1 ? 'disabled' : ''}>${icon('lander')}<span><b>安排運輸</b><small>從飛船送人員與物資下來</small></span></button>
       </div>
       ${warnings.length ? `<div class="card warnlist">${warnings.map(w => `<div>${icon('risk')}${w}</div>`).join('')}</div>` : ''}
       <h3>下一步建議</h3>
       ${advice.map(a => `<div class="card advice ${a.urgent ? 'urgent' : ''}"><div class="title"><b>${a.text}</b>
-        ${a.build ? `<button class="primary" data-action="build" data-arg="${a.build}">建造</button>` : a.transport ? `<button class="primary" data-action="advtr" data-arg="${a.transport}">安排運輸</button>` : ''}</div>
+        ${a.build ? `<button class="primary" data-action="dlgbuild" data-arg="${a.build}">建造</button>` : a.transport ? `<button class="primary" data-action="advtr" data-arg="${a.transport}">安排運輸</button>` : ''}</div>
         <div class="desc">${a.why}</div></div>`).join('')}
       <h3>人口與防護</h3>
       ${grid([
@@ -737,7 +834,7 @@ export class Hud {
           d.produces ? Object.entries(d.produces).map(([k, v]) => `+${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
           d.consumes ? Object.entries(d.consumes).map(([k, v]) => `−${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
         ].filter(Boolean).join(' · ')
-        return `<div class="card"><div class="title"><b>${d.name}</b><button data-action="build" data-arg="${d.id}" ${why ? 'disabled' : ''} title="${why}">建造</button></div>
+        return `<div class="card"><div class="title"><b>${d.name}</b><button data-action="dlgbuild" data-arg="${d.id}" ${why && !why.includes('不足') && !why.includes('反應爐芯') ? 'disabled' : ''}>建造</button></div>
           <div class="desc">${d.description}</div>
           <div class="meta">${cost(g.buildingCost(d))} · ${d.labor} 工</div>
           <div class="meta">${out}</div>
@@ -857,9 +954,45 @@ function illustration(kind: DialogKind): string {
     scene = `<g transform="translate(150 0)"><g class="anim-descend">${lander}</g></g>
       <g transform="translate(270 114)"><path class="anim-dome" d="M-26 0 A26 20 0 0 1 26 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/>
       <g class="anim-solar"><rect x="34" y="-10" width="22" height="8" fill="#2b4f86" stroke="#7fa6d8" transform="skewX(-20)"/><rect x="62" y="-10" width="22" height="8" fill="#2b4f86" stroke="#7fa6d8" transform="skewX(-20)"/></g></g>`
+  } else if (kind === 'build') {
+    scene = `<g transform="translate(220 114)">
+      <path d="M-60 0 V-78 H40" stroke="#f2b84b" stroke-width="3" fill="none"/><path d="M-60 -78 L-48 -66 M-60 -66 L-48 -78" stroke="#f2b84b" stroke-width="1.2"/>
+      <g class="anim-hook"><path d="M20 -78 V-40" stroke="#ccc" stroke-width="1"/><rect x="12" y="-40" width="16" height="10" fill="#9aa7b4"/></g>
+      <g class="anim-rise"><rect x="-30" y="-24" width="44" height="24" fill="#c7d0da" stroke="#8796a6"/></g>
+      <path d="M-34 0 V-30 M18 0 V-30 M-34 -30 H18 M-34 -15 H18" stroke="#6b7785" stroke-width="1.2" fill="none"/></g>`
+  } else if (kind === 'request') {
+    scene = `<g transform="translate(200 114)"><path d="M-26 0 A26 20 0 0 1 26 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/>
+      <path d="M34 0 V-40" stroke="#aab6c2" stroke-width="2"/><path d="M26 -46 A10 10 0 0 1 42 -46" stroke="#aab6c2" fill="none" stroke-width="2"/>
+      <g class="anim-wave"><path d="M44 -58 A18 18 0 0 1 58 -44" stroke="#6fd8ff" fill="none" stroke-width="2"/></g>
+      <g class="anim-wave d2"><path d="M48 -70 A30 30 0 0 1 70 -48" stroke="#6fd8ff" fill="none" stroke-width="2"/></g>
+      <g class="anim-wave d3"><path d="M52 -82 A42 42 0 0 1 82 -52" stroke="#6fd8ff" fill="none" stroke-width="2"/></g></g>
+      <g class="anim-ship"><path d="M0 0 h26 l6 4 -6 4 h-26z" fill="#c9d3de"/></g>`
   } else {
     scene = `<g transform="translate(250 112)"><path d="M-24 0 A24 18 0 0 1 24 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/><rect x="30" y="-8" width="30" height="8" fill="#5c6670"/></g>
       <g transform="translate(160 0)"><g class="anim-shuttle">${lander}</g></g>`
   }
   return `<svg viewBox="0 0 440 150" preserveAspectRatio="xMidYMid slice">${sky}${scene}</svg>`
+}
+
+function toForm(p: TransportPayload): Record<string, number> {
+  const f: Record<string, number> = {}
+  if (p.colonists) f.colonists = p.colonists
+  if (p.crew) f.crew = p.crew
+  if (p.robots) f.robots = p.robots
+  if (p.embryos) f.embryos = p.embryos
+  for (const k of STOCK_KEYS) if (p.stock[k]) f[k] = p.stock[k]!
+  for (const k in p.items) if (p.items[k]) f[k] = p.items[k]
+  return f
+}
+
+function buildingEffects(d: import('../data/types').BuildingDef): string {
+  return [
+    d.power ? `${d.power > 0 ? '發電' : '耗電'} ${Math.abs(d.power)} kW` : '',
+    d.solarPeakKw ? `太陽能峰值 ${d.solarPeakKw} kW` : '',
+    d.housing ? `居住 ${d.housing} 人` : '',
+    d.shielding ? `屏蔽 ${d.shielding} 人` : '',
+    d.staff ? `需要人手 ${d.staff}` : '',
+    d.produces ? '產出 ' + Object.entries(d.produces).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${v}`).join('、') + ' /sol' : '',
+    d.consumes ? '消耗 ' + Object.entries(d.consumes).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${v}`).join('、') + ' /sol' : '',
+  ].filter(Boolean).join(' · ')
 }
