@@ -6,6 +6,8 @@ import { DEG } from '../sim/geo'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
 import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
 import { Tutorial } from './tutorial'
+import { eventDef, resolveEvent } from '../sim/events'
+import type { Person } from '../sim/roster'
 import { icon } from './icons'
 
 export interface Controller {
@@ -29,7 +31,7 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
 
 type LeftTab = 'status' | 'orbit' | 'fab'
 type BaseTab = 'overview' | 'build'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event'
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -63,7 +65,7 @@ export class Hud {
   private transportForm: Record<string, number> = {}
   private lastLogLen = -1
   private rightKey = ''
-  private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number; defId?: string; reqId?: number } | null = null
+  private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number; defId?: string; reqId?: number; evId?: number; outcome?: string } | null = null
   private dlgEl!: HTMLElement
   /** Pointer held down inside the HUD: hold re-renders so the click lands. */
   private pressing = false
@@ -198,7 +200,8 @@ export class Hud {
         if (!d || d.reqId === undefined || !base) break
         const id = d.reqId
         if (a === 'reqsend') {
-          const r = g.transport(base.id, this.payload())
+          const req = g.state.requests?.find(x => x.id === id)
+          const r = req?.kind === 'fuel' ? g.fuelRun(base.id) : g.transport(base.id, this.payload())
           if (r.ok) { g.resolveRequest(id, 'sent'); this.transportForm = {}; d.reqId = undefined }
           this.launch(r)
         } else {
@@ -206,6 +209,30 @@ export class Hud {
           d.reqId = undefined
           this.closeDialog()
         }
+        break
+      }
+      case 'evopt': {
+        const d = this.dialog
+        if (!d || d.evId === undefined) break
+        d.outcome = resolveEvent(g, d.evId, Number(arg)) || '（沒有發生任何事。）'
+        this.renderDialog()
+        this.render(true)
+        break
+      }
+      case 'evdone': {
+        const d = this.dialog
+        if (d) d.outcome = d.outcome ?? ''
+        this.closeDialog()
+        break
+      }
+      case 'fuelrun': {
+        const base = sel && g.baseAt(sel.col, sel.row)
+        if (base) this.run(g.fuelRun(base.id), '空載登陸艇出發回收燃料')
+        break
+      }
+      case 'fuelexp': {
+        const base = sel && g.baseAt(sel.col, sel.row)
+        if (base) { base.fuelExport = base.fuelExport === false; this.render(true) }
         break
       }
       case 'auto': {
@@ -268,7 +295,7 @@ export class Hud {
   }
 
   /** Open a dialog; time stops until it closes, then resumes at the previous speed. */
-  openDialog(kind: DialogKind, col: number, row: number, extra: { defId?: string; reqId?: number } = {}): void {
+  openDialog(kind: DialogKind, col: number, row: number, extra: { defId?: string; reqId?: number; evId?: number } = {}): void {
     const prevSpeed = this.dialog ? this.dialog.prevSpeed : this.ctl.speedIndex
     this.dialog = { kind, col, row, prevSpeed, ...extra }
     const g = this.game
@@ -287,6 +314,15 @@ export class Hud {
   private checkRequests(): void {
     if (this.dialog) return
     const g = this.game
+    // Outpost events first: they need a decision.
+    const ev = g.state.events?.[0]
+    if (ev) {
+      const b = g.state.bases.find(x => x.id === ev.baseId)
+      if (!b) { g.state.events = g.state.events!.filter(e => e !== ev); return }
+      this.view.select({ col: b.col, row: b.row })
+      this.openDialog('event', b.col, b.row, { evId: ev.id })
+      return
+    }
     const r = g.state.requests?.[0]
     if (!r) return
     const b = g.state.bases.find(x => x.id === r.baseId)
@@ -297,6 +333,8 @@ export class Hud {
 
   closeDialog(): boolean {
     if (!this.dialog) return false
+    // An event has to be answered; Esc doesn't dismiss it.
+    if (this.dialog.kind === 'event' && this.dialog.outcome === undefined) return true
     // Dismissing a request without answering means "ask me again later".
     if (this.dialog.kind === 'request' && this.dialog.reqId !== undefined) this.game.resolveRequest(this.dialog.reqId, 'later')
     const prev = this.dialog.prevSpeed
@@ -385,11 +423,39 @@ export class Hud {
       title = `「${esc(base.name)}」的請求`
       desc = r ? `<b>${esc(r.title)}</b>：${esc(r.why)}` : ''
       const names = r ? g.coverable(base, r.forBuildings).map(id => g.buildingDef(id).name) : []
+      if (r?.kind === 'fuel') {
+        const est = g.landerEstimate(base.col, base.row, 0)
+        body = grid([
+          st('methalox', '方舟號甲烷液氧', `${f0(sh.stock.methalox)} t`, { cls: sh.stock.methalox < 300 ? 'warn' : '' }),
+          st('methalox', '基地甲烷液氧', `${f0(base.stock.methalox)} t`),
+          st('lander', '可回送', `約 ${f1(g.fuelExportable(base))} t`, { tip: '扣掉登陸艇自己的回程燃料與基地保留量後，能載上去的燃料' }),
+          st('flame', '下降耗用', `${f1(est.descentProp)} t`, { tip: '空載下降，由方舟號支付' }),
+        ]) + '<div class="hint">空載登陸艇下降後，在基地加注回程燃料並裝滿盈餘，返航時交給方舟號。每載 1 t 上去，基地要多燒約 2.5 t 讓它離開地面。</div>'
+        buttons = `<button data-action="reqno">不需要</button><button data-action="reqlater">稍後再說</button>
+          <button class="primary" data-action="reqsend" ${g.landersFree() < 1 ? 'disabled' : ''}>派空載登陸艇</button>`
+      } else {
       body = `${names.length ? `<div class="hint">這一趟的材料夠開工：${names.join('、')}${g.isAuto(base) ? '（居民會依優先順序自行開工）' : '（送達後自動開工）'}</div>` : ''}
         <h3>要送什麼？</h3>${this.transportForm_(base)}`
       buttons = `<button data-action="reqno" title="這陣子不要再問">不需要</button>
         <button data-action="reqlater" title="幾個 sol 後再提醒">稍後再說</button>
         <button class="primary" data-action="reqsend" ${g.landersFree() < 1 ? 'disabled' : ''}>派出登陸艇</button>`
+      }
+    } else if (d.kind === 'event' && base) {
+      const ev = g.state.events?.find(x => x.id === d.evId)
+      const def = ev && eventDef(ev.defId)
+      if (d.outcome !== undefined || !ev || !def) {
+        title = '結果'
+        desc = esc(d.outcome ?? '')
+        buttons = '<button class="primary" data-action="evdone">繼續</button>'
+      } else {
+        title = esc(def.title(g, ev, base))
+        desc = esc(def.text(g, ev, base))
+        const people = ev.people.map(id => g.person(id)).filter((p): p is Person => !!p)
+        body = `${people.length ? `<div class="chips">${people.map(p => chip(p)).join('')}</div>` : ''}
+          <div class="evopts">${def.options(g, ev, base).map((o, i) => `<button class="act ${i === 0 ? 'primary' : ''}" data-action="evopt" data-arg="${i}" ${o.blocked ? `disabled title="${esc(o.blocked)}"` : ''}>
+            <span><b>${esc(o.label)}</b><small>${esc(o.blocked || o.detail)}</small></span></button>`).join('')}</div>`
+        buttons = ' '
+      }
     } else if (base) {
       title = '安排運輸'
       desc = '用登陸艇從飛船送人員與物資下去。殖民者在出發前喚醒（成功率約 97%）。基地有登陸墊和足夠甲烷液氧時，回程燃料由地面加注。'
@@ -398,18 +464,28 @@ export class Hud {
       disabled = g.landersFree() < 1
     }
     this.dlgEl.innerHTML = `<div class="dlg panel">
-      <div class="dlg-art">${illustration(d.kind)}</div>
+      <div class="dlg-art">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind)}</div>
       <div class="dlg-main">
         <div class="dlg-head"><h2>${title}</h2><span class="muted">${place}</span></div>
         <p class="hint">${desc}</p>
         ${body}
         <div class="dlg-foot">
-          <span class="muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 時間已暫停</span>
-          ${d.kind === 'request' ? '' : '<button data-action="dlgclose">取消</button>'}
+          <span class="muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 甲烷液氧 ${f0(sh.stock.methalox)} t · 時間已暫停</span>
+          ${d.kind === 'request' || d.kind === 'event' ? '' : '<button data-action="dlgclose">取消</button>'}
           ${buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')}
         </div>
       </div></div>`
     this.dlgEl.hidden = false
+  }
+
+  private fuelRow(b: BaseState): string {
+    const g = this.game
+    if (!g.hasBuilding(b, 'pad')) return ''
+    const can = g.fuelExportable(b)
+    return `<div class="autorow ${b.fuelExport !== false ? 'on' : ''}" data-tip="燃料回送|開啟時，從這裡返航的登陸艇會把盈餘的地產甲烷液氧帶回方舟號。基地保留 10 t 加上下一趟的回程燃料。">
+        <span>${icon('methalox')} 燃料回送：<b>${b.fuelExport !== false ? '開' : '關'}</b> <span class="muted">（可回送 ${f1(can)} t）</span></span>
+        <span><button data-action="fuelexp">${b.fuelExport !== false ? '關閉' : '開啟'}</button><button data-action="fuelrun" ${can < 5 || g.landersFree() < 1 ? 'disabled' : ''} title="派空載登陸艇專程回收燃料">回收</button></span>
+      </div>`
   }
 
   private installTooltip(root: HTMLElement): void {
@@ -556,6 +632,9 @@ export class Hud {
         st('kit', '前哨登陸套件', `${sh.outpostKits}`),
         st('core', '反應爐芯', `${sh.items.reactorCore ?? 0}`, { tip: '每個 2 t，送到地面才能蓋小型核分裂堆' }),
       ])}
+      <h3>船員</h3>
+      ${rosterChips(g.peopleAt('ship'), [])}
+      ${g.state.fallen?.length ? `<div class="hint" data-tip="殉職者|${esc(g.state.fallen.slice(-12).reverse().map(f => `${f.name}（${f.role}，${f.where}）`).join('、'))}">已有 ${g.state.fallen.length} 人在這次任務中失去生命。</div>` : ''}
       <h3>物資（t）</h3>
       ${grid((['metals', 'polymers', 'parts', 'water', 'food', 'oxygen'] as (keyof Stock)[]).map(k =>
         st(STOCK_ICON[k], STOCK_NAMES[k], t(sh.stock[k]), k === 'food' && crewFoodSols !== Infinity ? { sub: `船員 ${f0(crewFoodSols)} sol` } : {})))}
@@ -787,6 +866,9 @@ export class Hud {
       ${advice.map(a => `<div class="card advice ${a.urgent ? 'urgent' : ''}"><div class="title"><b>${a.text}</b>
         ${a.build ? `<button class="primary" data-action="dlgbuild" data-arg="${a.build}">建造</button>` : a.transport ? `<button class="primary" data-action="advtr" data-arg="${a.transport}">安排運輸</button>` : ''}</div>
         <div class="desc">${a.why}</div></div>`).join('')}
+      ${this.fuelRow(b)}
+      <h3>成員 <span class="muted" style="text-transform:none">${b.adults} 人 · ${b.robots} 台機器人</span></h3>
+      ${rosterChips(g.peopleAt(b.id), g.peopleAt(b.id, 'robot'))}
       <h3>人口與防護</h3>
       ${grid([
         st('person', '成年人', `${b.adults}`),
@@ -932,7 +1014,7 @@ function gradeClass(a: SiteAssessment): string {
 const FACTOR_ICON: Record<string, string> = { 水源: 'ice', 日照: 'sun', 金屬礦: 'metal', 平坦度: 'slope', 溫度: 'temp', 土壤毒性: 'toxic' }
 
 /** Animated SVG vignette for an action dialog. */
-function illustration(kind: DialogKind): string {
+function illustration(kind: string): string {
   const sky = `<defs>
       <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#02050c"/><stop offset="1" stop-color="#1b1410"/></linearGradient>
       <linearGradient id="gnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5a3a"/><stop offset="1" stop-color="#3a2416"/></linearGradient>
@@ -960,6 +1042,34 @@ function illustration(kind: DialogKind): string {
       <g class="anim-hook"><path d="M20 -78 V-40" stroke="#ccc" stroke-width="1"/><rect x="12" y="-40" width="16" height="10" fill="#9aa7b4"/></g>
       <g class="anim-rise"><rect x="-30" y="-24" width="44" height="24" fill="#c7d0da" stroke="#8796a6"/></g>
       <path d="M-34 0 V-30 M18 0 V-30 M-34 -30 H18 M-34 -15 H18" stroke="#6b7785" stroke-width="1.2" fill="none"/></g>`
+  } else if (kind === 'medical') {
+    scene = `<g transform="translate(220 114)"><path d="M-30 0 A30 22 0 0 1 30 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/>
+      <g class="anim-pulse"><rect x="-4" y="-17" width="8" height="14" fill="#ff5a5a"/><rect x="-7" y="-14" width="14" height="8" fill="#ff5a5a"/></g></g>
+      <g transform="translate(120 0)"><g class="anim-descend">${lander}</g></g>`
+  } else if (kind === 'repair') {
+    scene = `<g transform="translate(220 114)"><rect x="-34" y="-30" width="68" height="30" fill="#5c6670" stroke="#8796a6"/>
+      <circle cx="10" cy="-16" r="7" fill="none" stroke="#9aa7b4" stroke-width="3"/>
+      <g class="anim-spark"><path d="M10 -16 l14 -10 M10 -16 l16 2 M10 -16 l8 -16" stroke="#ffd27a" stroke-width="1.6"/></g>
+      <circle cx="-48" cy="-10" r="4" fill="#d7dde4"/><path d="M-48 -6 v8 M-52 -2 h8" stroke="#d7dde4" stroke-width="2"/></g>`
+  } else if (kind === 'discovery') {
+    scene = `<g transform="translate(220 116)"><path d="M-50 0 Q0 -18 50 0" fill="#5a3a26"/>
+      <g class="anim-glint"><path d="M-14 -6 l8 -10 l8 10 l-8 6 z" fill="#bfefff" stroke="#e8fbff"/></g>
+      <circle cx="30" cy="-14" r="4" fill="#d7dde4"/><path d="M30 -10 v8 M26 -6 h8" stroke="#d7dde4" stroke-width="2"/></g>`
+  } else if (kind === 'robot') {
+    scene = `<g transform="translate(200 112)"><g class="anim-circle"><rect x="-10" y="-14" width="20" height="12" rx="2" fill="#d7dde4"/><circle cx="-6" cy="0" r="3" fill="#555"/><circle cx="6" cy="0" r="3" fill="#555"/><circle cx="0" cy="-18" r="2" fill="#6fd8ff"/></g>
+      <path d="M40 0 l10 -14 l12 14 z" fill="#6b4a33"/><text x="20" y="-34" fill="#ffd27a" font-size="18" font-family="sans-serif">?</text></g>`
+  } else if (kind === 'people') {
+    scene = `<g transform="translate(220 114)"><path d="M-60 0 A30 22 0 0 1 0 0 Z" fill="#e3ecf4" stroke="#9fb2c4" transform="translate(30 0)"/>
+      <g class="anim-sway"><circle cx="-24" cy="-26" r="5" fill="#d7dde4"/><path d="M-24 -21 v14 M-30 -16 h12" stroke="#d7dde4" stroke-width="3"/></g>
+      <g class="anim-sway d2"><circle cx="24" cy="-26" r="5" fill="#ffd2a8"/><path d="M24 -21 v14 M18 -16 h12" stroke="#ffd2a8" stroke-width="3"/></g></g>`
+  } else if (kind === 'flare') {
+    scene = `<g class="anim-flare"><circle cx="360" cy="40" r="20" fill="#ffd27a"/><circle cx="360" cy="40" r="34" fill="#ffb347" opacity=".25"/></g>
+      <path d="M330 52 L240 100 M336 60 L260 112 M326 44 L220 86" stroke="#ffd27a" stroke-width="1.2" opacity=".6" class="anim-rays"/>
+      <g transform="translate(160 114)"><path d="M-26 0 A26 20 0 0 1 26 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/></g>`
+  } else if (kind === 'impact') {
+    scene = `<g class="anim-meteor"><path d="M0 0 L-30 -18" stroke="#ffd27a" stroke-width="2"/><circle r="3" fill="#fff2c8"/></g>
+      <g transform="translate(240 114)"><rect x="-30" y="-24" width="60" height="24" fill="#5c6670" stroke="#8796a6"/></g>
+      <circle class="anim-impact2" cx="248" cy="96" r="3" fill="#ffd28a"/>`
   } else if (kind === 'request') {
     scene = `<g transform="translate(200 114)"><path d="M-26 0 A26 20 0 0 1 26 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/>
       <path d="M34 0 V-40" stroke="#aab6c2" stroke-width="2"/><path d="M26 -46 A10 10 0 0 1 42 -46" stroke="#aab6c2" fill="none" stroke-width="2"/>
@@ -995,4 +1105,21 @@ function buildingEffects(d: import('../data/types').BuildingDef): string {
     d.produces ? '產出 ' + Object.entries(d.produces).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${v}`).join('、') + ' /sol' : '',
     d.consumes ? '消耗 ' + Object.entries(d.consumes).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${v}`).join('、') + ' /sol' : '',
   ].filter(Boolean).join(' · ')
+}
+
+function chip(p: Person): string {
+  return `<span class="chip ${p.kind}" data-tip="${esc(p.name)}|${esc(p.role)}">${icon(p.kind === 'robot' ? 'robot' : 'person')}${esc(p.name)}</span>`
+}
+
+/** Compact roster: everyone as a chip, capped so a big base doesn't flood the panel. */
+function rosterChips(humans: Person[], robots: Person[]): string {
+  const cap = 24
+  const all = [...humans, ...robots]
+  if (!all.length) return '<div class="hint">—</div>'
+  const more = all.length - cap
+  return `<div class="chips">${all.slice(0, cap).map(chip).join('')}${more > 0 ? `<span class="chip more">＋${more}</span>` : ''}</div>`
+}
+
+function eventArt(defId: string | undefined): string {
+  return (defId && eventDef(defId)?.art) || 'request'
 }

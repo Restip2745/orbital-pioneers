@@ -50,6 +50,8 @@ export interface BuildingState {
   progress: number
   done: boolean
   broken: boolean
+  /** Offline (not producing, not auto-repaired) until this time. */
+  downUntil?: number
 }
 
 export interface Cohort {
@@ -94,9 +96,24 @@ export interface BaseState {
   plan?: string[]
   /** Earliest time the base may start another building on its own. */
   nextAutoT?: number
+  /** Send surplus ground methalox up with returning landers (default on). */
+  fuelExport?: boolean
+  /** Temporary labour multipliers from events. */
+  mods?: { laborMul: number; until: number; why: string }[]
 }
 
-export type RequestKind = 'build' | 'reactor' | 'people' | 'life' | 'robots' | 'embryos'
+/** A random event at a base, waiting for the player to decide. */
+export interface GameEvent {
+  id: number
+  defId: string
+  baseId: number
+  t: number
+  /** Roster ids of the people involved. */
+  people: number[]
+  vars: Record<string, string | number>
+}
+
+export type RequestKind = 'build' | 'reactor' | 'people' | 'life' | 'robots' | 'embryos' | 'fuel'
 
 /** A base asking the ship for something. The player decides what to send. */
 export interface SupplyRequest {
@@ -141,6 +158,10 @@ export interface Mission {
   /** Recon: sols to stay. */
   staySols?: number
   failed?: boolean
+  /** Methalox carried back up to the ship on the ascent, tonnes. */
+  fuelUp?: number
+  /** A lander sent down empty just to bring ground fuel back up. */
+  fuelRun?: boolean
 }
 
 export interface Storm {
@@ -197,6 +218,12 @@ export interface GameState {
   nextId: number
   /** Optional guided tutorial progress (absent in older saves). */
   tutorial?: { step: number; enabled: boolean }
+  /** Named people and robots (awake crew, colonists on the ground, robots). */
+  roster?: import('./roster').Person[]
+  /** The dead, most recent last. */
+  fallen?: import('./roster').Fallen[]
+  /** Open outpost events waiting for a decision. */
+  events?: GameEvent[]
   /** Open supply requests from bases. */
   requests?: SupplyRequest[]
   /** `${baseId}:${kind}` → time before which that base will not ask again. */

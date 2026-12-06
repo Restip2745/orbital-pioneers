@@ -230,3 +230,28 @@ button.act.primary small { color: #bfe9ff; }
 .dlg-foot { flex-wrap: wrap; }
 .dlg-foot > span { flex-basis: 100%; margin-bottom: 4px; }
 .dlg-foot > button:first-of-type { margin-left: auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0 8px; }
+.chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 4px; border: 1px solid var(--line); border-radius: 10px; font-size: 11px; background: rgba(255, 255, 255, 0.03); cursor: default; }
+.chip svg { width: 11px; height: 11px; color: var(--accent); }
+.chip.robot svg { color: var(--warn); }
+.chip.more { color: var(--muted); }
+.evopts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.autorow > span > button { margin-left: 4px; padding: 2px 8px; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+@keyframes spark { 0%, 100% { opacity: 0; } 10%, 30% { opacity: 1; } 40% { opacity: 0; } }
+@keyframes glint { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; filter: drop-shadow(0 0 6px #bfefff); } }
+@keyframes circle { 0% { transform: translateX(-30px); } 50% { transform: translateX(30px); } 100% { transform: translateX(-30px); } }
+@keyframes sway { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(6px); } }
+@keyframes flare { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.15); } }
+@keyframes meteor { 0% { transform: translate(380px, -10px); opacity: 1; } 60% { transform: translate(248px, 96px); opacity: 1; } 61%, 100% { transform: translate(248px, 96px); opacity: 0; } }
+@keyframes impact2 { 0%, 58% { r: 0; opacity: 0; } 62% { r: 6; opacity: 1; } 100% { r: 30; opacity: 0; } }
+.anim-pulse { animation: pulse 1.2s infinite; }
+.anim-spark { animation: spark 0.9s infinite; }
+.anim-glint { animation: glint 1.6s infinite; }
+.anim-circle { animation: circle 4s ease-in-out infinite; }
+.anim-sway { animation: sway 0.8s ease-in-out infinite; }
+.anim-sway.d2 { animation-direction: reverse; }
+.anim-flare { transform-box: fill-box; transform-origin: center; animation: flare 1.4s ease-in-out infinite; }
+.anim-rays { animation: pulse 0.7s infinite; }
+.anim-meteor { animation: meteor 2.8s ease-in infinite; }
+.anim-impact2 { animation: impact2 2.8s ease-out infinite; }

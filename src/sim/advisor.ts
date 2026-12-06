@@ -112,7 +112,7 @@ export interface Advice {
   /** Building to queue, if the advice is "build X". */
   build?: string
   /** Suggest a transport preset. */
-  transport?: 'build' | 'reactor' | 'people' | 'life' | 'robots' | 'embryos'
+  transport?: 'build' | 'reactor' | 'people' | 'life' | 'robots' | 'embryos' | 'fuel'
   urgent?: boolean
   /** Names of buildings waiting on this delivery. */
   waitingFor?: string[]
@@ -168,20 +168,39 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
       out.push({ text: `運送${STOCK_NAMES[k]}救急`, why: `${STOCK_NAMES[k]}只夠約 ${Math.floor(b.stock[k] / -r.net[k])} sol。`, transport: 'life', urgent: true })
     }
   }
-  if (r.powerGen < r.powerUse && !powerQueued) {
-    add(has('reactor') || (sh.items.reactorCore ?? 0) < 1
-      ? { text: '加蓋太陽能陣列', why: '電力不足時工業設施會降載，生命維持也可能失效。', build: 'solar', urgent: true }
-      : { text: '建造小型核分裂堆', why: '100 kW 穩定電力，不受夜晚與沙塵暴影響。', build: 'reactor', urgent: true })
+  // The ship is running low on lander fuel and the base has some to spare.
+  const exportable = g.fuelExportable(b)
+  if (sh.stock.methalox < 800 && exportable >= 8) {
+    out.push({ text: '派空載登陸艇回收燃料', why: `方舟號只剩 ${Math.round(sh.stock.methalox)} t 甲烷液氧，基地可回送約 ${Math.floor(exportable)} t。`, transport: 'fuel', urgent: sh.stock.methalox < 150 })
+  }
+  // Ship fuel is the colony's lifeline: add fuel plants while it is low.
+  const fuelPlants = b.buildings.filter(x => x.def === 'sabatier').length
+  if (sh.stock.methalox < 1000 && fuelPlants >= 1 && fuelPlants < 4 && !queued.some(d => d.id === 'sabatier') && b.buildings.some(x => x.def === 'pad')) {
+    add({ text: '加蓋 Sabatier 燃料廠', why: `方舟號甲烷液氧只剩 ${Math.round(sh.stock.methalox)} t，多一座燃料廠，就能把更多地產燃料送回飛船。`, build: 'sabatier' })
+  }
+  // A producer exists but can't keep up: build another one.
+  const more: [keyof Stock, string, string][] = [['water', 'icemine', '水'], ['oxygen', 'atmo', '氧氣'], ['food', 'greenhouse', '食物']]
+  for (const [k, id, label] of more) {
+    if (r.net[k] < 0 && b.buildings.some(x => x.def === id && x.done) && !queued.some(d => d.id === id)) {
+      add({ text: `加蓋${g.buildingDef(id).name}`, why: `${label}每 sol 淨消耗 ${(-r.net[k]).toFixed(2)} t，現有設施跟不上。`, build: id, urgent: b.stock[k] / -r.net[k] < 60 })
+    }
+  }
+  // Judge power by clear-sky output: a dust storm passes, and arrays built for it sit idle afterwards.
+  if (r.powerGen < r.powerUse && !powerQueued && !r.inStorm) {
+    const coreAvail = (sh.items.reactorCore ?? 0) + (b.items.reactorCore ?? 0) > 0
+    add(coreAvail
+      ? { text: '建造小型核分裂堆', why: '電力不足。核分裂堆提供 100 kW 穩定電力，不受夜晚與沙塵暴影響。', build: 'reactor', urgent: true }
+      : { text: '加蓋太陽能陣列', why: '電力不足時工業設施會降載，生命維持也可能失效。', build: 'solar', urgent: true })
   }
   if (!has('atmo')) add({ text: '建造大氣處理機', why: '前哨沒有製氧能力，氧氣庫存會先用完。', build: 'atmo' })
   if (!has('icemine')) add({ text: '建造冰層開採機', why: '水是生命維持、溫室與燃料廠的原料。', build: 'icemine' })
   if (!has('reactor') && r.powerGen < r.powerUse + 80) {
     add({ text: '建造小型核分裂堆', why: '太陽能撐不起後續的溫室與工廠，需要穩定的基載電力。', build: 'reactor' })
   }
+  if (!has('pad')) add({ text: '建造登陸墊', why: '消除登陸風險，並讓登陸艇能在地面加注回程燃料。', build: 'pad' })
+  if (!has('sabatier')) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧：登陸艇在地面加注回程燃料，每趟省下近 30 t 飛船燃料，盈餘還能送回飛船。', build: 'sabatier' })
   if (!has('greenhouse')) add({ text: '建造加壓溫室', why: '自產食物，擺脫對飛船存糧的依賴。', build: 'greenhouse' })
   if (pop > plannedShield) add({ text: '建造覆土屏蔽', why: `${pop - Math.min(pop, r.shielding)} 人每 sol 承受未屏蔽的輻射，劑量會累積成致癌風險。`, build: 'berm' })
-  if (!has('pad')) add({ text: '建造登陸墊', why: '消除登陸風險，並讓登陸艇能在地面加注回程燃料。', build: 'pad' })
-  if (!has('sabatier')) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧，每趟運輸可省下近 30 t 飛船燃料。', build: 'sabatier' })
   const room = r.housing - pop - g.incomingPeople(b.id)
   if (sh.stasis > 0 && plannedHousing - pop - g.incomingPeople(b.id) < 6) {
     add({ text: '加蓋居住艙', why: `居住容量已滿，船上還有 ${sh.stasis} 人在休眠。`, build: 'habitat' })

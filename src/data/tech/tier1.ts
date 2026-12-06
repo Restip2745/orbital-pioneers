@@ -87,9 +87,9 @@ export const TIER1: TechTier = {
     },
     {
       id: 'sabatier', name: 'Sabatier 燃料廠',
-      description: 'CO₂ + H₂O → 甲烷與液氧。讓登陸艇在地面加注回程燃料。',
-      cost: { metals: 8, polymers: 2, parts: 4 }, labor: 30, power: -100, staff: 2,
-      produces: { methalox: 1 }, consumes: { water: 0.6 },
+      description: 'CO₂ + H₂O → 甲烷與液氧。讓登陸艇在地面加注回程燃料，盈餘可隨返航的登陸艇送回飛船。',
+      cost: { metals: 8, polymers: 2, parts: 4 }, labor: 30, power: -150, staff: 2,
+      produces: { methalox: 2.5 }, consumes: { water: 1.4 },
     },
     {
       id: 'mine', name: '礦場與冶煉爐',

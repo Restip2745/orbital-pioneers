@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+import { Game } from '../src/sim/game'
+import { topSites } from '../src/sim/advisor'
+import { EVENTS, eventDef, resolveEvent } from '../src/sim/events'
+
+function colony(seed: string) {
+  const g = new Game({ seed, missionId: 'hibernation', arrivalIncDeg: 50 })
+  g.advance(g.solSeconds * 10)
+  const s = topSites(g, 1)[0]
+  expect(g.foundOutpost(s.col, s.row, g.suggestBaseName(), 8, 2).ok).toBe(true)
+  g.advance(g.solSeconds * 1)
+  return g
+}
+
+describe('roster', () => {
+  it('names the crew, the captain first', () => {
+    const g = new Game({ seed: 'names1', missionId: 'hibernation', arrivalIncDeg: 50 })
+    const crew = g.peopleAt('ship')
+    expect(crew.length).toBe(g.state.ship.crew)
+    expect(crew[0].role).toBe('船長')
+    expect(new Set(crew.map(p => p.id)).size).toBe(crew.length)
+    expect(g.peopleAt('ship', 'robot').length).toBe(g.state.ship.robots)
+  })
+
+  it('keeps the same people when they ride a lander down', () => {
+    const g = colony('names2')
+    const b = g.state.bases[0]
+    expect(g.peopleAt(b.id).length).toBe(b.adults)
+    expect(g.peopleAt(b.id, 'robot').length).toBe(b.robots)
+    g.setAuto(b.id, false)
+    const before = new Set(g.peopleAt('ship').map(p => p.id))
+    const p = { colonists: 0, crew: 1, robots: 0, embryos: 0, stock: { parts: 1 }, items: {} }
+    if (b.rates.housing > g.basePopulation(b)) {
+      expect(g.transport(b.id, p).ok).toBe(true)
+      g.advance(3600 * 3)
+      const arrived = g.peopleAt(b.id).filter(x => before.has(x.id))
+      expect(arrived.length).toBe(1)
+    }
+  })
+})
+
+describe('outpost events', () => {
+  it('every event can be created and resolved, and head counts stay in step', () => {
+    const g = colony('events1')
+    const b = g.state.bases[0]
+    b.stock.parts += 10; b.stock.food += 10
+    for (const def of EVENTS) {
+      if (!def.weight(g, b)) continue
+      const made = def.create(g, b)
+      if (!made) continue
+      g.state.events = [{ id: 999, defId: def.id, baseId: b.id, t: g.state.t, ...made }]
+      made.people.forEach((id, i) => { made.vars[`n${i}`] = g.person(id)!.name })
+      const opts = def.options(g, g.state.events[0], b)
+      const pick = opts.findIndex(o => !o.blocked)
+      expect(pick).toBeGreaterThanOrEqual(0)
+      const out = resolveEvent(g, 999, pick)
+      expect(out.length).toBeGreaterThan(0)
+      expect(out).not.toContain('那名隊員')
+      expect(g.peopleAt(b.id).length).toBe(b.adults)
+    }
+    expect(eventDef('illness')).toBeTruthy()
+  })
+
+  it('events come up over time at a settled base', () => {
+    const g = colony('events2')
+    let seen = 0
+    for (let sol = 0; sol < 120; sol++) {
+      g.advance(g.solSeconds)
+      for (const ev of [...(g.state.events ?? [])]) {
+        seen++
+        const b = g.state.bases.find(x => x.id === ev.baseId)!
+        const opts = eventDef(ev.defId)!.options(g, ev, b)
+        resolveEvent(g, ev.id, Math.max(0, opts.findIndex(o => !o.blocked)))
+      }
+      g.state.requests = []
+    }
+    expect(seen).toBeGreaterThan(2)
+    const b = g.state.bases[0]
+    if (b) expect(g.peopleAt(b.id).length).toBe(b.adults)
+  })
+})
+
+describe('names', () => {
+  it('are unique among the living', () => {
+    const g = new Game({ seed: 'uniq', missionId: 'vanguard', arrivalIncDeg: 50 })
+    const all = [...g.peopleAt('ship'), ...g.peopleAt('ship', 'robot')]
+    expect(new Set(all.map(p => p.name)).size).toBe(all.length)
+  })
+})

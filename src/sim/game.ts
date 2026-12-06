@@ -3,6 +3,8 @@ import { getPlanet, getTier, MISSION_PROFILES } from '../data/registry'
 import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terrain'
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
+import { makePerson, type Person } from './roster'
+import { maybeStartEvent } from './events'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
 import {
   argLat, circularSpeed, deltaV, hohmannDv, inertialToFixed, orbitPosition, period,
@@ -85,6 +87,10 @@ export class Game {
   private buildingMap = new Map<string, BuildingDef>()
   /** Listeners for visual events (landing, base founded, ...). */
   onEvent: (kind: string, data: unknown) => void = () => {}
+  /** Set when something needs the player's decision; advance() stops early so the UI can pause. */
+  interrupted = false
+  /** Stop advance() as soon as something needs a decision (the UI turns this on; tests leave it off). */
+  stopOnDecisions = false
 
   constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number } | { load: GameState }) {
     if ('load' in opts) {
@@ -181,7 +187,8 @@ export class Game {
       this.stepMissions()
       this.stepEconomy(dt / this.solSeconds)
       this.stepGovernors()
-      if (this.state.outcome) break
+      this.reconcileRoster()
+      if (this.state.outcome || (this.stopOnDecisions && this.interrupted)) break
     }
     this.state.rng = this.rng.state
   }
@@ -483,25 +490,39 @@ export class Game {
     return m
   }
 
-  transport(baseId: number, p: TransportPayload): Result {
+  /** Why this load can't be sent to the base right now, or '' if it can. */
+  transportCheck(baseId: number, p: TransportPayload): string {
     const s = this.state
     const base = s.bases.find(b => b.id === baseId)
-    if (!base) return fail('找不到基地。')
-    if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
+    if (!base) return '找不到基地。'
+    if (this.landersFree() < 1) return ('沒有可用的登陸艇。')
     const sh = s.ship
-    if (p.colonists > sh.stasis) return fail('休眠艙中的人數不夠。')
-    if (p.robots > sh.robots) return fail('機器人不夠。')
-    if (p.embryos > sh.embryos) return fail('胚胎不夠。')
-    if (p.crew > sh.crew - 1) return fail('至少要留一名船員在飛船上。')
-    if (p.colonists + p.crew > this.tier.lander.passengers) return fail(`登陸艇只有 ${this.tier.lander.passengers} 個座位。`)
-    for (const k of STOCK_KEYS) if ((p.stock[k] ?? 0) > sh.stock[k]) return fail('飛船庫存不足。')
-    for (const k in p.items) if ((p.items[k] ?? 0) > (sh.items[k] ?? 0)) return fail('飛船庫存不足。')
+    if (p.colonists > sh.stasis) return ('休眠艙中的人數不夠。')
+    if (p.robots > sh.robots) return ('機器人不夠。')
+    if (p.embryos > sh.embryos) return ('胚胎不夠。')
+    if (p.crew > sh.crew - 1) return ('至少要留一名船員在飛船上。')
+    if (p.colonists + p.crew > this.tier.lander.passengers) return (`登陸艇只有 ${this.tier.lander.passengers} 個座位。`)
+    for (const k of STOCK_KEYS) if ((p.stock[k] ?? 0) > sh.stock[k]) return ('飛船庫存不足。')
+    for (const k in p.items) if ((p.items[k] ?? 0) > (sh.items[k] ?? 0)) return ('飛船庫存不足。')
     const rates = base.rates
     const pop = this.basePopulation(base) + this.incomingPeople(base.id)
-    if (pop + p.colonists + p.crew > rates.housing) return fail(`居住空間不足：容量 ${rates.housing} 人，已有或在途 ${pop} 人。`)
+    if (pop + p.colonists + p.crew > rates.housing) return (`居住空間不足：容量 ${rates.housing} 人，已有或在途 ${pop} 人。`)
     const mass = this.payloadMass(p)
-    if (mass > this.tier.lander.payloadT + 1e-6) return fail(`酬載 ${mass.toFixed(1)} t 超過上限 ${this.tier.lander.payloadT} t。`)
-    if (mass <= 0 && p.colonists + p.crew === 0) return fail('酬載是空的。')
+    if (mass > this.tier.lander.payloadT + 1e-6) return (`酬載 ${mass.toFixed(1)} t 超過上限 ${this.tier.lander.payloadT} t。`)
+    if (mass <= 0 && p.colonists + p.crew === 0) return ('酬載是空的。')
+    const est = this.landerEstimate(base.col, base.row, mass)
+    const metNeed = est.descentProp + (est.groundRefuel ? 0 : est.ascentProp) + (p.stock.methalox ?? 0)
+    if (sh.stock.methalox < metNeed) return '甲烷液氧不足。'
+    return ''
+  }
+
+  transport(baseId: number, p: TransportPayload): Result {
+    const why = this.transportCheck(baseId, p)
+    if (why) return fail(why)
+    const s = this.state
+    const base = s.bases.find(b => b.id === baseId)!
+    const sh = s.ship
+    const mass = this.payloadMass(p)
     const est = this.landerEstimate(base.col, base.row, mass)
     const metNeed = est.descentProp + (est.groundRefuel ? 0 : est.ascentProp) + (p.stock.methalox ?? 0)
     if (sh.stock.methalox < metNeed) return fail('甲烷液氧不足。')
@@ -645,13 +666,73 @@ export class Game {
       }
       this.log('good', `偵查隊完成 ${this.tileName(m.col, m.row)} 周邊 9 格的地面調查，啟程返回。`)
     }
+    if (m.kind === 'transport') this.loadFuelUp(m)
     m.phase = 'ascent'
     m.phaseStart = s.t
     m.phaseEnd = s.t + this.tier.lander.ascentHours * 3600
   }
 
+  /** Mass ratio minus one for the ascent: tonnes of fuel per tonne lifted to orbit. */
+  private ascentFuelPerTonne(): number {
+    const L = this.tier.lander
+    const v = circularSpeed(this.planet, this.state.orbit.altKm)
+    return descentPropFor(1, v * L.ascentDvFactor, L.isp)
+  }
+
+  /** Methalox a base keeps for itself: a couple of lander refuels plus a margin. */
+  fuelReserve(base: BaseState): number {
+    void base
+    return 10
+  }
+
+  /**
+   * How much ground fuel a lander could bring up. Before it lands, the base
+   * also has to refuel the lander's own ascent; `landed` = that is already done.
+   */
+  fuelExportable(base: BaseState, landed = false): number {
+    if (!this.hasBuilding(base, 'pad')) return 0
+    const refuel = landed ? 0 : this.landerEstimate(base.col, base.row, 0).ascentProp
+    const surplus = base.stock.methalox - refuel - this.fuelReserve(base)
+    if (surplus <= 0) return 0
+    // Each tonne carried up costs extra ascent fuel, also paid from the ground.
+    return Math.min(this.tier.lander.payloadT, surplus / (1 + this.ascentFuelPerTonne()))
+  }
+
+  private loadFuelUp(m: Mission): void {
+    const base = this.state.bases.find(b => b.id === m.baseId)
+    if (!base || (base.fuelExport === false && !m.fuelRun)) return
+    const c = Math.floor(this.fuelExportable(base, true) * 2) / 2
+    if (c < 3) return
+    base.stock.methalox -= c * (1 + this.ascentFuelPerTonne())
+    m.fuelUp = c
+    this.log('info', `登陸艇從「${base.name}」載 ${c.toFixed(1)} t 地產甲烷液氧返回${this.tier.ship.name}（升空另耗 ${(c * this.ascentFuelPerTonne()).toFixed(1)} t）。`)
+  }
+
+  /** Send an empty lander down to bring surplus ground fuel back to the ship. */
+  fuelRun(baseId: number): Result {
+    const s = this.state
+    const base = s.bases.find(b => b.id === baseId)
+    if (!base) return fail('找不到基地。')
+    if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
+    const can = this.fuelExportable(base)
+    if (can < 5) return fail(`「${base.name}」的燃料盈餘不足（可回送 ${can.toFixed(1)} t，至少要 5 t）。`)
+    const est = this.landerEstimate(base.col, base.row, 0)
+    if (!est.groundRefuel) return fail('基地沒有登陸墊或燃料不夠加注回程。')
+    if (s.ship.stock.methalox < est.descentProp) return fail('甲烷液氧不足。')
+    s.ship.stock.methalox -= est.descentProp
+    const m = this.newMission('transport', base.col, base.row, emptyPayload(), 0, this.tier.lander.descentHours)
+    m.baseId = base.id
+    m.fuelRun = true
+    this.log('info', `空載登陸艇前往「${base.name}」回收燃料（下降耗 ${est.descentProp.toFixed(1)} t）。`)
+    return ok()
+  }
+
   private dock(m: Mission): void {
     const s = this.state
+    if (m.fuelUp) {
+      s.ship.stock.methalox += m.fuelUp
+      this.log('good', `${this.tier.ship.name}收到 ${m.fuelUp.toFixed(1)} t 地產甲烷液氧。`)
+    }
     if (m.kind === 'recon') {
       s.ship.robots += m.payload.robots
       s.ship.crew += m.payload.crew
@@ -746,6 +827,155 @@ export class Game {
     return ''
   }
 
+
+  // ── Roster: named people and robots ─────────────────────────────────────
+
+  private rosterSig = ''
+
+  /** Where people should be, by location key, from the head counts the simulation keeps. */
+  private headcounts(): Map<string, { human: number; robot: number }> {
+    const s = this.state
+    const m = new Map<string, { human: number; robot: number }>()
+    m.set('ship', { human: s.ship.crew, robot: s.ship.robots })
+    for (const b of s.bases) m.set(`b${b.id}`, { human: b.adults, robot: b.robots })
+    for (const x of s.missions) {
+      // People ride the lander down; once it lands they belong to the base. Recon teams stay aboard.
+      if (x.kind === 'probe') continue
+      if (x.kind !== 'recon' && x.phase !== 'descent') continue
+      m.set(`m${x.id}`, { human: x.payload.colonists + x.payload.crew, robot: x.payload.robots })
+    }
+    return m
+  }
+
+  /**
+   * Keep the roster in step with the head counts. People who leave one place
+   * and turn up in another in the same step are the same people (a lander
+   * trip); anyone left over has died, anyone missing is new (woken from
+   * stasis, built, or come of age).
+   */
+  private reconcileRoster(): void {
+    const s = this.state
+    const want = this.headcounts()
+    let sig = ''
+    for (const [k, v] of want) sig += `${k}:${v.human}/${v.robot};`
+    if (sig === this.rosterSig && s.roster) return
+    this.rosterSig = sig
+    s.roster ??= []
+    const firstFill = s.roster.length === 0
+    const pool: Record<'human' | 'robot', { p: Person; from: string }[]> = { human: [], robot: [] }
+    const at = new Map<string, Person[]>()
+    for (const p of s.roster) {
+      const k = `${p.loc}|${p.kind}`
+      if (!at.has(k)) at.set(k, [])
+      at.get(k)!.push(p)
+    }
+    const locs = new Set([...want.keys(), ...s.roster.map(p => p.loc)])
+    for (const loc of locs) for (const kind of ['human', 'robot'] as const) {
+      const have = at.get(`${loc}|${kind}`) ?? []
+      const need = want.get(loc)?.[kind] ?? 0
+      for (let i = have.length; i > need; i--) {
+        const j = this.rng.int(0, have.length - 1)
+        pool[kind].push({ p: have[j], from: loc })
+        have.splice(j, 1)
+      }
+    }
+    const taken = new Set<Person>()
+    const names = new Set(s.roster.map(p => p.name))
+    for (const loc of locs) for (const kind of ['human', 'robot'] as const) {
+      const have = (at.get(`${loc}|${kind}`) ?? []).length
+      const need = want.get(loc)?.[kind] ?? 0
+      for (let i = have; i < need; i++) {
+        const moved = pool[kind].shift()
+        if (moved) { moved.p.loc = loc; moved.p.since = s.t; taken.add(moved.p); continue }
+        const origin: Person['origin'] = kind === 'robot' ? 'built'
+          : loc === 'ship' ? 'crew' : loc.startsWith('b') ? (firstFill ? 'awoken' : 'born') : 'awoken'
+        const id = s.nextId++
+        const crewIndex = s.roster.filter(p => p.origin === 'crew').length
+        // Names stay unique among the living (after many tries, accept a repeat).
+        let made = makePerson(s.seed, id, kind, origin, crewIndex)
+        for (let salt = 1; salt < 40 && names.has(made.name); salt++) made = makePerson(s.seed, id, kind, origin, crewIndex, salt)
+        names.add(made.name)
+        s.roster.push({ id, kind, loc, since: s.t, origin, ...made })
+      }
+    }
+    // Leftovers died (or went back into stasis after a failed landing, which the log already tells).
+    const dead = new Set<Person>()
+    const notes = new Map<string, string[]>()
+    for (const kind of ['human', 'robot'] as const) for (const { p, from } of pool[kind]) {
+      if (taken.has(p)) continue
+      dead.add(p)
+      if (from.startsWith('m')) continue
+      const where = from === 'ship' ? this.tier.ship.name : s.bases.find(b => `b${b.id}` === from)?.name ?? '?'
+      if (kind === 'human') {
+        s.fallen ??= []
+        s.fallen.push({ name: p.name, role: p.role, t: s.t, where })
+        if (s.fallen.length > 200) s.fallen.shift()
+      }
+      if (!notes.has(where)) notes.set(where, [])
+      notes.get(where)!.push(kind === 'human' ? `${p.name}（${p.role}）` : p.name)
+    }
+    if (dead.size) s.roster = s.roster.filter(p => !dead.has(p))
+    for (const [where, names] of notes) this.log('bad', `「${where}」失去了：${names.slice(0, 6).join('、')}${names.length > 6 ? ` 等 ${names.length} 名` : ''}。`)
+  }
+
+  /** People (or robots) at a place: 'ship' or a base id. */
+  peopleAt(where: 'ship' | number, kind: 'human' | 'robot' = 'human'): Person[] {
+    this.reconcileRoster()
+    const loc = where === 'ship' ? 'ship' : `b${where}`
+    return (this.state.roster ?? []).filter(p => p.loc === loc && p.kind === kind)
+  }
+
+  person(id: number): Person | undefined {
+    return this.state.roster?.find(p => p.id === id)
+  }
+
+  /** A named person dies or a robot is lost (from an event). Keeps head counts in step. */
+  removePerson(id: number, cause: string): void {
+    const s = this.state
+    const p = this.person(id)
+    if (!p) return
+    const base = p.loc.startsWith('b') ? s.bases.find(b => `b${b.id}` === p.loc) : undefined
+    if (p.loc === 'ship') { if (p.kind === 'human') s.ship.crew--; else s.ship.robots-- }
+    else if (base) { if (p.kind === 'human') base.adults--; else base.robots-- }
+    s.roster = s.roster!.filter(x => x !== p)
+    if (p.kind === 'human') {
+      s.fallen ??= []
+      s.fallen.push({ name: p.name, role: p.role, t: s.t, where: base?.name ?? this.tier.ship.name })
+    }
+    this.log('bad', `${p.name}（${p.role}）${cause}。`)
+    this.rosterSig = ''
+  }
+
+  /** Move a named crew member from the ship to a base (rides the next lander, arrives at once for simplicity). */
+  movePerson(id: number, baseId: number): void {
+    const p = this.person(id)
+    const b = this.state.bases.find(x => x.id === baseId)
+    if (!p || !b || p.loc !== 'ship') return
+    if (p.kind === 'human') { this.state.ship.crew--; b.adults++ } else { this.state.ship.robots--; b.robots++ }
+    p.loc = `b${b.id}`
+    p.since = this.state.t
+    this.rosterSig = ''
+  }
+
+  /** Uniform 0–1 from the game's seeded RNG (for event logic). */
+  random(): number {
+    return this.rng.next()
+  }
+
+  /** Random roll for event logic. */
+  roll(p: number): boolean {
+    return this.rng.chance(p)
+  }
+
+  pickOne<T>(list: T[]): T | undefined {
+    return list.length ? list[this.rng.int(0, list.length - 1)] : undefined
+  }
+
+  /** Temporary labour change at a base. */
+  addLaborMod(base: BaseState, laborMul: number, sols: number, why: string): void {
+    base.mods ??= []
+    base.mods.push({ laborMul, until: this.state.t + sols * this.solSeconds, why })
+  }
 
   // ── Base autonomy ───────────────────────────────────────────────────────
 
@@ -900,15 +1130,17 @@ export class Game {
           }
         }
       }
-      if (!this.isAuto(b) || s.t < (b.nextAutoT ?? 0)) continue
+      if (s.t < (b.nextAutoT ?? 0)) continue
       b.nextAutoT = s.t + this.solSeconds * 0.5
+      maybeStartEvent(this, b)
+      if (!this.isAuto(b)) continue
       const advice = baseAdvice(this, b)
       const queued = b.buildings.filter(x => !x.done).length
       if (queued < 2) {
         const pick = advice.find(a => a.build && !this.canBuild(b, a.build))
         if (pick?.build) {
           const def = this.buildingDef(pick.build)
-          if (this.queueBuilding(b.id, pick.build).ok) this.log('info', `「${b.name}」自行決定建造${def.name}：${pick.why}`)
+          if (this.queueBuilding(b.id, pick.build, true).ok) this.log('info', `「${b.name}」自行決定建造${def.name}：${pick.why}`)
         }
       }
       for (const a of advice) if (a.transport && this.raiseRequest(b, a.transport, a.text, a.why, a.waitingIds ?? [])) break
@@ -923,18 +1155,24 @@ export class Game {
     if ((s.requestQuiet?.[`${b.id}:${kind}`] ?? 0) > s.t) return false
     // Something already on the way to this base: wait for it first.
     if (s.missions.some(m => m.kind === 'transport' && m.baseId === b.id && m.phase === 'descent')) return true
-    // Nothing the ship could send? Don't ask.
+    // Can the ship even afford a landing? (A fuel run is cheap: the lander goes down empty.)
+    const est = this.landerEstimate(b.col, b.row, kind === 'fuel' ? 0 : 10)
+    if (s.ship.stock.methalox < est.descentProp + (est.groundRefuel ? 0 : est.ascentProp)) return false
+    if (kind === 'fuel') {
+      if (this.landersFree() < 1 || this.fuelExportable(b) < 5) return false
+    } else if (s.ship.stock.methalox < 150 && kind !== 'life') return false // keep fuel for a fuel run
     const p = this.suggestTransport(b, kind, forBuildings)
-    if (this.payloadMass(p) <= 0 && p.colonists === 0) return false
+    if (kind !== 'fuel' && this.payloadMass(p) <= 0 && p.colonists === 0) return false
     if (kind === 'people' && p.colonists < 6) return false
     const r: SupplyRequest = { id: s.nextId++, baseId: b.id, kind, title, why, forBuildings, t: s.t }
     s.requests.push(r)
     this.log('warn', `「${b.name}」向方舟號提出請求：${title}。`)
+    this.interrupted = true
     this.onEvent('request', r)
     return true
   }
 
-  queueBuilding(baseId: number, defId: string): Result {
+  queueBuilding(baseId: number, defId: string, quiet = false): Result {
     const base = this.state.bases.find(b => b.id === baseId)
     if (!base) return fail('找不到基地。')
     const why = this.canBuild(base, defId)
@@ -944,7 +1182,7 @@ export class Game {
     for (const k of Object.keys(cost) as (keyof Stock)[]) base.stock[k] -= cost[k] ?? 0
     if (def.requiresItem) base.items[def.requiresItem] -= 1
     base.buildings.push({ uid: this.state.nextId++, def: defId, progress: 0, done: false, broken: false })
-    this.log('info', `「${base.name}」開始建造${def.name}。`)
+    if (!quiet) this.log('info', `「${base.name}」開始建造${def.name}。`)
     return ok()
   }
 
@@ -1135,7 +1373,7 @@ export class Game {
   computeRates(b: BaseState, dtSols: number): void {
     const s = this.state
     const tr = this.tile(b.col, b.row)
-    const done = b.buildings.filter(x => x.done && !x.broken)
+    const done = b.buildings.filter(x => x.done && !x.broken && !((x.downUntil ?? 0) > s.t))
     const defs = done.map(x => this.buildingDef(x.def))
 
     // Staffing.
@@ -1146,7 +1384,9 @@ export class Game {
     const staffRatio = staffNeed === 0 ? 1 : Math.min(1, workers / staffNeed, humanNeed > 0 ? b.adults / humanNeed : 1)
     const freeHumans = Math.max(0, b.adults - staffNeed * staffRatio)
     const freeRobots = Math.max(0, b.robots - Math.max(0, staffNeed * staffRatio - b.adults))
-    const labor = freeHumans * HUMAN_LABOR + freeRobots * ROBOT.labor * robotEff
+    b.mods = b.mods?.filter(m => m.until > s.t)
+    const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1)
+    const labor = (freeHumans * HUMAN_LABOR + freeRobots * ROBOT.labor * robotEff) * laborMul
 
     // Power.
     const { factor: solar, inStorm } = this.solarFactor(b)
@@ -1256,6 +1496,7 @@ export class Game {
     for (const x of b.buildings) {
       if (!x.done) continue
       if (x.broken) {
+        if ((x.downUntil ?? 0) > s.t) continue
         if (b.stock.parts >= 0.5) {
           b.stock.parts -= 0.5
           x.broken = false

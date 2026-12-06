@@ -142,7 +142,8 @@ function showHelp(fromStart = false): void {
     2. 切到「登陸適性」地圖模式：金色編號是依飛船科技自動推薦的地點。好地點通常是冰多、中低緯度、平坦、有金屬礦。<br>
     3. 對候選地點投放探測器或派偵查隊，確認地基承載力與毒性——未確認的地面登陸風險高。<br>
     4. 建立前哨，接著運下建材、反應爐芯、機器人，蓋冰層開採機、大氣處理機、溫室。基地「概況」頁的「下一步建議」會告訴你目前最缺什麼。<br>
-    5. 盡早蓋 Sabatier 燃料廠與登陸墊：地面加注回程燃料能讓登陸艇燃料消耗大減。<br>
+    5. 盡早蓋 Sabatier 燃料廠與登陸墊：地面加注回程燃料能讓登陸艇燃料消耗大減，盈餘還能隨返航的登陸艇送回方舟號。<br>
+    基地預設自治，會自己蓋設施；缺東西時跳出請求，發生意外時跳出事件，讓你決定怎麼處理。<br>
     6. 用覆土屏蔽保護居民不受輻射；在軌道上建造通訊中繼、微波輸電衛星與反射鏡支援地面。<br>
     7. 勝利條件：地面人口 500 人，且食物、水、氧氣、電力連續一個地球年自給自足。
     <h3>硬科幻規則</h3>
@@ -193,6 +194,7 @@ async function startGame(g: Game): Promise<void> {
   })
   loading.remove()
   hud = new Hud(hudRoot, g, view, ctl)
+  g.stopOnDecisions = true
   const v = view
   const h = hud
   v.onPick = (tile, kind) => {
@@ -224,6 +226,11 @@ async function startGame(g: Game): Promise<void> {
     last = now
     const rate = SPEEDS[ctl.speedIndex].secPerSec(g.solSeconds)
     if (rate > 0) g.advance(dt * rate)
+    // An outpost event or supply request came up: show it now (the dialog pauses time).
+    if (g.interrupted) {
+      g.interrupted = false
+      h.render(true)
+    }
     v.update(dt)
     uiTimer += dt
     if (uiTimer > 0.25) {
