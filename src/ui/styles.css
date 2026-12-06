@@ -261,16 +261,20 @@ button.act.primary small { color: #bfe9ff; }
 /* Floating map navigation (layer switcher + camera), over the main view */
 #mapnav { position: absolute; left: 362px; right: 362px; bottom: 214px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-end; }
 #mapnav > * { pointer-events: auto; }
-#mapnav .layers { display: flex; align-items: flex-end; gap: 6px; }
+#mapnav .layers { display: flex; align-items: flex-end; pointer-events: none !important; }
+#mapnav .layers > * { pointer-events: auto; }
 #mapnav .lyr { position: relative; width: 64px; height: 64px; padding: 0; border-radius: 10px; overflow: hidden; border: 2px solid rgba(255,255,255,0.85);
   box-shadow: 0 2px 10px rgba(0,0,0,0.55); background: #111; display: block; }
 #mapnav .lyr .sw { position: absolute; inset: 0; }
 #mapnav .lyr span { position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; padding: 2px 0 3px; text-align: center; color: #fff;
   background: linear-gradient(transparent, rgba(0,0,0,0.75)); text-shadow: 0 1px 2px #000; }
 #mapnav .lyr.main svg { position: absolute; left: 6px; top: 5px; width: 18px; height: 18px; color: #fff; filter: drop-shadow(0 1px 2px #000); }
-#mapnav .more { display: flex; gap: 6px; padding: 6px; border-radius: 12px; background: rgba(12,18,28,0.88); border: 1px solid var(--line);
-  box-shadow: 0 4px 16px rgba(0,0,0,0.5); opacity: 0; transform: translateX(-8px); visibility: hidden; transition: opacity .15s, transform .15s, visibility .15s; }
-#mapnav .layers:hover .more, #mapnav .layers.open .more { opacity: 1; transform: none; visibility: visible; }
+#mapnav .more { display: flex; gap: 6px; padding: 6px; margin-left: 6px; border-radius: 12px; background: rgba(12,18,28,0.88); border: 1px solid var(--line);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.5); opacity: 0; transform: translateX(-8px); visibility: hidden;
+  transition: opacity .15s .25s, transform .15s .25s, visibility 0s .4s; }
+/* Opens only from the thumbnail; stays open while the pointer is on the row (short grace period to cross the gap). */
+#mapnav .layers .main:hover + .more, #mapnav .layers .more:hover, #mapnav .layers.open .more {
+  opacity: 1; transform: none; visibility: visible; transition: opacity .15s, transform .15s, visibility 0s; }
 #mapnav .more .lyr { width: 56px; height: 56px; border-color: transparent; box-shadow: none; }
 #mapnav .more .lyr.active { border-color: var(--accent); }
 #mapnav .more .lyr:hover { border-color: rgba(255,255,255,0.7); }

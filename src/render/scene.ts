@@ -171,7 +171,8 @@ export class SceneView {
     } else if (f.kind === 'ship') {
       this.controls.minDistance = 0.008
     } else {
-      this.controls.minDistance = 0.006
+      // Orbit around the planet's centre, so the floor is the surface.
+      this.controls.minDistance = 1.01
     }
   }
 
@@ -282,10 +283,8 @@ export class SceneView {
       const up = point.clone().normalize()
       let want: THREE.Vector3
       if (f.kind === 'tile') {
-        // Oblique view from above the site, keeping the sun-side bias of the old view.
-        const side = new THREE.Vector3(0, 1, 0).cross(up).normalize()
-        if (side.lengthSq() < 0.5) side.set(1, 0, 0)
-        want = point.clone().add(up.clone().multiplyScalar(0.15)).add(side.multiplyScalar(-0.11))
+        // Straight above the site: eye, site and planet centre on one line.
+        want = up.clone().multiplyScalar(point.length() + 0.18)
       } else if (f.kind === 'ship') {
         const back = shipPos.clone().sub(new THREE.Vector3(...orbitPosition(this.game.planet, this.game.state.orbit, this.game.state.t + 30))).normalize()
         want = point.clone().add(up.multiplyScalar(0.025)).add(back.multiplyScalar(0.045))
@@ -300,16 +299,15 @@ export class SceneView {
       mid.setLength(lift)
       const a = from.pos.clone().lerp(mid, k), b = mid.clone().lerp(want, k)
       this.camera.position.copy(a.lerp(b, k))
-      controls.target.copy(from.target.clone().lerp(point, k))
+      controls.target.copy(from.target.clone().lerp(f.kind === 'tile' ? new THREE.Vector3() : point, k))
       if (this.focusBlend >= 1) this.lastFocusPoint.copy(point)
     } else {
       // Follow the focus as it moves; rotate with the planet when on the ground.
       if (f.kind === 'tile') {
+        // The view turns with the planet; rotation stays about its centre.
         const dRot = rot - this.lastRot
-        const off = this.camera.position.clone().sub(controls.target)
-        off.applyAxisAngle(new THREE.Vector3(0, 1, 0), dRot)
-        controls.target.copy(point)
-        this.camera.position.copy(point).add(off)
+        controls.target.set(0, 0, 0)
+        this.camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), dRot)
       } else {
         const delta = point.clone().sub(this.lastFocusPoint)
         controls.target.add(delta)
@@ -328,8 +326,8 @@ export class SceneView {
     if (camR < minR) this.camera.position.setLength(minR)
     // Rotation slows as the surface comes up (argus orbitRotateSpeed).
     const d = this.camera.position.distanceTo(controls.target)
-    controls.rotateSpeed = f.kind === 'planet' ? Math.min(1, Math.max(0.08, (camR - 1) / 2.5)) : Math.min(0.8, Math.max(0.15, d * 5))
-    controls.zoomSpeed = f.kind === 'planet' ? 1.1 : 0.8
+    controls.rotateSpeed = f.kind !== 'ship' ? Math.min(1, Math.max(0.08, (camR - 1) / 2.5)) : Math.min(0.8, Math.max(0.15, d * 5))
+    controls.zoomSpeed = f.kind === 'ship' ? 0.8 : 1.1
     controls.enabled = this.focusBlend >= 1
   }
 
