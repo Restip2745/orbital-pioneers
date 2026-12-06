@@ -23,7 +23,7 @@ export interface EventOption {
 export interface EventDef {
   id: string
   /** Illustration key for the dialog. */
-  art: 'medical' | 'repair' | 'discovery' | 'robot' | 'people' | 'flare' | 'impact'
+  art: 'medical' | 'repair' | 'discovery' | 'robot' | 'people' | 'flare' | 'impact' | 'build' | 'crowd'
   /** Relative likelihood at this base right now (0 = can't happen). */
   weight: (g: Game, b: BaseState) => number
   /** Pick the people and numbers involved; null if it doesn't fit after all. */
@@ -205,7 +205,8 @@ export const EVENTS: EventDef[] = [
   {
     id: 'dispute',
     art: 'people',
-    weight: (g, b) => (g.peopleAt(b.id).length >= 6 ? 2 : 0),
+    // Crowded quarters make quarrels far more likely.
+    weight: (g, b) => (g.peopleAt(b.id).length >= 6 ? 2 + g.crowding(b) * 16 : 0),
     create: (g, b) => {
       const ppl = g.peopleAt(b.id)
       const a = g.pickOne(ppl)
@@ -290,6 +291,94 @@ export const EVENTS: EventDef[] = [
     },
   },
 ]
+
+EVENTS.push(
+  {
+    id: 'crowding',
+    art: 'crowd',
+    weight: (g, b) => (g.crowding(b) > 0.05 ? 3 + g.crowding(b) * 20 : 0),
+    create: (g, b) => {
+      const m = g.manager(b)
+      return m ? { people: [m.id], vars: {} } : null
+    },
+    title: () => '宿舍擠爆了',
+    text: (g, ev, b) => `${who(g, ev)}回報：「${b.name}」現在住了 ${g.basePopulation(b)} 人，居住艙只設計給 ${b.rates.housing} 人。大家輪流睡覺，空氣處理機日夜滿載，已經有人在抱怨了。`,
+    options: (g, ev, b) => {
+      const hab = g.canBuild(b, 'habitat')
+      const n = Math.max(1, g.basePopulation(b) - b.rates.housing)
+      return [
+        {
+          label: '全力趕工加蓋居住艙', detail: hab ? `材料不足（${hab}），先排入計畫並請方舟補料。` : '立刻開工，接下來五天大家輪班趕工（效率 +15%）。',
+          resolve: () => {
+            if (hab) { g.planBuilding(b.id, 'habitat'); return `居住艙已排入計畫，${nm(g, ev)}正在列材料清單給方舟。` }
+            g.queueBuilding(b.id, 'habitat')
+            g.addLaborMod(b, 1.15, 5, '趕工擴建')
+            return '新的居住艙開工了，大家知道有盡頭，抱怨少了很多。'
+          },
+        },
+        {
+          label: `送 ${n} 人回方舟休眠`, detail: '派登陸艇接人，回到休眠艙等擴建完成。',
+          blocked: g.landersFree() < 1 ? '沒有可用的登陸艇。' : '',
+          resolve: () => {
+            const r = g.sendToStasis(b.id, n)
+            return r.ok ? `${n} 人回到方舟號休眠，「${b.name}」鬆了一口氣。` : r.msg
+          },
+        },
+        {
+          label: '先忍耐一下', detail: '十天內效率 −10%，衝突更容易發生。',
+          resolve: () => { g.addLaborMod(b, 0.9, 10, '擁擠'); return `${nm(g, ev)}說會盡量安撫大家，但不保證能撐多久。` },
+        },
+      ]
+    },
+  },
+  {
+    id: 'proposal',
+    art: 'build',
+    weight: () => 0, // raised by the base itself, never at random
+    create: () => null,
+    title: (g, ev) => `建設提案：${g.buildingDef(String(ev.vars.def)).name}`,
+    text: (g, ev, b) => `${who(g, ev)}回報：「${b.name}」準備建造${g.buildingDef(String(ev.vars.def)).name}。理由：${ev.vars.why}`,
+    options: (g, ev, b) => {
+      const main = String(ev.vars.def)
+      const alts = String(ev.vars.alts || '').split(',').filter(Boolean)
+      const costText = (id: string) => {
+        const c = g.buildingCost(g.buildingDef(id))
+        return Object.entries(c).map(([k, v]) => `${STOCK_LABEL[k] ?? k} ${v}`).join('、') + ` · ${g.buildingDef(id).labor} 工`
+      }
+      const go = (id: string) => () => {
+        const r = g.queueBuilding(b.id, id)
+        return r.ok ? `${nm(g, ev)}：「收到，${g.buildingDef(id).name}開工。」` : r.msg
+      }
+      return [
+        { label: `核准：建造${g.buildingDef(main).name}`, detail: costText(main), blocked: g.canBuild(b, main), resolve: go(main) },
+        ...alts.map(id => ({ label: `改蓋${g.buildingDef(id).name}`, detail: costText(id), blocked: g.canBuild(b, id), resolve: go(id) })),
+        {
+          label: '暫緩', detail: '兩個 sol 內不再提案。',
+          resolve: () => { b.nextAutoT = g.state.t + g.solSeconds * 2; return `${nm(g, ev)}：「了解，先把人力放在手邊的工作上。」` },
+        },
+        {
+          label: '以後交給管理者決定', detail: '這座基地之後自行開工，不再逐項詢問（可在基地頁改回）。',
+          resolve: () => { b.askBuild = false; return go(main)() },
+        },
+      ]
+    },
+  },
+)
+
+const STOCK_LABEL: Record<string, string> = { metals: '金屬', polymers: '聚合物', parts: '零件', water: '水', food: '食物', oxygen: '氧氣', methalox: '甲烷液氧' }
+
+/** The base's manager asks the player to approve a building (with alternatives). */
+export function proposeBuilding(g: Game, b: BaseState, defId: string, why: string, alts: string[]): void {
+  const s = g.state
+  if (s.events?.some(e => e.baseId === b.id)) return
+  const m = g.manager(b)
+  s.events ??= []
+  const ev: GameEvent = { id: s.nextId++, defId: 'proposal', baseId: b.id, t: s.t, people: m ? [m.id] : [], vars: { def: defId, why, alts: alts.join(',') } }
+  if (m) ev.vars.n0 = m.name
+  s.events.push(ev)
+  g.interrupted = true
+  g.onEvent('outpostEvent', ev)
+}
 
 const DEFS = new Map(EVENTS.map(e => [e.id, e]))
 export const eventDef = (id: string): EventDef | undefined => DEFS.get(id)

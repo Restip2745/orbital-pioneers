@@ -96,6 +96,10 @@ export interface BaseState {
   plan?: string[]
   /** Earliest time the base may start another building on its own. */
   nextAutoT?: number
+  /** Roster id of the person running this base. */
+  managerId?: number
+  /** Ask the player before starting buildings the base picked itself (default on). */
+  askBuild?: boolean
   /** Send surplus ground methalox up with returning landers (default on). */
   fuelExport?: boolean
   /** Temporary labour multipliers from events. */

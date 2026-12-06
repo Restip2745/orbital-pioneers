@@ -4,7 +4,7 @@ import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terra
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
-import { maybeStartEvent } from './events'
+import { maybeStartEvent, proposeBuilding } from './events'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
 import {
   argLat, circularSpeed, deltaV, hohmannDv, inertialToFixed, orbitPosition, period,
@@ -506,7 +506,8 @@ export class Game {
     for (const k in p.items) if ((p.items[k] ?? 0) > (sh.items[k] ?? 0)) return ('飛船庫存不足。')
     const rates = base.rates
     const pop = this.basePopulation(base) + this.incomingPeople(base.id)
-    if (pop + p.colonists + p.crew > rates.housing) return (`居住空間不足：容量 ${rates.housing} 人，已有或在途 ${pop} 人。`)
+    // Cargo always goes; people can squeeze in up to the crowding limit.
+    if (p.colonists + p.crew > 0 && pop + p.colonists + p.crew > this.crowdLimit(base)) return (`太擠了：居住容量 ${rates.housing} 人，最多擠 ${this.crowdLimit(base)} 人，已有或在途 ${pop} 人。`)
     const mass = this.payloadMass(p)
     if (mass > this.tier.lander.payloadT + 1e-6) return (`酬載 ${mass.toFixed(1)} t 超過上限 ${this.tier.lander.payloadT} t。`)
     if (mass <= 0 && p.colonists + p.crew === 0) return ('酬載是空的。')
@@ -828,6 +829,17 @@ export class Game {
   }
 
 
+  /** Most people a base can squeeze in: half again its housing, plus a couple of cots. */
+  crowdLimit(base: BaseState): number {
+    return Math.floor(base.rates.housing * 1.5) + 2
+  }
+
+  /** How overcrowded a base is: 0 = fine, 0.5 = at the limit. */
+  crowding(base: BaseState): number {
+    const h = base.rates.housing
+    return h > 0 ? Math.max(0, this.basePopulation(base) / h - 1) : 0
+  }
+
   // ── Roster: named people and robots ─────────────────────────────────────
 
   private rosterSig = ''
@@ -916,6 +928,41 @@ export class Game {
     }
     if (dead.size) s.roster = s.roster.filter(p => !dead.has(p))
     for (const [where, names] of notes) this.log('bad', `「${where}」失去了：${names.slice(0, 6).join('、')}${names.length > 6 ? ` 等 ${names.length} 名` : ''}。`)
+  }
+
+  /** The person running a base; picks a new one if the old one is gone. */
+  manager(base: BaseState): Person | undefined {
+    const ppl = this.peopleAt(base.id)
+    const cur = ppl.find(p => p.id === base.managerId)
+    if (cur) return cur
+    const rank = (p: Person) => (/船長|大副|工程官/.test(p.role) ? 0 : /工程師|地質|醫師|醫/.test(p.role) ? 1 : 2)
+    const pick = [...ppl].sort((a, c) => rank(a) - rank(c) || a.since - c.since || a.id - c.id)[0]
+    if (pick && base.managerId !== undefined) this.log('info', `${pick.name}（${pick.role}）接任「${base.name}」的管理者。`)
+    base.managerId = pick?.id
+    return pick
+  }
+
+  /** Put people back to sleep on the ship (a lander picks them up). Costs the lander's descent fuel. */
+  sendToStasis(baseId: number, n: number): Result {
+    const s = this.state
+    const b = s.bases.find(x => x.id === baseId)
+    if (!b) return fail('找不到基地。')
+    if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
+    const est = this.landerEstimate(b.col, b.row, 0)
+    const need = est.descentProp + (est.groundRefuel ? 0 : est.ascentProp)
+    if (s.ship.stock.methalox < need) return fail('甲烷液氧不足。')
+    n = Math.min(n, b.adults - 1)
+    if (n <= 0) return fail('沒有人可以送回。')
+    s.ship.stock.methalox -= need
+    if (est.groundRefuel) b.stock.methalox -= est.ascentProp
+    const ppl = this.peopleAt(b.id).filter(p => p.id !== b.managerId).slice(-n)
+    const ids = new Set(ppl.map(p => p.id))
+    s.roster = s.roster!.filter(p => !ids.has(p.id))
+    b.adults -= ppl.length
+    s.ship.stasis += ppl.length
+    this.rosterSig = ''
+    this.log('info', `${ppl.map(p => p.name).join('、')} 搭登陸艇回到${this.tier.ship.name}，重新進入休眠。`)
+    return ok()
   }
 
   /** People (or robots) at a place: 'ship' or a base id. */
@@ -1137,10 +1184,16 @@ export class Game {
       const advice = baseAdvice(this, b)
       const queued = b.buildings.filter(x => !x.done).length
       if (queued < 2) {
-        const pick = advice.find(a => a.build && !this.canBuild(b, a.build))
+        const buildable = advice.filter(a => a.build && !this.canBuild(b, a.build))
+        const pick = buildable[0]
         if (pick?.build) {
           const def = this.buildingDef(pick.build)
-          if (this.queueBuilding(b.id, pick.build, true).ok) this.log('info', `「${b.name}」自行決定建造${def.name}：${pick.why}`)
+          if (b.askBuild !== false && this.stopOnDecisions) {
+            // The manager brings the plan to the player (with alternatives).
+            proposeBuilding(this, b, pick.build, pick.why, buildable.slice(1, 3).map(a => a.build!))
+          } else if (this.queueBuilding(b.id, pick.build, true).ok) {
+            this.log('info', `「${b.name}」${this.manager(b)?.name ?? ''}決定建造${def.name}：${pick.why}`)
+          }
         }
       }
       for (const a of advice) if (a.transport && this.raiseRequest(b, a.transport, a.text, a.why, a.waitingIds ?? [])) break
@@ -1385,7 +1438,10 @@ export class Game {
     const freeHumans = Math.max(0, b.adults - staffNeed * staffRatio)
     const freeRobots = Math.max(0, b.robots - Math.max(0, staffNeed * staffRatio - b.adults))
     b.mods = b.mods?.filter(m => m.until > s.t)
-    const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1)
+    const housingNow = defs.reduce((a, d) => a + (d.housing ?? 0), 0)
+    const crowd = housingNow > 0 ? Math.max(0, (b.adults + b.children.reduce((a, c) => a + c.count, 0)) / housingNow - 1) : 0
+    // Crowding wears people down: up to −30% work at the limit.
+    const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6))
     const labor = (freeHumans * HUMAN_LABOR + freeRobots * ROBOT.labor * robotEff) * laborMul
 
     // Power.
@@ -1458,7 +1514,9 @@ export class Game {
       if (short.water) this.kill(b, 0.1 * short.water * dtSols)
       if (short.food) this.kill(b, 0.03 * short.food * dtSols)
       if (lifeRatio < 1) this.kill(b, 0.15 * (1 - lifeRatio) * dtSols)
-      if (pop > housing) this.kill(b, 0.3 * ((pop - housing) / pop) * dtSols)
+      // Up to the crowding limit people double up; beyond it, people are left without a pressurised bunk.
+      const limit = this.crowdLimit(b)
+      if (pop > limit) this.kill(b, 0.3 * ((pop - limit) / pop) * dtSols)
       // Radiation: hab walls halve the dose, a regolith berm cuts 90%.
       const shielded = Math.min(pop, shielding)
       const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5) / pop

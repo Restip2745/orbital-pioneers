@@ -168,6 +168,10 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
       out.push({ text: `運送${STOCK_NAMES[k]}救急`, why: `${STOCK_NAMES[k]}只夠約 ${Math.floor(b.stock[k] / -r.net[k])} sol。`, transport: 'life', urgent: true })
     }
   }
+  // Overcrowding: morale and work suffer, so more housing comes right after life support.
+  if (pop > plannedHousing) {
+    add({ text: '加蓋居住艙', why: `${pop} 人擠在 ${r.housing} 人的空間裡，士氣和效率都在下降。`, build: 'habitat', urgent: true })
+  }
   // The ship is running low on lander fuel and the base has some to spare.
   const exportable = g.fuelExportable(b)
   if (sh.stock.methalox < 800 && exportable >= 8) {
@@ -202,8 +206,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   if (!has('greenhouse')) add({ text: '建造加壓溫室', why: '自產食物，擺脫對飛船存糧的依賴。', build: 'greenhouse' })
   if (pop > plannedShield) add({ text: '建造覆土屏蔽', why: `${pop - Math.min(pop, r.shielding)} 人每 sol 承受未屏蔽的輻射，劑量會累積成致癌風險。`, build: 'berm' })
   const room = r.housing - pop - g.incomingPeople(b.id)
-  if (sh.stasis > 0 && plannedHousing - pop - g.incomingPeople(b.id) < 6) {
-    add({ text: '加蓋居住艙', why: `居住容量已滿，船上還有 ${sh.stasis} 人在休眠。`, build: 'habitat' })
+  if (pop <= plannedHousing && sh.stasis > 0 && plannedHousing - pop - g.incomingPeople(b.id) < 6) {
+    add({ text: '加蓋居住艙', why: `居住容量快滿了，船上還有 ${sh.stasis} 人在休眠。`, build: 'habitat' })
   }
   if (sh.stasis > 0 && room >= 6) {
     out.push({ text: '喚醒並運送殖民者', why: `還有 ${room} 個床位，人越多建造越快。`, transport: 'people' })

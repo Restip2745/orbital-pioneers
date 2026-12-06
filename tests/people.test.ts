@@ -87,3 +87,46 @@ describe('names', () => {
     expect(new Set(all.map(p => p.name)).size).toBe(all.length)
   })
 })
+
+describe('crowding and the manager', () => {
+  it('cargo still lands when the base is over its housing', () => {
+    const g = colony('crowd1')
+    const b = g.state.bases[0]
+    g.setAuto(b.id, false)
+    b.adults = b.rates.housing + 1
+    const cargo = { colonists: 0, crew: 0, robots: 0, embryos: 0, stock: { parts: 2 }, items: {} }
+    expect(g.transport(b.id, cargo).ok).toBe(true)
+    // a few more people can squeeze in, but not without limit
+    const many = { colonists: 50, crew: 0, robots: 0, embryos: 0, stock: {}, items: {} }
+    expect(g.transport(b.id, many).ok).toBe(false)
+  })
+
+  it('crowded bases quarrel more and the manager reports a building proposal', () => {
+    const g = colony('crowd2')
+    const b = g.state.bases[0]
+    const m = g.manager(b)
+    expect(m).toBeTruthy()
+    const dispute = eventDef('dispute')!
+    const calm = dispute.weight(g, b)
+    b.adults = b.rates.housing + 4
+    g.peopleAt(b.id)
+    expect(dispute.weight(g, b)).toBeGreaterThan(calm)
+    expect(eventDef('crowding')!.weight(g, b)).toBeGreaterThan(0)
+
+    g.state.events = []
+    g.stopOnDecisions = true
+    b.auto = true
+    b.askBuild = true
+    b.stock.metals += 200; b.stock.polymers += 200; b.stock.parts += 200
+    for (let i = 0; i < 40 && !g.state.events.some(e => e.defId === 'proposal'); i++) {
+      g.state.events = g.state.events.filter(e => e.defId === 'proposal')
+      g.advance(g.solSeconds / 2)
+    }
+    const ev = g.state.events.find(e => e.defId === 'proposal')
+    expect(ev).toBeTruthy()
+    expect(String(ev!.vars.n0)).toBe(g.manager(b)!.name)
+    const opts = eventDef('proposal')!.options(g, ev!, b)
+    const pick = opts.findIndex(o => !o.blocked)
+    expect(resolveEvent(g, ev!.id, pick).length).toBeGreaterThan(0)
+  })
+})

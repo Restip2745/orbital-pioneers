@@ -44,6 +44,10 @@ const P: Record<string, string> = {
   scan: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 18 6"/>',
   research: '<path d="M9 3h6M10 3v5L5 18a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 18L14 8V3"/><circle cx="10" cy="15" r="1"/><circle cx="14" cy="17" r="1"/>',
   orbit: '<circle cx="12" cy="12" r="3.5"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-20 12 12)"/>',
+  layers: '<path d="M12 3 3 8l9 5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
+  planet: '<circle cx="12" cy="12" r="7"/><path d="M3 15c3 2 15-1 18-6"/>',
+  ship: '<path d="M4 12h11l5-3v6l-5-3"/><path d="M7 9v6M10 8v8"/><path d="M4 10v4"/>',
+  target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   methalox: '<path d="M12 21c-4 0-6.5-2.6-6.5-6 0-3.5 3-5.5 3.5-9 2 1.3 3 3 3 5 1-1 1.6-2.3 1.6-3.6C16 9 18.5 11.6 18.5 15c0 3.4-2.5 6-6.5 6z"/>',
 }

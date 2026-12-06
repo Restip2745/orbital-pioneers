@@ -58,6 +58,7 @@ const STOCK_ICON: Record<string, string> = { metals: 'metals', polymers: 'polyme
  */
 export class Hud {
   private leftTab: LeftTab = 'status'
+  private navOpen = false
   private baseTab: BaseTab = 'overview'
   private orbitForm = { alt: 450, inc: 55 }
   private reconForm = { robots: 4, crew: 2, sols: 5 }
@@ -84,13 +85,13 @@ export class Hud {
       <div id="topbar" class="panel"></div>
       <div id="left" class="panel"></div>
       <div id="right" class="panel"></div>
-      <div id="mapbar" class="panel"></div>
+      <div id="mapnav"></div>
       <div id="log" class="panel"><div class="panel-head"><h2>事件日誌</h2></div><div class="entries"></div></div>
       <div id="missions" class="panel"><div class="panel-head"><h2>進行中的任務</h2></div><div class="list"></div></div>`
     this.topbar = root.querySelector('#topbar')!
     this.left = root.querySelector('#left')!
     this.right = root.querySelector('#right')!
-    this.mapbar = root.querySelector('#mapbar')!
+    this.mapbar = root.querySelector('#mapnav')!
     this.logEl = root.querySelector('#log .entries')!
     this.missionsEl = root.querySelector('#missions .list')!
     this.orbitForm.alt = Math.round(game.state.orbit.altKm)
@@ -158,7 +159,8 @@ export class Hud {
       case 'tutorial': this.tutorial.open(); break
       case 'lefttab': this.leftTab = arg as LeftTab; this.renderLeft(); break
       case 'basetab': this.baseTab = arg as BaseTab; this.renderRight(true); break
-      case 'map': this.view.setMapMode(arg as MapMode); this.renderMapbar(); break
+      case 'map': this.view.setMapMode(arg as MapMode); this.navOpen = false; this.renderMapbar(); break
+      case 'layers': this.navOpen = !this.navOpen; this.renderMapbar(); break
       case 'focus':
         if (arg === 'planet') this.view.setFocus({ kind: 'planet' })
         else if (arg === 'ship') this.view.setFocus({ kind: 'ship' })
@@ -238,6 +240,11 @@ export class Hud {
       case 'auto': {
         const base = sel && g.baseAt(sel.col, sel.row)
         if (base) { g.setAuto(base.id, !g.isAuto(base)); this.render(true) }
+        break
+      }
+      case 'askbuild': {
+        const base = sel && g.baseAt(sel.col, sel.row)
+        if (base) { base.askBuild = base.askBuild === false; this.render(true) }
         break
       }
       case 'unplan': {
@@ -421,7 +428,8 @@ export class Hud {
     } else if (d.kind === 'request' && base) {
       const r = g.state.requests?.find(x => x.id === d.reqId)
       title = `「${esc(base.name)}」的請求`
-      desc = r ? `<b>${esc(r.title)}</b>：${esc(r.why)}` : ''
+      const mgr = g.manager(base)
+      desc = r ? `${mgr ? `${esc(mgr.name)}（${esc(mgr.role)}）回報：` : ''}<b>${esc(r.title)}</b>：${esc(r.why)}` : ''
       const names = r ? g.coverable(base, r.forBuildings).map(id => g.buildingDef(id).name) : []
       if (r?.kind === 'fuel') {
         const est = g.landerEstimate(base.col, base.row, 0)
@@ -434,7 +442,7 @@ export class Hud {
         buttons = `<button data-action="reqno">不需要</button><button data-action="reqlater">稍後再說</button>
           <button class="primary" data-action="reqsend" ${g.landersFree() < 1 ? 'disabled' : ''}>派空載登陸艇</button>`
       } else {
-      body = `${names.length ? `<div class="hint">這一趟的材料夠開工：${names.join('、')}${g.isAuto(base) ? '（居民會依優先順序自行開工）' : '（送達後自動開工）'}</div>` : ''}
+      body = `${this.baseSnapshot(base)}${names.length ? `<div class="hint">這一趟的材料夠開工：${names.join('、')}${g.isAuto(base) ? '（居民會依優先順序自行開工）' : '（送達後自動開工）'}</div>` : ''}
         <h3>要送什麼？</h3>${this.transportForm_(base)}`
       buttons = `<button data-action="reqno" title="這陣子不要再問">不需要</button>
         <button data-action="reqlater" title="幾個 sol 後再提醒">稍後再說</button>
@@ -451,7 +459,9 @@ export class Hud {
         title = esc(def.title(g, ev, base))
         desc = esc(def.text(g, ev, base))
         const people = ev.people.map(id => g.person(id)).filter((p): p is Person => !!p)
-        body = `${people.length ? `<div class="chips">${people.map(p => chip(p)).join('')}</div>` : ''}
+        const mgr = g.manager(base)
+        body = `${people.length ? `<div class="chips">${people.map(p => chip(p, p.id === mgr?.id ? '管理者' : '')).join('')}</div>` : ''}
+          ${this.baseSnapshot(base)}
           <div class="evopts">${def.options(g, ev, base).map((o, i) => `<button class="act ${i === 0 ? 'primary' : ''}" data-action="evopt" data-arg="${i}" ${o.blocked ? `disabled title="${esc(o.blocked)}"` : ''}>
             <span><b>${esc(o.label)}</b><small>${esc(o.blocked || o.detail)}</small></span></button>`).join('')}</div>`
         buttons = ' '
@@ -551,7 +561,7 @@ export class Hud {
     this.renderTop()
     if (force || !this.left.contains(document.activeElement)) this.renderLeft()
     this.renderRight(force)
-    this.renderMapbar(false)
+    this.renderMapbar()
     this.renderLog()
     this.renderMissions()
     this.tutorial.render()
@@ -568,7 +578,7 @@ export class Hud {
     const wp = g.winProgress()
     const humans = g.totalHumans()
     this.set(this.topbar, `
-      <div class="brand">ORBITAL PIONEERS<small>${esc(g.planet.name)}</small></div>
+      <div class="brand">ORBITAL DAWN<small>${esc(g.planet.name)}</small></div>
       <div class="clock">Sol ${Math.floor(sol)} · ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor((hours % 1) * 60)).padStart(2, '0')}
         <span class="muted">（地球 ${years.toFixed(2)} 年）</span></div>
       <div class="speeds">${SPEEDS.map((sp, i) => `<button data-action="speed" data-arg="${i}" class="${i === this.ctl.speedIndex ? 'active' : ''}">${sp.label}</button>`).join('')}</div>
@@ -828,6 +838,22 @@ export class Hud {
     if (tr && base) tr.innerHTML = this.transportEst(base)
   }
 
+  /** Local stock and how the residents are doing, for dialogs about a base. */
+  private baseSnapshot(b: BaseState): string {
+    const g = this.game
+    const r = b.rates
+    const pop = g.basePopulation(b)
+    const crowd = g.crowding(b)
+    const days = (k: keyof Stock) => (r.net[k] < 0 ? `${f0(b.stock[k] / -r.net[k])} sol` : '')
+    return `<div class="snap">${grid([
+      st('house', '居住', `${pop} / ${r.housing}`, { cls: crowd > 0.2 ? 'bad' : crowd > 0 ? 'warn' : '', tip: crowd > 0 ? `超出 ${pct(crowd)}，效率下降、衝突增加` : '居住容量內' }),
+      st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)}`, { cls: r.powerGen >= r.powerUse ? '' : 'bad' }),
+      st('labor', '建造人力', `${f1(r.labor)} 工/sol`),
+      st('dose', '平均劑量', `${f0(b.dose)} mSv`, { cls: b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : '' }),
+      ...STOCK_KEYS.map(k => st(STOCK_ICON[k], STOCK_NAMES[k], t(b.stock[k]), { cls: r.net[k] < 0 ? 'warn' : '', sub: days(k) })),
+    ])}</div>`
+  }
+
   private baseOverview(b: BaseState): string {
     const g = this.game
     const r = b.rates
@@ -837,7 +863,8 @@ export class Hud {
     const powerOk = r.powerGen >= r.powerUse
     const warnings: string[] = []
     if (!powerOk) warnings.push('電力不足：工業降載，生命維持也可能失效。')
-    if (pop > r.housing) warnings.push('居住空間不足，暴露在外的人會死亡。')
+    if (pop > g.crowdLimit(b)) warnings.push(`嚴重超收（上限 ${g.crowdLimit(b)} 人），超出的人沒有維生空間，會有人死亡。`)
+    else if (pop > r.housing) warnings.push(`居住艙超收 ${pop - r.housing} 人：效率下降、衝突變多，應該加蓋居住艙。`)
     if (pop > r.shielding && pop > 0) warnings.push(`${pop - Math.min(pop, r.shielding)} 人沒有覆土屏蔽。`)
     if (r.inStorm) warnings.push('沙塵暴中，太陽能大幅下降。')
     for (const k of ['oxygen', 'food', 'water'] as (keyof Stock)[]) {
@@ -857,6 +884,10 @@ export class Hud {
         <span>${icon('staff')} 自治模式：<b>${g.isAuto(b) ? '開' : '關'}</b></span>
         <button data-action="auto">${g.isAuto(b) ? '改為手動' : '開啟自治'}</button>
       </div>
+      ${g.isAuto(b) ? `<div class="autorow ${b.askBuild !== false ? 'on' : ''}" data-tip="建設提案|開啟時，管理者每次要開工都會先跳出提案讓你核准或改選；關閉則由管理者自行決定。">
+        <span>${icon('person')} 管理者：<b>${esc(g.manager(b)?.name ?? '—')}</b> · ${b.askBuild !== false ? '開工前先提案' : '自行決定'}</span>
+        <button data-action="askbuild">${b.askBuild !== false ? '交給管理者' : '改回提案'}</button>
+      </div>` : ''}
       ${b.plan?.length ? `<div class="card compact"><div class="hint">等材料到齊自動開工：</div>${b.plan.map(id => `<div class="title"><span>${g.buildingDef(id).name}</span><button data-action="unplan" data-arg="${id}">取消</button></div>`).join('')}</div>` : ''}
       <div class="acts" style="margin-top:8px">
         <button class="act primary" data-action="dlg" data-arg="transport" ${g.landersFree() < 1 ? 'disabled' : ''}>${icon('lander')}<span><b>安排運輸</b><small>從飛船送人員與物資下來</small></span></button>
@@ -868,13 +899,13 @@ export class Hud {
         <div class="desc">${a.why}</div></div>`).join('')}
       ${this.fuelRow(b)}
       <h3>成員 <span class="muted" style="text-transform:none">${b.adults} 人 · ${b.robots} 台機器人</span></h3>
-      ${rosterChips(g.peopleAt(b.id), g.peopleAt(b.id, 'robot'))}
+      ${rosterChips(g.peopleAt(b.id), g.peopleAt(b.id, 'robot'), g.manager(b)?.id)}
       <h3>人口與防護</h3>
       ${grid([
         st('person', '成年人', `${b.adults}`),
         st('child', '孩童', `${kids}`),
         st('robot', '機器人', `${b.robots}`),
-        st('house', '居住容量', `${pop} / ${r.housing}`, { cls: pop > r.housing ? 'bad' : '' }),
+        st('house', '居住容量', `${pop} / ${r.housing}`, { cls: pop > g.crowdLimit(b) ? 'bad' : pop > r.housing ? 'warn' : '', tip: `超收時效率下降、衝突增加；最多可擠 ${g.crowdLimit(b)} 人` }),
         st('shield', '屏蔽容量', `${Math.min(pop, r.shielding)} / ${r.shielding}`, { cls: pop > r.shielding ? 'warn' : '', tip: '住在覆土屏蔽下的人數' }),
         st('dose', '平均累積劑量', `${f0(b.dose)} mSv`, { cls: b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : '' }),
         ...(gest || b.embryos ? [st('embryo', '培育中 / 庫存胚胎', `${gest} / ${f0(b.embryos)}`, { wide: true })] : []),
@@ -932,7 +963,12 @@ export class Hud {
     const people = p.colonists + p.crew
     return `酬載 <span class="${mass > g.tier.lander.payloadT ? 'bad' : ''}">${f1(mass)} / ${g.tier.lander.payloadT} t</span> · 座位 ${people} / ${g.tier.lander.passengers}<br>
       下降燃料 ${f1(e.descentProp)} t ＋ 回程 ${f1(e.ascentProp)} t${e.groundRefuel ? '（基地加注）' : ''}<br>
-      居住空間尚餘 ${Math.max(0, b.rates.housing - g.basePopulation(b) - g.incomingPeople(b.id))} 人`
+      ${(() => {
+        const after = g.basePopulation(b) + g.incomingPeople(b.id) + people
+        if (after <= b.rates.housing) return `居住空間尚餘 ${b.rates.housing - after} 人`
+        if (after <= g.crowdLimit(b)) return `<span class="warn">送達後超收 ${after - b.rates.housing} 人（容量 ${b.rates.housing}）：會擁擠、易起衝突</span>`
+        return `<span class="bad">超過可擠的上限 ${g.crowdLimit(b)} 人</span>`
+      })()}`
   }
 
   private transportForm_(b: BaseState): string {
@@ -956,28 +992,36 @@ export class Hud {
       <div class="estimate" data-est="transport">${this.transportEst(b)}</div>`
   }
 
-  private renderMapbar(force = true): void {
-    if (!force && this.mapbar.childElementCount) return
+  /**
+   * Floating map navigation over the main view (like a web map's layer
+   * switcher): a thumbnail of the current layer that opens a row of the
+   * others, and a small stack of camera buttons.
+   */
+  private renderMapbar(): void {
     const m = this.view.currentMapMode
     const f = this.view.currentFocus.kind
-    const modes: [MapMode, string][] = [['terrain', '地形'], ['site', '登陸適性'], ['ice', '水冰'], ['metal', '金屬'], ['temperature', '溫度'], ['survey', '探勘狀態']]
-    const legends: Record<MapMode, string> = {
-      terrain: '暗色區域尚未被軌道掃描。黃框是任務目標，綠框是基地，橘色斑塊是沙塵暴。',
-      site: '依飛船科技評估的建基地適合度：越亮越好，暗紅不可降落，金色編號是推薦地點。',
-      ice: '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。',
-      metal: '光譜推估的金屬礦豐度：越亮越豐富。',
-      temperature: '地表平均溫度：藍冷紅暖。',
-      survey: '綠色是已取得地面真相的格子，其餘是軌道掃描品質。',
-    }
+    const modes: [MapMode, string, string][] = [
+      ['terrain', '地形', '暗色區域尚未被軌道掃描。黃框是任務目標，綠框是基地，橘色斑塊是沙塵暴。'],
+      ['site', '登陸適性', '依飛船科技評估的建基地適合度：越亮越好，暗紅不可降落，金色編號是推薦地點。'],
+      ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。'],
+      ['metal', '金屬', '光譜推估的金屬礦豐度：越亮越豐富。'],
+      ['temperature', '溫度', '地表平均溫度：藍冷紅暖。'],
+      ['survey', '探勘', '綠色是已取得地面真相的格子，其餘是軌道掃描品質。'],
+    ]
+    const cur = modes.find(x => x[0] === m)!
+    const tile = ([k, l, tip]: [MapMode, string, string], cls = '') =>
+      `<button class="lyr ${cls} ${k === m ? 'active' : ''}" data-action="map" data-arg="${k}" data-tip="${l}|${tip}"><i class="sw sw-${k}"></i><span>${l}</span></button>`
+    const cam = (k: string, ic: string, l: string, dis = false) =>
+      `<button class="${f === k ? 'active' : ''}" data-action="focus" data-arg="${k}" data-tip="鏡頭|${l}" ${dis ? 'disabled' : ''}>${icon(ic)}</button>`
     this.set(this.mapbar, `
-      <h2>地圖模式</h2>
-      <div class="btns" style="margin-top:8px">${modes.map(([k, l]) => `<button data-action="map" data-arg="${k}" class="${k === m ? 'active' : ''}">${l}</button>`).join('')}</div>
-      <div class="legend">${legends[m]}</div>
-      <h2 style="margin-top:10px">鏡頭</h2>
-      <div class="btns" style="margin-top:8px">
-        <button data-action="focus" data-arg="planet" class="${f === 'planet' ? 'active' : ''}">星球</button>
-        <button data-action="focus" data-arg="ship" class="${f === 'ship' ? 'active' : ''}">飛船</button>
-        <button data-action="focus" data-arg="tile" class="${f === 'tile' ? 'active' : ''}" ${this.view.selected ? '' : 'disabled'}>選取地區</button>
+      <div class="layers ${this.navOpen ? 'open' : ''}">
+        <button class="lyr main" data-action="layers" data-tip="圖層|${cur[2]}（M 鍵切換）"><i class="sw sw-${m}"></i>${icon('layers')}<span>${cur[1]}</span></button>
+        <div class="more">${modes.map(x => tile(x)).join('')}</div>
+      </div>
+      <div class="cams">
+        ${cam('planet', 'planet', '看整顆星球')}
+        ${cam('ship', 'ship', '跟隨方舟號')}
+        ${cam('tile', 'target', '拉近到選取的地區', !this.view.selected)}
       </div>`)
   }
 
@@ -1107,19 +1151,20 @@ function buildingEffects(d: import('../data/types').BuildingDef): string {
   ].filter(Boolean).join(' · ')
 }
 
-function chip(p: Person): string {
-  return `<span class="chip ${p.kind}" data-tip="${esc(p.name)}|${esc(p.role)}">${icon(p.kind === 'robot' ? 'robot' : 'person')}${esc(p.name)}</span>`
+function chip(p: Person, badge = ''): string {
+  return `<span class="chip ${p.kind}${badge ? ' lead' : ''}" data-tip="${esc(p.name)}|${esc(p.role)}${badge ? ' · ' + badge : ''}">${icon(p.kind === 'robot' ? 'robot' : 'person')}${esc(p.name)}${badge ? `<i>${badge}</i>` : ''}</span>`
 }
 
 /** Compact roster: everyone as a chip, capped so a big base doesn't flood the panel. */
-function rosterChips(humans: Person[], robots: Person[]): string {
+function rosterChips(humans: Person[], robots: Person[], leadId?: number): string {
   const cap = 24
-  const all = [...humans, ...robots]
+  const all = [...humans.filter(p => p.id === leadId), ...humans.filter(p => p.id !== leadId), ...robots]
   if (!all.length) return '<div class="hint">—</div>'
   const more = all.length - cap
-  return `<div class="chips">${all.slice(0, cap).map(chip).join('')}${more > 0 ? `<span class="chip more">＋${more}</span>` : ''}</div>`
+  return `<div class="chips">${all.slice(0, cap).map(p => chip(p, p.id === leadId ? '管理者' : '')).join('')}${more > 0 ? `<span class="chip more">＋${more}</span>` : ''}</div>`
 }
 
 function eventArt(defId: string | undefined): string {
-  return (defId && eventDef(defId)?.art) || 'request'
+  const art = (defId && eventDef(defId)?.art) || 'request'
+  return art === 'crowd' ? 'people' : art
 }

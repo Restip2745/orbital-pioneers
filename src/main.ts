@@ -56,8 +56,8 @@ function showStart(inGame = false): void {
   const randomSeed = () => Math.random().toString(36).slice(2, 8).toUpperCase()
   modalRoot.innerHTML = `
     <div class="modal-bg"><div class="modal panel">
-      <h1>ORBITAL PIONEERS</h1>
-      <p class="lead">軌道先驅 · 方舟號在數十年的航行後抵達 <b>阿登 b</b> 的停泊軌道。這是一顆寒冷乾燥、大氣稀薄、沒有磁場保護的岩質行星。<br>
+      <h1>ORBITAL DAWN</h1>
+      <p class="lead">方舟號在數十年的航行後抵達 <b>阿登 b</b> 的停泊軌道。這是一顆寒冷乾燥、大氣稀薄、沒有磁場保護的岩質行星。<br>
       船上的反應爐燃料、推進劑與休眠中的人類都有限。在資源耗盡前，讓殖民地在地表自給自足。</p>
       <h3>任務配置</h3>
       <div class="profiles">${MISSION_PROFILES.map((m, i) => `
@@ -182,7 +182,7 @@ async function startGame(g: Game): Promise<void> {
   hudRoot.hidden = true
   const loading = document.createElement('div')
   loading.className = 'loading'
-  loading.innerHTML = '<div class="num" style="letter-spacing:.2em;color:var(--accent)">ORBITAL PIONEERS</div><div id="lt" class="muted">準備中…</div><div class="bar"><i id="lb" style="width:0%"></i></div>'
+  loading.innerHTML = '<div class="num" style="letter-spacing:.2em;color:var(--accent)">ORBITAL DAWN</div><div id="lt" class="muted">準備中…</div><div class="bar"><i id="lb" style="width:0%"></i></div>'
   document.body.appendChild(loading)
   // Tear down the previous scene.
   view?.renderer.dispose()
