@@ -7,6 +7,16 @@ import type { GameState } from './sim/state'
 
 const SAVE_KEY = 'orbital-pioneers-save-v1'
 
+/** localStorage can be missing or throw (sandboxed frames, private mode). */
+const store = {
+  get(k: string): string | null {
+    try { return localStorage.getItem(k) } catch { return null }
+  },
+  set(k: string, v: string): boolean {
+    try { localStorage.setItem(k, v); return true } catch { return false }
+  },
+}
+
 const canvas = document.getElementById('view') as HTMLCanvasElement
 const hudRoot = document.getElementById('hud')!
 const modalRoot = document.getElementById('modal-root')!
@@ -25,8 +35,8 @@ const ctl: Controller = {
   },
   save() {
     if (!game) return
-    localStorage.setItem(SAVE_KEY, game.serialize())
-    hud?.toast('已存檔到這個瀏覽器。', 'good')
+    if (store.set(SAVE_KEY, game.serialize())) hud?.toast('已存檔到這個瀏覽器。', 'good')
+    else hud?.toast('這個環境不允許存檔。', 'bad')
   },
   openMenu() {
     showStart(true)
@@ -41,7 +51,7 @@ const ctl: Controller = {
 function showStart(inGame = false): void {
   const prevSpeed = ctl.speedIndex
   if (inGame) ctl.setSpeed(0)
-  const saved = localStorage.getItem(SAVE_KEY)
+  const saved = store.get(SAVE_KEY)
   let profile = MISSION_PROFILES[0].id
   const randomSeed = () => Math.random().toString(36).slice(2, 8).toUpperCase()
   modalRoot.innerHTML = `
