@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest'
+import { Game } from '../src/sim/game'
+import { assessSite, baseAdvice, topSites } from '../src/sim/advisor'
+import { TILE_COLS, TILE_ROWS } from '../src/sim/terrain'
+
+describe('site advisor', () => {
+  it('knows nothing before scanning and recommends spaced, landable sites after', () => {
+    const g = new Game({ seed: 'advice', missionId: 'hibernation', arrivalIncDeg: 60 })
+    expect(topSites(g).length).toBe(0)
+    g.advance(g.solSeconds * 10)
+    const top = topSites(g, 5)
+    expect(top.length).toBe(5)
+    for (const s of top) {
+      expect(s.blockers).toEqual([])
+      expect(g.tile(s.col, s.row).polarCap).toBe(false)
+    }
+    for (let i = 1; i < top.length; i++) expect(top[i].score).toBeLessThanOrEqual(top[i - 1].score)
+  })
+
+  it('rules out polar caps and steep ground', () => {
+    const g = new Game({ seed: 'advice2', missionId: 'hibernation', arrivalIncDeg: 85 })
+    g.advance(g.solSeconds * 20)
+    let checked = 0
+    for (let row = 0; row < TILE_ROWS; row++) for (let col = 0; col < TILE_COLS; col++) {
+      const a = assessSite(g, col, row)
+      if (!a) continue
+      const v = g.tileView(col, row)
+      if (v.polarCap || (v.slopeDeg ?? 0) > g.tier.siting.maxSlopeDeg) {
+        expect(a.grade).toBe('不可')
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(0)
+  })
+
+  it('tells a fresh outpost to make oxygen and water first', () => {
+    const g = new Game({ seed: 'advice3', missionId: 'hibernation', arrivalIncDeg: 50 })
+    g.advance(g.solSeconds * 10)
+    const site = topSites(g, 1)[0]
+    expect(g.foundOutpost(site.col, site.row, '甲', 8, 2).ok).toBe(true)
+    g.advance(g.solSeconds * 1)
+    const b = g.state.bases[0]
+    expect(b).toBeTruthy()
+    const text = baseAdvice(g, b).map(a => a.text + (a.why ?? '')).join('\n')
+    expect(text).toMatch(/大氣處理機/)
+    expect(text).toMatch(/冰層開採機/)
+  })
+})

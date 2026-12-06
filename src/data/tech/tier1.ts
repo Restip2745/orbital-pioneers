@@ -149,4 +149,11 @@ export const TIER1: TechTier = {
     { id: 'kit', name: '前哨登陸套件', cost: { metals: 8, polymers: 6, parts: 4 }, buildSols: 20, yields: { outpostKits: 1 } },
   ],
   outpostKit: { massT: 14, housing: 8, solarPeakKw: 250, cost: { metals: 8, polymers: 6, parts: 4 } },
+  // Tier 1 lives on ice mining and solar power, so water and low latitude matter most.
+  siting: {
+    maxSlopeDeg: 12,
+    minBearing: 0.25,
+    maxRadiation: 1.5,
+    weights: { water: 0.35, solar: 0.22, metal: 0.18, flat: 0.15, warmth: 0.1 },
+  },
 }

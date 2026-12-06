@@ -175,4 +175,6 @@ export interface GameState {
   outcome: null | 'won' | 'lost'
   outcomeText: string
   nextId: number
+  /** Optional guided tutorial progress (absent in older saves). */
+  tutorial?: { step: number; enabled: boolean }
 }

@@ -84,6 +84,7 @@ function showStart(inGame = false): void {
       <div class="foot">
         ${inGame ? '<button id="resume">返回遊戲</button>' : ''}
         ${saved ? '<button id="load">讀取存檔</button>' : ''}
+        <label class="check"><input id="tut" type="checkbox" checked> 顯示新手引導</label>
         <button id="help">說明</button>
         <button id="start" class="primary">開始任務</button>
       </div>
@@ -100,8 +101,11 @@ function showStart(inGame = false): void {
   q<HTMLButtonElement>('#start').onclick = () => {
     const seed = q<HTMLInputElement>('#seed').value.trim() || randomSeed()
     const inc = Number(q<HTMLInputElement>('#inc').value)
+    const tut = q<HTMLInputElement>('#tut').checked
     modalRoot.innerHTML = ''
-    void startGame(new Game({ seed, missionId: profile, arrivalIncDeg: inc }))
+    const g = new Game({ seed, missionId: profile, arrivalIncDeg: inc })
+    g.state.tutorial = { step: 0, enabled: tut }
+    void startGame(g)
   }
   const load = modalRoot.querySelector<HTMLButtonElement>('#load')
   if (load) load.onclick = () => {
@@ -133,10 +137,11 @@ function showHelp(fromStart = false): void {
     左鍵拖曳旋轉視角，滾輪縮放；點一下星球選取地區，雙擊拉近到那一格；點飛船或按「飛船」鏡頭可跟隨方舟號。<br>
     <kbd>空白鍵</kbd> 暫停／繼續 · <kbd>1</kbd>–<kbd>6</kbd> 時間倍率 · <kbd>M</kbd> 切換地圖模式 · <kbd>F</kbd> 切換鏡頭 · <kbd>Esc</kbd> 取消選取
     <h3>起手建議</h3>
+    不確定怎麼開始？按上方「引導」會一步步帶你玩。<br>
     1. 先用 1 sol/秒讓飛船繞幾圈，把星球掃描出來（左側「軌道」可以降低高度提高解析度）。<br>
-    2. 切到「水冰」「金屬」地圖模式找候選地點：平坦、冰多、金屬多的中低緯度。<br>
+    2. 切到「登陸適性」地圖模式：金色編號是依飛船科技自動推薦的地點。好地點通常是冰多、中低緯度、平坦、有金屬礦。<br>
     3. 對候選地點投放探測器或派偵查隊，確認地基承載力與毒性——未確認的地面登陸風險高。<br>
-    4. 建立前哨，接著運下建材、反應爐芯、機器人，蓋冰層開採機、大氣處理機、溫室。<br>
+    4. 建立前哨，接著運下建材、反應爐芯、機器人，蓋冰層開採機、大氣處理機、溫室。基地「概況」頁的「下一步建議」會告訴你目前最缺什麼。<br>
     5. 盡早蓋 Sabatier 燃料廠與登陸墊：地面加注回程燃料能讓登陸艇燃料消耗大減。<br>
     6. 用覆土屏蔽保護居民不受輻射；在軌道上建造通訊中繼、微波輸電衛星與反射鏡支援地面。<br>
     7. 勝利條件：地面人口 500 人，且食物、水、氧氣、電力連續一個地球年自給自足。
@@ -233,7 +238,7 @@ async function startGame(g: Game): Promise<void> {
     raf = requestAnimationFrame(frame)
   }
   raf = requestAnimationFrame(frame)
-  if (g.state.t === 0) showHelp()
+  if (g.state.t === 0 && !g.state.tutorial?.enabled) showHelp()
 }
 
 window.addEventListener('keydown', e => {
@@ -245,7 +250,7 @@ window.addEventListener('keydown', e => {
   } else if (/^Digit[1-6]$/.test(e.code)) {
     ctl.setSpeed(Number(e.code.slice(5)))
   } else if (e.key === 'm' || e.key === 'M') {
-    const modes = ['terrain', 'ice', 'metal', 'temperature', 'survey'] as const
+    const modes = ['terrain', 'site', 'ice', 'metal', 'temperature', 'survey'] as const
     const i = modes.indexOf(view.currentMapMode)
     view.setMapMode(modes[(i + 1) % modes.length])
     hud.render(true)

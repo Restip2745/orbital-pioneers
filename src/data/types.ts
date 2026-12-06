@@ -207,6 +207,30 @@ export interface TechTier {
   products: ShipProductDef[]
   /** Kit landed to found a new outpost. */
   outpostKit: { massT: number; housing: number; solarPeakKw: number; cost: ResourceBag }
+  /** What makes a good landing site for this generation of ship (used by the site advisor). */
+  siting: SitingCriteria
+}
+
+/**
+ * Site-selection weights for a tech tier. Each weight says how much that
+ * property matters; the hard limits rule a site out entirely. A future tier
+ * (say, shielded habitats or floating platforms) changes these numbers, and
+ * the advisor's recommendations follow.
+ */
+export interface SitingCriteria {
+  /** Steepest slope the landers can set down on, degrees. */
+  maxSlopeDeg: number
+  /** Weakest ground the base can be built on, 0–1. */
+  minBearing: number
+  /** Highest surface dose the habitats tolerate, mSv/sol. */
+  maxRadiation: number
+  weights: {
+    water: number
+    solar: number
+    metal: number
+    flat: number
+    warmth: number
+  }
 }
 
 /** Starting loadout chosen on the title screen. */

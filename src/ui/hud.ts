@@ -4,6 +4,8 @@ import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload } from '../sim/state'
 import { DEG } from '../sim/geo'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
+import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
+import { Tutorial } from './tutorial'
 
 export interface Controller {
   speedIndex: number
@@ -48,6 +50,7 @@ export class Hud {
   private outpostForm = { name: '', colonists: 8, robots: 2 }
   private transportForm: Record<string, number> = {}
   private lastLogLen = -1
+  private rightKey = ''
   /** Pointer held down inside the HUD: hold re-renders so the click lands. */
   private pressing = false
   private cache = new WeakMap<HTMLElement, string>()
@@ -58,6 +61,7 @@ export class Hud {
   private mapbar: HTMLElement
   private logEl: HTMLElement
   private missionsEl: HTMLElement
+  readonly tutorial: Tutorial
 
   constructor(root: HTMLElement, private game: Game, private view: SceneView, private ctl: Controller) {
     root.innerHTML = `
@@ -81,6 +85,7 @@ export class Hud {
     root.addEventListener('click', e => this.onClick(e))
     root.addEventListener('input', e => this.onInput(e))
     root.addEventListener('change', e => this.onInput(e))
+    this.tutorial = new Tutorial(root, game, view, () => this.render(true))
     root.hidden = false
     this.render()
   }
@@ -128,6 +133,7 @@ export class Hud {
       case 'save': this.ctl.save(); break
       case 'menu': this.ctl.openMenu(); break
       case 'help': this.ctl.openHelp(); break
+      case 'tutorial': this.tutorial.open(); break
       case 'lefttab': this.leftTab = arg as LeftTab; this.renderLeft(); break
       case 'basetab': this.baseTab = arg as BaseTab; this.renderRight(true); break
       case 'map': this.view.setMapMode(arg as MapMode); this.renderMapbar(); break
@@ -161,6 +167,14 @@ export class Hud {
         break
       }
       case 'trpreset': this.transportPreset(arg); break
+      case 'advtr': this.baseTab = 'transport'; this.transportPreset(arg); break
+      case 'gotosite': {
+        const [col, row] = arg.split(',').map(Number)
+        this.view.select({ col, row })
+        this.view.setFocus({ kind: 'tile', col, row })
+        this.render(true)
+        break
+      }
       case 'fab': { const [k, id] = arg.split(':'); this.run(g.queueFab(k as 'product' | 'facility', id), '已加入製造佇列'); break }
       case 'gotobase': {
         const b = g.state.bases.find(x => x.id === Number(arg))
@@ -226,6 +240,7 @@ export class Hud {
     this.renderMapbar(false)
     this.renderLog()
     this.renderMissions()
+    this.tutorial.render()
   }
 
   private renderTop(): void {
@@ -251,6 +266,7 @@ export class Hud {
       </div>
       <div class="actions">
         <button data-action="save" title="存檔到瀏覽器">存檔</button>
+        <button data-action="tutorial" class="${this.tutorial.enabled ? 'active' : ''}">引導</button>
         <button data-action="help">說明</button>
         <button data-action="menu">選單</button>
       </div>`)
@@ -374,11 +390,15 @@ export class Hud {
     const g = this.game
     const sel = this.view.selected
     const scrollEl = this.right.querySelector('.panel-body')
-    const scroll = scrollEl?.scrollTop ?? 0
+    // Keep the scroll position while looking at the same place; start at the top for a new one.
+    const key = sel ? `${sel.col},${sel.row},${g.baseAt(sel.col, sel.row) ? this.baseTab : ''}` : ''
+    const scroll = key === this.rightKey ? scrollEl?.scrollTop ?? 0 : 0
+    this.rightKey = key
     if (!sel) {
       this.set(this.right, `<div class="panel-head"><h2>地表</h2></div><div class="panel-body">
         <div class="empty">點選星球表面的一格來查看資料、投放探測器、派遣偵查隊或建立前哨。<br><br>
         雙擊可以把鏡頭拉近到那一格。</div>
+        ${this.recommendedList()}
         ${g.state.bases.length ? '<h3>基地</h3>' + g.state.bases.map(b => `<div class="card"><div class="title"><b>${esc(b.name)}</b><button data-action="gotobase" data-arg="${b.id}">前往</button></div><div class="meta">${g.basePopulation(b)} 人 · ${b.robots} 機器人 · ${b.buildings.filter(x => x.done).length} 建築</div></div>`).join('') : ''}
       </div>`)
       return
@@ -393,7 +413,7 @@ export class Hud {
       else if (this.baseTab === 'build') body += this.baseBuild(base)
       else body += this.baseTransport(base)
     } else {
-      body = this.tileInfo(sel.col, sel.row) + this.tileActions(sel.col, sel.row)
+      body = this.siteSection(sel.col, sel.row) + this.tileInfo(sel.col, sel.row) + this.tileActions(sel.col, sel.row)
     }
     if (this.set(this.right, `${head}<div class="panel-body">${body}</div>`)) this.right.querySelector('.panel-body')!.scrollTop = scroll
   }
@@ -406,6 +426,29 @@ export class Hud {
       <div style="margin-top:4px">${isBase ? `<span class="muted">${g.tileName(col, row)}</span> ` : ''}
       ${v.surveyed ? '<span class="badge good">地面已確認</span>' : v.scan > 0 ? `<span class="badge">軌道掃描 ${pct(v.scan)}</span>` : '<span class="badge warn">未測繪</span>'}
       ${v.polarCap ? '<span class="badge">極冠</span>' : ''}</div></div>`
+  }
+
+  private recommendedList(): string {
+    const rec = this.view.recommended
+    if (!rec.length) return '<h3>推薦登陸地點</h3><div class="hint">先掃描一部分地表，這裡會依照飛船科技列出最適合建立基地的地點。</div>'
+    return `<h3>推薦登陸地點</h3>
+      <div class="hint">依目前掃描資料與第一代方舟號的需求評分，切到「登陸適性」地圖可看到金色編號。</div>
+      ${rec.map((r, i) => `<div class="card"><div class="title"><b>#${i + 1} ${this.game.tileName(r.col, r.row)}</b>
+        <span><span class="badge ${gradeClass(r)}">${r.grade}</span> <button data-action="gotosite" data-arg="${r.col},${r.row}">查看</button></span></div>
+        <div class="meta">${r.factors.filter(f => f.value >= 0.6).map(f => f.label).join('、') || '條件普通'}${r.unknowns.length ? ' · 地面未確認' : ''}</div></div>`).join('')}`
+  }
+
+  private siteSection(col: number, row: number): string {
+    const a = assessSite(this.game, col, row)
+    if (!a) return ''
+    const rank = this.view.recommended.findIndex(r => r.col === col && r.row === row)
+    return `<h3>登陸適性 ${rank >= 0 ? `<span class="badge good">推薦 #${rank + 1}</span>` : ''}</h3>
+      <div class="row" style="align-items:center"><span class="badge ${gradeClass(a)}" style="font-size:14px;padding:2px 10px">${a.grade}</span>
+        <div class="bar ${a.blockers.length ? 'bad' : ''}" style="flex:1;margin-left:8px"><i style="width:${a.blockers.length ? 100 : Math.round(a.score * 100)}%"></i></div>
+        <span class="num muted" style="margin-left:6px">${a.blockers.length ? '—' : Math.round(a.score * 100)}</span></div>
+      <div class="hint">${a.summary}</div>
+      <div class="factors">${a.factors.map(f => `<div><b>${f.label}</b> <span class="${f.value >= 0.6 ? 'good' : f.value < 0.3 ? 'warn' : ''}">${f.value >= 0.6 ? '佳' : f.value < 0.3 ? '差' : '普通'}</span><span class="muted"> · ${f.text}</span></div>`).join('')}
+      ${a.blockers.map(b => `<div class="bad">✕ ${b}</div>`).join('')}</div>`
   }
 
   private tileInfo(col: number, row: number): string {
@@ -507,8 +550,13 @@ export class Hud {
     if (r.staffRatio < 1) warnings.push(`人手不足，設施只能以 ${pct(r.staffRatio)} 運轉。`)
     const broken = b.buildings.filter(x => x.broken).length
     if (broken) warnings.push(`${broken} 座設施故障，需要零件修復。`)
+    const advice = baseAdvice(g, b).slice(0, 3)
     return `
       ${warnings.map(w => `<div class="card" style="border-color:var(--warn)"><span class="warn">${w}</span></div>`).join('')}
+      <h3>下一步建議</h3>
+      ${advice.map(a => `<div class="card advice ${a.urgent ? 'urgent' : ''}"><div class="title"><b>${a.text}</b>
+        ${a.build ? `<button class="primary" data-action="build" data-arg="${a.build}">建造</button>` : a.transport ? `<button class="primary" data-action="advtr" data-arg="${a.transport}">安排運輸</button>` : ''}</div>
+        <div class="desc">${a.why}</div></div>`).join('')}
       <h3>人口</h3>
       <table class="kv">
         <tr><td>成年人</td><td>${b.adults}</td></tr>
@@ -610,9 +658,10 @@ export class Hud {
     if (!force && this.mapbar.childElementCount) return
     const m = this.view.currentMapMode
     const f = this.view.currentFocus.kind
-    const modes: [MapMode, string][] = [['terrain', '地形'], ['ice', '水冰'], ['metal', '金屬'], ['temperature', '溫度'], ['survey', '探勘狀態']]
+    const modes: [MapMode, string][] = [['terrain', '地形'], ['site', '登陸適性'], ['ice', '水冰'], ['metal', '金屬'], ['temperature', '溫度'], ['survey', '探勘狀態']]
     const legends: Record<MapMode, string> = {
       terrain: '暗色區域尚未被軌道掃描。黃框是任務目標，綠框是基地，橘色斑塊是沙塵暴。',
+      site: '依飛船科技評估的建基地適合度：越亮越好，暗紅不可降落，金色編號是推薦地點。',
       ice: '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。',
       metal: '光譜推估的金屬礦豐度：越亮越豐富。',
       temperature: '地表平均溫度：藍冷紅暖。',
@@ -654,4 +703,8 @@ export class Hud {
       return `<div class="mission"><span>${kinds[m.kind]} · ${g.tileName(m.col, m.row)}</span><span class="muted">${phases[m.phase]} · ${lt}</span></div>`
     }).join(''))
   }
+}
+
+function gradeClass(a: SiteAssessment): string {
+  return a.blockers.length ? 'bad' : a.grade === 'A' || a.grade === 'B' ? 'good' : a.grade === 'C' ? '' : 'warn'
 }

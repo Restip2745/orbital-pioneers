@@ -1,3 +1,4 @@
+import { assessSite, topSites, type SiteAssessment } from '../sim/advisor'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Game } from '../sim/game'
@@ -12,7 +13,7 @@ import {
 import { buildBuilding, buildFlame, buildLander, buildScaffold, buildShip } from './models'
 import { buildNebula, buildStars, buildSun } from './sky'
 
-export type MapMode = 'terrain' | 'ice' | 'metal' | 'temperature' | 'survey'
+export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number }
 
 /** Sun direction in the inertial frame. */
@@ -61,6 +62,8 @@ export class SceneView {
   private missions = new Map<number, MissionVisual>()
   private selection = new THREE.Group()
   private outlines = new Map<string, THREE.Line>()
+  /** Best landing sites from the advisor, refreshed with the overlay. */
+  recommended: SiteAssessment[] = []
   private mapMode: MapMode = 'terrain'
   private overlayDirty = true
   private lastOverlay = 0
@@ -498,6 +501,7 @@ export class SceneView {
     const want = new Map<string, number>()
     for (const b of s.bases) want.set(`${b.col},${b.row}`, 0x64ffc8)
     for (const m of s.missions) if (!want.has(`${m.col},${m.row}`)) want.set(`${m.col},${m.row}`, 0xffd25a)
+    if (this.mapMode === 'site') for (const r of this.recommended) if (!want.has(`${r.col},${r.row}`)) want.set(`${r.col},${r.row}`, 0xffb43c)
     if (this.selected) want.set(`${this.selected.col},${this.selected.row}`, 0xffffff)
     for (const [k, line] of this.outlines) {
       const c = want.get(k)
@@ -546,6 +550,7 @@ export class SceneView {
     const ctx = this.overlay.canvas.getContext('2d')!
     const cw = OVERLAY_W / TILE_COLS, ch = OVERLAY_H / TILE_ROWS
     ctx.clearRect(0, 0, OVERLAY_W, OVERLAY_H)
+    this.recommended = topSites(g, 5)
     for (let row = 0; row < TILE_ROWS; row++) {
       for (let col = 0; col < TILE_COLS; col++) {
         const i = row * TILE_COLS + col
@@ -559,7 +564,11 @@ export class SceneView {
         if (this.mapMode !== 'terrain') {
           const v = g.tileView(col, row)
           let c = ''
-          if (this.mapMode === 'ice') c = ramp(v.ice ?? 0, [20, 40, 80], [120, 220, 255])
+          if (this.mapMode === 'site') {
+            const a = assessSite(g, col, row)
+            if (!a || a.blockers.length) { ctx.fillStyle = 'rgba(120,30,40,0.45)'; ctx.fillRect(x, y, cw + 0.5, ch + 0.5); continue }
+            c = a.grade === 'A' ? 'rgb(255,214,90)' : a.grade === 'B' ? 'rgb(150,210,120)' : a.grade === 'C' ? 'rgb(70,110,120)' : 'rgb(30,40,60)'
+          } else if (this.mapMode === 'ice') c = ramp(v.ice ?? 0, [20, 40, 80], [120, 220, 255])
           else if (this.mapMode === 'metal') c = ramp(v.metal ?? 0, [40, 30, 20], [255, 190, 60])
           else if (this.mapMode === 'temperature') c = ramp(((v.temperatureK ?? 200) - 150) / 150, [60, 80, 255], [255, 80, 40])
           else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
@@ -570,6 +579,19 @@ export class SceneView {
           ctx.fillRect(x, y, cw + 0.5, ch + 0.5)
         }
       }
+    }
+    // Recommended sites: numbered markers.
+    if (this.mapMode === 'site') {
+      ctx.font = `bold ${Math.round(ch * 0.5)}px sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      this.recommended.forEach((r, i) => {
+        const x = (r.col + 0.5) * cw, y = (r.row + 0.5) * ch
+        ctx.fillStyle = 'rgba(20,12,0,0.75)'
+        ctx.beginPath(); ctx.arc(x, y, ch * 0.33, 0, Math.PI * 2); ctx.fill()
+        ctx.fillStyle = '#ffd26a'
+        ctx.fillText(String(i + 1), x, y + 1)
+      })
     }
     // Grid every tile, faint.
     ctx.strokeStyle = 'rgba(140,200,255,0.10)'
