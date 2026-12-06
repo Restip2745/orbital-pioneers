@@ -1,0 +1,1235 @@
+import type { BuildingDef, MissionProfile, PlanetArchetype, TechTier, ResourceBag } from '../data/types'
+import { getPlanet, getTier, MISSION_PROFILES } from '../data/registry'
+import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terrain'
+import { Rng, hashSeed } from './rng'
+import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
+import {
+  argLat, circularSpeed, deltaV, hohmannDv, inertialToFixed, orbitPosition, period,
+  planeChangeDv, propellantFor, scanQuality, subSatellitePoint, swathHalfWidth,
+} from './orbit'
+import {
+  STOCK_KEYS, emptyStock, type BaseState, type BuildingState, type GameState, type Mission,
+  type MissionKind, type Stock, type TransportPayload, type LogEntry,
+} from './state'
+
+export interface Result {
+  ok: boolean
+  msg: string
+}
+
+const ok = (msg = ''): Result => ({ ok: true, msg })
+const fail = (msg: string): Result => ({ ok: false, msg })
+
+/** Per-person life support needs per sol, tonnes; power kW. */
+export const PERSON = { food: 0.0006, oxygen: 0.00084, water: 0.0005, powerKw: 2 }
+/** Robot upkeep. */
+export const ROBOT = { parts: 0.0003, powerKw: 0.5, labor: 0.6 }
+const HUMAN_LABOR = 1
+const REVIVAL_SUCCESS = 0.97
+const GESTATION_DAYS = 270
+const ADULT_YEARS = 18
+const WIN_POPULATION = 500
+const PASSENGER_MASS_T = 0.1
+
+/** Research unlocks: threshold → id, name, effect text. */
+export const RESEARCH = [
+  { at: 10, id: 'stormWarning', name: '沙塵暴預警', effect: '沙塵暴中太陽能輸出由 20% 提高到 40%' },
+  { at: 25, id: 'perchlorate', name: '過氯酸鹽處理', effect: '溫室與化工廠不再受土壤毒性影響' },
+  { at: 50, id: 'sintering', name: '風化層燒結', effect: '所有建築的金屬成本 −25%' },
+  { at: 100, id: 'agronomy', name: '在地農藝學', effect: '溫室產量 +40%' },
+] as const
+
+export interface TileView {
+  col: number
+  row: number
+  lat: number
+  lon: number
+  scan: number
+  surveyed: boolean
+  /** Values the player may see. Undefined = not known. Error = ± range. */
+  elevationKm?: number
+  ice?: number
+  metal?: number
+  temperatureK?: number
+  radiation?: number
+  slopeDeg?: number
+  error: number
+  iceDepthM?: number
+  toxicity?: number
+  bearing?: number
+  polarCap?: boolean
+}
+
+export interface LanderEstimate {
+  descentProp: number
+  ascentProp: number
+  total: number
+  groundRefuel: boolean
+  risk: number
+}
+
+/**
+ * The whole simulation. Pure TypeScript, no rendering. The renderer and UI
+ * read `state` and call the command methods; nothing else mutates it.
+ */
+export class Game {
+  readonly planet: PlanetArchetype
+  readonly tier: TechTier
+  readonly terrain: Terrain
+  readonly profile: MissionProfile
+  state: GameState
+  private rng: Rng
+  private buildingMap = new Map<string, BuildingDef>()
+  /** Listeners for visual events (landing, base founded, ...). */
+  onEvent: (kind: string, data: unknown) => void = () => {}
+
+  constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number } | { load: GameState }) {
+    if ('load' in opts) {
+      this.state = opts.load
+    } else {
+      const profile = MISSION_PROFILES.find(m => m.id === opts.missionId) ?? MISSION_PROFILES[0]
+      this.state = Game.initialState(opts.seed, profile, opts.arrivalIncDeg)
+    }
+    const s = this.state
+    this.planet = getPlanet(s.planetId)
+    this.tier = getTier(s.tierId)
+    this.profile = MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]
+    this.terrain = new Terrain(this.planet, s.seed)
+    this.rng = new Rng(s.rng)
+    for (const b of this.tier.buildings) this.buildingMap.set(b.id, b)
+  }
+
+  static initialState(seed: string, profile: MissionProfile, arrivalIncDeg: number): GameState {
+    const planet = 'cold-arid-rocky'
+    const tier = getTier(profile.tier)
+    const tiles = TILE_COLS * TILE_ROWS
+    const p = getPlanet(planet)
+    const rng = new Rng(hashSeed(seed) ^ 0xabcdef)
+    const s: GameState = {
+      version: 1,
+      seed,
+      planetId: planet,
+      tierId: profile.tier,
+      missionId: profile.id,
+      t: 0,
+      rng: rng.state,
+      orbit: { altKm: 450, inc: arrivalIncDeg * DEG, raan: rng.range(0, Math.PI * 2), u0: 0 },
+      pendingPlane: null,
+      ship: {
+        hydrogen: profile.stock.hydrogen,
+        stock: {
+          metals: profile.stock.metals, polymers: profile.stock.polymers, parts: profile.stock.parts,
+          water: profile.stock.water, food: profile.stock.food, oxygen: profile.stock.oxygen,
+          methalox: profile.stock.methalox,
+        },
+        reactorYears: profile.reactorYears,
+        crew: profile.crew,
+        crewDose: 0,
+        stasis: profile.stasis,
+        embryos: profile.embryos,
+        robots: profile.robots,
+        probes: profile.probes,
+        outpostKits: profile.outpostKits,
+        items: { ...profile.items },
+        landers: tier.ship.landers,
+        fabQueue: [],
+        facilities: [],
+        powerGen: 0,
+        powerUse: 0,
+      },
+      scan: new Array(tiles).fill(0),
+      surveyed: new Array(tiles).fill(0),
+      bases: [],
+      missions: [],
+      storms: [],
+      climate: { temperatureK: p.temperatureK, pressureKPa: p.pressureKPa, forcingK: 0 },
+      research: 0,
+      unlocked: [],
+      log: [],
+      selfSufficientSols: 0,
+      outcome: null,
+      outcomeText: '',
+      nextId: 1,
+    }
+    s.log.push({ t: 0, level: 'info', text: `${tier.ship.name}已進入 ${p.name} 的 450 km 停泊軌道，傾角 ${arrivalIncDeg}°。開始軌道測繪。` })
+    return s
+  }
+
+  // ── Time ────────────────────────────────────────────────────────────────
+
+  get solSeconds(): number {
+    return this.planet.dayHours * 3600
+  }
+
+  get sol(): number {
+    return this.state.t / this.solSeconds
+  }
+
+  /** Advance the simulation by `seconds` of game time. */
+  advance(seconds: number): void {
+    if (this.state.outcome) return
+    // Economy step: at most 1 hour of game time, at most 400 steps per call.
+    const steps = Math.min(400, Math.max(1, Math.ceil(seconds / 3600)))
+    const dt = seconds / steps
+    for (let i = 0; i < steps; i++) {
+      const t0 = this.state.t
+      this.state.t += dt
+      this.stepOrbit(t0, this.state.t)
+      this.stepMissions()
+      this.stepEconomy(dt / this.solSeconds)
+      if (this.state.outcome) break
+    }
+    this.state.rng = this.rng.state
+  }
+
+  // ── Orbit & scanning ────────────────────────────────────────────────────
+
+  get orbitPeriod(): number {
+    return period(this.planet, this.state.orbit.altKm)
+  }
+
+  /** Ship wet mass, tonnes. */
+  shipMass(): number {
+    const sh = this.state.ship
+    const cargo = this.tier.cargo
+    const m = (id: string) => cargo.find(c => c.id === id)?.massT ?? 0
+    let stock = 0
+    for (const k of STOCK_KEYS) stock += sh.stock[k]
+    return this.tier.ship.dryMassT + sh.hydrogen + stock +
+      sh.stasis * m('stasis') + sh.embryos * m('embryo') + sh.robots * m('robot') +
+      sh.outpostKits * this.tier.outpostKit.massT
+  }
+
+  shipDeltaV(): number {
+    return deltaV(this.shipMass(), this.state.ship.hydrogen, this.tier.ship.isp)
+  }
+
+  previewOrbit(altKm: number, incDeg: number): { dvAlt: number; dvInc: number; prop: number; ok: boolean; reason: string } {
+    const o = this.state.orbit
+    const inc = incDeg * DEG
+    const dvAlt = hohmannDv(this.planet, o.altKm, altKm)
+    // Plane change done at the slower (higher) orbit — cheaper.
+    const vPlane = circularSpeed(this.planet, Math.max(altKm, o.altKm))
+    const dvInc = planeChangeDv(vPlane, inc - o.inc)
+    const prop = propellantFor(this.shipMass(), dvAlt + dvInc, this.tier.ship.isp)
+    let reason = ''
+    if (altKm < this.planet.minOrbitKm) reason = `低於 ${this.planet.minOrbitKm} km 會被大氣拖曳`
+    else if (altKm > 3000) reason = '超出掃描器有效距離'
+    else if (prop > this.state.ship.hydrogen) reason = '推進劑不足'
+    else if (this.state.pendingPlane) reason = '已有待執行的傾角變更'
+    return { dvAlt, dvInc, prop, ok: reason === '', reason }
+  }
+
+  setOrbit(altKm: number, incDeg: number): Result {
+    const pv = this.previewOrbit(altKm, incDeg)
+    if (!pv.ok) return fail(pv.reason)
+    const s = this.state
+    const o = s.orbit
+    const propAlt = propellantFor(this.shipMass(), pv.dvAlt, this.tier.ship.isp)
+    if (Math.abs(altKm - o.altKm) > 0.5) {
+      // Keep the ship where it is: re-phase u0 for the new mean motion.
+      const u = argLat(this.planet, o, s.t)
+      o.altKm = altKm
+      o.u0 = u - (2 * Math.PI / period(this.planet, altKm)) * s.t
+      s.ship.hydrogen -= propAlt
+      this.log('info', `Hohmann 轉移完成，新軌道高度 ${altKm.toFixed(0)} km，Δv ${pv.dvAlt.toFixed(0)} m/s，耗用氫推進劑 ${propAlt.toFixed(1)} t。`)
+    }
+    if (Math.abs(incDeg * DEG - o.inc) > 0.001) {
+      s.pendingPlane = { inc: incDeg * DEG, prop: pv.prop - propAlt }
+      this.log('info', `傾角變更已排程，將在下一次通過交點時點火（Δv ${pv.dvInc.toFixed(0)} m/s）。`)
+    }
+    return ok()
+  }
+
+  private stepOrbit(t0: number, t1: number): void {
+    const s = this.state
+    const o = s.orbit
+    // Plane change at the next node crossing (u ≡ 0 mod π).
+    if (s.pendingPlane) {
+      const u0 = argLat(this.planet, o, t0), u1 = argLat(this.planet, o, t1)
+      if (Math.floor(u0 / Math.PI) !== Math.floor(u1 / Math.PI)) {
+        const pp = s.pendingPlane
+        if (pp.prop <= s.ship.hydrogen) {
+          // Rotating the plane about the node line keeps the ship's position.
+          o.inc = pp.inc
+          s.ship.hydrogen -= pp.prop
+          this.log('info', `在交點完成平面變更，新傾角 ${(o.inc / DEG).toFixed(1)}°。`)
+        } else {
+          this.log('warn', '推進劑不足，取消平面變更。')
+        }
+        s.pendingPlane = null
+      }
+    }
+    this.scanBetween(t0, t1)
+  }
+
+  private scanBetween(t0: number, t1: number): void {
+    const s = this.state
+    const T = this.orbitPeriod
+    const q = scanQuality(s.orbit.altKm)
+    const half = swathHalfWidth(this.tier.ship.scanSwathDeg, s.orbit.altKm)
+    const n = Math.min(600, Math.max(1, Math.ceil((t1 - t0) / (T / 120))))
+    for (let i = 0; i < n; i++) {
+      const t = t0 + ((i + 0.5) / n) * (t1 - t0)
+      const { lat, lon } = subSatellitePoint(this.planet, s.orbit, t)
+      this.markScan(lat, lon, half, q)
+    }
+  }
+
+  private markScan(lat: number, lon: number, half: number, q: number): void {
+    const s = this.state
+    const r0 = Math.max(0, Math.floor((90 - (lat + half) / DEG) / TILE_DEG))
+    const r1 = Math.min(TILE_ROWS - 1, Math.floor((90 - (lat - half) / DEG) / TILE_DEG))
+    for (let row = r0; row <= r1; row++) {
+      const clat = (90 - (row + 0.5) * TILE_DEG) * DEG
+      const cosl = Math.max(0.05, Math.cos(clat))
+      const spanCols = Math.min(TILE_COLS / 2, Math.ceil(half / cosl / (TILE_DEG * DEG)) + 1)
+      const c0 = Math.floor(lon / (TILE_DEG * DEG))
+      for (let dc = -spanCols; dc <= spanCols; dc++) {
+        const col = ((c0 + dc) % TILE_COLS + TILE_COLS) % TILE_COLS
+        const clon = (col + 0.5) * TILE_DEG * DEG
+        if (angularDistance(lat, lon, clat, clon) > half + TILE_DEG * DEG * 0.5) continue
+        const i = row * TILE_COLS + col
+        if (s.scan[i] < q) s.scan[i] = q
+      }
+    }
+  }
+
+  scannedFraction(): number {
+    let sum = 0
+    for (const v of this.state.scan) if (v > 0) sum++
+    return sum / this.state.scan.length
+  }
+
+  // ── Tiles ───────────────────────────────────────────────────────────────
+
+  tile(col: number, row: number): TileTruth {
+    return this.terrain.tiles[row * TILE_COLS + col]
+  }
+
+  /** What the player knows about a tile: estimates with error, or ground truth. */
+  tileView(col: number, row: number): TileView {
+    const i = row * TILE_COLS + col
+    const s = this.state
+    const tr = this.terrain.tiles[i]
+    const { lat, lon } = Terrain.center(col, row)
+    const scan = s.scan[i]
+    const surveyed = s.surveyed[i] === 1
+    const v: TileView = { col, row, lat, lon, scan, surveyed, error: 0 }
+    if (surveyed) {
+      Object.assign(v, {
+        elevationKm: tr.elevationKm, ice: tr.ice, metal: tr.metal, slopeDeg: tr.slopeDeg,
+        temperatureK: this.localTemperature(col, row), radiation: tr.radiation,
+        iceDepthM: tr.iceDepthM, toxicity: tr.toxicity, bearing: tr.bearing, polarCap: tr.polarCap,
+      })
+      return v
+    }
+    if (scan <= 0) return v
+    const err = 1 - scan
+    const jitter = (k: number) => (fractHash(this.terrain.seed + i * 7919 + k * 104729) * 2 - 1) * err
+    v.error = err
+    v.elevationKm = tr.elevationKm + jitter(1) * 2
+    v.ice = clamp01(tr.ice + jitter(2) * 0.35)
+    v.metal = clamp01(tr.metal + jitter(3) * 0.35)
+    v.temperatureK = this.localTemperature(col, row) + jitter(4) * 8
+    v.radiation = tr.radiation
+    v.slopeDeg = Math.max(0, tr.slopeDeg + jitter(5) * 6)
+    v.polarCap = tr.polarCap
+    return v
+  }
+
+  localTemperature(col: number, row: number): number {
+    const tr = this.tile(col, row)
+    const { lat } = Terrain.center(col, row)
+    return this.terrain.localTemperature(lat, tr.elevationKm, this.state.climate.temperatureK)
+  }
+
+  baseAt(col: number, row: number): BaseState | undefined {
+    return this.state.bases.find(b => b.col === col && b.row === row)
+  }
+
+  // ── Missions ────────────────────────────────────────────────────────────
+
+  landersFree(): number {
+    const busy = this.state.missions.filter(m => m.kind !== 'probe').length
+    return this.state.ship.landers - busy
+  }
+
+  /** Methalox needed for a lander sortie to this tile with this payload mass. */
+  landerEstimate(col: number, row: number, payloadT: number): LanderEstimate {
+    const L = this.tier.lander
+    const v = circularSpeed(this.planet, this.state.orbit.altKm)
+    const base = this.baseAt(col, row)
+    const hasPad = !!base && this.hasBuilding(base, 'pad')
+    // Ascent: lift the empty lander from the ground back to the ship.
+    const ascentProp = descentPropFor(L.dryMassT, v * L.ascentDvFactor, L.isp)
+    const groundRefuel = hasPad && !!base && base.stock.methalox >= ascentProp
+    const carried = groundRefuel ? 0 : ascentProp
+    // Descent: everything that touches down, including ascent fuel carried along.
+    const descentProp = descentPropFor(L.dryMassT + payloadT + carried, v * L.descentDvFactor, L.isp)
+    return { descentProp, ascentProp, total: descentProp + carried, groundRefuel, risk: this.landingRisk(col, row) }
+  }
+
+  /** Probability that a landing goes wrong, as the player can know it. */
+  landingRisk(col: number, row: number, truth = false): number {
+    const base = this.baseAt(col, row)
+    if (base && this.hasBuilding(base, 'pad')) return 0
+    const i = row * TILE_COLS + col
+    const tr = this.terrain.tiles[i]
+    const surveyed = this.state.surveyed[i] === 1
+    if (surveyed || truth) {
+      return 0.01 + (tr.slopeDeg > 12 ? 0.12 : tr.slopeDeg > 8 ? 0.04 : 0) + (tr.bearing < 0.25 ? 0.15 : 0)
+    }
+    // Unknown ground: the hidden hazards are what make it risky.
+    return 0.05 + (tr.slopeDeg > 12 ? 0.2 : 0) + (tr.bearing < 0.25 ? 0.25 : 0) + (base ? 0 : 0.02)
+  }
+
+  launchProbe(col: number, row: number): Result {
+    const s = this.state
+    if (s.ship.probes < 1) return fail('沒有探測器庫存，請在製造廠生產。')
+    if (s.surveyed[row * TILE_COLS + col]) return fail('這一格已經有地面資料。')
+    s.ship.probes--
+    this.newMission('probe', col, row, emptyPayload(), 0, 0.6)
+    this.log('info', `穿透式探測器已投放，目標 ${this.tileName(col, row)}。`)
+    return ok()
+  }
+
+  launchRecon(col: number, row: number, robots: number, crew: number, staySols: number): Result {
+    const s = this.state
+    if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
+    if (robots < 0 || crew < 0 || robots + crew < 1) return fail('偵查隊至少要一個成員。')
+    if (robots > s.ship.robots) return fail('飛船上的機器人不夠。')
+    if (crew > s.ship.crew - 1) return fail('至少要留一名船員在飛船上。')
+    if (crew > this.tier.lander.passengers) return fail('超過登陸艇座位數。')
+    const mass = robots * this.cargoMass('robot') + crew * PASSENGER_MASS_T
+    if (mass > this.tier.lander.payloadT) return fail('超過登陸艇酬載。')
+    const est = this.landerEstimate(col, row, mass)
+    const roundTrip = est.descentProp + est.ascentProp
+    if (s.ship.stock.methalox < roundTrip) return fail('甲烷液氧不足。')
+    s.ship.stock.methalox -= est.descentProp
+    s.ship.robots -= robots
+    s.ship.crew -= crew
+    const p = emptyPayload()
+    p.robots = robots
+    p.crew = crew
+    const m = this.newMission('recon', col, row, p, est.ascentProp, this.tier.lander.descentHours)
+    m.staySols = staySols
+    // The ascent propellant rides down with the lander.
+    s.ship.stock.methalox -= est.ascentProp
+    this.log('info', `偵查隊出發：${crew} 名船員、${robots} 台機器人，目標 ${this.tileName(col, row)}，停留 ${staySols} 個 sol。`)
+    return ok()
+  }
+
+  foundOutpost(col: number, row: number, name: string, colonists: number, robots: number): Result {
+    const s = this.state
+    const kit = this.tier.outpostKit
+    if (this.baseAt(col, row)) return fail('這一格已經有基地。')
+    if (s.missions.some(m => m.kind === 'outpost' && m.col === col && m.row === row)) return fail('已有前往這一格的建站任務。')
+    if (s.ship.outpostKits < 1) return fail('沒有前哨登陸套件，請在製造廠生產。')
+    if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
+    if (this.terrain.tiles[row * TILE_COLS + col].polarCap) return fail('極冠冰層太軟，無法承載基地。')
+    if (colonists > s.ship.stasis) return fail('休眠艙中的人數不夠。')
+    if (robots > s.ship.robots) return fail('飛船上的機器人不夠。')
+    if (colonists > Math.min(kit.housing, this.tier.lander.passengers)) return fail(`前哨核心艙只容納 ${kit.housing} 人。`)
+    const mass = kit.massT + robots * this.cargoMass('robot')
+    if (mass > this.tier.lander.payloadT) return fail(`酬載超重：套件 ${kit.massT} t，最多再帶 ${Math.floor((this.tier.lander.payloadT - kit.massT) / this.cargoMass('robot'))} 台機器人。`)
+    const est = this.landerEstimate(col, row, mass)
+    if (s.ship.stock.methalox < est.descentProp + est.ascentProp) return fail('甲烷液氧不足。')
+    s.ship.stock.methalox -= est.descentProp + est.ascentProp
+    s.ship.outpostKits--
+    s.ship.robots -= robots
+    const awake = this.revive(colonists)
+    const p = emptyPayload()
+    p.colonists = awake
+    p.robots = robots
+    const m = this.newMission('outpost', col, row, p, est.ascentProp, this.tier.lander.descentHours)
+    m.name = name
+    this.log('info', `建站任務「${name}」出發：${awake} 名殖民者、${robots} 台機器人，目標 ${this.tileName(col, row)}。`)
+    return ok()
+  }
+
+  /** Mass of a transport payload, tonnes. */
+  payloadMass(p: TransportPayload): number {
+    let m = p.robots * this.cargoMass('robot') + p.embryos * this.cargoMass('embryo') +
+      (p.colonists + p.crew) * PASSENGER_MASS_T
+    for (const k of STOCK_KEYS) m += p.stock[k] ?? 0
+    for (const k in p.items) m += (p.items[k] ?? 0) * 2
+    return m
+  }
+
+  transport(baseId: number, p: TransportPayload): Result {
+    const s = this.state
+    const base = s.bases.find(b => b.id === baseId)
+    if (!base) return fail('找不到基地。')
+    if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
+    const sh = s.ship
+    if (p.colonists > sh.stasis) return fail('休眠艙中的人數不夠。')
+    if (p.robots > sh.robots) return fail('機器人不夠。')
+    if (p.embryos > sh.embryos) return fail('胚胎不夠。')
+    if (p.crew > sh.crew - 1) return fail('至少要留一名船員在飛船上。')
+    if (p.colonists + p.crew > this.tier.lander.passengers) return fail(`登陸艇只有 ${this.tier.lander.passengers} 個座位。`)
+    for (const k of STOCK_KEYS) if ((p.stock[k] ?? 0) > sh.stock[k]) return fail('飛船庫存不足。')
+    for (const k in p.items) if ((p.items[k] ?? 0) > (sh.items[k] ?? 0)) return fail('飛船庫存不足。')
+    const rates = base.rates
+    const pop = this.basePopulation(base) + this.incomingPeople(base.id)
+    if (pop + p.colonists + p.crew > rates.housing) return fail(`居住空間不足：容量 ${rates.housing} 人，已有或在途 ${pop} 人。`)
+    const mass = this.payloadMass(p)
+    if (mass > this.tier.lander.payloadT + 1e-6) return fail(`酬載 ${mass.toFixed(1)} t 超過上限 ${this.tier.lander.payloadT} t。`)
+    if (mass <= 0 && p.colonists + p.crew === 0) return fail('酬載是空的。')
+    const est = this.landerEstimate(base.col, base.row, mass)
+    const metNeed = est.descentProp + (est.groundRefuel ? 0 : est.ascentProp) + (p.stock.methalox ?? 0)
+    if (sh.stock.methalox < metNeed) return fail('甲烷液氧不足。')
+    sh.stock.methalox -= est.descentProp + (est.groundRefuel ? 0 : est.ascentProp)
+    for (const k of STOCK_KEYS) sh.stock[k] -= p.stock[k] ?? 0
+    for (const k in p.items) sh.items[k] = (sh.items[k] ?? 0) - (p.items[k] ?? 0)
+    sh.robots -= p.robots
+    sh.embryos -= p.embryos
+    sh.crew -= p.crew
+    const payload: TransportPayload = { ...p, stock: { ...p.stock }, items: { ...p.items } }
+    payload.colonists = this.revive(p.colonists)
+    const m = this.newMission('transport', base.col, base.row, payload, est.groundRefuel ? 0 : est.ascentProp, this.tier.lander.descentHours)
+    m.baseId = base.id
+    this.log('info', `運輸任務前往「${base.name}」：${payload.colonists + p.crew} 人、${mass.toFixed(1)} t 貨物${est.groundRefuel ? '（回程燃料由地面加注）' : ''}。`)
+    return ok()
+  }
+
+  incomingPeople(baseId: number): number {
+    let n = 0
+    for (const m of this.state.missions) {
+      if (m.baseId === baseId && m.phase === 'descent') n += m.payload.colonists + m.payload.crew
+    }
+    return n
+  }
+
+  private revive(n: number): number {
+    const s = this.state
+    let ok = 0
+    for (let i = 0; i < n; i++) if (this.rng.chance(REVIVAL_SUCCESS)) ok++
+    s.ship.stasis -= n
+    if (ok < n) this.log('bad', `喚醒程序：${n - ok} 名休眠者未能甦醒。`)
+    return ok
+  }
+
+  private newMission(kind: MissionKind, col: number, row: number, payload: TransportPayload, ascentProp: number, descentHours: number): Mission {
+    const s = this.state
+    const from = inertialToFixed(this.planet, orbitPosition(this.planet, s.orbit, s.t), s.t)
+    const m: Mission = {
+      id: s.nextId++, kind, col, row, phase: 'descent', launchT: s.t, phaseStart: s.t,
+      phaseEnd: s.t + descentHours * 3600, from, payload, ascentProp,
+    }
+    s.missions.push(m)
+    this.onEvent('launch', m)
+    return m
+  }
+
+  private stepMissions(): void {
+    const s = this.state
+    for (const m of [...s.missions]) {
+      if (s.t < m.phaseEnd) continue
+      if (m.phase === 'descent') this.arrive(m)
+      else if (m.phase === 'surface') this.departSurface(m)
+      else if (m.phase === 'ascent') this.dock(m)
+    }
+  }
+
+  private arrive(m: Mission): void {
+    const s = this.state
+    const i = m.row * TILE_COLS + m.col
+    const where = this.tileName(m.col, m.row)
+    if (m.kind === 'probe') {
+      s.missions = s.missions.filter(x => x !== m)
+      if (this.rng.chance(0.1)) {
+        this.log('warn', `探測器在 ${where} 撞擊後失聯，沒有傳回資料。`)
+        return
+      }
+      s.surveyed[i] = 1
+      s.scan[i] = 1
+      this.log('good', `探測器在 ${where} 傳回地面資料：${this.truthSummary(m.col, m.row)}`)
+      this.onEvent('surveyed', { col: m.col, row: m.row })
+      return
+    }
+
+    // Landing risk is rolled against the real ground.
+    const risk = this.landingRisk(m.col, m.row, true)
+    if (this.rng.chance(risk)) {
+      const lostLander = this.rng.chance(0.5)
+      const p = m.payload
+      const dead = Math.ceil((p.colonists + p.crew) * this.rng.range(0.2, 0.6))
+      const deadRobots = Math.ceil(p.robots * this.rng.range(0.2, 0.6))
+      const ded = Math.min(dead, p.colonists)
+      p.colonists -= ded
+      p.crew -= Math.min(p.crew, dead - ded)
+      p.robots -= deadRobots
+      for (const k of STOCK_KEYS) if (p.stock[k]) p.stock[k] = (p.stock[k] ?? 0) * 0.5
+      if (m.kind === 'outpost') m.failed = this.rng.chance(0.5)
+      this.log('bad', `${where} 登陸失敗！地面${this.tile(m.col, m.row).bearing < 0.25 ? '承載力不足' : '坡度過大'}，${dead} 人與 ${deadRobots} 台機器人罹難${lostLander ? '，登陸艇全毀' : '，登陸艇受損但仍可升空'}。`)
+      s.surveyed[i] = 1
+      if (lostLander) {
+        s.ship.landers--
+        if (m.kind === 'outpost' && !m.failed) this.establishBase(m)
+        else if (m.kind === 'transport') this.unload(m)
+        else if (m.kind === 'recon') this.log('bad', '偵查隊倖存者被困在地表，等待救援。')
+        s.missions = s.missions.filter(x => x !== m)
+        return
+      }
+    }
+
+    s.surveyed[i] = 1
+    s.scan[i] = 1
+    if (m.kind === 'outpost') {
+      if (!m.failed) this.establishBase(m)
+      else this.log('bad', '前哨套件在硬著陸中損毀，倖存者隨登陸艇返回。')
+      this.toAscentOrSurface(m, 2)
+    } else if (m.kind === 'transport') {
+      this.unload(m)
+      const base = s.bases.find(b => b.id === m.baseId)
+      if (base && m.ascentProp === 0) {
+        // Refuel from the ground stock.
+        const need = this.landerEstimate(base.col, base.row, 0).ascentProp
+        base.stock.methalox = Math.max(0, base.stock.methalox - need)
+        this.log('info', `登陸艇在「${base.name}」加注 ${need.toFixed(1)} t 地產甲烷液氧。`)
+      }
+      this.toAscentOrSurface(m, this.tier.lander.surfaceHours)
+    } else if (m.kind === 'recon') {
+      this.log('good', `偵查隊在 ${where} 著陸，開始環境研究。`)
+      this.onEvent('landed', m)
+      m.phase = 'surface'
+      m.phaseStart = s.t
+      m.phaseEnd = s.t + (m.staySols ?? 5) * this.solSeconds
+    }
+  }
+
+  private toAscentOrSurface(m: Mission, hours: number): void {
+    m.phase = 'surface'
+    m.phaseStart = this.state.t
+    m.phaseEnd = this.state.t + hours * 3600
+    this.onEvent('landed', m)
+  }
+
+  private departSurface(m: Mission): void {
+    const s = this.state
+    if (m.kind === 'recon') {
+      // Survey the neighbourhood the team walked.
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const r = m.row + dr
+        if (r < 0 || r >= TILE_ROWS) continue
+        const c = (m.col + dc + TILE_COLS) % TILE_COLS
+        s.surveyed[r * TILE_COLS + c] = 1
+        s.scan[r * TILE_COLS + c] = 1
+      }
+      this.log('good', `偵查隊完成 ${this.tileName(m.col, m.row)} 周邊 9 格的地面調查，啟程返回。`)
+    }
+    m.phase = 'ascent'
+    m.phaseStart = s.t
+    m.phaseEnd = s.t + this.tier.lander.ascentHours * 3600
+  }
+
+  private dock(m: Mission): void {
+    const s = this.state
+    if (m.kind === 'recon') {
+      s.ship.robots += m.payload.robots
+      s.ship.crew += m.payload.crew
+    }
+    if (m.kind === 'outpost' && m.failed) {
+      // Survivors come back and go back into stasis.
+      s.ship.stasis += m.payload.colonists
+      s.ship.robots += m.payload.robots
+    }
+    s.missions = s.missions.filter(x => x !== m)
+    this.log('info', `登陸艇已返回${this.tier.ship.name}。`)
+  }
+
+  private unload(m: Mission): void {
+    const base = this.state.bases.find(b => b.id === m.baseId)
+    if (!base) return
+    const p = m.payload
+    base.adults += p.colonists + p.crew
+    base.robots += p.robots
+    base.embryos += p.embryos
+    for (const k of STOCK_KEYS) base.stock[k] += p.stock[k] ?? 0
+    for (const k in p.items) base.items[k] = (base.items[k] ?? 0) + (p.items[k] ?? 0)
+    this.log('good', `貨物已在「${base.name}」卸載。`)
+    this.onEvent('unloaded', m)
+  }
+
+  private establishBase(m: Mission): void {
+    const s = this.state
+    const kit = this.tier.outpostKit
+    const base: BaseState = {
+      id: s.nextId++,
+      name: m.name || `前哨 ${s.bases.length + 1}`,
+      col: m.col,
+      row: m.row,
+      founded: s.t,
+      stock: { ...emptyStock(), water: 2, food: 1, oxygen: 1, metals: 2, polymers: 1, parts: 1 },
+      adults: m.payload.colonists,
+      children: [],
+      gestating: [],
+      embryos: 0,
+      robots: m.payload.robots,
+      items: {},
+      dose: 0,
+      buildings: [],
+      rates: blankRates(),
+    }
+    base.buildings.push({ uid: s.nextId++, def: 'outpost', progress: 1, done: true, broken: false })
+    base.buildings.push({ uid: s.nextId++, def: 'solar', progress: 1, done: true, broken: false })
+    void kit
+    s.bases.push(base)
+    this.computeRates(base, 0)
+    this.log('good', `「${base.name}」在 ${this.tileName(m.col, m.row)} 建立！前哨核心艙與太陽能陣列已展開。`)
+    m.baseId = base.id
+    this.onEvent('baseFounded', base)
+  }
+
+  // ── Buildings ───────────────────────────────────────────────────────────
+
+  buildingDef(id: string): BuildingDef {
+    const d = this.buildingMap.get(id)
+    if (!d) throw new Error(`Unknown building ${id}`)
+    return d
+  }
+
+  buildableDefs(): BuildingDef[] {
+    return this.tier.buildings.filter(b => !b.hidden)
+  }
+
+  hasBuilding(base: BaseState, id: string): boolean {
+    return base.buildings.some(b => b.def === id && b.done)
+  }
+
+  buildingCost(def: BuildingDef): ResourceBag {
+    const c = { ...def.cost }
+    if (this.state.unlocked.includes('sintering') && c.metals) c.metals = c.metals * 0.75
+    return c
+  }
+
+  /** Why a building cannot be placed at this base, or '' if it can. */
+  canBuild(base: BaseState, defId: string): string {
+    const def = this.buildingDef(defId)
+    const cost = this.buildingCost(def)
+    for (const k of Object.keys(cost) as (keyof Stock)[]) {
+      if ((base.stock[k] ?? 0) < (cost[k] ?? 0) - 1e-9) return `基地${STOCK_NAMES[k]}不足`
+    }
+    if (def.requiresItem && (base.items[def.requiresItem] ?? 0) < 1) return '需要從飛船運下反應爐芯'
+    const env = def.envelope
+    const tr = this.tile(base.col, base.row)
+    if (env?.maxRadiation !== undefined && tr.radiation > env.maxRadiation) return '輻射超出耐受範圍'
+    if (env?.maxSlope !== undefined && tr.slopeDeg > env.maxSlope) return '坡度過大'
+    if (env?.surfaces && !env.surfaces.some(t => this.planet.surface.includes(t))) return '地表類型不符'
+    return ''
+  }
+
+  queueBuilding(baseId: number, defId: string): Result {
+    const base = this.state.bases.find(b => b.id === baseId)
+    if (!base) return fail('找不到基地。')
+    const why = this.canBuild(base, defId)
+    if (why) return fail(why)
+    const def = this.buildingDef(defId)
+    const cost = this.buildingCost(def)
+    for (const k of Object.keys(cost) as (keyof Stock)[]) base.stock[k] -= cost[k] ?? 0
+    if (def.requiresItem) base.items[def.requiresItem] -= 1
+    base.buildings.push({ uid: this.state.nextId++, def: defId, progress: 0, done: false, broken: false })
+    this.log('info', `「${base.name}」開始建造${def.name}。`)
+    return ok()
+  }
+
+  cancelBuilding(baseId: number, uid: number): Result {
+    const base = this.state.bases.find(b => b.id === baseId)
+    if (!base) return fail('找不到基地。')
+    const b = base.buildings.find(x => x.uid === uid)
+    if (!b || b.done) return fail('只能取消尚未完工的建築。')
+    const def = this.buildingDef(b.def)
+    const cost = this.buildingCost(def)
+    // Refund half of what has not been built.
+    for (const k of Object.keys(cost) as (keyof Stock)[]) base.stock[k] += (cost[k] ?? 0) * (1 - b.progress) * 0.5
+    if (def.requiresItem) base.items[def.requiresItem] = (base.items[def.requiresItem] ?? 0) + 1
+    base.buildings = base.buildings.filter(x => x !== b)
+    return ok()
+  }
+
+  // ── Ship fabricator ─────────────────────────────────────────────────────
+
+  queueFab(kind: 'product' | 'facility', id: string): Result {
+    const sh = this.state.ship
+    const def = kind === 'product' ? this.tier.products.find(p => p.id === id) : this.tier.orbital.find(f => f.id === id)
+    if (!def) return fail('未知項目。')
+    if (kind === 'facility' && (sh.facilities.includes(id) || sh.fabQueue.some(j => j.id === id))) return fail('這項軌道設施已經有了。')
+    for (const k of Object.keys(def.cost) as (keyof Stock)[]) {
+      if (sh.stock[k] < (def.cost[k] ?? 0)) return fail(`飛船${STOCK_NAMES[k]}不足。`)
+    }
+    for (const k of Object.keys(def.cost) as (keyof Stock)[]) sh.stock[k] -= def.cost[k] ?? 0
+    sh.fabQueue.push({ id, kind, progress: 0 })
+    return ok()
+  }
+
+  // ── Economy ─────────────────────────────────────────────────────────────
+
+  basePopulation(b: BaseState): number {
+    return b.adults + b.children.reduce((a, c) => a + c.count, 0)
+  }
+
+  groundPopulation(): number {
+    return this.state.bases.reduce((a, b) => a + this.basePopulation(b), 0)
+  }
+
+  /** Every living human, frozen or not. */
+  totalHumans(): number {
+    const s = this.state
+    let n = s.ship.crew + s.ship.stasis + this.groundPopulation()
+    for (const m of s.missions) n += m.payload.colonists + m.payload.crew
+    return n
+  }
+
+  robotEfficiency(): number {
+    let e = 1
+    for (const id of this.state.ship.facilities) {
+      const f = this.tier.orbital.find(o => o.id === id)
+      if (f?.robotEfficiency) e *= f.robotEfficiency
+    }
+    return e
+  }
+
+  private stepEconomy(dtSols: number): void {
+    const s = this.state
+    this.stepShip(dtSols)
+    this.stepStorms(dtSols)
+    let allGood = s.bases.length > 0
+    for (const b of s.bases) {
+      this.computeRates(b, dtSols)
+      const r = b.rates
+      if (r.net.food < 0 || r.net.oxygen < 0 || r.net.water < 0 || r.powerGen < r.powerUse) allGood = false
+    }
+    this.stepClimate(dtSols)
+    this.stepResearch(dtSols)
+    if (allGood) s.selfSufficientSols += dtSols
+    else s.selfSufficientSols = 0
+    this.checkOutcome()
+  }
+
+  private stepShip(dt: number): void {
+    const s = this.state
+    const sh = s.ship
+    const T = this.tier
+    const stasisKw = T.cargo.find(c => c.id === 'stasis')!.standbyKw
+    const embryoKw = T.cargo.find(c => c.id === 'embryo')!.standbyKw
+    let use = T.ship.baseLoadKw + sh.stasis * stasisKw + sh.embryos * embryoKw + sh.crew * 3
+    if (sh.fabQueue.length) use += 300
+    for (const id of sh.facilities) use += T.orbital.find(o => o.id === id)?.shipPower ?? 0
+    const gen = sh.reactorYears > 0 ? T.ship.reactorKw : 0
+    sh.powerGen = gen
+    sh.powerUse = use
+    if (sh.reactorYears > 0) {
+      const load = Math.max(0.2, Math.min(1, use / T.ship.reactorKw))
+      sh.reactorYears = Math.max(0, sh.reactorYears - load * dt * (this.planet.dayHours / 24) / 365.25)
+      if (sh.reactorYears === 0) this.log('bad', '反應爐燃料耗盡！飛船全面斷電。')
+    }
+    const powered = gen >= use
+    // Crew life support (oxygen and water recycled at ~95%).
+    if (sh.crew > 0) {
+      const food = sh.crew * PERSON.food * dt
+      if (sh.stock.food >= food) sh.stock.food -= food
+      else {
+        sh.stock.food = 0
+        this.kill('ship', 0.05 * dt)
+      }
+      sh.stock.oxygen = Math.max(0, sh.stock.oxygen - sh.crew * PERSON.oxygen * 0.05 * dt)
+      sh.stock.water = Math.max(0, sh.stock.water - sh.crew * PERSON.water * 0.05 * dt)
+      sh.crewDose += T.ship.crewDose * dt
+      if (!powered) this.kill('ship', 0.2 * dt)
+    }
+    if (!powered && sh.stasis > 0) {
+      const lost = Math.ceil(sh.stasis * Math.min(1, 0.3 * dt))
+      sh.stasis -= lost
+      this.log('bad', `電力不足，${lost} 個休眠艙失效。`)
+    }
+    // Rare pod failures over a long wait.
+    if (sh.stasis > 0 && this.rng.chance(0.002 * dt)) {
+      sh.stasis--
+      this.log('warn', '一個休眠艙發生故障，艙內人員死亡。')
+    }
+    // Fabricator.
+    if (powered && sh.fabQueue.length) {
+      const job = sh.fabQueue[0]
+      const def = job.kind === 'product' ? T.products.find(p => p.id === job.id) : T.orbital.find(f => f.id === job.id)
+      if (def) {
+        job.progress += dt / def.buildSols
+        if (job.progress >= 1) {
+          sh.fabQueue.shift()
+          if (job.kind === 'product') {
+            const y = (def as typeof T.products[number]).yields
+            sh.probes += y.probes ?? 0
+            sh.robots += y.robots ?? 0
+            sh.outpostKits += y.outpostKits ?? 0
+          } else {
+            sh.facilities.push(job.id)
+            this.onEvent('facility', job.id)
+          }
+          this.log('good', `製造廠完成：${def.name}。`)
+        }
+      } else sh.fabQueue.shift()
+    }
+  }
+
+  private kill(where: 'ship' | BaseState, rate: number): void {
+    if (where === 'ship') {
+      const n = this.binomial(this.state.ship.crew, Math.min(1, rate))
+      if (n > 0) {
+        this.state.ship.crew -= n
+        this.log('bad', `${n} 名船員死亡。`)
+      }
+      return
+    }
+    const n = this.binomial(where.adults, Math.min(1, rate))
+    if (n > 0) {
+      where.adults -= n
+      this.log('bad', `「${where.name}」有 ${n} 人死亡。`)
+    }
+    for (const c of where.children) {
+      const k = this.binomial(c.count, Math.min(1, rate))
+      c.count -= k
+    }
+    where.children = where.children.filter(c => c.count > 0)
+  }
+
+  /** Sample a binomial count cheaply. */
+  private binomial(n: number, p: number): number {
+    if (n <= 0 || p <= 0) return 0
+    const mean = n * p
+    if (n < 40) {
+      let k = 0
+      for (let i = 0; i < n; i++) if (this.rng.chance(p)) k++
+      return k
+    }
+    const sd = Math.sqrt(mean * (1 - p))
+    return Math.max(0, Math.min(n, Math.round(mean + sd * this.rng.gauss())))
+  }
+
+  solarFactor(base: BaseState): { factor: number; inStorm: boolean } {
+    const { lat, lon } = Terrain.center(base.col, base.row)
+    let boost = 0
+    for (const id of this.state.ship.facilities) boost += this.tier.orbital.find(o => o.id === id)?.solarBoost ?? 0
+    let inStorm = false
+    for (const st of this.state.storms) if (angularDistance(lat, lon, st.lat, st.lon) < st.radius) inStorm = true
+    const dust = inStorm ? (this.state.unlocked.includes('stormWarning') ? 0.4 : 0.2) : 1
+    // Day/night and sun-angle average ≈ 0.32·cos(lat).
+    const f = this.planet.insolation * 0.32 * Math.max(0.05, Math.cos(lat)) * dust * (1 + boost)
+    return { factor: f, inStorm }
+  }
+
+  /** Recompute a base's rates and, when dtSols > 0, apply one step. */
+  computeRates(b: BaseState, dtSols: number): void {
+    const s = this.state
+    const tr = this.tile(b.col, b.row)
+    const done = b.buildings.filter(x => x.done && !x.broken)
+    const defs = done.map(x => this.buildingDef(x.def))
+
+    // Staffing.
+    const robotEff = this.robotEfficiency()
+    const staffNeed = defs.reduce((a, d) => a + d.staff, 0)
+    const humanNeed = defs.filter(d => d.humanOnly).reduce((a, d) => a + d.staff, 0)
+    const workers = b.adults + b.robots
+    const staffRatio = staffNeed === 0 ? 1 : Math.min(1, workers / staffNeed, humanNeed > 0 ? b.adults / humanNeed : 1)
+    const freeHumans = Math.max(0, b.adults - staffNeed * staffRatio)
+    const freeRobots = Math.max(0, b.robots - Math.max(0, staffNeed * staffRatio - b.adults))
+    const labor = freeHumans * HUMAN_LABOR + freeRobots * ROBOT.labor * robotEff
+
+    // Power.
+    const { factor: solar, inStorm } = this.solarFactor(b)
+    let gen = 0, indUse = 0
+    for (const d of defs) {
+      if (d.solarPeakKw) gen += d.solarPeakKw * solar
+      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1)
+      if (d.power < 0) indUse += -d.power
+    }
+    if (defs.some(d => d.rectenna)) {
+      let beam = 0
+      for (const id of s.ship.facilities) beam += this.tier.orbital.find(o => o.id === id)?.beamedPowerKw ?? 0
+      const receivers = s.bases.filter(x => x.buildings.some(y => y.done && this.buildingDef(y.def).rectenna)).length
+      if (s.ship.powerGen >= s.ship.powerUse) gen += beam / Math.max(1, receivers)
+    }
+    const pop = this.basePopulation(b)
+    const lifeUse = pop * PERSON.powerKw + b.robots * ROBOT.powerKw
+    const lifeRatio = lifeUse === 0 ? 1 : Math.min(1, gen / lifeUse)
+    const indRatio = indUse === 0 ? 1 : Math.max(0, Math.min(1, (gen - lifeUse) / indUse))
+    const opRatio = indRatio * staffRatio
+
+    // Production.
+    const net = emptyStock()
+    const tox = s.unlocked.includes('perchlorate') ? 0 : tr.toxicity
+    for (const d of defs) {
+      let f = d.staff > 0 || d.power < 0 ? opRatio : 1
+      if (d.scalesWith === 'ice') f *= 0.2 + 1.3 * tr.ice * Math.min(1, 8 / Math.max(1, tr.iceDepthM))
+      if (d.scalesWith === 'metal') f *= 0.2 + 1.3 * tr.metal
+      if (d.id === 'greenhouse' || d.id === 'chem') f *= 1 - 0.4 * tox
+      if (d.id === 'greenhouse' && s.unlocked.includes('agronomy')) f *= 1.4
+      // Inputs limit outputs.
+      if (d.consumes && dtSols > 0) {
+        for (const k of Object.keys(d.consumes) as (keyof Stock)[]) {
+          const need = (d.consumes[k] ?? 0) * f * dtSols
+          if (need > 0 && b.stock[k] < need) f *= b.stock[k] / need
+        }
+      }
+      if (d.consumes) for (const k of Object.keys(d.consumes) as (keyof Stock)[]) net[k] -= (d.consumes[k] ?? 0) * f
+      if (d.produces) for (const k of Object.keys(d.produces) as (keyof Stock)[]) net[k] += (d.produces[k] ?? 0) * f
+    }
+    // People and robots.
+    const kids = b.children.reduce((a, c) => a + c.count, 0)
+    const eaters = b.adults + kids * 0.5
+    net.food -= eaters * PERSON.food
+    net.oxygen -= eaters * PERSON.oxygen
+    net.water -= eaters * PERSON.water
+    net.parts -= b.robots * ROBOT.parts
+
+    const housing = defs.reduce((a, d) => a + (d.housing ?? 0), 0)
+    const shielding = defs.reduce((a, d) => a + (d.shielding ?? 0), 0)
+
+    b.rates = {
+      powerGen: gen, powerUse: lifeUse + indUse, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,
+    }
+    if (dtSols <= 0) return
+
+    // Apply stock changes.
+    const short: Partial<Record<keyof Stock, number>> = {}
+    for (const k of STOCK_KEYS) {
+      const v = b.stock[k] + net[k] * dtSols
+      if (v < 0) {
+        short[k] = -v / Math.max(1e-9, -net[k] * dtSols)
+        b.stock[k] = 0
+      } else b.stock[k] = v
+    }
+    if (pop > 0) {
+      // Shortages kill. Oxygen fastest, then water, cold, food.
+      if (short.oxygen) this.kill(b, 0.5 * short.oxygen * dtSols)
+      if (short.water) this.kill(b, 0.1 * short.water * dtSols)
+      if (short.food) this.kill(b, 0.03 * short.food * dtSols)
+      if (lifeRatio < 1) this.kill(b, 0.15 * (1 - lifeRatio) * dtSols)
+      if (pop > housing) this.kill(b, 0.3 * ((pop - housing) / pop) * dtSols)
+      // Radiation: hab walls halve the dose, a regolith berm cuts 90%.
+      const shielded = Math.min(pop, shielding)
+      const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5) / pop
+      b.dose += rate * dtSols
+      if (b.dose > 500) this.kill(b, (b.dose - 500) * 2e-7 * dtSols)
+      if (tox > 0.75 && !s.unlocked.includes('perchlorate')) this.kill(b, 0.00005 * dtSols)
+    }
+    if (short.parts && b.robots > 0) {
+      const lost = this.binomial(b.robots, 0.01 * dtSols)
+      if (lost) {
+        b.robots -= lost
+        this.log('warn', `「${b.name}」缺乏零件，${lost} 台機器人故障報廢。`)
+      }
+    }
+
+    // Construction: labour goes to the first two unfinished buildings.
+    let left = labor * dtSols
+    for (const x of b.buildings) {
+      if (left <= 0) break
+      if (x.done) continue
+      const d = this.buildingDef(x.def)
+      const need = (1 - x.progress) * d.labor
+      const use = Math.min(need, left * 0.7 + (left === labor * dtSols ? 0 : left * 0.3))
+      x.progress += use / Math.max(1e-9, d.labor)
+      left -= use
+      if (x.progress >= 0.9999) {
+        x.progress = 1
+        x.done = true
+        this.log('good', `「${b.name}」的${d.name}完工。`)
+        this.onEvent('built', { base: b, building: x })
+      }
+    }
+
+    // Breakdowns and repairs.
+    for (const x of b.buildings) {
+      if (!x.done) continue
+      if (x.broken) {
+        if (b.stock.parts >= 0.5) {
+          b.stock.parts -= 0.5
+          x.broken = false
+          this.log('info', `「${b.name}」的${this.buildingDef(x.def).name}已用 0.5 t 零件修復。`)
+        }
+      } else if (x.def !== 'outpost' && this.rng.chance(0.0015 * dtSols)) {
+        x.broken = true
+        this.log('warn', `「${b.name}」的${this.buildingDef(x.def).name}故障，等待零件修復。`)
+      }
+    }
+
+    // Gestation and growing up.
+    const solsPerYear = 365.25 * 24 / this.planet.dayHours
+    const labs = defs.reduce((a, d) => a + (d.gestation ?? 0), 0) * opRatio
+    const inLab = b.gestating.reduce((a, c) => a + c.count, 0)
+    const free = Math.floor(labs - inLab)
+    if (free > 0 && b.embryos > 0) {
+      const n = Math.min(free, b.embryos)
+      b.embryos -= n
+      b.gestating.push({ t: s.t, count: n })
+    }
+    const gSec = GESTATION_DAYS * 86400
+    for (const g of [...b.gestating]) {
+      if (s.t - g.t >= gSec) {
+        b.gestating = b.gestating.filter(x => x !== g)
+        const born = this.binomial(g.count, 0.95)
+        if (born > 0) {
+          b.children.push({ t: s.t, count: born })
+          this.log('good', `「${b.name}」有 ${born} 名嬰兒誕生。`)
+        }
+      }
+    }
+    const adultSec = ADULT_YEARS * solsPerYear * this.solSeconds
+    for (const c of [...b.children]) {
+      if (s.t - c.t >= adultSec) {
+        b.children = b.children.filter(x => x !== c)
+        b.adults += c.count
+        this.log('good', `「${b.name}」有 ${c.count} 名在這顆星球出生的孩子成年了。`)
+      }
+    }
+  }
+
+  private stepStorms(dt: number): void {
+    const s = this.state
+    s.storms = s.storms.filter(st => st.endT > s.t)
+    if (this.rng.chance(this.planet.dustStormChance * dt)) {
+      const global = this.rng.chance(0.06)
+      const lat = Math.asin(this.rng.range(-0.8, 0.8))
+      const lon = this.rng.range(0, Math.PI * 2)
+      const radius = global ? Math.PI : this.rng.range(20, 50) * DEG
+      const sols = this.rng.range(15, global ? 120 : 60)
+      s.storms.push({ lat, lon, radius, endT: s.t + sols * this.solSeconds })
+      const hits = s.bases.filter(b => {
+        const c = Terrain.center(b.col, b.row)
+        return angularDistance(c.lat, c.lon, lat, lon) < radius
+      })
+      this.log(hits.length ? 'warn' : 'info', `${global ? '全球性' : '區域性'}沙塵暴形成，預計持續 ${sols.toFixed(0)} sol${hits.length ? `，影響 ${hits.map(b => `「${b.name}」`).join('、')}的太陽能輸出` : ''}。`)
+    }
+  }
+
+  private stepClimate(dt: number): void {
+    const s = this.state
+    const years = dt * this.planet.dayHours / 24 / 365.25
+    let rate = 0
+    for (const b of s.bases) {
+      for (const x of b.buildings) {
+        if (!x.done || x.broken) continue
+        const d = this.buildingDef(x.def)
+        if (d.terraformKPerYear) rate += d.terraformKPerYear * b.rates.staffRatio * Math.min(1, b.rates.powerGen / Math.max(1, b.rates.powerUse))
+      }
+    }
+    for (const id of s.ship.facilities) rate += this.tier.orbital.find(o => o.id === id)?.terraformKPerYear ?? 0
+    s.climate.forcingK += rate * years
+    // Warming releases CO₂ from the caps; more CO₂ warms more (log forcing).
+    const p0 = this.planet.pressureKPa
+    const T0 = this.planet.temperatureK
+    const released = Math.min(this.planet.capReserveKPa, Math.max(0, (s.climate.temperatureK - T0) * 0.25))
+    const target = p0 + released
+    s.climate.pressureKPa += (target - s.climate.pressureKPa) * Math.min(1, years / 5)
+    s.climate.temperatureK = T0 + s.climate.forcingK + 4.5 * Math.log(s.climate.pressureKPa / p0)
+  }
+
+  private stepResearch(dt: number): void {
+    const s = this.state
+    let pts = 0
+    for (const m of s.missions) {
+      if (m.kind === 'recon' && m.phase === 'surface') pts += m.payload.crew * 0.5 + m.payload.robots * 0.15
+    }
+    for (const b of s.bases) pts += Math.min(b.adults, 20) * 0.05 + Math.min(b.robots, 20) * 0.01
+    s.research += pts * dt
+    for (const r of RESEARCH) {
+      if (s.research >= r.at && !s.unlocked.includes(r.id)) {
+        s.unlocked.push(r.id)
+        this.log('good', `環境研究突破：${r.name}（${r.effect}）。`)
+      }
+    }
+  }
+
+  private checkOutcome(): void {
+    const s = this.state
+    const ground = this.groundPopulation()
+    const sols = 365.25 * 24 / this.planet.dayHours
+    if (ground >= WIN_POPULATION && s.selfSufficientSols >= sols) {
+      s.outcome = 'won'
+      s.outcomeText = `殖民地已有 ${ground} 人，並連續一年在食物、水、氧氣與電力上自給自足。人類在 ${this.planet.name} 站穩了腳步。`
+      this.log('good', s.outcomeText)
+      return
+    }
+    const embryosLeft = s.ship.embryos + s.bases.reduce((a, b) => a + b.embryos + b.gestating.reduce((x, g) => x + g.count, 0), 0)
+    const canGestate = s.bases.some(b => b.robots + b.adults > 0)
+    if (this.totalHumans() === 0 && !(embryosLeft > 0 && canGestate)) {
+      s.outcome = 'lost'
+      s.outcomeText = '最後一名殖民者也離開了人世。方舟號在軌道上繼續靜靜運行。'
+      this.log('bad', s.outcomeText)
+    }
+  }
+
+  winProgress(): { population: number; target: number; selfSols: number; targetSols: number } {
+    return {
+      population: this.groundPopulation(), target: WIN_POPULATION,
+      selfSols: this.state.selfSufficientSols, targetSols: 365.25 * 24 / this.planet.dayHours,
+    }
+  }
+
+  // ── Helpers ─────────────────────────────────────────────────────────────
+
+  cargoMass(id: 'stasis' | 'embryo' | 'robot'): number {
+    return this.tier.cargo.find(c => c.id === id)?.massT ?? 0
+  }
+
+  tileName(col: number, row: number): string {
+    const { lat, lon } = Terrain.center(col, row)
+    const la = lat / DEG
+    let lo = lon / DEG
+    if (lo > 180) lo -= 360
+    return `${Math.abs(la).toFixed(1)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(1)}°${lo >= 0 ? 'E' : 'W'}`
+  }
+
+  truthSummary(col: number, row: number): string {
+    const t = this.tile(col, row)
+    return `冰層深 ${t.iceDepthM.toFixed(1)} m、承載力 ${(t.bearing * 100).toFixed(0)}%、毒性 ${(t.toxicity * 100).toFixed(0)}%。`
+  }
+
+  log(level: LogEntry['level'], text: string): void {
+    const log = this.state.log
+    log.push({ t: this.state.t, level, text })
+    if (log.length > 300) log.splice(0, log.length - 300)
+    this.onEvent('log', { level, text })
+  }
+
+  /** Planet-fixed unit direction of a tile centre. */
+  tileDir(col: number, row: number): Vec3 {
+    const { lat, lon } = Terrain.center(col, row)
+    return dirFromLatLon(lat, lon)
+  }
+
+  serialize(): string {
+    this.state.rng = this.rng.state
+    return JSON.stringify(this.state)
+  }
+}
+
+export const STOCK_NAMES: Record<keyof Stock, string> = {
+  metals: '金屬', polymers: '聚合物', parts: '零件', water: '水', food: '食物', oxygen: '氧氣', methalox: '甲烷液氧',
+}
+
+function emptyPayload(): TransportPayload {
+  return { colonists: 0, crew: 0, robots: 0, embryos: 0, stock: {}, items: {} }
+}
+
+function blankRates() {
+  return {
+    powerGen: 0, powerUse: 0, net: emptyStock(), staffRatio: 1, labor: 0, solarFactor: 0, inStorm: false, housing: 0, shielding: 0,
+  }
+}
+
+/** Propellant to give Δv to a vehicle whose mass at burn-out is `dry`. */
+function descentPropFor(dry: number, dv: number, isp: number): number {
+  return dry * (Math.exp(dv / (isp * 9.80665)) - 1)
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v
+}
+
+function fractHash(n: number): number {
+  const x = Math.sin(n * 12.9898) * 43758.5453
+  return x - Math.floor(x)
+}
+
+export type { BuildingState }

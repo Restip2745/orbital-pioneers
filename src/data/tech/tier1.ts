@@ -1,0 +1,152 @@
+import type { TechTier } from '../types'
+
+/**
+ * Tier 1 — the first generation of colony ship: fission reactor, nuclear
+ * thermal main engine, methalox landers, inflatable surface habitats.
+ * Rates are per sol (one planetary day).
+ */
+export const TIER1: TechTier = {
+  id: 'tier1',
+  name: '第一代：核分裂方舟',
+  description: '核分裂反應爐供電、核熱火箭主引擎、甲烷液氧登陸艇、充氣式地表居住艙。',
+  ship: {
+    name: '方舟號',
+    dryMassT: 4500,
+    isp: 900,
+    reactorKw: 6000,
+    baseLoadKw: 800,
+    crewDose: 0.3,
+    scanSwathDeg: 9,
+    landers: 3,
+  },
+  lander: {
+    name: '信天翁級登陸艇',
+    dryMassT: 12,
+    payloadT: 20,
+    passengers: 24,
+    isp: 360,
+    descentDvFactor: 0.25,
+    ascentDvFactor: 1.15,
+    descentHours: 1,
+    surfaceHours: 6,
+    ascentHours: 5,
+  },
+  cargo: [
+    { id: 'stasis', name: '休眠人類', description: '喚醒即可工作，喚醒成功率約 97%，休眠艙長期耗電。', massT: 0.6, standbyKw: 1.5 },
+    { id: 'embryo', name: '胚胎', description: '極輕、數量龐大；需在地面人工子宮培育，18 年後成年。', massT: 0.0002, standbyKw: 0.00002 },
+    { id: 'robot', name: '機器人', description: '不需生命維持、抗輻射；需要電力與備用零件維護。', massT: 1.5, standbyKw: 0 },
+  ],
+  buildings: [
+    {
+      id: 'outpost', name: '前哨核心艙', hidden: true,
+      description: '登陸套件展開的充氣式居住艙，附放射性同位素電源。',
+      cost: {}, labor: 0, power: 10, staff: 0, housing: 8,
+    },
+    {
+      id: 'habitat', name: '居住艙',
+      description: '充氣式加壓居住艙，含生命維持迴路。容納 12 人。',
+      cost: { metals: 6, polymers: 6, parts: 2 }, labor: 30, power: -10, staff: 0, housing: 12,
+    },
+    {
+      id: 'berm', name: '覆土屏蔽',
+      description: '機器人把風化層堆在居住艙上，屏蔽 90% 地表輻射。保護 24 人。',
+      cost: { metals: 1 }, labor: 20, power: 0, staff: 0, shielding: 24,
+    },
+    {
+      id: 'solar', name: '太陽能陣列',
+      description: '1,000 m² 薄膜太陽能板。輸出隨緯度、日照與沙塵變化。',
+      cost: { metals: 3, polymers: 3, parts: 1 }, labor: 12, power: 0, staff: 0, solarPeakKw: 250,
+    },
+    {
+      id: 'reactor', name: '小型核分裂堆',
+      description: '100 kW 穩定電力，不受沙塵與夜晚影響。需要一個由飛船運下來的反應爐芯。',
+      cost: { metals: 4, parts: 3 }, labor: 20, power: 100, staff: 1, requiresItem: 'reactorCore',
+    },
+    {
+      id: 'rectenna', name: '整流天線',
+      description: '接收軌道微波輸電衛星送下的電力。',
+      cost: { metals: 2, polymers: 1 }, labor: 10, power: 0, staff: 0, rectenna: true,
+    },
+    {
+      id: 'icemine', name: '冰層開採機',
+      description: '鑽取地下水冰並融化。產量取決於這一格的地下冰。',
+      cost: { metals: 5, polymers: 1, parts: 2 }, labor: 20, power: -40, staff: 2,
+      produces: { water: 2 }, scalesWith: 'ice',
+    },
+    {
+      id: 'atmo', name: '大氣處理機',
+      description: '以固態氧化物電解從 CO₂ 製造氧氣。',
+      cost: { metals: 3, parts: 2 }, labor: 15, power: -30, staff: 1,
+      produces: { oxygen: 0.05 },
+    },
+    {
+      id: 'greenhouse', name: '加壓溫室',
+      description: 'LED 補光的水耕溫室，可供約 65 人的食物。',
+      cost: { metals: 4, polymers: 6, parts: 1 }, labor: 25, power: -50, staff: 2,
+      produces: { food: 0.04 }, consumes: { water: 0.05 },
+    },
+    {
+      id: 'sabatier', name: 'Sabatier 燃料廠',
+      description: 'CO₂ + H₂O → 甲烷與液氧。讓登陸艇在地面加注回程燃料。',
+      cost: { metals: 8, polymers: 2, parts: 4 }, labor: 30, power: -100, staff: 2,
+      produces: { methalox: 1 }, consumes: { water: 0.6 },
+    },
+    {
+      id: 'mine', name: '礦場與冶煉爐',
+      description: '開採並冶煉地表金屬礦。產量取決於這一格的金屬豐度。',
+      cost: { metals: 6, parts: 3 }, labor: 25, power: -60, staff: 3,
+      produces: { metals: 0.4 }, scalesWith: 'metal',
+    },
+    {
+      id: 'chem', name: '化工廠',
+      description: '以 CO₂ 與水合成聚合物。',
+      cost: { metals: 5, parts: 2 }, labor: 25, power: -50, staff: 2,
+      produces: { polymers: 0.15 }, consumes: { water: 0.1 },
+    },
+    {
+      id: 'fab', name: '製造廠',
+      description: '把金屬與聚合物加工成備用零件。',
+      cost: { metals: 6, polymers: 2, parts: 3 }, labor: 30, power: -40, staff: 2,
+      produces: { parts: 0.08 }, consumes: { metals: 0.08, polymers: 0.02 },
+    },
+    {
+      id: 'pad', name: '登陸墊',
+      description: '燒結風化層的降落場。消除登陸風險，並可為登陸艇加注地面燃料。',
+      cost: { metals: 2 }, labor: 15, power: 0, staff: 0, landingPad: true,
+    },
+    {
+      id: 'gestation', name: '人工子宮實驗室',
+      description: '同時培育 20 個胚胎，約 270 天出生。需要照護人員（機器人亦可）。',
+      cost: { metals: 4, polymers: 4, parts: 4 }, labor: 30, power: -25, staff: 2, gestation: 20,
+    },
+    {
+      id: 'pfc', name: '溫室氣體工廠',
+      description: '合成全氟碳化物排入大氣，緩慢提高全球溫度。',
+      cost: { metals: 20, polymers: 10, parts: 4 }, labor: 60, power: -400, staff: 3,
+      terraformKPerYear: 0.05,
+    },
+  ],
+  orbital: [
+    {
+      id: 'relay', name: '通訊中繼衛星',
+      description: '降低地面機器人的遙控延遲，機器人工作效率 +30%。',
+      cost: { metals: 6, polymers: 2, parts: 4 }, buildSols: 15, shipPower: 20, robotEfficiency: 1.3,
+    },
+    {
+      id: 'powersat', name: '微波輸電衛星',
+      description: '把飛船反應爐的電力以微波送到有整流天線的基地，合計 600 kW。',
+      cost: { metals: 40, polymers: 10, parts: 12 }, buildSols: 60, shipPower: 1500, beamedPowerKw: 600,
+    },
+    {
+      id: 'mirror', name: '軌道反射鏡',
+      description: '巨型薄膜反射鏡，地面日照 +25%，並加熱極冠釋放 CO₂。',
+      cost: { metals: 120, polymers: 60, parts: 10 }, buildSols: 150, shipPower: 0, solarBoost: 0.25, terraformKPerYear: 0.4,
+    },
+  ],
+  products: [
+    { id: 'probe', name: '穿透式探測器', cost: { metals: 0.3, polymers: 0.1, parts: 0.05 }, buildSols: 2, yields: { probes: 1 } },
+    { id: 'robot', name: '工作機器人', cost: { metals: 0.8, polymers: 0.2, parts: 0.5 }, buildSols: 6, yields: { robots: 1 } },
+    { id: 'kit', name: '前哨登陸套件', cost: { metals: 8, polymers: 6, parts: 4 }, buildSols: 20, yields: { outpostKits: 1 } },
+  ],
+  outpostKit: { massT: 14, housing: 8, solarPeakKw: 250, cost: { metals: 8, polymers: 6, parts: 4 } },
+}

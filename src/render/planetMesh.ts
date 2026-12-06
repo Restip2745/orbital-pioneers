@@ -1,0 +1,205 @@
+import * as THREE from 'three'
+import type { Terrain } from '../sim/terrain'
+import { dirFromLatLon } from '../sim/geo'
+
+/** Vertical exaggeration so 18 km of relief reads from orbit. */
+export const RELIEF_EXAGGERATION = 8
+
+export const HEIGHT_W = 1024
+export const HEIGHT_H = 512
+
+/**
+ * Sample the terrain height on an equirectangular grid once. The same grid
+ * feeds the mesh displacement, the colour map and the bump map. Done in
+ * slices so the loading screen can update.
+ */
+export async function sampleHeights(terrain: Terrain, onProgress?: (f: number) => void): Promise<Float32Array> {
+  const W = HEIGHT_W, H = HEIGHT_H
+  const out = new Float32Array((W + 1) * (H + 1))
+  for (let j = 0; j <= H; j++) {
+    const lat = Math.PI / 2 - (j / H) * Math.PI
+    for (let i = 0; i <= W; i++) {
+      const lon = (i / W) * Math.PI * 2
+      const [x, y, z] = dirFromLatLon(lat, lon)
+      out[j * (W + 1) + i] = terrain.elevationKm(x, y, z)
+    }
+    if (j % 32 === 0) {
+      onProgress?.(j / H)
+      await new Promise(r => setTimeout(r, 0))
+    }
+  }
+  return out
+}
+
+/** Bilinear lookup in the height grid by lat/lon (radians). */
+export function heightAt(grid: Float32Array, lat: number, lon: number): number {
+  const W = HEIGHT_W, H = HEIGHT_H
+  let u = (lon / (Math.PI * 2)) * W
+  u = ((u % W) + W) % W
+  const v = Math.min(H - 1e-6, Math.max(0, ((Math.PI / 2 - lat) / Math.PI) * H))
+  const i = Math.floor(u), j = Math.floor(v)
+  const fu = u - i, fv = v - j
+  const at = (a: number, b: number) => grid[b * (W + 1) + a]
+  return (at(i, j) * (1 - fu) + at(i + 1, j) * fu) * (1 - fv) + (at(i, j + 1) * (1 - fu) + at(i + 1, j + 1) * fu) * fv
+}
+
+/** Radius (planet radii) of the displaced surface for an elevation in km. */
+export function surfaceRadius(elevKm: number, radiusKm: number): number {
+  return 1 + (elevKm / radiusKm) * RELIEF_EXAGGERATION
+}
+
+export function buildPlanetGeometry(grid: Float32Array, radiusKm: number, segW = 384, segH = 192): THREE.SphereGeometry {
+  const geo = new THREE.SphereGeometry(1, segW, segH)
+  const pos = geo.attributes.position as THREE.BufferAttribute
+  const uv = geo.attributes.uv as THREE.BufferAttribute
+  for (let k = 0; k < pos.count; k++) {
+    const u = uv.getX(k), v = uv.getY(k)
+    const lon = u * Math.PI * 2
+    const lat = (v - 0.5) * Math.PI
+    const r = surfaceRadius(heightAt(grid, lat, lon), radiusKm)
+    pos.setXYZ(k, pos.getX(k) * r, pos.getY(k) * r, pos.getZ(k) * r)
+  }
+  geo.computeVertexNormals()
+  return geo
+}
+
+function hex(c: string): [number, number, number] {
+  const n = parseInt(c.slice(1), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+/** Colour and bump textures from the height grid. */
+export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { color: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const W = HEIGHT_W, H = HEIGHT_H
+  const pal = terrain.planet.palette
+  const low = hex(pal.low), mid = hex(pal.mid), high = hex(pal.high), ice = hex(pal.ice)
+  const relief = terrain.planet.terrain.reliefKm * 0.5
+  const cc = document.createElement('canvas')
+  cc.width = W
+  cc.height = H
+  const bc = document.createElement('canvas')
+  bc.width = W
+  bc.height = H
+  const cx = cc.getContext('2d')!, bx = bc.getContext('2d')!
+  const cimg = cx.createImageData(W, H), bimg = bx.createImageData(W, H)
+  let hmin = Infinity, hmax = -Infinity
+  for (const h of grid) { if (h < hmin) hmin = h; if (h > hmax) hmax = h }
+  for (let j = 0; j < H; j++) {
+    const lat = Math.PI / 2 - ((j + 0.5) / H) * Math.PI
+    for (let i = 0; i < W; i++) {
+      const h = grid[j * (W + 1) + i]
+      const lon = ((i + 0.5) / W) * Math.PI * 2
+      const t = Math.max(-1, Math.min(1, h / relief))
+      let c: [number, number, number]
+      if (t < 0) c = mix(low, mid, t + 1)
+      else c = mix(mid, high, t)
+      // Slope darkening: steep ground is darker rock.
+      const hE = grid[j * (W + 1) + Math.min(W, i + 1)]
+      const hS = grid[Math.min(H, j + 1) * (W + 1) + i]
+      const slope = Math.min(1, (Math.abs(hE - h) + Math.abs(hS - h)) * 0.9)
+      c = mix(c, [c[0] * 0.55, c[1] * 0.5, c[2] * 0.48], slope)
+      // Albedo variation from a fine noise field.
+      const [x, y, z] = dirFromLatLon(lat, lon)
+      const var1 = terrain.albedo(x, y, z)
+      c = [c[0] * var1, c[1] * var1, c[2] * var1]
+      if (terrain.isCap(lat, x, y, z)) {
+        const edge = Math.min(1, (Math.abs(lat) * 57.3 - terrain.planet.terrain.polarCapLat + 6) / 6)
+        c = mix(c, ice, 0.55 + 0.45 * Math.max(0, edge))
+      } else if (Math.abs(lat) * 57.3 > terrain.planet.terrain.polarCapLat - 12 && h < 0) {
+        // Seasonal frost in polar lowlands.
+        c = mix(c, ice, 0.25)
+      }
+      const p = (j * W + i) * 4
+      cimg.data[p] = clamp255(c[0]); cimg.data[p + 1] = clamp255(c[1]); cimg.data[p + 2] = clamp255(c[2]); cimg.data[p + 3] = 255
+      const b = clamp255(((h - hmin) / (hmax - hmin)) * 255)
+      bimg.data[p] = b; bimg.data[p + 1] = b; bimg.data[p + 2] = b; bimg.data[p + 3] = 255
+    }
+  }
+  cx.putImageData(cimg, 0, 0)
+  bx.putImageData(bimg, 0, 0)
+  const color = new THREE.CanvasTexture(cc)
+  color.colorSpace = THREE.SRGBColorSpace
+  color.anisotropy = 8
+  const bump = new THREE.CanvasTexture(bc)
+  return { color, bump }
+}
+
+function mix(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {
+  t = Math.max(0, Math.min(1, t))
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+function clamp255(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : v
+}
+
+
+// ── Atmosphere (Fresnel limb glow, brighter on the day side) ─────────────────
+
+const atmoVert = /* glsl */ `
+  varying vec3 vNormal;
+  varying vec3 vWorldPos;
+  void main() {
+    vNormal = normalize(mat3(modelMatrix) * normal);
+    vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const atmoFrag = /* glsl */ `
+  uniform vec3 uColor;
+  uniform vec3 uSunDir;
+  uniform float uIntensity;
+  varying vec3 vNormal;
+  varying vec3 vWorldPos;
+  void main() {
+    vec3 viewDir = normalize(cameraPosition - vWorldPos);
+    float rim = 1.0 - abs(dot(vNormal, viewDir));
+    float day = smoothstep(-0.35, 0.5, dot(vNormal, uSunDir));
+    float alpha = pow(rim, 3.5) * uIntensity * (0.15 + 0.85 * day);
+    gl_FragColor = vec4(uColor, alpha);
+  }
+`
+
+export function buildAtmosphere(color: [number, number, number], pressureKPa: number): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: atmoVert,
+    fragmentShader: atmoFrag,
+    uniforms: {
+      uColor: { value: new THREE.Color(...color) },
+      uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+      uIntensity: { value: atmosphereIntensity(pressureKPa) },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  })
+  return new THREE.Mesh(new THREE.SphereGeometry(1.045, 96, 48), mat)
+}
+
+/** Thin air glows faintly; a terraformed sky glows more. */
+export function atmosphereIntensity(pressureKPa: number): number {
+  return Math.min(1.4, 0.35 + 0.18 * Math.log1p(pressureKPa))
+}
+
+// ── Overlay: fog of war, map modes, selection ────────────────────────────────
+
+export const OVERLAY_W = 1440
+export const OVERLAY_H = 720
+
+export function buildOverlay(geo: THREE.BufferGeometry): { mesh: THREE.Mesh; canvas: HTMLCanvasElement; texture: THREE.CanvasTexture } {
+  const canvas = document.createElement('canvas')
+  canvas.width = OVERLAY_W
+  canvas.height = OVERLAY_H
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  const mat = new THREE.MeshBasicMaterial({
+    map: texture, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  })
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.scale.setScalar(1.0015)
+  mesh.renderOrder = 2
+  return { mesh, canvas, texture }
+}

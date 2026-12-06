@@ -1,0 +1,178 @@
+import type { Orbit } from './orbit'
+
+export interface Stock {
+  metals: number
+  polymers: number
+  parts: number
+  water: number
+  food: number
+  oxygen: number
+  methalox: number
+}
+
+export const STOCK_KEYS: (keyof Stock)[] = ['metals', 'polymers', 'parts', 'water', 'food', 'oxygen', 'methalox']
+
+export function emptyStock(): Stock {
+  return { metals: 0, polymers: 0, parts: 0, water: 0, food: 0, oxygen: 0, methalox: 0 }
+}
+
+export interface FabJob {
+  /** Product id or orbital facility id. */
+  id: string
+  kind: 'product' | 'facility'
+  progress: number
+}
+
+export interface ShipState {
+  hydrogen: number
+  stock: Stock
+  reactorYears: number
+  crew: number
+  crewDose: number
+  stasis: number
+  embryos: number
+  robots: number
+  probes: number
+  outpostKits: number
+  items: Record<string, number>
+  landers: number
+  fabQueue: FabJob[]
+  facilities: string[]
+  /** Last computed power figures, kW. */
+  powerGen: number
+  powerUse: number
+}
+
+export interface BuildingState {
+  uid: number
+  def: string
+  /** 0–1 construction progress. */
+  progress: number
+  done: boolean
+  broken: boolean
+}
+
+export interface Cohort {
+  /** Game time (s) the cohort started (birth or gestation start). */
+  t: number
+  count: number
+}
+
+export interface BaseRates {
+  powerGen: number
+  powerUse: number
+  /** Net change per sol for each stock. */
+  net: Stock
+  staffRatio: number
+  labor: number
+  solarFactor: number
+  inStorm: boolean
+  housing: number
+  shielding: number
+}
+
+export interface BaseState {
+  id: number
+  name: string
+  col: number
+  row: number
+  founded: number
+  stock: Stock
+  adults: number
+  children: Cohort[]
+  gestating: Cohort[]
+  embryos: number
+  robots: number
+  items: Record<string, number>
+  /** Average accumulated dose of residents, mSv. */
+  dose: number
+  buildings: BuildingState[]
+  rates: BaseRates
+}
+
+export type MissionKind = 'probe' | 'recon' | 'outpost' | 'transport'
+export type MissionPhase = 'descent' | 'surface' | 'ascent'
+
+export interface TransportPayload {
+  colonists: number
+  crew: number
+  robots: number
+  embryos: number
+  stock: Partial<Stock>
+  items: Record<string, number>
+}
+
+export interface Mission {
+  id: number
+  kind: MissionKind
+  col: number
+  row: number
+  baseId?: number
+  phase: MissionPhase
+  launchT: number
+  phaseStart: number
+  phaseEnd: number
+  /** Ship position (planet-fixed, planet radii) at launch, for the descent arc. */
+  from: [number, number, number]
+  payload: TransportPayload
+  /** Methalox reserved for the ascent if not refuelled on the ground. */
+  ascentProp: number
+  name?: string
+  /** Recon: sols to stay. */
+  staySols?: number
+  failed?: boolean
+}
+
+export interface Storm {
+  lat: number
+  lon: number
+  /** Angular radius, rad. */
+  radius: number
+  endT: number
+}
+
+export interface Climate {
+  temperatureK: number
+  pressureKPa: number
+  /** Accumulated artificial greenhouse forcing, K. */
+  forcingK: number
+}
+
+export interface LogEntry {
+  t: number
+  level: 'info' | 'good' | 'warn' | 'bad'
+  text: string
+}
+
+export interface PendingPlaneChange {
+  inc: number
+  prop: number
+}
+
+export interface GameState {
+  version: 1
+  seed: string
+  planetId: string
+  tierId: string
+  missionId: string
+  t: number
+  rng: number
+  orbit: Orbit
+  pendingPlane: PendingPlaneChange | null
+  ship: ShipState
+  /** Best orbital scan quality per tile, 0–1. */
+  scan: number[]
+  /** 1 if ground truth is known. */
+  surveyed: number[]
+  bases: BaseState[]
+  missions: Mission[]
+  storms: Storm[]
+  climate: Climate
+  research: number
+  unlocked: string[]
+  log: LogEntry[]
+  selfSufficientSols: number
+  outcome: null | 'won' | 'lost'
+  outcomeText: string
+  nextId: number
+}
