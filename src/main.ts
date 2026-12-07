@@ -4,6 +4,7 @@ import { SceneView } from './render/scene'
 import { Hud, SPEEDS, type Controller } from './ui/hud'
 import { MISSION_PROFILES } from './data/registry'
 import type { GameState } from './sim/state'
+import type { Quality } from './render/scene'
 
 const SAVE_KEY = 'orbital-pioneers-save-v1'
 
@@ -15,6 +16,30 @@ const store = {
   set(k: string, v: string): boolean {
     try { localStorage.setItem(k, v); return true } catch { return false }
   },
+}
+
+// ── Graphics quality ────────────────────────────────────────────────────────
+
+const QUALITY_KEY = 'orbital-dawn-quality'
+type QualityPref = 'auto' | Quality
+/** Phones and small touch tablets get the battery-friendly mode by default. */
+function autoQuality(): Quality {
+  const touch = matchMedia('(pointer: coarse)').matches
+  const small = Math.min(screen.width, screen.height) < 900
+  return touch && small ? 'low' : 'high'
+}
+function qualityPref(): QualityPref {
+  const v = store.get(QUALITY_KEY)
+  return v === 'high' || v === 'low' ? v : 'auto'
+}
+function effectiveQuality(): Quality {
+  const p = qualityPref()
+  return p === 'auto' ? autoQuality() : p
+}
+function applyQuality(): void {
+  const q = effectiveQuality()
+  document.body.classList.toggle('lowfx', q === 'low')
+  view?.setQuality(q)
 }
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
@@ -85,6 +110,11 @@ function showStart(inGame = false): void {
         ${inGame ? '<button id="resume">返回遊戲</button>' : ''}
         ${saved ? '<button id="load">讀取存檔</button>' : ''}
         <label class="check"><input id="tut" type="checkbox" checked> 顯示新手引導</label>
+        <label class="check q">畫質 <select id="quality">
+          <option value="auto">自動（${autoQuality() === 'low' ? '省電' : '高'}）</option>
+          <option value="high">高</option>
+          <option value="low">省電</option>
+        </select></label>
         <button id="help">說明</button>
         <button id="start" class="primary">開始任務</button>
       </div>
@@ -98,6 +128,9 @@ function showStart(inGame = false): void {
   q<HTMLButtonElement>('#reseed').onclick = () => { q<HTMLInputElement>('#seed').value = randomSeed() }
   q<HTMLInputElement>('#inc').oninput = e => { q('#incv').textContent = `${(e.target as HTMLInputElement).value}°` }
   q<HTMLButtonElement>('#help').onclick = () => showHelp(true)
+  const qs = q<HTMLSelectElement>('#quality')
+  qs.value = qualityPref()
+  qs.onchange = () => { store.set(QUALITY_KEY, qs.value); applyQuality() }
   q<HTMLButtonElement>('#start').onclick = () => {
     const seed = q<HTMLInputElement>('#seed').value.trim() || randomSeed()
     const inc = Number(q<HTMLInputElement>('#inc').value)
@@ -172,7 +205,17 @@ function showOutcome(): void {
   </div>`
   document.body.appendChild(el)
   el.querySelector<HTMLButtonElement>('#cont')!.onclick = () => el.remove()
-  el.querySelector<HTMLButtonElement>('#again')!.onclick = () => { el.remove(); showStart() }
+  el.querySelector<HTMLButtonElement>('#again')!.onclick = () => { el.remove(); showStart()
+applyQuality()
+
+// Installable app (PWA) when served over http(s); skipped for a file:// copy or an embedded frame.
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  let top = true
+  try { top = window.top === window } catch { top = false }
+  if (top && document.querySelector('link[rel="manifest"]')) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}) })
+  }
+} }
 }
 
 // ── Game start & loop ──────────────────────────────────────────────────────
@@ -187,7 +230,8 @@ async function startGame(g: Game): Promise<void> {
   // Tear down the previous scene.
   view?.renderer.dispose()
   game = g
-  view = new SceneView(canvas, g)
+  view = new SceneView(canvas, g, effectiveQuality())
+  applyQuality()
   await view.init((f, text) => {
     ;(loading.querySelector('#lb') as HTMLElement).style.width = `${f * 100}%`
     loading.querySelector('#lt')!.textContent = text
@@ -200,6 +244,8 @@ async function startGame(g: Game): Promise<void> {
   v.onPick = (tile, kind) => {
     v.select(tile)
     if (tile && kind === 'dbl') v.setFocus({ kind: 'tile', ...tile })
+    // On a phone the region panel is a drawer: open it when a region is tapped.
+    if (tile && kind === 'click') h.showDrawer('right')
     h.render(true)
   }
   v.onPickShip = () => {
@@ -222,6 +268,9 @@ async function startGame(g: Game): Promise<void> {
   let last = performance.now()
   let uiTimer = 0
   const frame = (now: number) => {
+    raf = requestAnimationFrame(frame)
+    // Battery mode draws at most ~30 frames a second.
+    if (v.quality === 'low' && now - last < 30) return
     const dt = Math.min(0.1, (now - last) / 1000)
     last = now
     const rate = SPEEDS[ctl.speedIndex].secPerSec(g.solSeconds)
@@ -242,7 +291,6 @@ async function startGame(g: Game): Promise<void> {
       ctl.setSpeed(0)
       showOutcome()
     }
-    raf = requestAnimationFrame(frame)
   }
   raf = requestAnimationFrame(frame)
   if (g.state.t === 0 && !g.state.tutorial?.enabled) showHelp()

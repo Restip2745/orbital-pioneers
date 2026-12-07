@@ -31,6 +31,9 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
 
 type LeftTab = 'status' | 'orbit' | 'fab'
 type BaseTab = 'overview' | 'build'
+type Drawer = 'left' | 'right' | 'log' | 'missions'
+/** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
+const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
 type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event'
 
 const f1 = (v: number) => v.toFixed(1)
@@ -70,6 +73,11 @@ export class Hud {
   private dlgEl!: HTMLElement
   /** Pointer held down inside the HUD: hold re-renders so the click lands. */
   private pressing = false
+  /** Phone layout: which panel is open as a bottom drawer. */
+  private drawer: Drawer | null = null
+  private topMenu = false
+  private root: HTMLElement
+  private dock!: HTMLElement
   private cache = new WeakMap<HTMLElement, string>()
 
   private topbar: HTMLElement
@@ -87,7 +95,10 @@ export class Hud {
       <div id="right" class="panel"></div>
       <div id="mapnav"></div>
       <div id="log" class="panel"><div class="panel-head"><h2>事件日誌</h2></div><div class="entries"></div></div>
-      <div id="missions" class="panel"><div class="panel-head"><h2>進行中的任務</h2></div><div class="list"></div></div>`
+      <div id="missions" class="panel"><div class="panel-head"><h2>進行中的任務</h2></div><div class="list"></div></div>
+      <nav id="dock"></nav>`
+    this.root = root
+    this.dock = root.querySelector('#dock')!
     this.topbar = root.querySelector('#topbar')!
     this.left = root.querySelector('#left')!
     this.right = root.querySelector('#right')!
@@ -111,6 +122,37 @@ export class Hud {
     this.installTooltip(root)
     root.hidden = false
     this.render()
+  }
+
+  /** True when the phone layout (bottom dock and drawers) is in use. */
+  get phone(): boolean {
+    return matchMedia(PHONE_QUERY).matches
+  }
+
+  /** Open one panel as a drawer on the phone layout (no-op on desktop). */
+  showDrawer(d: Drawer | null): void {
+    if (d && !this.phone) return
+    this.drawer = d
+    if (d) this.root.dataset.drawer = d
+    else delete this.root.dataset.drawer
+    if (d === 'log') this.lastLogLen = -1
+    this.renderDock()
+    if (d === 'right') this.renderRight(true)
+  }
+
+  private renderDock(): void {
+    const g = this.game
+    const sel = this.view.selected
+    const base = sel && g.baseAt(sel.col, sel.row)
+    const pending = (g.state.requests?.length ?? 0) + (g.state.events?.length ?? 0)
+    const item = (k: Drawer, ic: string, label: string, badge = '') =>
+      `<button data-action="drawer" data-arg="${k}" class="${this.drawer === k ? 'active' : ''}">${icon(ic)}<span>${label}</span>${badge ? `<i>${badge}</i>` : ''}</button>`
+    this.set(this.dock, [
+      item('left', 'ship', '方舟號'),
+      item('right', base ? 'house' : 'target', base ? '基地' : sel ? '地區' : '地表'),
+      item('missions', 'lander', '任務', g.state.missions.length ? String(g.state.missions.length) : ''),
+      item('log', 'clock', '日誌', pending ? '!' : ''),
+    ].join(''))
   }
 
   toast(text: string, kind: 'good' | 'bad' | '' = ''): void {
@@ -151,8 +193,11 @@ export class Hud {
     const arg = el.dataset.arg ?? ''
     const g = this.game
     const sel = this.view.selected
+    if (this.topMenu && a !== 'topmenu' && a !== 'speed') { this.topMenu = false; this.renderTop() }
     switch (a) {
       case 'speed': this.ctl.setSpeed(Number(arg)); break
+      case 'drawer': this.showDrawer(this.drawer === arg ? null : (arg as Drawer)); break
+      case 'topmenu': this.topMenu = !this.topMenu; this.renderTop(); break
       case 'save': this.ctl.save(); break
       case 'menu': this.ctl.openMenu(); break
       case 'help': this.ctl.openHelp(); break
@@ -504,9 +549,9 @@ export class Hud {
     tip.hidden = true
     document.body.appendChild(tip)
     let cur: HTMLElement | null = null
-    root.addEventListener('mouseover', e => {
-      const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null
-      if (el === cur) return
+    let touch = false
+    let hideTimer = 0
+    const show = (el: HTMLElement | null) => {
       cur = el
       if (!el) { tip.hidden = true; return }
       const [name, desc] = el.dataset.tip!.split('|')
@@ -519,8 +564,23 @@ export class Hud {
       let y = r.bottom + 6
       if (y + h > window.innerHeight - 6) y = r.top - h - 6
       tip.style.left = `${x}px`
-      tip.style.top = `${y}px`
+      tip.style.top = `${Math.max(6, y)}px`
+    }
+    root.addEventListener('mouseover', e => {
+      if (touch) return // touch shows tips on tap instead (below)
+      const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null
+      if (el !== cur) show(el)
     })
+    // Touch has no hover: a tap on a stat shows its name for a few seconds.
+    document.addEventListener('pointerdown', e => {
+      touch = e.pointerType === 'touch'
+      if (!touch) return
+      clearTimeout(hideTimer)
+      const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null
+      if (!el || !root.contains(el)) { show(null); return }
+      show(el)
+      hideTimer = window.setTimeout(() => show(null), 2600)
+    }, true)
     root.addEventListener('mouseleave', () => { cur = null; tip.hidden = true })
   }
 
@@ -564,6 +624,7 @@ export class Hud {
     this.renderMapbar()
     this.renderLog()
     this.renderMissions()
+    this.renderDock()
     this.tutorial.render()
     this.checkRequests()
   }
@@ -582,6 +643,8 @@ export class Hud {
       <div class="clock">Sol ${Math.floor(sol)} · ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor((hours % 1) * 60)).padStart(2, '0')}
         <span class="muted">（地球 ${years.toFixed(2)} 年）</span></div>
       <div class="speeds">${SPEEDS.map((sp, i) => `<button data-action="speed" data-arg="${i}" class="${i === this.ctl.speedIndex ? 'active' : ''}">${sp.label}</button>`).join('')}</div>
+      <button class="topmore ${this.topMenu ? 'active' : ''}" data-action="topmenu" aria-label="更多">☰</button>
+      <div class="tmenu ${this.topMenu ? 'open' : ''}">
       <div class="stats">
         <div class="stat"><b>${f1(c.temperatureK - 273.15)} °C</b><span>全球均溫</span></div>
         <div class="stat"><b>${f2(c.pressureKPa)} kPa</b><span>大氣壓</span></div>
@@ -594,6 +657,7 @@ export class Hud {
         <button data-action="tutorial" class="${this.tutorial.enabled ? 'active' : ''}">引導</button>
         <button data-action="help">說明</button>
         <button data-action="menu">選單</button>
+      </div>
       </div>`)
   }
 

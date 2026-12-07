@@ -78,9 +78,13 @@ export class SceneView {
   onPick: (tile: { col: number; row: number } | null, button: 'click' | 'dbl') => void = () => {}
   onPickShip: () => void = () => {}
 
-  constructor(private canvas: HTMLCanvasElement, private game: Game) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true })
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
+  /** 'low' is the phone/battery mode: lower resolution, no MSAA, 30 fps (see main loop). */
+  quality: Quality
+
+  constructor(private canvas: HTMLCanvasElement, private game: Game, quality: Quality = 'high') {
+    this.quality = quality
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', logarithmicDepthBuffer: true, powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
+    this.renderer.setPixelRatio(pixelRatioFor(quality))
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -94,6 +98,8 @@ export class SceneView {
     this.controls.minDistance = 1.15
     this.controls.maxDistance = 30
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+    // Touch: one finger turns the view, two fingers pinch to zoom (and twist).
+    this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }
     this.scene.add(this.planetGroup)
     this.scene.add(new THREE.AmbientLight(0x404858, 0.35))
     this.sunLight.position.copy(SUN_DIR).multiplyScalar(50)
@@ -144,9 +150,17 @@ export class SceneView {
     onProgress?.(1, '就緒')
   }
 
+  setQuality(q: Quality): void {
+    this.quality = q
+    this.renderer.setPixelRatio(pixelRatioFor(q))
+  }
+
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
+    // Portrait screens: widen the vertical field so the planet still fits across.
+    const aspect = w / h
+    this.camera.fov = aspect >= 1 ? 45 : Math.min(80, (2 * Math.atan(Math.tan((45 * Math.PI) / 360) / aspect) * 180) / Math.PI * 0.8)
     this.camera.updateProjectionMatrix()
   }
 
@@ -635,13 +649,32 @@ export class SceneView {
       const { lat, lon } = latLonFromDir(local.x, local.y, local.z)
       return Terrain.tileAt(lat, lon)
     }
-    this.canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY } })
+    // Touch has no dblclick: a second tap close in time and place counts as one.
+    let lastTap = { t: 0, x: 0, y: 0 }
+    let fingers = 0
+    this.canvas.addEventListener('pointerdown', e => {
+      fingers++
+      down = fingers === 1 ? { x: e.clientX, y: e.clientY } : null
+    })
+    const lift = () => { fingers = Math.max(0, fingers - 1) }
+    this.canvas.addEventListener('pointercancel', () => { lift(); down = null })
     this.canvas.addEventListener('pointerup', e => {
+      lift()
       if (!down || e.button !== 0) return
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y)
       down = null
-      if (moved > 5) return
+      if (moved > (e.pointerType === 'touch' ? 12 : 5)) return
       const r = pick(e)
+      if (e.pointerType === 'touch') {
+        const now = performance.now()
+        const dbl = now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30
+        lastTap = dbl ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY }
+        if (dbl) {
+          if (r === 'ship') this.setFocus({ kind: 'ship' })
+          else if (r) this.onPick(r, 'dbl')
+          return
+        }
+      }
       if (r === 'ship') this.onPickShip()
       else this.onPick(r, 'click')
     })
@@ -654,6 +687,13 @@ export class SceneView {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
+
+export type Quality = 'high' | 'low'
+
+function pixelRatioFor(q: Quality): number {
+  const dpr = window.devicePixelRatio || 1
+  return q === 'high' ? Math.min(2, dpr) : Math.min(1.25, dpr)
+}
 
 /**
  * Procedural close-up detail: the colour map is ~24 km per texel, so add
