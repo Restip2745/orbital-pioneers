@@ -10,6 +10,10 @@ import { Tutorial } from './tutorial'
 import { eventDef, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
+import {
+  OVERLAND, ROUTE, baseSpecialty, buildRoute, canBuildRoute, fmtBag, launchPioneers, migrate, pioneerOrigins, pioneerPlan,
+  routeBetween, routeCost, routesOf, tileKm, tileSpecialty,
+} from '../sim/network'
 
 export interface Controller {
   speedIndex: number
@@ -31,11 +35,11 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
 ]
 
 type LeftTab = 'status' | 'orbit' | 'fab'
-type BaseTab = 'overview' | 'build'
+type BaseTab = 'overview' | 'build' | 'network'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift'
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -68,6 +72,9 @@ export class Hud {
   private reconForm = { robots: 4, crew: 2, sols: 5 }
   private outpostForm = { name: '', colonists: 8, robots: 2 }
   private transportForm: Record<string, number> = {}
+  private pioneerForm = { origin: 0, adults: 4, robots: 1, name: '' }
+  /** Migration and airlift between bases: people, robots and cargo. */
+  private moveForm: Record<string, number> = {}
   private lastLogLen = -1
   private rightKey = ''
   private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number; defId?: string; reqId?: number; evId?: number; outcome?: string } | null = null
@@ -183,6 +190,9 @@ export class Hud {
     if (form === 'recon') (this.reconForm as Record<string, number>)[key] = v as number
     if (form === 'outpost') (this.outpostForm as Record<string, number | string>)[key] = v
     if (form === 'tr') this.transportForm[key] = Math.max(0, (v as number) || 0)
+    if (form === 'pio') (this.pioneerForm as Record<string, number | string>)[key] = key === 'name' ? v : Math.max(0, (v as number) || 0)
+    if (form === 'mv') this.moveForm[key] = Math.max(0, (v as number) || 0)
+    if (form === 'pio' || form === 'mv') this.refreshNetEst()
     if (form === 'orbit' && el.type === 'range') this.renderLeft()
     if (form === 'tr' || form === 'recon' || form === 'outpost') this.refreshEstimates()
   }
@@ -238,6 +248,39 @@ export class Hud {
           this.view.select({ col: d.col, row: d.row })
           this.view.setFocus({ kind: 'tile', col: d.col, row: d.row, height })
         }
+        break
+      }
+      case 'buildroute': {
+        const base = sel && g.baseAt(sel.col, sel.row)
+        if (base) this.run(buildRoute(g, base.id, Number(arg)))
+        this.renderRight(true)
+        break
+      }
+      case 'routeauto': {
+        const r = g.state.routes?.find(x => x.id === Number(arg))
+        if (r) { r.auto = r.auto === false; this.renderRight(true) }
+        break
+      }
+      case 'movedlg': case 'liftdlg': {
+        if (sel) this.openDialog(a === 'movedlg' ? 'migrate' : 'airlift', sel.col, sel.row, { reqId: Number(arg) })
+        break
+      }
+      case 'pioneer': {
+        const d = this.dialog
+        const f = this.pioneerForm
+        if (d) this.launch(launchPioneers(g, f.origin, d.col, d.row, f.name, f.adults, f.robots))
+        break
+      }
+      case 'migrate': {
+        const d = this.dialog
+        const from = d && g.baseAt(d.col, d.row)
+        if (from && d.reqId !== undefined) this.launch(migrate(g, from.id, d.reqId, this.moveForm.colonists ?? 0, this.moveForm.robots ?? 0))
+        break
+      }
+      case 'airlift': {
+        const d = this.dialog
+        const from = d && g.baseAt(d.col, d.row)
+        if (from && d.reqId !== undefined) this.launch(g.launchAirlift(from.id, d.reqId, this.movePayload()))
         break
       }
       case 'rescuedlg': {
@@ -382,6 +425,11 @@ export class Hud {
     const g = this.game
     const base = g.baseAt(col, row)
     if (kind === 'outpost') this.outpostForm.name = g.suggestBaseName()
+    if (kind === 'pioneer') {
+      const o = pioneerOrigins(g, col, row)[0]
+      this.pioneerForm = { origin: o?.base.id ?? 0, adults: Math.min(4, Math.max(2, (o?.base.adults ?? 4) - 2)), robots: Math.min(1, o?.base.robots ?? 0), name: g.suggestBaseName() }
+    }
+    if (kind === 'migrate' || kind === 'airlift') this.moveForm = { colonists: 2, robots: 0 }
     if (kind === 'build' && base && extra.defId) this.transportForm = toForm(g.suggestTransport(base, 'build', [extra.defId]))
     if (kind === 'request' && base) {
       const r = g.state.requests?.find(x => x.id === extra.reqId)
@@ -474,6 +522,51 @@ export class Hud {
       ])
       confirm = '投放'
       disabled = sh.probes < 1 || v.surveyed
+    } else if (d.kind === 'pioneer') {
+      const f = this.pioneerForm
+      const origins = pioneerOrigins(g, d.col, d.row)
+      const sp = tileSpecialty(g, d.col, d.row)
+      title = '派遣拓荒隊'
+      desc = `從既有的哨站派人走陸路過來，就地展開前哨核心艙（材料 ${fmtBag(OVERLAND.kit)}，由出發的哨站提供）。不需要登陸艇和方舟的燃料，但路上走得慢（約 ${OVERLAND.speedKm} km/sol），遇到沙塵暴要停下來等。${sp ? `這裡${sp.sure ? '' : '推估'}的專長是「${sp.sp.name}」：${sp.sp.desc}` : ''}`
+      if (!origins.length) {
+        body = `<div class="hint warn">${OVERLAND.maxKm} km 內沒有至少 4 人的哨站可以派出拓荒隊。</div>`
+        buttons = '<button data-action="dlgclose">關閉</button>'
+      } else {
+        const ob = g.state.bases.find(b => b.id === f.origin) ?? origins[0].base
+        body = `<div class="frm">
+            <label class="full"><span>新基地名稱</span><input type="text" value="${esc(f.name)}" data-field="pio.name"></label>
+            <label class="full"><span>${icon('house')} 出發哨站</span><select data-field="pio.origin">${origins.map(o => `<option value="${o.base.id}" ${o.base.id === ob.id ? 'selected' : ''}>${esc(o.base.name)}（${f0(o.km)} km，${o.base.adults} 人）</option>`).join('')}</select></label>
+            <label><span>${icon('person')} 隊員 <span class="muted">（${ob.adults} 人）</span></span><input type="number" min="2" max="${Math.max(2, ob.adults - 2)}" value="${f.adults}" data-field="pio.adults"></label>
+            <label><span>${icon('robot')} 機器人 <span class="muted">（${ob.robots}）</span></span><input type="number" min="0" max="${ob.robots}" value="${f.robots}" data-field="pio.robots"></label>
+          </div>
+          <div class="estimate" data-est="pioneer">${this.pioneerEst()}</div>`
+        confirm = '出發'
+      }
+    } else if (d.kind === 'migrate' || d.kind === 'airlift') {
+      const to = g.state.bases.find(b => b.id === d.reqId)
+      const from = base
+      const f = this.moveForm
+      const field = (key: string, ic: string, label: string, max: number, step = 1) =>
+        `<label><span>${icon(ic)} ${label} <span class="muted num">(${step < 1 ? t(max) : f0(max)})</span></span><input type="number" min="0" step="${step}" max="${max}" value="${f[key] ?? 0}" data-field="mv.${key}"></label>`
+      if (!from || !to) {
+        title = '找不到基地'
+        buttons = '<button data-action="dlgclose">關閉</button>'
+      } else if (d.kind === 'migrate') {
+        const r = routeBetween(g, from.id, to.id)
+        title = `遷移到「${esc(to.name)}」`
+        desc = `人員搭乘地面車隊沿路線前往（${f0(r?.km ?? 0)} km，約 ${f1((r?.km ?? 0) / ROUTE.speedKm)} sol），路上的補給由「${esc(from.name)}」提供。沙塵暴切斷路線時車隊會停下等待。物資會沿路線自動調度，不需要另外運送。`
+        body = `<div class="frm">${field('colonists', 'person', '人員', Math.max(0, from.adults - 1))}${field('robots', 'robot', '機器人', from.robots)}</div>
+          <div class="estimate" data-est="move">${this.moveEst()}</div>`
+        confirm = '出發'
+      } else {
+        const L = g.tier.lander
+        title = `登陸艇空運到「${esc(to.name)}」`
+        desc = `方舟派一艘登陸艇降落「${esc(from.name)}」裝載，再跳躍飛行到「${esc(to.name)}」卸貨後返回軌道。不需要路線、速度快，但耗燃料，而且任一端被沙塵暴籠罩時無法起降。`
+        body = `<div class="frm three">${field('colonists', 'person', '人員', Math.min(L.passengers, Math.max(0, from.adults - 1)))}${field('robots', 'robot', '機器人', from.robots)}
+            ${STOCK_KEYS.map(k => field(k, STOCK_ICON[k], STOCK_NAMES[k], from.stock[k], 0.5)).join('')}</div>
+          <div class="estimate" data-est="move">${this.moveEst()}</div>`
+        confirm = '派出登陸艇'
+      }
     } else if (d.kind === 'stormnew') {
       const o = g.state.stormObs?.find(x => x.id === d.reqId)
       title = '偵測到新的沙塵暴'
@@ -960,7 +1053,7 @@ export class Hud {
         <div class="empty">點選星球表面的一格來查看資料、投放探測器、派遣偵查隊或建立前哨。<br><br>
         雙擊可以把鏡頭拉近到那一格。</div>
         ${this.recommendedList()}
-        ${g.state.bases.length ? '<h3>基地</h3>' + g.state.bases.map(b => `<div class="card"><div class="title"><b>${esc(b.name)}</b><button data-action="gotobase" data-arg="${b.id}">前往</button></div><div class="meta">${g.basePopulation(b)} 人 · ${b.robots} 機器人 · ${b.buildings.filter(x => x.done).length} 建築</div></div>`).join('') : ''}
+        ${g.state.bases.length ? '<h3>基地</h3>' + g.state.bases.map(b => `<div class="card"><div class="title"><b>${esc(b.name)}</b><button data-action="gotobase" data-arg="${b.id}">前往</button></div><div class="meta">${baseSpecialty(g, b).name} · ${g.basePopulation(b)} 人 · ${b.robots} 機器人 · ${b.buildings.filter(x => x.done).length} 建築 · ${routesOf(g, b.id).filter(r => r.done).length} 條路線</div></div>`).join('') : ''}
       </div>`)
       return
     }
@@ -968,9 +1061,10 @@ export class Hud {
     const head = this.tileHeader(sel.col, sel.row, !!base)
     let body = ''
     if (base) {
-      const tabs: [BaseTab, string][] = [['overview', '概況'], ['build', '建造']]
+      const tabs: [BaseTab, string][] = [['overview', '概況'], ['build', '建造'], ['network', '網路']]
       body = `<div class="tabs" style="padding-left:0;margin:0 -12px 6px;padding-left:12px">${tabs.map(([k, l]) => `<button data-action="basetab" data-arg="${k}" class="${k === this.baseTab ? 'active' : ''}">${l}</button>`).join('')}</div>`
       if (this.baseTab === 'overview') body += this.baseOverview(base)
+      else if (this.baseTab === 'network') body += this.baseNetwork(base)
       else body += this.baseBuild(base)
     } else {
       body = this.siteSection(sel.col, sel.row) + this.tileInfo(sel.col, sel.row) + this.tileActions(sel.col, sel.row)
@@ -1008,7 +1102,11 @@ export class Hud {
         <span class="num muted" style="margin-left:6px">${a.blockers.length ? '—' : Math.round(a.score * 100)}</span></div>
       <div class="hint">${a.summary}</div>
       ${grid(a.factors.map(f => st(FACTOR_ICON[f.label] ?? 'scan', f.label, f.value >= 0.6 ? '佳' : f.value < 0.3 ? '差' : '普通', { cls: f.value >= 0.6 ? 'good' : f.value < 0.3 ? 'warn' : '', tip: f.text })))}
-      ${a.blockers.map(b => `<div class="bad" style="font-size:12px">✕ ${b}</div>`).join('')}`
+      ${a.blockers.map(b => `<div class="bad" style="font-size:12px">✕ ${b}</div>`).join('')}
+      ${(() => {
+        const sp = tileSpecialty(this.game, col, row)
+        return sp ? `<div class="card compact spec" data-tip="${esc(sp.sp.name)}|${esc(sp.sp.desc)}"><div class="title"><b>${icon(sp.sp.icon)} 地區專長：${sp.sp.name}</b><span class="muted">${sp.sure ? '地面確認' : '軌道推估'}</span></div></div>` : ''
+      })()}`
   }
 
   private tileInfo(col: number, row: number): string {
@@ -1050,6 +1148,10 @@ export class Hud {
         ${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
         ${act('recon', 'robot', '派遣偵查隊', `調查周圍 9 格 · 累積研究`, free < 1)}
         ${act('outpost', 'kit', '建立前哨', `套件 ${sh.outpostKits} · 8 人居住艙`, sh.outpostKits < 1 || free < 1 || !!v.polarCap, true)}
+        ${g.state.bases.length ? (() => {
+          const o = pioneerOrigins(g, col, row)[0]
+          return act('pioneer', 'person', '派遣拓荒隊', o ? `從「${esc(o.base.name)}」陸路 ${f0(o.km)} km` : `${OVERLAND.maxKm} km 內沒有可派人的哨站`, !o || !!v.polarCap, !!o)
+        })() : ''}
       </div>
       ${!v.surveyed ? '<div class="hint warn">地面狀況還沒確認，建議先投放探測器。</div>' : ''}`
   }
@@ -1077,6 +1179,98 @@ export class Hud {
     const tr = this.dlgEl.querySelector('[data-est="transport"]')
     const base = g.baseAt(d.col, d.row)
     if (tr && base) tr.innerHTML = this.transportEst(base)
+  }
+
+  private movePayload(): TransportPayload {
+    const f = this.moveForm
+    const stock: Partial<Stock> = {}
+    for (const k of STOCK_KEYS) if ((f[k] ?? 0) > 0) stock[k] = f[k]
+    return { colonists: Math.floor(f.colonists ?? 0), crew: 0, robots: Math.floor(f.robots ?? 0), embryos: 0, stock, items: {} }
+  }
+
+  private pioneerEst(): string {
+    const g = this.game
+    const d = this.dialog
+    if (!d) return ''
+    const f = this.pioneerForm
+    const p = pioneerPlan(g, f.origin, d.col, d.row, f.adults)
+    return `距離 ${f0(p.km)} km · 約 ${f1(p.sols)} sol 抵達<br>
+      帶走：核心艙材料 ${fmtBag(p.kit)}；路上補給 ${fmtBag(p.life)}<br>
+      ${p.why ? `<span class="bad">${esc(p.why)}</span>` : '<span class="good">可以出發</span>'}`
+  }
+
+  private moveEst(): string {
+    const g = this.game
+    const d = this.dialog
+    const from = d && g.baseAt(d.col, d.row)
+    const to = d && g.state.bases.find(b => b.id === d.reqId)
+    if (!d || !from || !to) return ''
+    if (d.kind === 'migrate') {
+      const r = routeBetween(g, from.id, to.id)
+      const n = this.moveForm.colonists ?? 0
+      const after = g.basePopulation(to) + n
+      return `${r?.cut ? '<span class="bad">路線目前被沙塵暴切斷</span><br>' : ''}抵達後「${esc(to.name)}」${after} 人 / 居住 ${to.rates.housing}${after > to.rates.housing ? '<span class="warn">（會擁擠）</span>' : ''}`
+    }
+    const e = g.airliftEstimate(from.id, to.id, this.movePayload())
+    const mass = g.payloadMass(this.movePayload())
+    return `酬載 ${f1(mass)} / ${g.tier.lander.payloadT} t · 跳躍 ${f0(e.km)} km · 約 ${f1(e.hours)} 小時<br>
+      方舟燃料 ${f1(e.shipFuel)} t（下降 ${f1(e.descentProp)}${e.hopFromGround ? '' : `＋跳躍 ${f1(e.hopProp)}`}${e.ascentFromGround ? '' : `＋回程 ${f1(e.ascentProp)}`}）${e.hopFromGround ? `；跳躍燃料由「${esc(from.name)}」地面加注` : ''}<br>
+      「${esc(to.name)}」降落風險 ${pct(e.risk)}<br>
+      ${e.why ? `<span class="bad">${esc(e.why)}</span>` : ''}`
+  }
+
+  private refreshNetEst(): void {
+    const p = this.dlgEl.querySelector('[data-est="pioneer"]')
+    if (p) p.innerHTML = this.pioneerEst()
+    const m = this.dlgEl.querySelector('[data-est="move"]')
+    if (m) m.innerHTML = this.moveEst()
+    // A different origin changes the limits on the form: redraw it.
+    if (p && document.activeElement?.tagName === 'SELECT') this.renderDialog()
+  }
+
+  /** Speciality, routes, convoys and transfers for one base. */
+  private baseNetwork(b: BaseState): string {
+    const g = this.game
+    const s = g.state
+    const sp = baseSpecialty(g, b)
+    const others = s.bases.filter(x => x !== b).map(x => ({ x, km: tileKm(g, b.col, b.row, x.col, x.row) })).sort((p, q) => p.km - q.km)
+    const routes = routesOf(g, b.id).map(r => {
+      const other = s.bases.find(x => x.id === (r.a === b.id ? r.b : r.a))
+      const sign = r.a === b.id ? 1 : -1
+      const flows = Object.entries(r.flow ?? {}).filter(([, v]) => Math.abs(v ?? 0) > 0.01)
+        .map(([k, v]) => `${(v ?? 0) * sign > 0 ? '送出' : '收到'} ${STOCK_NAMES[k as keyof Stock]} ${f2(Math.abs(v ?? 0))}`).join('、')
+      const state = !r.done ? `施工中 ${pct(r.progress)}` : r.cut ? '<span class="warn">沙塵暴中斷</span>' : '<span class="good">通車</span>'
+      return `<div class="card compact"><div class="title"><b>${icon('target')} 往「${esc(other?.name ?? '?')}」</b><span class="muted">${f0(r.km)} km · ${state}</span></div>
+        ${!r.done ? `<div class="bar"><i style="width:${r.progress * 100}%"></i></div><div class="meta">兩端各派一支施工隊，共 ${r.labor} 工</div>` : `
+        <div class="meta">${r.auto === false ? '自動調度已關閉' : flows ? `每 sol ${flows} t` : '兩端庫存平衡，目前沒有調度'}</div>
+        <div class="row" style="gap:6px;margin-top:4px">
+          <button data-action="routeauto" data-arg="${r.id}">${r.auto === false ? '開啟自動調度' : '暫停自動調度'}</button>
+          ${other ? `<button data-action="movedlg" data-arg="${other.id}" ${r.cut ? 'disabled' : ''}>遷移人員</button>` : ''}
+        </div>`}</div>`
+    }).join('')
+    const candidates = others.filter(o => !routeBetween(g, b.id, o.x.id)).map(o => {
+      const { cost, labor } = routeCost(o.km)
+      const why = canBuildRoute(g, b.id, o.x.id)
+      const far = o.km > ROUTE.maxKm
+      return `<div class="card compact"><div class="title"><b>「${esc(o.x.name)}」</b><span class="muted">${f0(o.km)} km · ${baseSpecialty(g, o.x).name}</span></div>
+        <div class="meta">${far ? `超過路線上限 ${ROUTE.maxKm} km，只能空運` : `路線：${fmtBag(cost)} · ${labor} 工`}</div>
+        ${why && !far ? `<div class="meta warn">${esc(why)}</div>` : ''}
+        <div class="row" style="gap:6px;margin-top:4px">
+          ${far ? '' : `<button data-action="buildroute" data-arg="${o.x.id}" ${why ? 'disabled' : ''}>修建路線</button>`}
+          <button data-action="liftdlg" data-arg="${o.x.id}" ${g.landersFree() < 1 ? 'disabled' : ''}>登陸艇空運</button>
+        </div></div>`
+    }).join('')
+    const convoys = (s.convoys ?? []).filter(c => c.from === b.id || c.to === b.id).map(c =>
+      `<div class="mission"><span>${c.kind === 'pioneer' ? `拓荒隊 → ${esc(c.name ?? '')}` : c.from === b.id ? `遷出 → ${esc(s.bases.find(x => x.id === c.to)?.name ?? '')}` : `遷入 ← ${esc(s.bases.find(x => x.id === c.from)?.name ?? '')}`}</span>
+        <span class="muted">${c.held ? '<span class="warn">沙塵暴中等待</span>' : `${pct(c.done / Math.max(1, c.km))}`}</span></div>`).join('')
+    return `
+      <h3>專長</h3>
+      <div class="card spec"><div class="title"><b>${icon(sp.icon)} ${sp.name}</b></div><div class="desc">${sp.desc}</div></div>
+      <h3>路線 <span class="muted" style="text-transform:none">車隊每 sol 可運 ${ROUTE.capacityT} t，自動把物資送到缺的一端</span></h3>
+      ${routes || '<div class="hint">還沒有路線。和鄰近的哨站修一條路，就能互相補給、讓人員遷移。</div>'}
+      ${convoys ? `<h3>車隊</h3>${convoys}` : ''}
+      ${candidates ? `<h3>其他哨站</h3>${candidates}` : s.bases.length === 1 ? `<div class="hint">目前只有一座哨站。選一塊 ${OVERLAND.maxKm.toLocaleString()} km 內的空地，就能從這裡派出拓荒隊建立新哨站。</div>` : ''}
+      <div class="hint">建立新哨站：點選一塊空地，選「派遣拓荒隊」，由附近的哨站派人走陸路過去。</div>`
   }
 
   /** Local stock and how the residents are doing, for dialogs about a base. */
@@ -1279,8 +1473,13 @@ export class Hud {
   private renderMissions(): void {
     const g = this.game
     const s = g.state
-    const kinds = { probe: '探測器', recon: '偵查隊', outpost: '建站', transport: '運輸', rescue: '救援' }
-    const phases = { descent: '下降中', surface: '地面作業', ascent: '返航中' }
+    const kinds = { probe: '探測器', recon: '偵查隊', outpost: '建站', transport: '運輸', rescue: '救援', airlift: '空運' }
+    const phases = { descent: '下降中', surface: '地面作業', hop: '跳躍飛行', ascent: '返航中' }
+    const convoys = (s.convoys ?? []).map(c => {
+      const left = Math.max(0, c.km - c.done) / c.speedKm
+      const what = c.kind === 'pioneer' ? `拓荒隊 → ${esc(c.name ?? '')}` : `遷移 → ${esc(s.bases.find(b => b.id === c.to)?.name ?? '')}`
+      return `<div class="mission"><span>${icon('person')} ${what} · ${c.adults} 人</span><span class="muted">${c.held ? '<span class="warn">沙塵暴中等待</span>' : `約 ${f1(left)} sol`}</span></div>`
+    }).join('')
     const stranded = (s.stranded ?? []).map(st => {
       const n = st.crew + st.colonists
       const left = (st.until - s.t) / g.solSeconds
@@ -1289,11 +1488,11 @@ export class Hud {
         <span>${n ? `<span class="${left < 3 ? 'bad' : 'warn'}">剩 ${f1(Math.max(0, left))} sol</span>` : ''}
         ${coming ? '<span class="muted">救援中</span>' : `<button data-action="rescuedlg" data-arg="${st.id}">救援</button>`}</span></div>`
     }).join('')
-    if (!s.missions.length && !stranded) {
+    if (!s.missions.length && !stranded && !convoys) {
       this.set(this.missionsEl, '<div class="hint" style="padding-top:6px">沒有進行中的任務。</div>')
       return
     }
-    this.set(this.missionsEl, stranded + s.missions.map(m => {
+    this.set(this.missionsEl, stranded + convoys + s.missions.map(m => {
       const left = Math.max(0, m.phaseEnd - s.t)
       const lt = left > 2 * 3600 ? `${f1(left / g.solSeconds)} sol` : `${f0(left / 60)} 分`
       const held = m.stormHold ? '<span class="warn">沙塵暴中等待</span>' : `${phases[m.phase]} · ${lt}`

@@ -131,8 +131,8 @@ export interface SupplyRequest {
   t: number
 }
 
-export type MissionKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'rescue'
-export type MissionPhase = 'descent' | 'surface' | 'ascent'
+export type MissionKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'rescue' | 'airlift'
+export type MissionPhase = 'descent' | 'surface' | 'hop' | 'ascent'
 
 export interface TransportPayload {
   colonists: number
@@ -176,6 +176,60 @@ export interface Mission {
   stormWarned?: boolean
   /** Recon: ordered home early. */
   recalled?: boolean
+  /** Airlift: the base it picks up from (the mission flies there first, then hops to baseId). */
+  fromBaseId?: number
+  /** Airlift: what to pick up at the origin. */
+  pickup?: TransportPayload
+  /** Airlift: loaded at the origin / delivered at the destination. */
+  loaded?: boolean
+  hopped?: boolean
+  /** Airlift hop: where it took off (for drawing the arc). */
+  hopFrom?: { col: number; row: number }
+  /** Airlift: methalox for the hop, carried down from the ship or drawn from the origin's ground stock. */
+  hopProp?: number
+}
+
+/** A ground route between two bases: rover convoys trade goods and carry people. */
+export interface Route {
+  id: number
+  a: number
+  b: number
+  km: number
+  /** Worker-sols to build. */
+  labor: number
+  progress: number
+  done: boolean
+  /** Cut by a dust storm somewhere along it. */
+  cut?: boolean
+  /** Balance stock automatically (default on). */
+  auto?: boolean
+  /** Recent flow, t/sol (positive = a → b). */
+  flow?: Partial<Stock>
+}
+
+/** People on the move over the ground: migrants on a route, or a pioneer team heading out to found a new outpost. */
+export interface Convoy {
+  id: number
+  kind: 'migrate' | 'pioneer'
+  from: number
+  to?: number
+  fromCol: number
+  fromRow: number
+  col: number
+  row: number
+  km: number
+  /** Distance covered, km. */
+  done: number
+  speedKm: number
+  adults: number
+  robots: number
+  /** Supplies and (for pioneers) the outpost core materials. */
+  stock: Partial<Stock>
+  /** Pioneers: the new base's name. */
+  name?: string
+  t0: number
+  supplyUntil: number
+  held?: boolean
 }
 
 /** Survivors of a crash with no lander to fly home, waiting for a rescue. */
@@ -286,6 +340,8 @@ export interface GameState {
   /** Open outpost events waiting for a decision. */
   events?: GameEvent[]
   stranded?: Stranded[]
+  routes?: Route[]
+  convoys?: Convoy[]
   /** Open supply requests from bases. */
   requests?: SupplyRequest[]
   /** `${baseId}:${kind}` → time before which that base will not ask again. */

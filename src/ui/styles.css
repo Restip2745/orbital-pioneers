@@ -408,3 +408,8 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
 @keyframes dust { 0% { transform: translateX(-60px); } 100% { transform: translateX(120px); } }
 .anim-dust { animation: dust 6s ease-in-out infinite alternate; }
 .card.storm { border-left: 3px solid #c98a4e; }
+
+/* Outpost network */
+.card .title b svg, .mission svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--accent); margin-right: 3px; }
+.card.spec { border-left: 3px solid var(--accent); }
+.card.spec .desc { margin-top: 3px; }

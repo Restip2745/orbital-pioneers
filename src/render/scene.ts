@@ -13,6 +13,7 @@ import {
 import { buildBuilding, buildFlame, buildLander, buildScaffold, buildShip } from './models'
 import { buildNebula, buildStars, buildSun } from './sky'
 import { icon } from '../ui/icons'
+import { along, convoyPos } from '../sim/network'
 
 export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
@@ -71,6 +72,8 @@ export class SceneView {
   private bases = new Map<number, BaseVisual>()
   private missions = new Map<number, MissionVisual>()
   private strandedMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
+  private routeLines = new Map<number, { line: THREE.Line; key: string }>()
+  private convoyMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private selection = new THREE.Group()
   private outlines = new Map<string, THREE.Line>()
   /** Best landing sites from the advisor, refreshed with the overlay. */
@@ -294,6 +297,7 @@ export class SceneView {
     this.syncBases(realDt)
     this.syncMissions(s.missions, rot)
     this.syncStranded()
+    this.syncNetwork()
     this.syncOutlines()
 
     const now = performance.now()
@@ -560,6 +564,10 @@ export class SceneView {
         const from = new THREE.Vector3(...m.from)
         pos = arc(from, site, easeInOut(k), 0.15)
         burning = k < 0.08 || k > 0.82
+      } else if (m.phase === 'hop' && m.hopFrom) {
+        // Airlift hop: a low ballistic arc from one base to the other.
+        pos = arc(this.tileSurface(m.hopFrom.col, m.hopFrom.row), site, easeInOut(k), 0.04)
+        burning = k < 0.2 || k > 0.8
       } else if (m.phase === 'surface') {
         pos = site.clone()
       } else {
@@ -610,6 +618,63 @@ export class SceneView {
       v.sprite.visible = !this.occluded(wp.multiplyScalar(1 + this.km(0.05)))
     }
     for (const [id, v] of this.strandedMarks) if (!live.has(id)) { this.planetGroup.remove(v.sprite); this.strandedMarks.delete(id) }
+  }
+
+  /** Ground routes (lines along the surface) and convoys on the move (markers). */
+  private syncNetwork(): void {
+    const s = this.game.state
+    const live = new Set<number>()
+    for (const r of s.routes ?? []) {
+      const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
+      if (!a || !b) continue
+      live.add(r.id)
+      const key = `${r.done ? 1 : 0}${r.cut ? 1 : 0}${Math.round(r.progress * 20)}`
+      let v = this.routeLines.get(r.id)
+      if (v && v.key === key) continue
+      if (v) { this.planetGroup.remove(v.line); v.line.geometry.dispose() }
+      // Built part solid, the rest faint; amber when a storm has cut it.
+      const n = 64
+      const pts: THREE.Vector3[] = []
+      const upto = r.done ? n : Math.round(n * r.progress)
+      for (let i = 0; i <= n; i++) {
+        const p = along(a.col, a.row, b.col, b.row, i / n)
+        const r0 = surfaceRadius(heightAt(this.heights, p.lat, p.lon), this.game.planet.radiusKm) + 0.003
+        pts.push(new THREE.Vector3(...dirFromLatLon(p.lat, p.lon)).multiplyScalar(r0))
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts)
+      const colors: number[] = []
+      const col = new THREE.Color(r.cut ? 0xffb060 : 0x9dffd9)
+      for (let i = 0; i <= n; i++) {
+        const f = i <= upto ? 1 : 0.25
+        colors.push(col.r * f, col.g * f, col.b * f)
+      }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 }))
+      line.renderOrder = 3
+      this.planetGroup.add(line)
+      this.routeLines.set(r.id, { line, key })
+    }
+    for (const [id, v] of this.routeLines) if (!live.has(id)) { this.planetGroup.remove(v.line); v.line.geometry.dispose(); this.routeLines.delete(id) }
+
+    const liveC = new Set<number>()
+    for (const c of s.convoys ?? []) {
+      liveC.add(c.id)
+      const key = `${c.adults}/${c.held ? 1 : 0}`
+      let v = this.convoyMarks.get(c.id)
+      if (!v || v.key !== key) {
+        if (v) this.planetGroup.remove(v.sprite)
+        const label = c.kind === 'pioneer' ? `拓荒隊 ${c.adults} 人` : `車隊 ${c.adults} 人`
+        const sprite = makeMarker(c.kind === 'pioneer' ? 'person' : 'staff', label, c.held ? '#ffb060' : '#9dffd9')
+        this.planetGroup.add(sprite)
+        v = { sprite, key }
+        this.convoyMarks.set(c.id, v)
+      }
+      const p = convoyPos(c)
+      v.sprite.position.copy(this.surfacePoint(dirFromLatLon(p.lat, p.lon))).multiplyScalar(1 + this.km(0.3))
+      const wp = this.planetGroup.localToWorld(v.sprite.position.clone())
+      v.sprite.visible = !this.occluded(wp)
+    }
+    for (const [id, v] of this.convoyMarks) if (!liveC.has(id)) { this.planetGroup.remove(v.sprite); this.convoyMarks.delete(id) }
   }
 
   // ── Tile outlines (crisp at any zoom, unlike the overlay texture) ──────
@@ -978,6 +1043,7 @@ const MISSION_MARK: Record<string, [string, string, string]> = {
   outpost: ['kit', '建站', '#9dffd9'],
   transport: ['lander', '登陸艇', '#7fe3ff'],
   rescue: ['lander', '救援艇', '#ff9a8a'],
+  airlift: ['lander', '空運', '#7fe3ff'],
 }
 
 /**

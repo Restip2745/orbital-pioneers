@@ -7,6 +7,9 @@ import { makePerson, type Person } from './roster'
 import { maybeStartEvent, proposeBuilding } from './events'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
 import {
+  addRouteLabor, baseSpecialty, hopDv, keepTarget, linkedBases, networkLaborMul, routeBetween, routeSites, specialtyMul, stepNetwork, tileKm,
+} from './network'
+import {
   argLat, circularSpeed, deltaV, hohmannDv, inertialToFixed, orbitPosition, period,
   planeChangeDv, propellantFor, scanQuality, subSatellitePoint, swathHalfWidth,
 } from './orbit'
@@ -591,6 +594,7 @@ export class Game {
     for (const m of [...s.missions]) {
       if (s.t < m.phaseEnd) continue
       if (m.phase === 'descent') this.arrive(m)
+      else if (m.phase === 'hop') this.airliftArrive(m)
       else if (m.phase === 'surface') this.departSurface(m)
       else if (m.phase === 'ascent') this.dock(m)
     }
@@ -640,7 +644,7 @@ export class Game {
         s.ship.landers--
         if (m.kind === 'outpost' && !m.failed) this.establishBase(m)
         else if (m.kind === 'transport') this.unload(m)
-        else if (m.kind === 'recon' || m.kind === 'rescue' || (m.kind === 'outpost' && m.failed)) this.strand(m)
+        else if (m.kind === 'recon' || m.kind === 'rescue' || m.kind === 'airlift' || (m.kind === 'outpost' && m.failed)) this.strand(m)
         s.missions = s.missions.filter(x => x !== m)
         return
       }
@@ -662,6 +666,8 @@ export class Game {
         this.log('info', `登陸艇在「${base.name}」加注 ${need.toFixed(1)} t 地產甲烷液氧。`)
       }
       this.toAscentOrSurface(m, this.tier.lander.surfaceHours)
+    } else if (m.kind === 'airlift') {
+      this.airliftLoad(m)
     } else if (m.kind === 'rescue') {
       const st = s.stranded?.find(x => x.id === m.rescueId)
       if (st) {
@@ -684,6 +690,125 @@ export class Game {
       // The team carries food and air for the planned stay plus a few days' margin.
       m.supplyUntil = m.phaseEnd + 3 * this.solSeconds
     }
+  }
+
+  // ── Airlift: a lander from the ship picks up at one base and hops to another ──
+
+  airliftEstimate(fromId: number, toId: number, p: TransportPayload): {
+    km: number; descentProp: number; hopProp: number; hopFromGround: boolean; ascentProp: number; ascentFromGround: boolean
+    shipFuel: number; hours: number; risk: number; why: string
+  } {
+    const s = this.state
+    const L = this.tier.lander
+    const a = s.bases.find(b => b.id === fromId), b = s.bases.find(x => x.id === toId)
+    const v = circularSpeed(this.planet, s.orbit.altKm)
+    const km = a && b ? tileKm(this, a.col, a.row, b.col, b.row) : 0
+    const mass = this.payloadMass(p)
+    const hopProp = descentPropFor(L.dryMassT + mass, hopDv(this, km), L.isp)
+    const hopFromGround = !!a && this.hasBuilding(a, 'pad') && a.stock.methalox >= hopProp
+    const ascentProp = descentPropFor(L.dryMassT, v * L.ascentDvFactor, L.isp)
+    const ascentFromGround = !!b && this.hasBuilding(b, 'pad') && b.stock.methalox >= ascentProp
+    const carried = (hopFromGround ? 0 : hopProp) + (ascentFromGround ? 0 : ascentProp)
+    const descentProp = descentPropFor(L.dryMassT + carried, v * L.descentDvFactor, L.isp)
+    const shipFuel = descentProp + carried
+    const hours = L.descentHours + 3 + 1 + km / 800 + 3 + L.ascentHours
+    const risk = b ? this.landingRisk(b.col, b.row) : 0
+    let why = ''
+    if (!a || !b || a === b) why = '請選擇兩座不同的基地。'
+    else if (this.landersFree() < 1) why = '沒有可用的登陸艇。'
+    else if (mass > L.payloadT + 1e-9) why = `酬載 ${mass.toFixed(1)} t 超過登陸艇上限 ${L.payloadT} t。`
+    else if (p.colonists + p.crew > L.passengers) why = `座位只有 ${L.passengers} 個。`
+    else if (p.colonists > a.adults - 1) why = `「${a.name}」至少要留 1 人。`
+    else if (p.robots > a.robots) why = `「${a.name}」沒有那麼多機器人。`
+    else if (STOCK_KEYS.some(k => (p.stock[k] ?? 0) > a.stock[k] + 1e-9)) why = `「${a.name}」的庫存不夠。`
+    else if (p.colonists + p.robots + STOCK_KEYS.reduce((x, k) => x + (p.stock[k] ?? 0), 0) <= 0) why = '沒有要運送的東西。'
+    else if (s.ship.stock.methalox < shipFuel) why = `${this.tier.ship.name}的甲烷液氧不足（需要 ${shipFuel.toFixed(1)} t）。`
+    return { km, descentProp, hopProp, hopFromGround, ascentProp, ascentFromGround, shipFuel, hours, risk, why }
+  }
+
+  /** Send a lander down to one base to pick up people and cargo and hop them to another. */
+  launchAirlift(fromId: number, toId: number, p: TransportPayload): Result {
+    const e = this.airliftEstimate(fromId, toId, p)
+    if (e.why) return fail(e.why)
+    const s = this.state
+    const a = s.bases.find(b => b.id === fromId)!, b = s.bases.find(x => x.id === toId)!
+    s.ship.stock.methalox -= e.shipFuel
+    const m = this.newMission('airlift', a.col, a.row, emptyPayload(), e.ascentFromGround ? 0 : e.ascentProp, this.tier.lander.descentHours)
+    m.fromBaseId = a.id
+    m.baseId = b.id
+    m.pickup = { ...p, stock: { ...p.stock }, items: {} }
+    m.hopProp = e.hopFromGround ? -e.hopProp : e.hopProp
+    this.log('info', `登陸艇出發空運：從「${a.name}」載運到「${b.name}」（${Math.round(e.km)} km 跳躍飛行）。`)
+    return ok()
+  }
+
+  /** Airlift: pick up at the origin. */
+  private airliftLoad(m: Mission): void {
+    const s = this.state
+    const a = s.bases.find(b => b.id === m.fromBaseId)
+    const p = m.pickup ?? emptyPayload()
+    if (a) {
+      const take = emptyPayload()
+      take.colonists = Math.max(0, Math.min(p.colonists, a.adults - 1))
+      take.robots = Math.min(p.robots, a.robots)
+      for (const k of STOCK_KEYS) {
+        const x = Math.min(p.stock[k] ?? 0, a.stock[k])
+        if (x > 0) { take.stock[k] = x; a.stock[k] -= x }
+      }
+      a.adults -= take.colonists
+      a.robots -= take.robots
+      // Hop fuel from the ground (negative hopProp marks it).
+      if ((m.hopProp ?? 0) < 0) a.stock.methalox = Math.max(0, a.stock.methalox + (m.hopProp ?? 0))
+      m.payload = take
+      this.log('info', `登陸艇在「${a.name}」裝載完成，準備跳躍飛行。`)
+    }
+    m.loaded = true
+    this.toAscentOrSurface(m, 3)
+  }
+
+  /** Airlift: take off from the origin on the hop (unless either end is under a storm). */
+  private airliftHop(m: Mission): boolean {
+    const s = this.state
+    const b = s.bases.find(x => x.id === m.baseId)
+    if (!b) return false
+    if (this.tileInStorm(b.col, b.row)) {
+      if (!m.stormHold) this.log('warn', `「${b.name}」被沙塵暴籠罩，空運登陸艇留在原地等待。`)
+      m.stormHold = true
+      m.phaseEnd = s.t + 0.25 * this.solSeconds
+      return true
+    }
+    m.stormHold = false
+    m.hopFrom = { col: m.col, row: m.row }
+    const km = tileKm(this, m.col, m.row, b.col, b.row)
+    m.col = b.col
+    m.row = b.row
+    m.phase = 'hop'
+    m.phaseStart = s.t
+    m.phaseEnd = s.t + (1 + km / 800) * 3600
+    return true
+  }
+
+  /** Airlift: set down at the destination and unload. */
+  private airliftArrive(m: Mission): void {
+    const s = this.state
+    const b = s.bases.find(x => x.id === m.baseId)
+    m.hopped = true
+    if (this.rng.chance(this.landingRisk(m.col, m.row, true))) {
+      const p = m.payload
+      const dead = Math.ceil(p.colonists * this.rng.range(0.2, 0.6))
+      p.colonists -= dead
+      for (const k of STOCK_KEYS) if (p.stock[k]) p.stock[k] = (p.stock[k] ?? 0) * 0.5
+      this.log('bad', `空運登陸艇在 ${this.tileName(m.col, m.row)} 硬著陸，${dead} 人罹難、貨物損失一半。`)
+    }
+    if (b) {
+      this.unload(m)
+      if (m.ascentProp === 0) {
+        const need = this.landerEstimate(b.col, b.row, 0).ascentProp
+        b.stock.methalox = Math.max(0, b.stock.methalox - need)
+      }
+    }
+    m.payload = emptyPayload()
+    this.toAscentOrSurface(m, 3)
   }
 
   /** Lander berths on the ship. */
@@ -795,6 +920,7 @@ export class Game {
       m.phaseEnd = s.t + 0.25 * this.solSeconds
       return
     }
+    if (m.kind === 'airlift' && m.loaded && !m.hopped) { this.airliftHop(m); return }
     if (m.stormHold) this.log('info', `${this.tileName(m.col, m.row)} 的沙塵暴減弱，登陸艇起飛。`)
     m.stormHold = false
     const early = m.kind === 'recon' && m.recalled && s.t - m.phaseStart < (m.staySols ?? 5) * this.solSeconds * 0.5
@@ -911,20 +1037,27 @@ export class Game {
   }
 
   private establishBase(m: Mission): void {
+    const base = this.foundBase(m.col, m.row, m.name || `前哨 ${this.state.bases.length + 1}`, m.payload.colonists, m.payload.robots,
+      { water: 2, food: 1, oxygen: 1, metals: 2, polymers: 1, parts: 1 })
+    this.log('good', `「${base.name}」在 ${this.tileName(m.col, m.row)} 建立！前哨核心艙與太陽能陣列已展開。專長：${baseSpecialty(this, base).name}。`)
+    m.baseId = base.id
+  }
+
+  /** A new outpost: core habitat and a solar array, with the people and stock it arrived with. */
+  foundBase(col: number, row: number, name: string, adults: number, robots: number, stock: Partial<Stock>): BaseState {
     const s = this.state
-    const kit = this.tier.outpostKit
     const base: BaseState = {
       id: s.nextId++,
-      name: m.name || `前哨 ${s.bases.length + 1}`,
-      col: m.col,
-      row: m.row,
+      name,
+      col,
+      row,
       founded: s.t,
-      stock: { ...emptyStock(), water: 2, food: 1, oxygen: 1, metals: 2, polymers: 1, parts: 1 },
-      adults: m.payload.colonists,
+      stock: { ...emptyStock(), ...stock },
+      adults,
       children: [],
       gestating: [],
       embryos: 0,
-      robots: m.payload.robots,
+      robots,
       items: {},
       dose: 0,
       buildings: [],
@@ -932,12 +1065,10 @@ export class Game {
     }
     base.buildings.push({ uid: s.nextId++, def: 'outpost', progress: 1, done: true, broken: false })
     base.buildings.push({ uid: s.nextId++, def: 'solar', progress: 1, done: true, broken: false })
-    void kit
     s.bases.push(base)
     this.computeRates(base, 0)
-    this.log('good', `「${base.name}」在 ${this.tileName(m.col, m.row)} 建立！前哨核心艙與太陽能陣列已展開。`)
-    m.baseId = base.id
     this.onEvent('baseFounded', base)
+    return base
   }
 
   // ── Buildings ───────────────────────────────────────────────────────────
@@ -1001,10 +1132,12 @@ export class Game {
     m.set('ship', { human: s.ship.crew, robot: s.ship.robots })
     for (const b of s.bases) m.set(`b${b.id}`, { human: b.adults, robot: b.robots })
     for (const x of s.stranded ?? []) m.set(`s${x.id}`, { human: x.crew + x.colonists, robot: x.robots })
+    for (const x of s.convoys ?? []) m.set(`c${x.id}`, { human: x.adults, robot: x.robots })
     for (const x of s.missions) {
       // People ride the lander down; once it lands they belong to the base. Recon teams stay aboard.
       if (x.kind === 'probe') continue
-      if (x.kind !== 'recon' && x.kind !== 'rescue' && x.phase !== 'descent') continue
+      if (x.kind === 'airlift' && !(x.loaded && !x.hopped)) continue
+      if (x.kind !== 'recon' && x.kind !== 'rescue' && x.kind !== 'airlift' && x.phase !== 'descent') continue
       m.set(`m${x.id}`, { human: x.payload.colonists + x.payload.crew, robot: x.payload.robots })
     }
     return m
@@ -1068,7 +1201,7 @@ export class Game {
       if (taken.has(p)) continue
       dead.add(p)
       if (from.startsWith('m')) continue
-      const where = from === 'ship' ? this.tier.ship.name : from.startsWith('s') ? '受困地點' : s.bases.find(b => `b${b.id}` === from)?.name ?? '?'
+      const where = from === 'ship' ? this.tier.ship.name : from.startsWith('s') ? '受困地點' : from.startsWith('c') ? '地面車隊' : s.bases.find(b => `b${b.id}` === from)?.name ?? '?'
       if (kind === 'human') {
         s.fallen ??= []
         s.fallen.push({ name: p.name, role: p.role, t: s.t, where })
@@ -1364,6 +1497,16 @@ export class Game {
     s.requests ??= []
     if (s.requests.some(r => r.baseId === b.id)) return true
     if ((s.requestQuiet?.[`${b.id}:${kind}`] ?? 0) > s.t) return false
+    // Neighbours on the road network can cover building materials: wait for the convoys instead of the ship.
+    if (kind === 'build' && forBuildings.length && this.networkCovers(b, forBuildings)) {
+      b.plan ??= []
+      const add = forBuildings.filter(id => !b.plan!.includes(id))
+      if (add.length) {
+        b.plan.push(...add)
+        this.log('info', `「${b.name}」改從路線相連的哨站調度建材，等材料到齊後開工：${add.map(id => this.buildingDef(id).name).join('、')}。`)
+      }
+      return true
+    }
     // Something already on the way to this base: wait for it first.
     if (s.missions.some(m => m.kind === 'transport' && m.baseId === b.id && m.phase === 'descent')) return true
     // Can the ship even afford a landing? (A fuel run is cheap: the lander goes down empty.)
@@ -1380,6 +1523,19 @@ export class Game {
     this.log('warn', `「${b.name}」向方舟號提出請求：${title}。`)
     this.interrupted = true
     this.onEvent('request', r)
+    return true
+  }
+
+  /** Can bases linked by working routes spare what these buildings still need? */
+  networkCovers(b: BaseState, defIds: string[]): boolean {
+    const links = linkedBases(this, b).filter(x => !routeBetween(this, b.id, x.id)?.cut)
+    if (!links.length) return false
+    const need = this.shortfall(b, [...(b.plan ?? []), ...defIds])
+    if (Object.keys(need.items).some(k => (need.items[k] ?? 0) > 0)) return false
+    for (const k of Object.keys(need.stock) as (keyof Stock)[]) {
+      const spare = links.reduce((a, x) => a + Math.max(0, x.stock[k] - keepTarget(this, x, k)), 0)
+      if (spare < (need.stock[k] ?? 0)) return false
+    }
     return true
   }
 
@@ -1442,6 +1598,7 @@ export class Game {
     const s = this.state
     let n = s.ship.crew + s.ship.stasis + this.groundPopulation()
     for (const m of s.missions) n += m.payload.colonists + m.payload.crew
+    for (const c of s.convoys ?? []) n += c.adults
     return n
   }
 
@@ -1458,6 +1615,7 @@ export class Game {
     const s = this.state
     this.stepShip(dtSols)
     this.stepStorms(dtSols)
+    stepNetwork(this, dtSols)
     let allGood = s.bases.length > 0
     for (const b of s.bases) {
       this.computeRates(b, dtSols)
@@ -1601,14 +1759,14 @@ export class Game {
     const housingNow = defs.reduce((a, d) => a + (d.housing ?? 0), 0)
     const crowd = housingNow > 0 ? Math.max(0, (b.adults + b.children.reduce((a, c) => a + c.count, 0)) / housingNow - 1) : 0
     // Crowding wears people down: up to −30% work at the limit.
-    const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6))
+    const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6)) * networkLaborMul(this, b)
     const labor = (freeHumans * HUMAN_LABOR + freeRobots * ROBOT.labor * robotEff) * laborMul
 
     // Power.
     const { factor: solar, inStorm } = this.solarFactor(b)
     let gen = 0, indUse = 0
     for (const d of defs) {
-      if (d.solarPeakKw) gen += d.solarPeakKw * solar
+      if (d.solarPeakKw) gen += d.solarPeakKw * solar * specialtyMul(this, b, d.id)
       if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1)
       if (d.power < 0) indUse += -d.power
     }
@@ -1628,7 +1786,7 @@ export class Game {
     const net = emptyStock()
     const tox = s.unlocked.includes('perchlorate') ? 0 : tr.toxicity
     for (const d of defs) {
-      let f = d.staff > 0 || d.power < 0 ? opRatio : 1
+      let f = (d.staff > 0 || d.power < 0 ? opRatio : 1) * specialtyMul(this, b, d.id)
       if (d.scalesWith === 'ice') f *= 0.2 + 1.3 * tr.ice * Math.min(1, 8 / Math.max(1, tr.iceDepthM))
       if (d.scalesWith === 'metal') f *= 0.2 + 1.3 * tr.metal
       if (d.id === 'greenhouse' || d.id === 'chem') f *= 1 - 0.4 * tox
@@ -1695,7 +1853,16 @@ export class Game {
     // Construction: the workforce splits into crews, one per site. A big base
     // builds several things at once; a small one works through them in order.
     let left = labor * dtSols
-    const sites = b.buildings.filter(x => !x.done).slice(0, this.buildCrews(b, labor))
+    // Routes the player ordered get a crew first (one at each end).
+    const crews = this.buildCrews(b, labor)
+    const roads = routeSites(this, b).slice(0, crews)
+    const sites = b.buildings.filter(x => !x.done).slice(0, crews - roads.length)
+    const share = labor * dtSols / Math.max(1, roads.length + sites.length)
+    for (const r of roads) {
+      const use = Math.min(share, (1 - r.progress) * r.labor)
+      addRouteLabor(this, r, use)
+      left -= use
+    }
     for (let i = 0; i < sites.length && left > 1e-12; i++) {
       const x = sites[i]
       const d = this.buildingDef(x.def)
@@ -1823,7 +1990,7 @@ export class Game {
     const view = this.stormViewRadius()
     const sat = this.hasWeatherSat
     const seenFromGround = (st: Storm) =>
-      s.bases.some(b => { const c = Terrain.center(b.col, b.row); return angularDistance(c.lat, c.lon, st.lat, st.lon) < st.radius + 3 * DEG }) ||
+      s.bases.some(b => { const c = Terrain.center(b.col, b.row); return angularDistance(c.lat, c.lon, st.lat, st.lon) < st.radius + (baseSpecialty(this, b).id === 'highland' ? 15 : 3) * DEG }) ||
       s.missions.some(m => m.phase === 'surface' && m.kind === 'recon' && (() => { const c = Terrain.center(m.col, m.row); return angularDistance(c.lat, c.lon, st.lat, st.lon) < st.radius + 3 * DEG })())
     for (const st of s.storms) {
       const seen = sat || st.global || angularDistance(sub.lat, sub.lon, st.lat, st.lon) < view + st.radius || seenFromGround(st)

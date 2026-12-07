@@ -1,5 +1,6 @@
 import './ui/styles.css'
 import { Game } from './sim/game'
+import * as net from './sim/network'
 import { SceneView } from './render/scene'
 import { Hud, SPEEDS, type Controller } from './ui/hud'
 import { MISSION_PROFILES } from './data/registry'
@@ -259,7 +260,7 @@ async function startGame(g: Game): Promise<void> {
     h.render(true)
   }
   // Handle for debugging and automated play-testing from the console.
-  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl }
+  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net }
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()

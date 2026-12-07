@@ -1,0 +1,422 @@
+/**
+ * The outpost network: what each site is good at, ground routes between
+ * outposts, overland convoys (migrants and pioneer teams) and lander airlifts.
+ *
+ * One outpost on its own leans on the ship; a network of specialised outposts
+ * that trade over the ground can stand on its own.
+ */
+import type { Game, Result } from './game'
+import { PERSON } from './game'
+import { Terrain, TILE_COLS, TILE_ROWS, type TileTruth } from './terrain'
+import { DEG, angularDistance, dirFromLatLon, latLonFromDir } from './geo'
+import { STOCK_KEYS, emptyStock, type BaseState, type Convoy, type Route, type Stock } from './state'
+
+const ok = (msg = ''): Result => ({ ok: true, msg })
+const fail = (msg: string): Result => ({ ok: false, msg })
+
+// ── Site specialities ─────────────────────────────────────────────────────
+
+export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general'
+
+export interface Specialty {
+  id: SpecialtyId
+  name: string
+  icon: string
+  desc: string
+  /** Output multipliers by building id. */
+  bonus: Record<string, number>
+}
+
+export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
+  mining: {
+    id: 'mining', name: '礦區', icon: 'metal',
+    desc: '金屬礦豐富：礦場產量 ×1.6、製造廠 ×1.25。缺水的礦區要靠鄰近水源地供水。',
+    bonus: { mine: 1.6, fab: 1.25 },
+  },
+  ice: {
+    id: 'ice', name: '水源地', icon: 'ice',
+    desc: '地下冰淺而厚：冰層開採 ×1.6、Sabatier 燃料廠 ×1.25、化工廠 ×1.15。可以供水給整個網路。',
+    bonus: { icemine: 1.6, sabatier: 1.25, chem: 1.15 },
+  },
+  highland: {
+    id: 'highland', name: '通訊高地', icon: 'orbit',
+    desc: '地勢高、視野遠：地面能提早看到 15° 外的沙塵暴，以路線相連的哨站協調更好（建造人力 +10%）。',
+    bonus: {},
+  },
+  solar: {
+    id: 'solar', name: '日照平原', icon: 'sun',
+    desc: '低緯度平地，日照充足：太陽能 ×1.35、溫室 ×1.25。適合當網路的糧倉。',
+    bonus: { solar: 1.35, greenhouse: 1.25 },
+  },
+  general: {
+    id: 'general', name: '綜合', icon: 'house',
+    desc: '沒有特別突出的資源，各種設施都能蓋，但沒有加成。',
+    bonus: {},
+  },
+}
+
+/** What a site is good at, from its ground truth (or the orbital estimate). */
+export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg'>, lat: number): Specialty {
+  const iceScore = t.ice * Math.min(1, 8 / Math.max(1, t.iceDepthM ?? 20))
+  const cands: [SpecialtyId, number][] = [
+    ['mining', t.metal / 0.55],
+    ['ice', iceScore / 0.25],
+    ['highland', t.elevationKm / 2.2],
+  ]
+  cands.sort((a, b) => b[1] - a[1])
+  if (cands[0][1] >= 1) return SPECIALTIES[cands[0][0]]
+  if (Math.abs(lat) <= 25 * DEG && t.slopeDeg <= 5) return SPECIALTIES.solar
+  return SPECIALTIES.general
+}
+
+export function baseSpecialty(g: Game, b: BaseState): Specialty {
+  return specialtyFor(g.tile(b.col, b.row), Terrain.center(b.col, b.row).lat)
+}
+
+/** The player's view of a tile's speciality: true if surveyed, a guess from orbit otherwise. */
+export function tileSpecialty(g: Game, col: number, row: number): { sp: Specialty; sure: boolean } | undefined {
+  const v = g.tileView(col, row)
+  if (v.metal === undefined || v.ice === undefined || v.elevationKm === undefined || v.slopeDeg === undefined) return undefined
+  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg }, v.lat), sure: v.surveyed }
+}
+
+/** Output multiplier a base's speciality gives a building. */
+export function specialtyMul(g: Game, b: BaseState, defId: string): number {
+  return baseSpecialty(g, b).bonus[defId] ?? 1
+}
+
+// ── Geometry ──────────────────────────────────────────────────────────────
+
+export function tileKm(g: Game, c1: number, r1: number, c2: number, r2: number): number {
+  const a = Terrain.center(c1, r1), b = Terrain.center(c2, r2)
+  return angularDistance(a.lat, a.lon, b.lat, b.lon) * g.planet.radiusKm
+}
+
+/** A point along the great circle between two tiles (k = 0…1), as lat/lon. */
+export function along(c1: number, r1: number, c2: number, r2: number, k: number): { lat: number; lon: number } {
+  const a = Terrain.center(c1, r1), b = Terrain.center(c2, r2)
+  const p = dirFromLatLon(a.lat, a.lon), q = dirFromLatLon(b.lat, b.lon)
+  const dot = Math.max(-1, Math.min(1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]))
+  const w = Math.acos(dot)
+  if (w < 1e-6) return a
+  const s1 = Math.sin((1 - k) * w) / Math.sin(w), s2 = Math.sin(k * w) / Math.sin(w)
+  return latLonFromDir(p[0] * s1 + q[0] * s2, p[1] * s1 + q[1] * s2, p[2] * s1 + q[2] * s2)
+}
+
+function stormAt(g: Game, lat: number, lon: number): boolean {
+  return g.state.storms.some(st => angularDistance(lat, lon, st.lat, st.lon) < st.radius)
+}
+
+// ── Ground routes ─────────────────────────────────────────────────────────
+
+export const ROUTE = {
+  /** Longest route the tier-1 rovers can keep up, km. */
+  maxKm: 1500,
+  /** Cost per 100 km. */
+  per100: { metals: 1.2, polymers: 0.2, parts: 0.3 } as Partial<Stock>,
+  /** Worker-sols per 100 km. */
+  laborPer100: 25,
+  /** Cargo a route's rover convoys move each sol, tonnes (both directions together). */
+  capacityT: 3,
+  /** Convoy speed on a finished route, km/sol. */
+  speedKm: 300,
+}
+
+/** Pioneer teams and migrants without a road crawl across open ground. */
+export const OVERLAND = { maxKm: 1200, speedKm: 150, kit: { metals: 8, polymers: 6, parts: 4 } as Partial<Stock> }
+
+export function routeCost(km: number): { cost: Partial<Stock>; labor: number } {
+  const f = km / 100
+  const cost: Partial<Stock> = {}
+  for (const [k, v] of Object.entries(ROUTE.per100)) cost[k as keyof Stock] = Math.round((v ?? 0) * f * 10) / 10
+  return { cost, labor: Math.round(ROUTE.laborPer100 * f) }
+}
+
+export function routeBetween(g: Game, a: number, b: number): Route | undefined {
+  return (g.state.routes ?? []).find(r => (r.a === a && r.b === b) || (r.a === b && r.b === a))
+}
+
+export function routesOf(g: Game, baseId: number): Route[] {
+  return (g.state.routes ?? []).filter(r => r.a === baseId || r.b === baseId)
+}
+
+/** Why a route can't be built, or ''. */
+export function canBuildRoute(g: Game, fromId: number, toId: number): string {
+  const s = g.state
+  const a = s.bases.find(b => b.id === fromId), b = s.bases.find(x => x.id === toId)
+  if (!a || !b || a === b) return '找不到基地。'
+  if (routeBetween(g, fromId, toId)) return '這兩座基地之間已經有路線了。'
+  const km = tileKm(g, a.col, a.row, b.col, b.row)
+  if (km > ROUTE.maxKm) return `距離 ${Math.round(km)} km，超過車隊路線上限 ${ROUTE.maxKm} km。`
+  const { cost } = routeCost(km)
+  for (const k of Object.keys(cost) as (keyof Stock)[]) if (a.stock[k] < (cost[k] ?? 0)) return `「${a.name}」的建材不足（需要 ${fmtBag(cost)}）。`
+  return ''
+}
+
+export function buildRoute(g: Game, fromId: number, toId: number): Result {
+  const why = canBuildRoute(g, fromId, toId)
+  if (why) return fail(why)
+  const s = g.state
+  const a = s.bases.find(b => b.id === fromId)!, b = s.bases.find(x => x.id === toId)!
+  const km = tileKm(g, a.col, a.row, b.col, b.row)
+  const { cost, labor } = routeCost(km)
+  for (const k of Object.keys(cost) as (keyof Stock)[]) a.stock[k] -= cost[k] ?? 0
+  s.routes ??= []
+  s.routes.push({ id: s.nextId++, a: a.id, b: b.id, km, labor, progress: 0, done: false, auto: true })
+  g.log('info', `「${a.name}」開始修建通往「${b.name}」的車隊路線（${Math.round(km)} km，兩端同時施工）。`)
+  return ok()
+}
+
+/** Is a route blocked by a storm anywhere along it? */
+export function routeCut(g: Game, r: Route): boolean {
+  const s = g.state
+  const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
+  if (!a || !b) return true
+  for (let i = 0; i <= 6; i++) {
+    const p = along(a.col, a.row, b.col, b.row, i / 6)
+    if (stormAt(g, p.lat, p.lon)) return true
+  }
+  return false
+}
+
+/** Bases joined to this one by working routes (directly). */
+export function linkedBases(g: Game, b: BaseState): BaseState[] {
+  return routesOf(g, b.id).filter(r => r.done).map(r => g.state.bases.find(x => x.id === (r.a === b.id ? r.b : r.a))).filter((x): x is BaseState => !!x)
+}
+
+/** Labour multiplier from the network (a linked comms highland coordinates the work). */
+export function networkLaborMul(g: Game, b: BaseState): number {
+  if (baseSpecialty(g, b).id === 'highland') return 1.1
+  return linkedBases(g, b).some(x => baseSpecialty(g, x).id === 'highland') ? 1.1 : 1
+}
+
+/** Stock a base wants to keep on hand before it gives any away, tonnes. */
+export function keepTarget(g: Game, b: BaseState, k: keyof Stock): number {
+  const use = Math.max(0, -b.rates.net[k])
+  let plan = 0
+  for (const id of b.plan ?? []) plan += g.buildingCost(g.buildingDef(id))[k] ?? 0
+  const floor = { metals: 8, polymers: 4, parts: 3, water: 3, food: 1, oxygen: 1, methalox: 0 }[k]
+  return Math.max(floor, use * 20) + plan
+}
+
+/** Construction sites on routes for this base's crews (a route takes one crew at each end). */
+export function routeSites(g: Game, b: BaseState): Route[] {
+  return routesOf(g, b.id).filter(r => !r.done)
+}
+
+export function addRouteLabor(g: Game, r: Route, workerSols: number): void {
+  if (r.done) return
+  r.progress = Math.min(1, r.progress + workerSols / Math.max(1, r.labor))
+  if (r.progress >= 0.9999) {
+    r.progress = 1
+    r.done = true
+    const s = g.state
+    const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
+    g.log('good', `「${a?.name}」與「${b?.name}」之間的車隊路線通車！物資會自動調度，人員可以經路線遷移。`)
+  }
+}
+
+/** Move goods along working routes so each end keeps what it needs. */
+function stepRoutes(g: Game, dt: number): void {
+  const s = g.state
+  for (const r of s.routes ?? []) {
+    const wasCut = !!r.cut
+    r.cut = routeCut(g, r)
+    const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
+    if (!a || !b) continue
+    if (r.done && r.cut !== wasCut) g.log(r.cut ? 'warn' : 'info', r.cut ? `沙塵暴切斷了「${a.name}」—「${b.name}」路線，車隊停駛。` : `「${a.name}」—「${b.name}」路線恢復通行。`)
+    const flow = emptyStock()
+    if (r.done && !r.cut && r.auto !== false && dt > 0) {
+      let cap = ROUTE.capacityT * dt
+      // Life support first, then building materials, then fuel.
+      for (const k of ['oxygen', 'water', 'food', 'parts', 'metals', 'polymers'] as (keyof Stock)[]) {
+        if (cap <= 1e-9) break
+        const needA = keepTarget(g, a, k) - a.stock[k], needB = keepTarget(g, b, k) - b.stock[k]
+        // Whoever is further below its target gets from whoever is above.
+        let from: BaseState | undefined, to: BaseState | undefined, x = 0
+        if (needB > 0 && needA < 0) { from = a; to = b; x = Math.min(needB, -needA) }
+        else if (needA > 0 && needB < 0) { from = b; to = a; x = Math.min(needA, -needB) }
+        if (!from || !to || x <= 1e-6) continue
+        x = Math.min(x, cap)
+        from.stock[k] -= x
+        to.stock[k] += x
+        cap -= x
+        flow[k] += (from === a ? x : -x) / dt
+      }
+    }
+    // Smoothed flow for the panel, t/sol (positive = a → b).
+    r.flow ??= {}
+    const w = Math.min(1, dt * 2)
+    for (const k of STOCK_KEYS) {
+      const v = (r.flow[k] ?? 0) * (1 - w) + flow[k] * w
+      if (Math.abs(v) > 1e-4) r.flow[k] = v
+      else delete r.flow[k]
+    }
+  }
+}
+
+// ── Convoys: migrants and pioneer teams ──────────────────────────────────
+
+function lifeFor(people: number, sols: number): Partial<Stock> {
+  return { food: people * PERSON.food * sols, oxygen: people * PERSON.oxygen * sols, water: people * PERSON.water * sols }
+}
+
+/** Plan for a pioneer team from a base to an empty tile. */
+export function pioneerPlan(g: Game, fromId: number, col: number, row: number, adults: number): { km: number; sols: number; kit: Partial<Stock>; life: Partial<Stock>; why: string } {
+  const s = g.state
+  const b = s.bases.find(x => x.id === fromId)
+  const km = b ? tileKm(g, b.col, b.row, col, row) : 0
+  const sols = km / OVERLAND.speedKm
+  const life = lifeFor(adults, sols + 6)
+  let why = ''
+  const tr = g.tile(col, row)
+  const v = g.tileView(col, row)
+  if (!b) why = '找不到出發基地。'
+  else if (g.baseAt(col, row)) why = '那裡已經有基地了。'
+  else if (s.convoys?.some(c => c.kind === 'pioneer' && c.col === col && c.row === row)) why = '已經有拓荒隊在前往那裡。'
+  else if (v.polarCap) why = '極冠上無法建站。'
+  else if (km > OVERLAND.maxKm) why = `距離 ${Math.round(km)} km，超過拓荒隊的行程上限 ${OVERLAND.maxKm} km。`
+  else if (v.scan <= 0 && !v.surveyed) why = '那一格還沒有測繪，拓荒隊不知道路。'
+  else if (tr.slopeDeg > 15 && v.surveyed) why = '坡度太大，無法建站。'
+  else if (adults < 2) why = '拓荒隊至少要 2 人。'
+  else if (b.adults - adults < 2) why = `「${b.name}」至少要留 2 人。`
+  else {
+    const need = { ...OVERLAND.kit }
+    for (const [k, v2] of Object.entries(life)) need[k as keyof Stock] = (need[k as keyof Stock] ?? 0) + (v2 ?? 0)
+    for (const k of Object.keys(need) as (keyof Stock)[]) if (b.stock[k] < (need[k] ?? 0)) { why = `「${b.name}」的${stockName(k)}不足（前哨核心艙需要 ${fmtBag(OVERLAND.kit)}，加上路上的補給）。`; break }
+  }
+  return { km, sols, kit: OVERLAND.kit, life, why }
+}
+
+export function launchPioneers(g: Game, fromId: number, col: number, row: number, name: string, adults: number, robots: number): Result {
+  const plan = pioneerPlan(g, fromId, col, row, adults)
+  if (plan.why) return fail(plan.why)
+  const s = g.state
+  const b = s.bases.find(x => x.id === fromId)!
+  if (robots > b.robots) return fail(`「${b.name}」沒有那麼多機器人。`)
+  const stock: Partial<Stock> = {}
+  for (const src of [plan.kit, plan.life]) for (const [k, v] of Object.entries(src)) {
+    const key = k as keyof Stock
+    b.stock[key] -= v ?? 0
+    stock[key] = (stock[key] ?? 0) + (v ?? 0)
+  }
+  b.adults -= adults
+  b.robots -= robots
+  const c: Convoy = {
+    id: s.nextId++, kind: 'pioneer', from: b.id, fromCol: b.col, fromRow: b.row, col, row,
+    km: plan.km, done: 0, speedKm: OVERLAND.speedKm, adults, robots, stock, name: g.uniqueBaseName(name || g.suggestBaseName()),
+    t0: s.t, supplyUntil: s.t + (plan.sols + 6) * g.solSeconds,
+  }
+  s.convoys ??= []
+  s.convoys.push(c)
+  g.log('info', `「${b.name}」派出拓荒隊（${adults} 人${robots ? `、${robots} 台機器人` : ''}）前往 ${g.tileName(col, row)}，預計 ${plan.sols.toFixed(1)} sol 抵達，建立「${c.name}」。`)
+  return ok()
+}
+
+/** Move people (and robots) to another base along a working route. */
+export function migrate(g: Game, fromId: number, toId: number, adults: number, robots: number): Result {
+  const s = g.state
+  const a = s.bases.find(b => b.id === fromId), b = s.bases.find(x => x.id === toId)
+  if (!a || !b) return fail('找不到基地。')
+  const r = routeBetween(g, fromId, toId)
+  if (!r?.done) return fail('兩座基地之間沒有通車的路線，改用登陸艇空運。')
+  if (r.cut) return fail('路線被沙塵暴切斷，車隊無法出發。')
+  if (adults + robots <= 0) return fail('沒有要遷移的人員。')
+  if (adults > a.adults - 1) return fail(`「${a.name}」至少要留 1 人。`)
+  if (robots > a.robots) return fail(`「${a.name}」沒有那麼多機器人。`)
+  const sols = r.km / ROUTE.speedKm
+  const life = lifeFor(adults, sols + 2)
+  for (const k of Object.keys(life) as (keyof Stock)[]) if (a.stock[k] < (life[k] ?? 0)) return fail(`「${a.name}」的${stockName(k)}不夠路上用。`)
+  for (const k of Object.keys(life) as (keyof Stock)[]) a.stock[k] -= life[k] ?? 0
+  a.adults -= adults
+  a.robots -= robots
+  s.convoys ??= []
+  s.convoys.push({
+    id: s.nextId++, kind: 'migrate', from: a.id, to: b.id, fromCol: a.col, fromRow: a.row, col: b.col, row: b.row,
+    km: r.km, done: 0, speedKm: ROUTE.speedKm, adults, robots, stock: life, t0: s.t, supplyUntil: s.t + (sols + 2) * g.solSeconds + 6 * g.solSeconds,
+  })
+  g.log('info', `${adults ? `${adults} 人` : ''}${adults && robots ? '與' : ''}${robots ? `${robots} 台機器人` : ''}搭車隊從「${a.name}」遷往「${b.name}」，約 ${sols.toFixed(1)} sol。`)
+  return ok()
+}
+
+export function convoyPos(c: Convoy): { lat: number; lon: number } {
+  return along(c.fromCol, c.fromRow, c.col, c.row, c.km > 0 ? Math.min(1, c.done / c.km) : 1)
+}
+
+function stepConvoys(g: Game, dt: number): void {
+  const s = g.state
+  if (!s.convoys?.length) return
+  for (const c of [...s.convoys]) {
+    const p = convoyPos(c)
+    const onRoute = c.kind === 'migrate' ? routeBetween(g, c.from, c.to ?? -1) : undefined
+    const blocked = stormAt(g, p.lat, p.lon) || (!!onRoute && !!onRoute.cut)
+    if (blocked) {
+      if (!c.held) g.log('warn', `${c.kind === 'pioneer' ? `前往「${c.name}」的拓荒隊` : '遷移車隊'}遇上沙塵暴，停在原地等待。補給還能撐 ${Math.max(0, (c.supplyUntil - s.t) / g.solSeconds).toFixed(1)} sol。`)
+      c.held = true
+    } else {
+      if (c.held) g.log('info', `${c.kind === 'pioneer' ? '拓荒隊' : '遷移車隊'}重新上路。`)
+      c.held = false
+      c.done += c.speedKm * dt
+    }
+    // Out of supplies on the road: people start dying.
+    if (s.t > c.supplyUntil && c.adults > 0) {
+      const lost = Math.min(c.adults, g.roll(Math.min(1, 0.4 * dt)) ? 1 : 0)
+      if (lost) {
+        c.adults -= lost
+        g.log('bad', `${c.kind === 'pioneer' ? '拓荒隊' : '遷移車隊'}補給耗盡，有隊員罹難。`)
+      }
+    }
+    if (c.adults + c.robots <= 0) {
+      s.convoys = s.convoys.filter(x => x !== c)
+      g.log('bad', `${c.kind === 'pioneer' ? `前往「${c.name}」的拓荒隊` : '遷移車隊'}全員罹難。`)
+      continue
+    }
+    if (c.done < c.km) continue
+    s.convoys = s.convoys.filter(x => x !== c)
+    if (c.kind === 'migrate') {
+      const b = s.bases.find(x => x.id === c.to)
+      if (!b) continue
+      b.adults += c.adults
+      b.robots += c.robots
+      for (const [k, v] of Object.entries(c.stock)) b.stock[k as keyof Stock] += v ?? 0
+      g.log('good', `遷移車隊抵達「${b.name}」：${c.adults} 人${c.robots ? `、${c.robots} 台機器人` : ''}。`)
+    } else {
+      const b = g.foundBase(c.col, c.row, c.name ?? g.suggestBaseName(), c.adults, c.robots, c.stock)
+      // The team surveyed the ground on arrival.
+      s.surveyed[c.row * TILE_COLS + c.col] = 1
+      s.scan[c.row * TILE_COLS + c.col] = 1
+      g.log('good', `拓荒隊抵達 ${g.tileName(c.col, c.row)}，「${b.name}」建立！專長：${baseSpecialty(g, b).name}。`)
+    }
+  }
+}
+
+export function stepNetwork(g: Game, dt: number): void {
+  stepRoutes(g, dt)
+  stepConvoys(g, dt)
+}
+
+/** Bases a pioneer team could leave from for this tile, nearest first. */
+export function pioneerOrigins(g: Game, col: number, row: number): { base: BaseState; km: number }[] {
+  return g.state.bases
+    .map(base => ({ base, km: tileKm(g, base.col, base.row, col, row) }))
+    .filter(x => x.km <= OVERLAND.maxKm && x.base.adults >= 4)
+    .sort((a, b) => a.km - b.km)
+}
+
+// ── Lander airlift between bases ─────────────────────────────────────────
+
+/** Fuel for a lander hop between two surface points (ballistic, up and down again). */
+export function hopDv(g: Game, km: number): number {
+  const dv = 2 * Math.sqrt(g.planet.gravity * km * 1000)
+  return Math.min(dv, 2.2 * 1000 * Math.sqrt(g.planet.gravity * g.planet.radiusKm / 1000))
+}
+
+// ── Formatting helpers ───────────────────────────────────────────────────
+
+const NAMES: Record<keyof Stock, string> = { metals: '金屬', polymers: '聚合物', parts: '零件', water: '水', food: '食物', oxygen: '氧氣', methalox: '甲烷液氧' }
+function stockName(k: keyof Stock): string { return NAMES[k] }
+export function fmtBag(c: Partial<Stock>): string {
+  return Object.entries(c).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => `${NAMES[k as keyof Stock]} ${+v! < 1 ? (+v!).toFixed(2) : (+v!).toFixed(1).replace(/\.0$/, '')} t`).join('、')
+}
+
+void TILE_ROWS
