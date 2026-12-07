@@ -65,17 +65,195 @@ const ctl: Controller = {
     else hud?.toast('這個環境不允許存檔。', 'bad')
   },
   openMenu() {
-    showStart(true)
+    showMainMenu({ inGame: true })
   },
   openHelp() {
     showHelp()
   },
 }
 
+// ── Menu music ──────────────────────────────────────────────────────────────
+
+const MUSIC_KEY = 'orbital-dawn-music-volume'
+/** "Under a New Sun": loops behind the main menu, fades out when a mission starts. */
+const music = (() => {
+  const el = new Audio('./music/under-a-new-sun.mp3')
+  el.loop = true
+  el.preload = 'auto'
+  let fade = 0
+  const vol = () => {
+    const v = Number(store.get(MUSIC_KEY) ?? '0.6')
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.6
+  }
+  const ramp = (to: number, ms: number, done?: () => void) => {
+    cancelAnimationFrame(fade)
+    const from = el.volume, t0 = performance.now()
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t0) / ms)
+      el.volume = from + (to - from) * k
+      if (k < 1) fade = requestAnimationFrame(step)
+      else done?.()
+    }
+    step()
+  }
+  return {
+    get volume() { return vol() },
+    setVolume(v: number) {
+      store.set(MUSIC_KEY, String(v))
+      cancelAnimationFrame(fade)
+      el.volume = v
+      if (v > 0 && el.paused) void el.play().catch(() => {})
+    },
+    /** Start (or resume) with a short fade-in. Browsers only allow this after a click or key press. */
+    play() {
+      if (vol() <= 0) return
+      if (el.paused) { el.volume = 0; void el.play().catch(() => {}) }
+      ramp(vol(), 1500)
+    },
+    fadeOut() {
+      if (el.paused) return
+      ramp(0, 1800, () => el.pause())
+    },
+    get playing() { return !el.paused },
+  }
+})()
+
+// ── Main menu ───────────────────────────────────────────────────────────────
+
+/** Stars for the title backdrop, made once. */
+let starField = ''
+function titleStars(): string {
+  if (starField) return starField
+  let out = ''
+  for (let i = 0; i < 140; i++) {
+    const x = Math.random() * 100, y = Math.random() * 70, r = Math.random() < 0.08 ? 2 : 1
+    out += `<i style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;width:${r}px;height:${r}px;animation-delay:${(Math.random() * 6).toFixed(2)}s;opacity:${(0.3 + Math.random() * 0.7).toFixed(2)}"></i>`
+  }
+  starField = out
+  return out
+}
+
+/**
+ * The classic title screen the game opens on: a "press any key" splash
+ * (browsers only play music after a gesture), then the menu. In a game it
+ * doubles as the pause menu.
+ */
+function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: number } = {}): void {
+  const inGame = o.inGame && !!game
+  const prevSpeed = o.prevSpeed ?? ctl.speedIndex
+  if (inGame) ctl.setSpeed(0)
+  const saved = store.get(SAVE_KEY)
+  const savedInfo = (() => {
+    if (!saved) return ''
+    try {
+      const st = JSON.parse(saved) as GameState
+      return `種子 ${st.seed} · 基地 ${st.bases.length} 座`
+    } catch { return '' }
+  })()
+  const item = (id: string, label: string, sub = '', primary = false) =>
+    `<button class="ts-item ${primary ? 'primary' : ''}" data-menu="${id}"><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`
+  modalRoot.innerHTML = `
+    <div class="title-screen ${inGame ? 'over' : ''} ${o.splash ? 'splash' : ''}">
+      <div class="ts-sky"><div class="ts-stars">${titleStars()}</div><div class="ts-sun"></div><div class="ts-planet"></div><div class="ts-ship"></div></div>
+      <div class="ts-content">
+        <div class="ts-logo"><h1>ORBITAL DAWN</h1><div class="ts-sub">殖民方舟 · 硬科幻殖民策略</div></div>
+        <div class="ts-press">點一下或按任意鍵開始</div>
+        <nav class="ts-menu">
+          ${inGame ? item('resume', '返回遊戲', '', true) : ''}
+          ${!inGame && saved ? item('continue', '繼續任務', savedInfo, true) : ''}
+          ${item('new', '新任務', '選擇方舟配置與星球', !inGame && !saved)}
+          ${inGame ? item('save', '存檔') : ''}
+          ${inGame && saved ? item('load', '讀取存檔', savedInfo) : ''}
+          ${item('settings', '設定')}
+          ${item('help', '說明')}
+          ${item('credits', '關於')}
+        </nav>
+        <div class="ts-panel" hidden></div>
+      </div>
+      <div class="ts-foot"><span>v1 · 阿登 b</span><button class="ts-music" title="背景音樂">${music.volume > 0 ? '♪ 音樂開' : '♪ 音樂關'}</button></div>
+    </div>`
+  const root = modalRoot.querySelector<HTMLElement>('.title-screen')!
+  const panel = root.querySelector<HTMLElement>('.ts-panel')!
+  const musicBtn = root.querySelector<HTMLButtonElement>('.ts-music')!
+  const syncMusicBtn = () => { musicBtn.textContent = music.volume > 0 ? '♪ 音樂開' : '♪ 音樂關' }
+  musicBtn.onclick = e => {
+    e.stopPropagation()
+    if (music.volume > 0) { music.setVolume(0); music.fadeOut() } else { music.setVolume(0.6); music.play() }
+    syncMusicBtn()
+  }
+  // First load: wait for a click or key, which also unlocks audio.
+  if (o.splash) {
+    const go = () => {
+      window.removeEventListener('keydown', go)
+      root.removeEventListener('pointerdown', go)
+      root.classList.remove('splash')
+      music.play()
+    }
+    window.addEventListener('keydown', go)
+    root.addEventListener('pointerdown', go)
+  } else if (!inGame) music.play()
+  if (inGame) music.play()
+
+  const showPanel = (html: string) => {
+    panel.innerHTML = `${html}<div class="ts-back"><button data-menu="back">返回</button></div>`
+    panel.hidden = false
+    root.querySelector<HTMLElement>('.ts-menu')!.hidden = true
+  }
+  root.addEventListener('click', e => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-menu]')?.dataset.menu
+    if (!id) return
+    if (id === 'back') {
+      panel.hidden = true
+      root.querySelector<HTMLElement>('.ts-menu')!.hidden = false
+    } else if (id === 'resume') {
+      modalRoot.innerHTML = ''
+      music.fadeOut()
+      ctl.setSpeed(prevSpeed)
+    } else if (id === 'new') {
+      showStart(inGame, prevSpeed)
+    } else if (id === 'save') {
+      ctl.save()
+    } else if (id === 'continue' || id === 'load') {
+      try {
+        const state = JSON.parse(saved!) as GameState
+        modalRoot.innerHTML = ''
+        music.fadeOut()
+        void startGame(new Game({ load: state }))
+      } catch {
+        alertBox('存檔損毀，無法讀取。')
+      }
+    } else if (id === 'help') {
+      showHelp(true)
+    } else if (id === 'settings') {
+      showPanel(`<h2>設定</h2>
+        <label class="ts-row"><span>畫質</span><select id="ts-quality">
+          <option value="auto">自動（${autoQuality() === 'low' ? '省電' : '高'}）</option>
+          <option value="high">高</option>
+          <option value="low">省電（低解析度、30 fps）</option>
+        </select></label>
+        <label class="ts-row"><span>背景音樂音量</span><input id="ts-vol" type="range" min="0" max="100" value="${Math.round(music.volume * 100)}"><b id="ts-volv">${Math.round(music.volume * 100)}%</b></label>`)
+      const qs = panel.querySelector<HTMLSelectElement>('#ts-quality')!
+      qs.value = qualityPref()
+      qs.onchange = () => { store.set(QUALITY_KEY, qs.value); applyQuality() }
+      const vs = panel.querySelector<HTMLInputElement>('#ts-vol')!
+      vs.oninput = () => {
+        const v = Number(vs.value) / 100
+        music.setVolume(v)
+        panel.querySelector('#ts-volv')!.textContent = `${vs.value}%`
+        syncMusicBtn()
+      }
+    } else if (id === 'credits') {
+      showPanel(`<h2>關於</h2>
+        <p>一艘核分裂殖民方舟在數十年的航行後抵達阿登 b。你是方舟指揮官：測繪星球、選址登陸、建立彼此支援的哨站網路，讓殖民地在資源耗盡前自給自足。</p>
+        <p class="muted">軌道力學、火箭方程式、輻射劑量與日照都依真實物理計算。</p>
+        <p class="muted">主選單音樂：〈Under a New Sun〉</p>`)
+    }
+  })
+}
+
 // ── Title screen ────────────────────────────────────────────────────────────
 
-function showStart(inGame = false): void {
-  const prevSpeed = ctl.speedIndex
+function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
   if (inGame) ctl.setSpeed(0)
   const saved = store.get(SAVE_KEY)
   let profile = MISSION_PROFILES[0].id
@@ -108,8 +286,7 @@ function showStart(inGame = false): void {
         </div>
       </div>
       <div class="foot">
-        ${inGame ? '<button id="resume">返回遊戲</button>' : ''}
-        ${saved ? '<button id="load">讀取存檔</button>' : ''}
+        <button id="back">返回主選單</button>
         <label class="check"><input id="tut" type="checkbox" checked> 顯示新手引導</label>
         <label class="check q">畫質 <select id="quality">
           <option value="auto">自動（${autoQuality() === 'low' ? '省電' : '高'}）</option>
@@ -143,22 +320,13 @@ function showStart(inGame = false): void {
     const inc = Number(q<HTMLInputElement>('#inc').value)
     const tut = q<HTMLInputElement>('#tut').checked
     modalRoot.innerHTML = ''
+    music.fadeOut()
     const g = new Game({ seed, missionId: profile, arrivalIncDeg: inc })
     g.state.tutorial = { step: 0, enabled: tut }
     void startGame(g)
   }
-  const load = modalRoot.querySelector<HTMLButtonElement>('#load')
-  if (load) load.onclick = () => {
-    try {
-      const state = JSON.parse(saved!) as GameState
-      modalRoot.innerHTML = ''
-      void startGame(new Game({ load: state }))
-    } catch {
-      alertBox('存檔損毀，無法讀取。')
-    }
-  }
-  const resume = modalRoot.querySelector<HTMLButtonElement>('#resume')
-  if (resume) resume.onclick = () => { modalRoot.innerHTML = ''; ctl.setSpeed(prevSpeed) }
+  q<HTMLButtonElement>('#back').onclick = () => showMainMenu({ inGame, prevSpeed })
+  void saved
 }
 
 function alertBox(text: string): void {
@@ -212,17 +380,7 @@ function showOutcome(): void {
   </div>`
   document.body.appendChild(el)
   el.querySelector<HTMLButtonElement>('#cont')!.onclick = () => el.remove()
-  el.querySelector<HTMLButtonElement>('#again')!.onclick = () => { el.remove(); showStart()
-applyQuality()
-
-// Installable app (PWA) when served over http(s); skipped for a file:// copy or an embedded frame.
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-  let top = true
-  try { top = window.top === window } catch { top = false }
-  if (top && document.querySelector('link[rel="manifest"]')) {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}) })
-  }
-} }
+  el.querySelector<HTMLButtonElement>('#again')!.onclick = () => { el.remove(); showStart() }
 }
 
 // ── Game start & loop ──────────────────────────────────────────────────────
@@ -305,6 +463,8 @@ async function startGame(g: Game): Promise<void> {
 
 window.addEventListener('keydown', e => {
   if (!game || !view || !hud) return
+  // The menu (or another full-screen panel) is up: the game underneath ignores keys.
+  if (document.querySelector('.title-screen, .modal-bg')) return
   if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return
   // While a dialog is open time stays paused; only Esc (close) works.
   if (hud.dialogOpen && e.key !== 'Escape') return
@@ -331,4 +491,15 @@ window.addEventListener('keydown', e => {
   }
 })
 
-showStart()
+applyQuality()
+
+// Installable app (PWA) when served over http(s); skipped for a file:// copy or an embedded frame.
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  let top = true
+  try { top = window.top === window } catch { top = false }
+  if (top && document.querySelector('link[rel="manifest"]')) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}) })
+  }
+}
+
+showMainMenu({ splash: true })
