@@ -168,6 +168,14 @@ export interface Mission {
   fuelRun?: boolean
   /** Rescue: which stranded group it is picking up. */
   rescueId?: number
+  /** Recon: the team's shelter supplies last until this time. */
+  supplyUntil?: number
+  /** Held up by a dust storm (already told the player). */
+  stormHold?: boolean
+  /** Recon: the player was warned of a storm coming. */
+  stormWarned?: boolean
+  /** Recon: ordered home early. */
+  recalled?: boolean
 }
 
 /** Survivors of a crash with no lander to fly home, waiting for a rescue. */
@@ -186,11 +194,32 @@ export interface Stranded {
 }
 
 export interface Storm {
+  id?: number
   lat: number
   lon: number
-  /** Angular radius, rad. */
+  /** Angular radius, rad (current; grows, then shrinks as the storm dies). */
   radius: number
   endT: number
+  startT?: number
+  /** Full-grown radius, rad. */
+  maxRadius?: number
+  /** Drift, rad per sol (planet-fixed). */
+  vLat?: number
+  vLon?: number
+  global?: boolean
+}
+
+/** What the colony last saw of a storm (from the ship, a weather satellite, or the ground). */
+export interface StormObs {
+  id: number
+  lat: number
+  lon: number
+  radius: number
+  vLat: number
+  vLon: number
+  /** When it was last seen. */
+  t: number
+  global?: boolean
 }
 
 export interface Climate {
@@ -231,6 +260,9 @@ export interface GameState {
   bases: BaseState[]
   missions: Mission[]
   storms: Storm[]
+  stormObs?: StormObs[]
+  /** Recon missions with a storm bearing down, waiting for the player to decide. */
+  stormAlerts?: number[]
   climate: Climate
   research: number
   unlocked: string[]

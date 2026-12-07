@@ -133,6 +133,11 @@ export const TIER1: TechTier = {
       cost: { metals: 6, polymers: 2, parts: 4 }, buildSols: 15, shipPower: 20, robotEfficiency: 1.3,
     },
     {
+      id: 'weathersat', name: '氣象衛星',
+      description: '在高軌道持續監看整顆星球的沙塵暴，位置與範圍隨時更新，並提前 3 sol 預報路徑。',
+      cost: { metals: 3, polymers: 1, parts: 2 }, buildSols: 8, shipPower: 10, weather: true,
+    },
+    {
       id: 'powersat', name: '微波輸電衛星',
       description: '把飛船反應爐的電力以微波送到有整流天線的基地，合計 600 kW。',
       cost: { metals: 40, polymers: 10, parts: 12 }, buildSols: 60, shipPower: 1500, beamedPowerKw: 600,

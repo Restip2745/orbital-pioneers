@@ -34,5 +34,5 @@ export const ARDEN: PlanetArchetype = {
     ice: '#eef2f5',
     atmosphere: [0.95, 0.65, 0.45],
   },
-  dustStormChance: 0.004,
+  dustStormChance: 0.015,
 }

@@ -13,7 +13,7 @@ import {
 import {
   STOCK_KEYS, emptyStock, type BaseState, type BuildingState, type GameState, type Mission,
   type MissionKind, type Stock, type TransportPayload, type LogEntry, type RequestKind, type SupplyRequest,
-  type Stranded,
+  type Stranded, type Storm, type StormObs,
 } from './state'
 
 export interface Result {
@@ -613,6 +613,14 @@ export class Game {
       return
     }
 
+    // No landing through a dust storm: hold in orbit and try again later.
+    if (this.tileInStorm(m.col, m.row)) {
+      if (!m.stormHold) this.log('warn', `${where} 正被沙塵暴籠罩，登陸艇在軌道上等待能見度恢復。`)
+      m.stormHold = true
+      m.phaseEnd = s.t + 0.25 * this.solSeconds
+      return
+    }
+    m.stormHold = false
     // Landing risk is rolled against the real ground.
     const risk = this.landingRisk(m.col, m.row, true)
     if (this.rng.chance(risk)) {
@@ -673,6 +681,8 @@ export class Game {
       m.phase = 'surface'
       m.phaseStart = s.t
       m.phaseEnd = s.t + (m.staySols ?? 5) * this.solSeconds
+      // The team carries food and air for the planned stay plus a few days' margin.
+      m.supplyUntil = m.phaseEnd + 3 * this.solSeconds
     }
   }
 
@@ -775,7 +785,25 @@ export class Game {
 
   private departSurface(m: Mission): void {
     const s = this.state
-    if (m.kind === 'recon') {
+    // A lander can't lift off into a dust storm: wait it out.
+    if (m.kind !== 'probe' && this.tileInStorm(m.col, m.row)) {
+      if (!m.stormHold) {
+        const who = m.kind === 'recon' ? '偵查隊' : '登陸艇'
+        this.log('warn', `${this.tileName(m.col, m.row)} 沙塵暴中無法起飛，${who}留在地面等待。${m.kind === 'recon' && m.supplyUntil ? `避難補給還能撐 ${Math.max(0, (m.supplyUntil - s.t) / this.solSeconds).toFixed(1)} sol。` : ''}`)
+        m.stormHold = true
+      }
+      m.phaseEnd = s.t + 0.25 * this.solSeconds
+      return
+    }
+    if (m.stormHold) this.log('info', `${this.tileName(m.col, m.row)} 的沙塵暴減弱，登陸艇起飛。`)
+    m.stormHold = false
+    const early = m.kind === 'recon' && m.recalled && s.t - m.phaseStart < (m.staySols ?? 5) * this.solSeconds * 0.5
+    if (m.kind === 'recon' && early) {
+      // Pulled out early: only the landing site itself got a proper look.
+      s.surveyed[m.row * TILE_COLS + m.col] = 1
+      s.scan[m.row * TILE_COLS + m.col] = 1
+      this.log('info', `偵查隊提前撤離，只完成 ${this.tileName(m.col, m.row)} 這一格的調查。`)
+    } else if (m.kind === 'recon') {
       // Survey the neighbourhood the team walked.
       for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
         const r = m.row + dr
@@ -1731,23 +1759,148 @@ export class Game {
     }
   }
 
+  /**
+   * Dust storms form at random, drift with the winds, grow to full size and
+   * die down. Effects use the real storms; the map and warnings use what the
+   * colony has actually seen (stormObs).
+   */
   private stepStorms(dt: number): void {
     const s = this.state
+    const solS = this.solSeconds
     s.storms = s.storms.filter(st => st.endT > s.t)
+    for (const st of s.storms) {
+      st.id ??= s.nextId++
+      if (st.global) continue
+      st.lat = Math.max(-1.3, Math.min(1.3, st.lat + (st.vLat ?? 0) * dt))
+      st.lon = (((st.lon + (st.vLon ?? 0) * dt) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+      // Grow over the first 20 % of its life, fade over the last 25 %.
+      if (st.maxRadius && st.startT !== undefined) {
+        const life = (s.t - st.startT) / Math.max(1, st.endT - st.startT)
+        const k = life < 0.2 ? 0.35 + (0.65 * life) / 0.2 : life > 0.75 ? Math.max(0.2, 1 - (life - 0.75) / 0.25) : 1
+        st.radius = st.maxRadius * k
+      }
+    }
     if (this.rng.chance(this.planet.dustStormChance * dt)) {
       const global = this.rng.chance(0.06)
       const lat = Math.asin(this.rng.range(-0.8, 0.8))
       const lon = this.rng.range(0, Math.PI * 2)
-      const radius = global ? Math.PI : this.rng.range(20, 50) * DEG
+      const maxRadius = global ? Math.PI : this.rng.range(20, 50) * DEG
       const sols = this.rng.range(15, global ? 120 : 60)
-      s.storms.push({ lat, lon, radius, endT: s.t + sols * this.solSeconds })
-      const hits = s.bases.filter(b => {
-        const c = Terrain.center(b.col, b.row)
-        return angularDistance(c.lat, c.lon, lat, lon) < radius
+      s.storms.push({
+        id: s.nextId++, lat, lon, radius: global ? maxRadius : maxRadius * 0.35, maxRadius, global,
+        startT: s.t, endT: s.t + sols * solS,
+        // Prevailing winds carry storms east a few degrees a sol, with some north-south wander.
+        vLon: this.rng.range(1, 4) * DEG, vLat: this.rng.range(-1, 1) * DEG,
       })
-      this.log(hits.length ? 'warn' : 'info', `${global ? '全球性' : '區域性'}沙塵暴形成，預計持續 ${sols.toFixed(0)} sol${hits.length ? `，影響 ${hits.map(b => `「${b.name}」`).join('、')}的太陽能輸出` : ''}。`)
+    }
+    this.observeStorms()
+    this.stormEffects()
+  }
+
+  /** Does the colony have a weather satellite? */
+  get hasWeatherSat(): boolean {
+    return this.state.ship.facilities.some(id => this.tier.orbital.find(o => o.id === id)?.weather)
+  }
+
+  /** How far from its ground track the ship's cameras can see storms, rad. */
+  stormViewRadius(): number {
+    const s = this.state
+    const horizon = Math.acos(this.planet.radiusKm / (this.planet.radiusKm + s.orbit.altKm))
+    return Math.min(horizon, swathHalfWidth(this.tier.ship.scanSwathDeg, s.orbit.altKm) * 3)
+  }
+
+  private observeStorms(): void {
+    const s = this.state
+    s.stormObs ??= []
+    const sub = subSatellitePoint(this.planet, s.orbit, s.t)
+    const view = this.stormViewRadius()
+    const sat = this.hasWeatherSat
+    const seenFromGround = (st: Storm) =>
+      s.bases.some(b => { const c = Terrain.center(b.col, b.row); return angularDistance(c.lat, c.lon, st.lat, st.lon) < st.radius + 3 * DEG }) ||
+      s.missions.some(m => m.phase === 'surface' && m.kind === 'recon' && (() => { const c = Terrain.center(m.col, m.row); return angularDistance(c.lat, c.lon, st.lat, st.lon) < st.radius + 3 * DEG })())
+    for (const st of s.storms) {
+      const seen = sat || st.global || angularDistance(sub.lat, sub.lon, st.lat, st.lon) < view + st.radius || seenFromGround(st)
+      if (!seen) continue
+      let o = s.stormObs.find(x => x.id === st.id)
+      if (!o) {
+        o = { id: st.id!, lat: st.lat, lon: st.lon, radius: st.radius, vLat: st.vLat ?? 0, vLon: st.vLon ?? 0, t: s.t, global: st.global }
+        s.stormObs.push(o)
+        const hits = s.bases.filter(b => this.tileInStorm(b.col, b.row, o))
+        this.log(hits.length ? 'warn' : 'info', `${sat ? '氣象衛星' : this.tier.ship.name}偵測到${st.global ? '全球性' : '區域性'}沙塵暴，中心 ${fmtLatLon(st.lat, st.lon)}，半徑約 ${Math.round(st.radius * this.planet.radiusKm)} km${hits.length ? `，正籠罩 ${hits.map(b => `「${b.name}」`).join('、')}` : ''}。`)
+      }
+      Object.assign(o, { lat: st.lat, lon: st.lon, radius: st.radius, vLat: st.vLat ?? 0, vLon: st.vLon ?? 0, t: s.t })
+    }
+    // Forget storms that have died: the ground sees clear sky, or the data is very old.
+    const live = new Set(s.storms.map(x => x.id))
+    s.stormObs = s.stormObs.filter(o => {
+      if (live.has(o.id)) return s.t - o.t < 20 * this.solSeconds
+      const p = this.predictStorm(o, s.t)
+      const lookable = sat || angularDistance(sub.lat, sub.lon, p.lat, p.lon) < view + p.radius
+      if (lookable) this.log('info', `${fmtLatLon(p.lat, p.lon)} 一帶的沙塵暴已經消散。`)
+      return !lookable && s.t - o.t < 20 * this.solSeconds
+    })
+  }
+
+  /** Where an observed storm should be at time t, by dead reckoning from its last sighting. */
+  predictStorm(o: StormObs, t: number): { lat: number; lon: number; radius: number } {
+    if (o.global) return o
+    const dt = (t - o.t) / this.solSeconds
+    return {
+      lat: Math.max(-1.3, Math.min(1.3, o.lat + o.vLat * dt)),
+      lon: (((o.lon + o.vLon * dt) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2),
+      radius: o.radius,
     }
   }
+
+  /** Is a tile inside a storm? With no storm given, checks the real ones. */
+  tileInStorm(col: number, row: number, only?: { lat: number; lon: number; radius: number }): boolean {
+    const c = Terrain.center(col, row)
+    const list = only ? [only] : this.state.storms
+    return list.some(st => angularDistance(c.lat, c.lon, st.lat, st.lon) < st.radius)
+  }
+
+  /** Is a tile under a storm as far as the colony knows (optionally `aheadSols` into the future)? */
+  knownStormAt(col: number, row: number, aheadSols = 0): StormObs | undefined {
+    const t = this.state.t + aheadSols * this.solSeconds
+    return (this.state.stormObs ?? []).find(o => this.tileInStorm(col, row, this.predictStorm(o, t)))
+  }
+
+  /** Storm warnings for teams and bases in the path (forecast 1 sol ahead, 3 with a weather satellite). */
+  private stormEffects(): void {
+    const s = this.state
+    const ahead = this.hasWeatherSat ? 3 : 1
+    // Teams pinned down past their supplies.
+    for (const m of s.missions) {
+      if (m.kind !== 'recon' || m.phase !== 'surface' || !m.supplyUntil || s.t < m.supplyUntil || m.payload.crew === 0) continue
+      const n = m.payload.crew
+      m.payload.crew = 0
+      this.log('bad', `${this.tileName(m.col, m.row)} 的偵查隊補給耗盡，${n} 名隊員罹難。${m.payload.robots ? '機器人仍在等待起飛。' : ''}`)
+    }
+    for (const m of s.missions) {
+      if (m.kind !== 'recon' || m.phase !== 'surface' || m.stormWarned) continue
+      if (this.tileInStorm(m.col, m.row)) continue
+      const o = this.knownStormAt(m.col, m.row, ahead)
+      if (!o) continue
+      m.stormWarned = true
+      s.stormAlerts ??= []
+      s.stormAlerts.push(m.id)
+      this.log('warn', `沙塵暴正朝 ${this.tileName(m.col, m.row)} 的偵查隊移動，預計 ${ahead} sol 內抵達。被困住的話登陸艇無法起飛。`)
+      this.interrupted = true
+    }
+  }
+
+  /** Cut a recon stay short: the team packs up and flies back now (not possible inside a storm). */
+  recallRecon(id: number): Result {
+    const m = this.state.missions.find(x => x.id === id)
+    if (!m || m.kind !== 'recon') return fail('找不到這支偵查隊。')
+    if (m.phase !== 'surface') return fail('偵查隊不在地面上。')
+    if (this.tileInStorm(m.col, m.row)) return fail('沙塵暴中登陸艇無法起飛，只能等待。')
+    m.phaseEnd = this.state.t
+    m.recalled = true
+    this.log('info', `命令 ${this.tileName(m.col, m.row)} 的偵查隊立即撤退。`)
+    return ok()
+  }
+
 
   private stepClimate(dt: number): void {
     const s = this.state
@@ -1885,4 +2038,13 @@ export type { BuildingState }
 export function sizedPlanet(p: PlanetArchetype, scale: number): PlanetArchetype {
   if (scale === 1) return p
   return { ...p, radiusKm: Math.round(p.radiusKm * scale / 10) * 10, gravity: Math.round(p.gravity * scale * 100) / 100 }
+}
+
+/** "12°N 34°W" for a latitude/longitude in radians. */
+export function fmtLatLon(lat: number, lon: number): string {
+  const la = lat / DEG
+  let lo = (lon / DEG) % 360
+  if (lo > 180) lo -= 360
+  if (lo < -180) lo += 360
+  return `${Math.abs(la).toFixed(0)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(0)}°${lo >= 0 ? 'E' : 'W'}`
 }

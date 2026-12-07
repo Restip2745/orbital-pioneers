@@ -1,5 +1,5 @@
 import type { Game } from '../sim/game'
-import { RESEARCH, STOCK_NAMES, PERSON } from '../sim/game'
+import { RESEARCH, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
 import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
@@ -34,7 +34,7 @@ type BaseTab = 'overview' | 'build'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm'
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -217,6 +217,11 @@ export class Hud {
       case 'dlgclose': this.closeDialog(); break
       case 'probe': { const d = this.dialog; if (d) this.launch(g.launchProbe(d.col, d.row)); break }
       case 'rescue': { const d = this.dialog; if (d?.reqId !== undefined) this.launch(g.launchRescue(d.reqId)); break }
+      case 'recall': {
+        const id = this.dialog?.kind === 'storm' ? this.dialog.reqId : Number(arg)
+        if (id !== undefined) this.launch(g.recallRecon(id))
+        break
+      }
       case 'rescuedlg': {
         const st = g.state.stranded?.find(x => x.id === Number(arg))
         if (st) { this.view.select({ col: st.col, row: st.row }); this.openDialog('rescue', st.col, st.row, { reqId: st.id }) }
@@ -380,6 +385,16 @@ export class Hud {
       this.openDialog('rescue', st.col, st.row, { reqId: st.id })
       return
     }
+    // A storm bearing down on a recon team: pull out or stay?
+    const alert = g.state.stormAlerts?.shift()
+    if (alert !== undefined) {
+      const m = g.state.missions.find(x => x.id === alert)
+      if (m && m.phase === 'surface') {
+        this.view.select({ col: m.col, row: m.row })
+        this.openDialog('storm', m.col, m.row, { reqId: m.id })
+        return
+      }
+    }
     // Outpost events first: they need a decision.
     const ev = g.state.events?.[0]
     if (ev) {
@@ -431,6 +446,30 @@ export class Hud {
       ])
       confirm = '投放'
       disabled = sh.probes < 1 || v.surveyed
+    } else if (d.kind === 'storm') {
+      const m = g.state.missions.find(x => x.id === d.reqId)
+      title = '沙塵暴逼近偵查隊'
+      if (!m || m.phase !== 'surface') {
+        desc = '偵查隊已經不在地面上了。'
+        buttons = '<button data-action="dlgclose">關閉</button>'
+      } else {
+        const o = g.knownStormAt(m.col, m.row, g.hasWeatherSat ? 3 : 1)
+        const left = (m.phaseEnd - g.state.t) / g.solSeconds
+        const sup = m.supplyUntil ? (m.supplyUntil - g.state.t) / g.solSeconds : 0
+        const ppl = g.peopleAt(`m${m.id}`)
+        desc = `${g.hasWeatherSat ? '氣象衛星' : esc(g.tier.ship.name)}預報沙塵暴將在 ${g.hasWeatherSat ? 3 : 1} sol 內抵達偵查隊所在的 ${g.tileName(m.col, m.row)}。
+          沙塵暴中登陸艇無法起飛，隊員只能靠避難補給撐到它離開。${o && !o.global ? `這場沙塵暴半徑約 ${f0(o.radius * g.planet.radiusKm)} km。` : ''}`
+        body = `${ppl.length ? `<div class="chips">${ppl.map(p => chip(p)).join('')}</div>` : ''}
+          ${grid([
+            st('clock', '原定調查剩餘', `${f1(Math.max(0, left))} sol`),
+            st('food', '補給可撐', `${f1(Math.max(0, sup))} sol`, { cls: sup < 4 ? 'warn' : '' }),
+            st('person', '隊員', `${m.payload.crew} 人`),
+            st('robot', '機器人', `${m.payload.robots}`),
+          ])}
+          <div class="hint">現在撤退只會完成著陸點這一格的調查（停留超過一半則照常完成 9 格）；留下來則要賭沙塵暴在補給耗盡前過去。</div>`
+        buttons = `<button data-action="dlgclose">繼續調查</button>
+          <button class="primary" data-action="recall">立即撤退回方舟</button>`
+      }
     } else if (d.kind === 'rescue') {
       const sd = g.state.stranded?.find(x => x.id === d.reqId)
       title = '救援受困人員'
@@ -559,6 +598,12 @@ export class Hud {
       confirm = '派出登陸艇'
       disabled = g.landersFree() < 1
     }
+    // Landers can't fly through dust: warn before sending one into a known storm.
+    if (['recon', 'outpost', 'transport', 'request', 'build'].includes(d.kind)) {
+      const now = g.knownStormAt(d.col, d.row)
+      const soon = now ? undefined : g.knownStormAt(d.col, d.row, g.hasWeatherSat ? 3 : 1)
+      if (now || soon) body = `<div class="card warnlist">${icon('risk')}${now ? '這裡目前被沙塵暴籠罩，登陸艇會在軌道上等到能見度恢復才降落。' : '預報沙塵暴即將抵達這裡，降落或停留期間可能被困。'}</div>` + body
+    }
     this.dlgEl.innerHTML = `<div class="dlg panel">
       <div class="dlg-art">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind)}</div>
       <div class="dlg-main">
@@ -567,7 +612,7 @@ export class Hud {
         ${body}
         <div class="dlg-foot">
           <span class="muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 甲烷液氧 ${f0(sh.stock.methalox)} t · 時間已暫停</span>
-          ${d.kind === 'request' || d.kind === 'event' || d.kind === 'rescue' ? '' : '<button data-action="dlgclose">取消</button>'}
+          ${d.kind === 'request' || d.kind === 'event' || d.kind === 'rescue' || d.kind === 'storm' ? '' : '<button data-action="dlgclose">取消</button>'}
           ${buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')}
         </div>
       </div></div>`
@@ -702,6 +747,29 @@ export class Hud {
       </div>`)
   }
 
+  /** Known dust storms, with where the data came from and how old it is. */
+  private weatherSection(): string {
+    const g = this.game
+    const s = g.state
+    const obs = s.stormObs ?? []
+    const sat = g.hasWeatherSat
+    const src = sat ? '氣象衛星即時追蹤，預報 3 sol' : `${esc(g.tier.ship.name)}經過時更新，預報 1 sol`
+    const rows = obs.map(o => {
+      const p = g.predictStorm(o, s.t)
+      const age = (s.t - o.t) / g.solSeconds
+      const hits = [
+        ...s.bases.filter(b => g.tileInStorm(b.col, b.row, p)).map(b => `「${esc(b.name)}」`),
+        ...s.missions.filter(m => m.kind === 'recon' && m.phase === 'surface' && g.tileInStorm(m.col, m.row, p)).map(() => '偵查隊'),
+      ]
+      return `<div class="card compact storm"><div class="title"><b>${o.global ? '全球性沙塵暴' : `沙塵暴 · ${fmtLatLon(p.lat, p.lon)}`}</b>
+        <span class="badge ${age > 1 ? 'warn' : ''}">${age < 0.05 ? '即時' : `${f1(age)} sol 前`}</span></div>
+        <div class="meta">${o.global ? '覆蓋全球' : `半徑約 ${f0(o.radius * g.planet.radiusKm)} km · 向${o.vLon >= 0 ? '東' : '西'}${o.vLat > 0.004 ? '北' : o.vLat < -0.004 ? '南' : ''}移動 ${f0(Math.hypot(o.vLat, o.vLon) * g.planet.radiusKm)} km/sol`}${hits.length ? ` · <span class="warn">籠罩 ${hits.join('、')}</span>` : ''}</div></div>`
+    }).join('')
+    return `<h3>天氣 <span class="muted" style="text-transform:none">${src}</span></h3>
+      ${rows || '<div class="hint">目前沒有觀測到沙塵暴。</div>'}
+      ${sat ? '' : '<div class="hint">在「製造與設施」建造氣象衛星，可以即時掌握全球沙塵暴並提早預警。</div>'}`
+  }
+
   private renderLeft(): void {
     const tabs: [LeftTab, string][] = [['status', '飛船狀態'], ['orbit', '軌道'], ['fab', '製造與設施']]
     let body = ''
@@ -753,6 +821,7 @@ export class Hud {
       <h3>物資（t）</h3>
       ${grid((['metals', 'polymers', 'parts', 'water', 'food', 'oxygen'] as (keyof Stock)[]).map(k =>
         st(STOCK_ICON[k], STOCK_NAMES[k], t(sh.stock[k]), k === 'food' && crewFoodSols !== Infinity ? { sub: `船員 ${f0(crewFoodSols)} sol` } : {})))}
+      ${this.weatherSection()}
       <h3>環境研究 <span class="num muted" style="text-transform:none">${f1(g.state.research)} 點</span></h3>
       <div class="hint">偵查隊與地面人員會持續累積研究點數。</div>
       ${RESEARCH.map(r => `<div class="card compact" data-tip="${esc(r.name)}|${esc(r.effect)}"><div class="title"><b>${r.name}</b><span class="badge ${g.state.unlocked.includes(r.id) ? 'good' : ''}">${g.state.unlocked.includes(r.id) ? '已解鎖' : r.at + ' 點'}</span></div></div>`).join('')}
@@ -1163,7 +1232,9 @@ export class Hud {
     this.set(this.missionsEl, stranded + s.missions.map(m => {
       const left = Math.max(0, m.phaseEnd - s.t)
       const lt = left > 2 * 3600 ? `${f1(left / g.solSeconds)} sol` : `${f0(left / 60)} 分`
-      return `<div class="mission"><span>${kinds[m.kind]} · ${g.tileName(m.col, m.row)}</span><span class="muted">${phases[m.phase]} · ${lt}</span></div>`
+      const held = m.stormHold ? '<span class="warn">沙塵暴中等待</span>' : `${phases[m.phase]} · ${lt}`
+      const recall = m.kind === 'recon' && m.phase === 'surface' && !m.stormHold ? ` <button data-action="recall" data-arg="${m.id}" title="提前撤退回方舟">撤退</button>` : ''
+      return `<div class="mission"><span>${kinds[m.kind]} · ${g.tileName(m.col, m.row)}</span><span class="muted">${held}${recall}</span></div>`
     }).join(''))
   }
 }
@@ -1187,6 +1258,13 @@ function illustration(kind: string): string {
     <path d="M0 126 Q90 120 180 124 T440 122" stroke="#5a3a26" fill="none"/>`
   const lander = `<g class="lander"><path d="M-9 0 L-5 -16 H5 L9 0 Z" fill="#c9d3de" stroke="#8796a6"/><path d="M-9 0 L-13 7 M9 0 L13 7" stroke="#8796a6" stroke-width="1.5"/><ellipse class="flame" cx="0" cy="4" rx="4" ry="9" fill="url(#fl)"/></g>`
   let scene = ''
+  if (kind === 'storm') {
+    // A wall of dust rolling in over a lander on the ground.
+    scene = `<g transform="translate(300 112)"><path d="M-9 0 L-5 -16 H5 L9 0 Z" fill="#c9d3de" stroke="#8796a6"/><path d="M-9 0 L-13 7 M9 0 L13 7" stroke="#8796a6" stroke-width="1.5"/></g>
+      <g transform="translate(270 120)"><rect x="-6" y="-8" width="12" height="8" rx="2" fill="#9fb3c4"/><circle cx="-3" cy="1" r="2" fill="#333"/><circle cx="3" cy="1" r="2" fill="#333"/></g>
+      <g class="anim-dust">${[0, 1, 2, 3, 4, 5].map(i => `<ellipse cx="${-40 + i * 34}" cy="${60 + (i % 2) * 18}" rx="70" ry="${46 + (i % 3) * 8}" fill="#b07a4a" opacity="${0.35 + (i % 3) * 0.12}"/>`).join('')}</g>`
+    return `<svg viewBox="0 0 440 150" preserveAspectRatio="xMidYMid slice">${sky}${scene}</svg>`
+  }
   if (kind === 'probe') {
     scene = `<g class="anim-probe"><path d="M0 -26 L0 0" stroke="#9fe3ff" stroke-width="2" opacity=".5"/><path d="M-3 -6 L0 2 L3 -6 Z" fill="#e8f4ff"/></g>
       <circle class="anim-impact" cx="220" cy="114" r="3" fill="#ffd28a"/>`

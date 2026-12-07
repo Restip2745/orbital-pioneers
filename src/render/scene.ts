@@ -60,6 +60,7 @@ export class SceneView {
   private planetMesh!: THREE.Mesh
   private overlay!: { mesh: THREE.Mesh; canvas: HTMLCanvasElement; texture: THREE.CanvasTexture }
   private atmo!: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
+  private dust!: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
   private heights!: Float32Array
   private sunLight = new THREE.DirectionalLight(0xfff4e6, 2.6)
   private ship!: ReturnType<typeof buildShip>
@@ -140,6 +141,8 @@ export class SceneView {
     this.overlay = buildOverlay(geo)
     this.planetGroup.add(this.overlay.mesh)
     this.planetGroup.add(this.selection)
+    this.dust = buildDustLayer(1 + 22 / g.planet.radiusKm)
+    this.planetGroup.add(this.dust)
     this.atmo = buildAtmosphere(g.planet.palette.atmosphere, g.state.climate.pressureKPa)
     this.scene.add(this.atmo)
 
@@ -270,6 +273,23 @@ export class SceneView {
     const sunLocal = SUN_DIR.clone()
     this.atmo.material.uniforms.uSunDir.value.copy(sunLocal)
     this.atmo.material.uniforms.uIntensity.value = atmosphereIntensity(s.climate.pressureKPa)
+
+    // Dust storms as the colony last saw them, carried forward along their drift.
+    const du = this.dust.material.uniforms
+    const list = (s.stormObs ?? []).slice(0, 8)
+    list.forEach((o, i) => {
+      const p = g.predictStorm(o, s.t)
+      const d = dirFromLatLon(p.lat, p.lon)
+      const age = (s.t - o.t) / g.solSeconds
+      // Old sightings fade: the map shows where it probably is, not where it surely is.
+      ;(du.uStorms.value as THREE.Vector4[])[i].set(d[0], d[1], d[2], p.radius)
+      ;(du.uConf.value as number[])[i] = Math.max(0.35, 1 - age * 0.15)
+    })
+    du.uCount.value = list.length
+    du.uTime.value = performance.now() / 1000
+    du.uSun.value.copy(SUN_DIR)
+    du.uMapDim.value = this.mapMode === 'terrain' ? 1 : 0.45
+    this.dust.visible = list.length > 0
 
     this.syncBases(realDt)
     this.syncMissions(s.missions, rot)
@@ -699,19 +719,44 @@ export class SceneView {
     for (let c = 0; c <= TILE_COLS; c++) { ctx.moveTo(c * cw, 0); ctx.lineTo(c * cw, OVERLAY_H) }
     for (let r = 0; r <= TILE_ROWS; r++) { ctx.moveTo(0, r * ch); ctx.lineTo(OVERLAY_W, r * ch) }
     ctx.stroke()
-    // Dust storms.
-    for (const st of s.storms) {
-      ctx.fillStyle = 'rgba(210,150,90,0.28)'
-      const cx = (st.lon / (Math.PI * 2)) * OVERLAY_W
-      const cy = ((Math.PI / 2 - st.lat) / Math.PI) * OVERLAY_H
-      const rx = (st.radius / (Math.PI * 2)) * OVERLAY_W / Math.max(0.3, Math.cos(st.lat))
-      const ry = (st.radius / Math.PI) * OVERLAY_H
+    // Dust storms (as observed) and where they are forecast to be.
+    const ahead = g.hasWeatherSat ? 3 : 1
+    const ell = (lat: number, lon: number, r: number) => {
+      const cx = (lon / (Math.PI * 2)) * OVERLAY_W
+      const cy = ((Math.PI / 2 - lat) / Math.PI) * OVERLAY_H
+      const rx = (r / (Math.PI * 2)) * OVERLAY_W / Math.max(0.3, Math.cos(lat))
+      const ry = (r / Math.PI) * OVERLAY_H
+      return { cx, cy, rx: Math.min(OVERLAY_W, rx), ry }
+    }
+    for (const o of s.stormObs ?? []) {
+      if (o.global) continue
+      const now = g.predictStorm(o, s.t)
+      const fut = g.predictStorm(o, s.t + ahead * g.solSeconds)
+      const a = ell(now.lat, now.lon, now.radius)
+      const b = ell(fut.lat, fut.lon, fut.radius)
       for (const dx of [-OVERLAY_W, 0, OVERLAY_W]) {
+        ctx.fillStyle = 'rgba(210,150,90,0.12)'
+        ctx.strokeStyle = 'rgba(255,190,120,0.75)'
+        ctx.lineWidth = 3
+        ctx.setLineDash([])
+        ctx.beginPath(); ctx.ellipse(a.cx + dx, a.cy, a.rx, a.ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+        ctx.strokeStyle = 'rgba(255,190,120,0.45)'
+        ctx.lineWidth = 2
+        ctx.setLineDash([10, 8])
+        ctx.beginPath(); ctx.ellipse(b.cx + dx, b.cy, b.rx, b.ry, 0, 0, Math.PI * 2); ctx.stroke()
+        // Drift arrow.
+        ctx.setLineDash([])
+        ctx.beginPath(); ctx.moveTo(a.cx + dx, a.cy); ctx.lineTo(b.cx + dx, b.cy); ctx.stroke()
+        const ang = Math.atan2(b.cy - a.cy, b.cx - a.cx)
         ctx.beginPath()
-        ctx.ellipse(cx + dx, cy, Math.min(OVERLAY_W, rx), ry, 0, 0, Math.PI * 2)
-        ctx.fill()
+        ctx.moveTo(b.cx + dx, b.cy)
+        ctx.lineTo(b.cx + dx - 10 * Math.cos(ang - 0.5), b.cy - 10 * Math.sin(ang - 0.5))
+        ctx.moveTo(b.cx + dx, b.cy)
+        ctx.lineTo(b.cx + dx - 10 * Math.cos(ang + 0.5), b.cy - 10 * Math.sin(ang + 0.5))
+        ctx.stroke()
       }
     }
+    ctx.setLineDash([])
     this.overlay.texture.needsUpdate = true
   }
 
@@ -774,6 +819,68 @@ export class SceneView {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
+
+/**
+ * A shell of dust above the ground: billowing, slowly churning clouds inside
+ * each storm's radius, lit by the sun so they vanish into the night side.
+ */
+function buildDustLayer(radius: number): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uStorms: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+      uConf: { value: new Array(8).fill(1) },
+      uCount: { value: 0 },
+      uTime: { value: 0 },
+      uSun: { value: new THREE.Vector3(1, 0, 0) },
+      uMapDim: { value: 1 },
+    },
+    // The renderer uses a logarithmic depth buffer; custom shaders must write it too.
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec3 vPos; varying vec3 vWN;
+      void main() {
+        vPos = normalize(position);
+        vWN = normalize(mat3(modelMatrix) * position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
+      uniform vec4 uStorms[8]; uniform float uConf[8]; uniform int uCount; uniform float uTime; uniform vec3 uSun; uniform float uMapDim;
+      varying vec3 vPos; varying vec3 vWN;
+      float h(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float n3(vec3 p) {
+        vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h(i), h(i + vec3(1,0,0)), f.x), mix(h(i + vec3(0,1,0)), h(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n3(p); p *= 2.1; a *= 0.5; } return s; }
+      void main() {
+        #include <logdepthbuf_fragment>
+        float dens = 0.0;
+        for (int i = 0; i < 8; i++) {
+          if (i >= uCount) break;
+          vec4 st = uStorms[i];
+          float d = acos(clamp(dot(vPos, st.xyz), -1.0, 1.0));
+          float edge = st.w >= 3.1 ? 1.0 : 1.0 - smoothstep(st.w * 0.45, st.w * 1.05, d);
+          // Swirl: rotate the noise lookup around the storm centre over time.
+          vec3 q = vPos * 7.0 + st.xyz * uTime * 0.05;
+          float cloud = fbm(q + vec3(0.0, uTime * 0.02, 0.0)) * 0.7 + fbm(vPos * 22.0 - uTime * 0.03) * 0.3;
+          dens = max(dens, edge * smoothstep(0.25, 0.75, cloud + edge * 0.25) * uConf[i]);
+        }
+        if (dens <= 0.002) discard;
+        float light = clamp(dot(normalize(vWN), normalize(uSun)) * 1.2 + 0.15, 0.05, 1.0);
+        vec3 col = mix(vec3(0.55, 0.36, 0.22), vec3(0.86, 0.64, 0.42), dens) * light;
+        gl_FragColor = vec4(col, dens * 0.82 * uMapDim);
+      }`,
+  })
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 128, 64), mat)
+  mesh.renderOrder = 2
+  return mesh
+}
 
 export type Quality = 'high' | 'low'
 

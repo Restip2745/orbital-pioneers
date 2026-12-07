@@ -138,6 +138,8 @@ export interface OrbitalFacilityDef {
   terraformKPerYear?: number
   /** Robot work efficiency multiplier. */
   robotEfficiency?: number
+  /** Weather satellite: whole-planet storm tracking and forecasts. */
+  weather?: boolean
 }
 
 /** Something the ship fabricator can make that goes into ship stock. */
