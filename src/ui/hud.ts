@@ -34,7 +34,7 @@ type BaseTab = 'overview' | 'build'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue'
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -216,6 +216,12 @@ export class Hud {
       case 'dlg': if (sel) this.openDialog(arg as DialogKind, sel.col, sel.row); break
       case 'dlgclose': this.closeDialog(); break
       case 'probe': { const d = this.dialog; if (d) this.launch(g.launchProbe(d.col, d.row)); break }
+      case 'rescue': { const d = this.dialog; if (d?.reqId !== undefined) this.launch(g.launchRescue(d.reqId)); break }
+      case 'rescuedlg': {
+        const st = g.state.stranded?.find(x => x.id === Number(arg))
+        if (st) { this.view.select({ col: st.col, row: st.row }); this.openDialog('rescue', st.col, st.row, { reqId: st.id }) }
+        break
+      }
       case 'recon': { const d = this.dialog; if (d) this.launch(g.launchRecon(d.col, d.row, this.reconForm.robots, this.reconForm.crew, this.reconForm.sols)); break }
       case 'outpost': { const d = this.dialog; if (d) this.launch(g.foundOutpost(d.col, d.row, this.outpostForm.name, this.outpostForm.colonists, this.outpostForm.robots)); break }
       case 'dlgbuild': if (sel) this.openDialog('build', sel.col, sel.row, { defId: arg }); break
@@ -366,6 +372,14 @@ export class Hud {
   private checkRequests(): void {
     if (this.dialog) return
     const g = this.game
+    // People stranded after a crash: lives are at stake, ask first.
+    const st = g.state.stranded?.find(x => !x.asked && !g.state.missions.some(m => m.rescueId === x.id))
+    if (st) {
+      st.asked = true
+      this.view.select({ col: st.col, row: st.row })
+      this.openDialog('rescue', st.col, st.row, { reqId: st.id })
+      return
+    }
     // Outpost events first: they need a decision.
     const ev = g.state.events?.[0]
     if (ev) {
@@ -417,6 +431,33 @@ export class Hud {
       ])
       confirm = '投放'
       disabled = sh.probes < 1 || v.surveyed
+    } else if (d.kind === 'rescue') {
+      const sd = g.state.stranded?.find(x => x.id === d.reqId)
+      title = '救援受困人員'
+      if (!sd) {
+        desc = '這裡已經沒有人在等待救援。'
+        buttons = '<button data-action="dlgclose">關閉</button>'
+      } else {
+        const n = sd.crew + sd.colonists
+        const e = g.rescueEstimate(sd)
+        const walk = e.site.col !== sd.col || e.site.row !== sd.row
+        const left = (sd.until - g.state.t) / g.solSeconds
+        const ppl = g.peopleAt(`s${sd.id}`)
+        desc = `墜毀的登陸艇無法升空，${n ? `${n} 名倖存者躲在緊急避難艙裡，空氣與食物只能再撐 <b class="${left < 3 ? 'bad' : 'warn'}">${f1(Math.max(0, left))} sol</b>。` : ''}${sd.robots ? `${sd.robots} 台機器人在原地待命。` : ''}
+          派一艘空的登陸艇從軌道自動降落接人，再一起返回${esc(g.tier.ship.name)}。`
+        body = `${ppl.length ? `<div class="chips">${ppl.map(p => chip(p)).join('')}</div>` : ''}
+          ${grid([
+            st('person', '受困人數', `${n} 人`),
+            st('robot', '機器人', `${sd.robots}`),
+            st('lander', '可用登陸艇', `${g.landersFree()}`, { cls: g.landersFree() < 1 ? 'bad' : '' }),
+            st('flame', '燃料（下降＋返航）', `${f1(e.descentProp + e.ascentProp)} t`, { cls: g.state.ship.stock.methalox < e.descentProp + e.ascentProp ? 'bad' : '' }),
+            st('risk', '登陸風險', pct(e.site.risk), { cls: e.site.risk > 0.15 ? 'bad' : e.site.risk > 0.05 ? 'warn' : 'good', tip: '救援艇本身也可能在不良地面墜毀' }),
+            st('target', '會合地點', g.tileName(e.site.col, e.site.row), { wide: true }),
+          ])}
+          ${walk ? '<div class="hint">墜毀地點地面太差，倖存者會步行到鄰近較安全的地區與救援艇會合。</div>' : ''}`
+        buttons = `<button data-action="dlgclose">稍後再說</button>
+          <button class="primary" data-action="rescue" ${g.landersFree() < 1 ? 'disabled' : ''}>派出救援登陸艇</button>`
+      }
     } else if (d.kind === 'recon') {
       const rf = this.reconForm
       const mass = rf.robots * g.cargoMass('robot') + rf.crew * 0.1
@@ -526,7 +567,7 @@ export class Hud {
         ${body}
         <div class="dlg-foot">
           <span class="muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 甲烷液氧 ${f0(sh.stock.methalox)} t · 時間已暫停</span>
-          ${d.kind === 'request' || d.kind === 'event' ? '' : '<button data-action="dlgclose">取消</button>'}
+          ${d.kind === 'request' || d.kind === 'event' || d.kind === 'rescue' ? '' : '<button data-action="dlgclose">取消</button>'}
           ${buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')}
         </div>
       </div></div>`
@@ -868,7 +909,10 @@ export class Hud {
     const free = g.landersFree()
     const act = (kind: DialogKind, ic: string, label: string, note: string, disabled: boolean, primary = false) =>
       `<button class="act ${primary ? 'primary' : ''}" data-action="dlg" data-arg="${kind}" ${disabled ? 'disabled' : ''}>${icon(ic)}<span><b>${label}</b><small>${note}</small></span></button>`
-    return `<h3>行動</h3>
+    const sos = g.state.stranded?.find(x => x.col === col && x.row === row)
+    const sosCard = sos ? `<div class="card warnlist" style="border-color:var(--bad);color:#ffb0a6"><div>${icon('risk')}受困 ${sos.crew + sos.colonists} 人${sos.robots ? `、${sos.robots} 台機器人` : ''}，避難艙還能撐 ${f1(Math.max(0, (sos.until - g.state.t) / g.solSeconds))} sol。</div>
+      ${g.state.missions.some(m => m.rescueId === sos.id) ? '<div class="hint">救援登陸艇已在路上。</div>' : `<button class="primary" data-action="rescuedlg" data-arg="${sos.id}" style="margin-top:6px">派出救援登陸艇</button>`}</div>` : ''
+    return `${sosCard}<h3>行動</h3>
       <div class="acts">
         ${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
         ${act('recon', 'robot', '派遣偵查隊', `調查周圍 9 格 · 累積研究`, free < 1)}
@@ -1102,13 +1146,21 @@ export class Hud {
   private renderMissions(): void {
     const g = this.game
     const s = g.state
-    const kinds = { probe: '探測器', recon: '偵查隊', outpost: '建站', transport: '運輸' }
+    const kinds = { probe: '探測器', recon: '偵查隊', outpost: '建站', transport: '運輸', rescue: '救援' }
     const phases = { descent: '下降中', surface: '地面作業', ascent: '返航中' }
-    if (!s.missions.length) {
+    const stranded = (s.stranded ?? []).map(st => {
+      const n = st.crew + st.colonists
+      const left = (st.until - s.t) / g.solSeconds
+      const coming = s.missions.some(m => m.rescueId === st.id)
+      return `<div class="mission sos"><span>${icon('risk')} 受困 ${n ? `${n} 人` : ''}${st.robots ? ` ${st.robots} 機器人` : ''} · ${g.tileName(st.col, st.row)}</span>
+        <span>${n ? `<span class="${left < 3 ? 'bad' : 'warn'}">剩 ${f1(Math.max(0, left))} sol</span>` : ''}
+        ${coming ? '<span class="muted">救援中</span>' : `<button data-action="rescuedlg" data-arg="${st.id}">救援</button>`}</span></div>`
+    }).join('')
+    if (!s.missions.length && !stranded) {
       this.set(this.missionsEl, '<div class="hint" style="padding-top:6px">沒有進行中的任務。</div>')
       return
     }
-    this.set(this.missionsEl, s.missions.map(m => {
+    this.set(this.missionsEl, stranded + s.missions.map(m => {
       const left = Math.max(0, m.phaseEnd - s.t)
       const lt = left > 2 * 3600 ? `${f1(left / g.solSeconds)} sol` : `${f0(left / 60)} 分`
       return `<div class="mission"><span>${kinds[m.kind]} · ${g.tileName(m.col, m.row)}</span><span class="muted">${phases[m.phase]} · ${lt}</span></div>`

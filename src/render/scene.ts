@@ -69,6 +69,7 @@ export class SceneView {
   private beam!: THREE.Mesh
   private bases = new Map<number, BaseVisual>()
   private missions = new Map<number, MissionVisual>()
+  private strandedMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private selection = new THREE.Group()
   private outlines = new Map<string, THREE.Line>()
   /** Best landing sites from the advisor, refreshed with the overlay. */
@@ -272,6 +273,7 @@ export class SceneView {
 
     this.syncBases(realDt)
     this.syncMissions(s.missions, rot)
+    this.syncStranded()
     this.syncOutlines()
 
     const now = performance.now()
@@ -567,6 +569,29 @@ export class SceneView {
     void rot
   }
 
+  /** SOS markers where crash survivors are waiting. */
+  private syncStranded(): void {
+    const list = this.game.state.stranded ?? []
+    const live = new Set<number>()
+    for (const st of list) {
+      live.add(st.id)
+      const n = st.crew + st.colonists
+      const key = `${n}/${st.robots}`
+      let v = this.strandedMarks.get(st.id)
+      if (!v || v.key !== key) {
+        if (v) this.planetGroup.remove(v.sprite)
+        const sprite = makeMarker('risk', n ? `受困 ${n} 人` : `受困機器人 ${st.robots}`, '#ff7a6a')
+        sprite.position.copy(this.tileSurface(st.col, st.row))
+        this.planetGroup.add(sprite)
+        v = { sprite, key }
+        this.strandedMarks.set(st.id, v)
+      }
+      const wp = this.planetGroup.localToWorld(v.sprite.position.clone())
+      v.sprite.visible = !this.occluded(wp.multiplyScalar(1 + this.km(0.05)))
+    }
+    for (const [id, v] of this.strandedMarks) if (!live.has(id)) { this.planetGroup.remove(v.sprite); this.strandedMarks.delete(id) }
+  }
+
   // ── Tile outlines (crisp at any zoom, unlike the overlay texture) ──────
 
   private syncOutlines(): void {
@@ -574,6 +599,7 @@ export class SceneView {
     const want = new Map<string, number>()
     for (const b of s.bases) want.set(`${b.col},${b.row}`, 0x64ffc8)
     for (const m of s.missions) if (!want.has(`${m.col},${m.row}`)) want.set(`${m.col},${m.row}`, 0xffd25a)
+    for (const st of s.stranded ?? []) want.set(`${st.col},${st.row}`, 0xff5a4a)
     if (this.mapMode === 'site') for (const r of this.recommended) if (!want.has(`${r.col},${r.row}`)) want.set(`${r.col},${r.row}`, 0xffb43c)
     if (this.selected) want.set(`${this.selected.col},${this.selected.row}`, 0xffffff)
     for (const [k, line] of this.outlines) {
@@ -844,6 +870,7 @@ const MISSION_MARK: Record<string, [string, string, string]> = {
   recon: ['staff', '偵查隊', '#ffd25a'],
   outpost: ['kit', '建站', '#9dffd9'],
   transport: ['lander', '登陸艇', '#7fe3ff'],
+  rescue: ['lander', '救援艇', '#ff9a8a'],
 }
 
 /**

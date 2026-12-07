@@ -130,3 +130,58 @@ describe('crowding and the manager', () => {
     expect(resolveEvent(g, ev!.id, pick).length).toBeGreaterThan(0)
   })
 })
+
+describe('stranded survivors', () => {
+  function crashRecon(seed: string) {
+    const g = new Game({ seed, missionId: 'hibernation', arrivalIncDeg: 50 })
+    g.advance(g.solSeconds * 2)
+    const s = topSites(g, 1)[0]
+    // Force a crash that destroys the lander.
+    const risk = g.landingRisk.bind(g)
+    g.landingRisk = (c: number, r: number, truth = false) => (truth ? 1 : risk(c, r, truth))
+    const rnd = g.state.rng
+    expect(g.launchRecon(s.col, s.row, 2, 2, 3).ok).toBe(true)
+    void rnd
+    for (let i = 0; i < 30 && !g.state.stranded?.length; i++) g.advance(1800)
+    g.landingRisk = risk
+    return g
+  }
+
+  it('survivors of a lost lander wait for a rescue, which brings them home', () => {
+    let g = crashRecon('sos1')
+    for (let k = 2; !g.state.stranded?.length && k < 30; k++) g = crashRecon('sos' + k)
+    const st = g.state.stranded![0]
+    expect(st.crew + st.robots).toBeGreaterThan(0)
+    expect(g.peopleAt(`s${st.id}`).length).toBe(st.crew + st.colonists)
+    const crewBefore = g.state.ship.crew
+    const landers = g.state.ship.landers
+    expect(g.launchRescue(st.id).ok).toBe(true)
+    expect(g.launchRescue(st.id).ok).toBe(false)
+    const n = st.crew
+    for (let i = 0; i < 60 && g.state.missions.length; i++) g.advance(1800)
+    // Either rescued, or the rescue lander itself crashed (then they are still waiting).
+    if (g.state.ship.landers === landers) {
+      expect(g.state.stranded?.length ?? 0).toBe(0)
+      expect(g.state.ship.crew).toBe(crewBefore + n)
+    } else {
+      expect(g.state.stranded!.length).toBe(1)
+    }
+  })
+
+  it('the shelter runs out if nobody comes', () => {
+    let g = crashRecon('sos1')
+    for (let k = 2; !g.state.stranded?.some(x => x.crew > 0) && k < 40; k++) g = crashRecon('sos' + k)
+    g.advance(g.solSeconds * (Game.SHELTER_SOLS + 1))
+    expect(g.state.stranded?.some(x => x.crew > 0) ?? false).toBe(false)
+  })
+
+  it('the ship can build more landers, up to its hangar', () => {
+    const g = new Game({ seed: 'hangar', missionId: 'hibernation', arrivalIncDeg: 50 })
+    const before = g.state.ship.landers
+    expect(g.queueFab('product', 'lander').ok).toBe(true)
+    g.advance(g.solSeconds * 40)
+    expect(g.state.ship.landers).toBe(before + 1)
+    for (let i = 0; i < 10; i++) g.queueFab('product', 'lander')
+    expect(g.state.ship.landers + g.state.ship.fabQueue.filter(j => j.id === 'lander').length).toBeLessThanOrEqual(Game.HANGAR)
+  })
+})

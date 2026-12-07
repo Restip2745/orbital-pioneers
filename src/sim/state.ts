@@ -131,7 +131,7 @@ export interface SupplyRequest {
   t: number
 }
 
-export type MissionKind = 'probe' | 'recon' | 'outpost' | 'transport'
+export type MissionKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'rescue'
 export type MissionPhase = 'descent' | 'surface' | 'ascent'
 
 export interface TransportPayload {
@@ -166,6 +166,23 @@ export interface Mission {
   fuelUp?: number
   /** A lander sent down empty just to bring ground fuel back up. */
   fuelRun?: boolean
+  /** Rescue: which stranded group it is picking up. */
+  rescueId?: number
+}
+
+/** Survivors of a crash with no lander to fly home, waiting for a rescue. */
+export interface Stranded {
+  id: number
+  col: number
+  row: number
+  crew: number
+  colonists: number
+  robots: number
+  t: number
+  /** When the shelter's air and food run out (humans die; robots wait). */
+  until: number
+  /** The player has seen the rescue dialog for it. */
+  asked?: boolean
 }
 
 export interface Storm {
@@ -230,6 +247,7 @@ export interface GameState {
   fallen?: import('./roster').Fallen[]
   /** Open outpost events waiting for a decision. */
   events?: GameEvent[]
+  stranded?: Stranded[]
   /** Open supply requests from bases. */
   requests?: SupplyRequest[]
   /** `${baseId}:${kind}` → time before which that base will not ask again. */

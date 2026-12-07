@@ -13,6 +13,7 @@ import {
 import {
   STOCK_KEYS, emptyStock, type BaseState, type BuildingState, type GameState, type Mission,
   type MissionKind, type Stock, type TransportPayload, type LogEntry, type RequestKind, type SupplyRequest,
+  type Stranded,
 } from './state'
 
 export interface Result {
@@ -201,6 +202,7 @@ export class Game {
       this.stepMissions()
       this.stepEconomy(dt / this.solSeconds)
       this.stepGovernors()
+      this.stepStranded()
       this.reconcileRoster()
       if (this.state.outcome || (this.stopOnDecisions && this.interrupted)) break
     }
@@ -630,7 +632,7 @@ export class Game {
         s.ship.landers--
         if (m.kind === 'outpost' && !m.failed) this.establishBase(m)
         else if (m.kind === 'transport') this.unload(m)
-        else if (m.kind === 'recon') this.log('bad', '偵查隊倖存者被困在地表，等待救援。')
+        else if (m.kind === 'recon' || m.kind === 'rescue' || (m.kind === 'outpost' && m.failed)) this.strand(m)
         s.missions = s.missions.filter(x => x !== m)
         return
       }
@@ -652,6 +654,19 @@ export class Game {
         this.log('info', `登陸艇在「${base.name}」加注 ${need.toFixed(1)} t 地產甲烷液氧。`)
       }
       this.toAscentOrSurface(m, this.tier.lander.surfaceHours)
+    } else if (m.kind === 'rescue') {
+      const st = s.stranded?.find(x => x.id === m.rescueId)
+      if (st) {
+        m.payload.crew += st.crew
+        m.payload.colonists += st.colonists
+        m.payload.robots += st.robots
+        s.stranded = s.stranded!.filter(x => x !== st)
+        const n = st.crew + st.colonists
+        this.log('good', `救援登陸艇在 ${where} 接到${n ? ` ${n} 名倖存者` : ''}${n && st.robots ? '與' : ''}${st.robots ? ` ${st.robots} 台機器人` : ''}，準備返航。`)
+      } else {
+        this.log('warn', `救援登陸艇抵達 ${where}，但已經沒有人在等待。`)
+      }
+      this.toAscentOrSurface(m, 2)
     } else if (m.kind === 'recon') {
       this.log('good', `偵查隊在 ${where} 著陸，開始環境研究。`)
       this.onEvent('landed', m)
@@ -659,6 +674,96 @@ export class Game {
       m.phaseStart = s.t
       m.phaseEnd = s.t + (m.staySols ?? 5) * this.solSeconds
     }
+  }
+
+  /** Lander berths on the ship. */
+  static readonly HANGAR = 6
+
+  /** Survival time in a crashed lander's emergency shelter, sols. */
+  static readonly SHELTER_SOLS = 8
+
+  /** Crash survivors with no way home wait on the surface for a rescue lander. */
+  private strand(m: Mission): void {
+    const s = this.state
+    const p = m.payload
+    const where = this.tileName(m.col, m.row)
+    if (m.kind === 'rescue') {
+      // The rescue lander itself was lost on the way in; the survivors are still waiting.
+      const st = s.stranded?.find(x => x.id === m.rescueId)
+      if (st) st.asked = false
+      this.log('bad', `救援登陸艇在 ${where} 墜毀。受困人員仍在等待，需要再派一艘。`)
+      this.interrupted = true
+      return
+    }
+    if (p.crew + p.colonists + p.robots <= 0) {
+      this.log('bad', `${where} 的墜毀沒有倖存者。`)
+      return
+    }
+    s.stranded ??= []
+    s.stranded.push({
+      id: s.nextId++, col: m.col, row: m.row, crew: p.crew, colonists: p.colonists, robots: p.robots,
+      t: s.t, until: s.t + Game.SHELTER_SOLS * this.solSeconds,
+    })
+    const ppl = p.crew + p.colonists
+    this.log('bad', `${ppl ? `${ppl} 名倖存者` : ''}${ppl && p.robots ? '與 ' : ''}${p.robots ? `${p.robots} 台機器人` : ''}受困在 ${where}。${ppl ? `緊急避難艙的空氣與食物約可撐 ${Game.SHELTER_SOLS} sol，` : ''}需要派救援登陸艇。`)
+    this.interrupted = true
+  }
+
+  /** Where a rescue lander should set down: the safest known tile the survivors can walk to (this one or a neighbour). */
+  rescueSite(st: Stranded): { col: number; row: number; risk: number } {
+    let best = { col: st.col, row: st.row, risk: this.landingRisk(st.col, st.row) }
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const r = st.row + dr
+      if (r < 0 || r >= TILE_ROWS || (!dr && !dc)) continue
+      const c = (st.col + dc + TILE_COLS) % TILE_COLS
+      const risk = this.landingRisk(c, r)
+      if (risk < best.risk - 0.005) best = { col: c, row: r, risk }
+    }
+    return best
+  }
+
+  /** Mass the rescue lander brings back up, tonnes. */
+  private rescueMass(st: Stranded): number {
+    return (st.crew + st.colonists) * PASSENGER_MASS_T + st.robots * this.cargoMass('robot')
+  }
+
+  rescueEstimate(st: Stranded): LanderEstimate & { site: { col: number; row: number; risk: number } } {
+    const site = this.rescueSite(st)
+    const e = this.landerEstimate(site.col, site.row, this.rescueMass(st))
+    // The lander goes down empty; the survivors' mass only matters on the way up.
+    const down = this.landerEstimate(site.col, site.row, 0)
+    return { ...e, descentProp: down.descentProp, site }
+  }
+
+  /** Send an empty lander (flown from orbit) to pick the survivors up. */
+  launchRescue(id: number): Result {
+    const s = this.state
+    const st = s.stranded?.find(x => x.id === id)
+    if (!st) return fail('找不到受困人員。')
+    if (s.missions.some(m => m.rescueId === id)) return fail('救援登陸艇已經在路上。')
+    if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
+    const e = this.rescueEstimate(st)
+    if (s.ship.stock.methalox < e.descentProp + e.ascentProp) return fail('甲烷液氧不足。')
+    s.ship.stock.methalox -= e.descentProp + e.ascentProp
+    const m = this.newMission('rescue', e.site.col, e.site.row, emptyPayload(), e.ascentProp, this.tier.lander.descentHours)
+    m.rescueId = id
+    st.asked = true
+    const walk = e.site.col !== st.col || e.site.row !== st.row
+    this.log('info', `救援登陸艇出發，目標 ${this.tileName(e.site.col, e.site.row)}${walk ? '（倖存者步行到較安全的鄰近地區會合）' : ''}。`)
+    return ok()
+  }
+
+  private stepStranded(): void {
+    const s = this.state
+    if (!s.stranded?.length) return
+    for (const st of s.stranded) {
+      if (s.t < st.until || st.crew + st.colonists === 0) continue
+      const n = st.crew + st.colonists
+      st.crew = 0
+      st.colonists = 0
+      this.log('bad', `${this.tileName(st.col, st.row)} 的避難艙耗盡，${n} 名受困者罹難。${st.robots ? `${st.robots} 台機器人仍在原地待命。` : ''}`)
+    }
+    s.stranded = s.stranded.filter(st => st.crew + st.colonists + st.robots > 0)
   }
 
   private toAscentOrSurface(m: Mission, hours: number): void {
@@ -748,9 +853,12 @@ export class Game {
       s.ship.stock.methalox += m.fuelUp
       this.log('good', `${this.tier.ship.name}收到 ${m.fuelUp.toFixed(1)} t 地產甲烷液氧。`)
     }
-    if (m.kind === 'recon') {
+    if (m.kind === 'recon' || m.kind === 'rescue') {
       s.ship.robots += m.payload.robots
       s.ship.crew += m.payload.crew
+      // Rescued colonists go back into stasis.
+      if (m.kind === 'rescue') s.ship.stasis += m.payload.colonists
+      if (m.kind === 'rescue' && m.payload.crew + m.payload.colonists + m.payload.robots > 0) this.log('good', `受困人員平安回到${this.tier.ship.name}。`)
     }
     if (m.kind === 'outpost' && m.failed) {
       // Survivors come back and go back into stasis.
@@ -864,10 +972,11 @@ export class Game {
     const m = new Map<string, { human: number; robot: number }>()
     m.set('ship', { human: s.ship.crew, robot: s.ship.robots })
     for (const b of s.bases) m.set(`b${b.id}`, { human: b.adults, robot: b.robots })
+    for (const x of s.stranded ?? []) m.set(`s${x.id}`, { human: x.crew + x.colonists, robot: x.robots })
     for (const x of s.missions) {
       // People ride the lander down; once it lands they belong to the base. Recon teams stay aboard.
       if (x.kind === 'probe') continue
-      if (x.kind !== 'recon' && x.phase !== 'descent') continue
+      if (x.kind !== 'recon' && x.kind !== 'rescue' && x.phase !== 'descent') continue
       m.set(`m${x.id}`, { human: x.payload.colonists + x.payload.crew, robot: x.payload.robots })
     }
     return m
@@ -931,7 +1040,7 @@ export class Game {
       if (taken.has(p)) continue
       dead.add(p)
       if (from.startsWith('m')) continue
-      const where = from === 'ship' ? this.tier.ship.name : s.bases.find(b => `b${b.id}` === from)?.name ?? '?'
+      const where = from === 'ship' ? this.tier.ship.name : from.startsWith('s') ? '受困地點' : s.bases.find(b => `b${b.id}` === from)?.name ?? '?'
       if (kind === 'human') {
         s.fallen ??= []
         s.fallen.push({ name: p.name, role: p.role, t: s.t, where })
@@ -980,9 +1089,10 @@ export class Game {
   }
 
   /** People (or robots) at a place: 'ship' or a base id. */
-  peopleAt(where: 'ship' | number, kind: 'human' | 'robot' = 'human'): Person[] {
+  /** People (or robots) at 'ship', a base id, or a raw roster location such as `s12` (stranded). */
+  peopleAt(where: 'ship' | number | string, kind: 'human' | 'robot' = 'human'): Person[] {
     this.reconcileRoster()
-    const loc = where === 'ship' ? 'ship' : `b${where}`
+    const loc = typeof where === 'number' ? `b${where}` : where
     return (this.state.roster ?? []).filter(p => p.loc === loc && p.kind === kind)
   }
 
@@ -1280,6 +1390,7 @@ export class Game {
     const def = kind === 'product' ? this.tier.products.find(p => p.id === id) : this.tier.orbital.find(f => f.id === id)
     if (!def) return fail('未知項目。')
     if (kind === 'facility' && (sh.facilities.includes(id) || sh.fabQueue.some(j => j.id === id))) return fail('這項軌道設施已經有了。')
+    if (id === 'lander' && sh.landers + sh.fabQueue.filter(j => j.id === 'lander').length >= Game.HANGAR) return fail(`機庫最多停放 ${Game.HANGAR} 艘登陸艇。`)
     for (const k of Object.keys(def.cost) as (keyof Stock)[]) {
       if (sh.stock[k] < (def.cost[k] ?? 0)) return fail(`飛船${STOCK_NAMES[k]}不足。`)
     }
@@ -1386,6 +1497,7 @@ export class Game {
             sh.probes += y.probes ?? 0
             sh.robots += y.robots ?? 0
             sh.outpostKits += y.outpostKits ?? 0
+            sh.landers += y.landers ?? 0
           } else {
             sh.facilities.push(job.id)
             this.onEvent('facility', job.id)

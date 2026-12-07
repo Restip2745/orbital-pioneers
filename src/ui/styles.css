@@ -399,3 +399,8 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   #topbar .stats { gap: 10px; }
   #topbar .stat span { display: none; }
 }
+
+.mission.sos { color: #ffb0a6; align-items: center; }
+.mission.sos svg { width: 13px; height: 13px; vertical-align: -2px; color: var(--bad); }
+.mission.sos > span:last-child { display: flex; gap: 6px; align-items: center; }
+.mission.sos button { padding: 1px 8px; min-height: 0; }
