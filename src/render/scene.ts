@@ -15,7 +15,7 @@ import { buildNebula, buildStars, buildSun } from './sky'
 import { icon } from '../ui/icons'
 
 export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey'
-export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number }
+export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
 
 /** Sun direction in the inertial frame. */
 const SUN_DIR = new THREE.Vector3(1, 0.12, 0.35).normalize()
@@ -330,7 +330,7 @@ export class SceneView {
       let want: THREE.Vector3
       if (f.kind === 'tile') {
         // Straight above the site: eye, site and planet centre on one line.
-        want = up.clone().multiplyScalar(point.length() + 0.18)
+        want = up.clone().multiplyScalar(point.length() + (f.height ?? 0.18))
       } else if (f.kind === 'ship') {
         const back = shipPos.clone().sub(new THREE.Vector3(...orbitPosition(this.game.planet, this.game.state.orbit, this.game.state.t + 30))).normalize()
         want = point.clone().add(up.multiplyScalar(this.km(0.5))).add(back.multiplyScalar(this.km(1.2)))

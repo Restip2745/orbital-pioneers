@@ -1780,10 +1780,17 @@ export class Game {
         st.radius = st.maxRadius * k
       }
     }
-    if (this.rng.chance(this.planet.dustStormChance * dt)) {
-      const global = this.rng.chance(0.06)
-      const lat = Math.asin(this.rng.range(-0.8, 0.8))
-      const lon = this.rng.range(0, Math.PI * 2)
+    // The first storm of the game is scheduled a few sols in, so every player meets the weather early.
+    // (-1 = done; Infinity wouldn't survive a JSON save.)
+    if (s.nextStormT == null && !s.storms.length && !(s.stormObs ?? []).length) s.nextStormT = s.t + this.rng.range(3, 7) * solS
+    const due = s.nextStormT != null && s.nextStormT >= 0 && s.t >= s.nextStormT
+    if (due) s.nextStormT = -1
+    if (due || this.rng.chance(this.planet.dustStormChance * dt)) {
+      const global = !due && this.rng.chance(0.06)
+      // The scheduled first storm forms under the ship's ground track, so it's spotted at once.
+      const sub = due ? subSatellitePoint(this.planet, s.orbit, s.t) : undefined
+      const lat = sub ? Math.max(-0.9, Math.min(0.9, sub.lat)) : Math.asin(this.rng.range(-0.8, 0.8))
+      const lon = sub ? sub.lon + this.rng.range(-5, 5) * DEG : this.rng.range(0, Math.PI * 2)
       const maxRadius = global ? Math.PI : this.rng.range(20, 50) * DEG
       const sols = this.rng.range(15, global ? 120 : 60)
       s.storms.push({
@@ -1826,6 +1833,12 @@ export class Game {
         o = { id: st.id!, lat: st.lat, lon: st.lon, radius: st.radius, vLat: st.vLat ?? 0, vLon: st.vLon ?? 0, t: s.t, global: st.global }
         s.stormObs.push(o)
         const hits = s.bases.filter(b => this.tileInStorm(b.col, b.row, o))
+        const mode = s.stormNotify ?? 'all'
+        if (mode === 'all' || (mode === 'near' && this.stormThreatens(o))) {
+          s.stormNews ??= []
+          s.stormNews.push(o.id)
+          this.interrupted = true
+        }
         this.log(hits.length ? 'warn' : 'info', `${sat ? '氣象衛星' : this.tier.ship.name}偵測到${st.global ? '全球性' : '區域性'}沙塵暴，中心 ${fmtLatLon(st.lat, st.lon)}，半徑約 ${Math.round(st.radius * this.planet.radiusKm)} km${hits.length ? `，正籠罩 ${hits.map(b => `「${b.name}」`).join('、')}` : ''}。`)
       }
       Object.assign(o, { lat: st.lat, lon: st.lon, radius: st.radius, vLat: st.vLat ?? 0, vLon: st.vLon ?? 0, t: s.t })
@@ -1839,6 +1852,25 @@ export class Game {
       if (lookable) this.log('info', `${fmtLatLon(p.lat, p.lon)} 一帶的沙塵暴已經消散。`)
       return !lookable && s.t - o.t < 20 * this.solSeconds
     })
+  }
+
+  /** Bases and surface teams under an observed storm now or on its forecast track (5 sols ahead). */
+  stormTargets(o: StormObs, aheadSols = 5): { bases: BaseState[]; teams: Mission[] } {
+    const s = this.state
+    const steps = Math.max(1, Math.ceil(aheadSols * 2))
+    const hit = (col: number, row: number) => {
+      for (let i = 0; i <= steps; i++) if (this.tileInStorm(col, row, this.predictStorm(o, s.t + (i / steps) * aheadSols * this.solSeconds))) return true
+      return false
+    }
+    return {
+      bases: s.bases.filter(b => hit(b.col, b.row)),
+      teams: s.missions.filter(m => m.phase === 'surface' && (m.kind === 'recon' || m.kind === 'outpost') && hit(m.col, m.row)),
+    }
+  }
+
+  stormThreatens(o: StormObs): boolean {
+    const t = this.stormTargets(o)
+    return t.bases.length + t.teams.length > 0
   }
 
   /** Where an observed storm should be at time t, by dead reckoning from its last sighting. */

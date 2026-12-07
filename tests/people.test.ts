@@ -8,7 +8,8 @@ function colony(seed: string) {
   g.advance(g.solSeconds * 10)
   const s = topSites(g, 1)[0]
   expect(g.foundOutpost(s.col, s.row, g.suggestBaseName(), 8, 2).ok).toBe(true)
-  g.advance(g.solSeconds * 1)
+  // A dust storm over the site can hold the lander in orbit for a while.
+  for (let i = 0; i < 30 && !g.state.bases.length; i++) g.advance(g.solSeconds * 1)
   return g
 }
 

@@ -3,6 +3,7 @@ import { RESEARCH, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
 import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
+import { Terrain } from '../sim/terrain'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
 import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
 import { Tutorial } from './tutorial'
@@ -34,7 +35,7 @@ type BaseTab = 'overview' | 'build'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew'
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -222,6 +223,23 @@ export class Hud {
         if (id !== undefined) this.launch(g.recallRecon(id))
         break
       }
+      case 'stormnotify':
+        g.state.stormNotify = arg as 'all' | 'near' | 'off'
+        if (this.dialog?.kind === 'stormnew') this.closeDialog()
+        this.renderLeft()
+        break
+      case 'stormlook': {
+        const d = this.dialog
+        if (d) {
+          // Back off far enough to frame the whole storm.
+          const o = g.state.stormObs?.find(x => x.id === d.reqId)
+          const height = o?.global ? 2.4 : Math.max(0.35, Math.min(2.4, (o?.radius ?? 0.3) * 2.6))
+          this.closeDialog()
+          this.view.select({ col: d.col, row: d.row })
+          this.view.setFocus({ kind: 'tile', col: d.col, row: d.row, height })
+        }
+        break
+      }
       case 'rescuedlg': {
         const st = g.state.stranded?.find(x => x.id === Number(arg))
         if (st) { this.view.select({ col: st.col, row: st.row }); this.openDialog('rescue', st.col, st.row, { reqId: st.id }) }
@@ -395,6 +413,16 @@ export class Hud {
         return
       }
     }
+    // A newly sighted storm: tell the player where it is and what's in its path.
+    const news = g.state.stormNews?.shift()
+    if (news !== undefined) {
+      const o = g.state.stormObs?.find(x => x.id === news)
+      if (o) {
+        const t = Terrain.tileAt(o.lat, o.lon)
+        this.openDialog('stormnew', t.col, t.row, { reqId: o.id })
+        return
+      }
+    }
     // Outpost events first: they need a decision.
     const ev = g.state.events?.[0]
     if (ev) {
@@ -446,6 +474,40 @@ export class Hud {
       ])
       confirm = '投放'
       disabled = sh.probes < 1 || v.surveyed
+    } else if (d.kind === 'stormnew') {
+      const o = g.state.stormObs?.find(x => x.id === d.reqId)
+      title = '偵測到新的沙塵暴'
+      if (!o) {
+        desc = '這場沙塵暴已經消散了。'
+        buttons = '<button data-action="dlgclose">關閉</button>'
+      } else {
+        const p = g.predictStorm(o, g.state.t)
+        const ahead = g.hasWeatherSat ? 3 : 5
+        const tg = g.stormTargets(o, ahead)
+        const now = { bases: g.state.bases.filter(b => g.tileInStorm(b.col, b.row, p)) }
+        const speed = Math.hypot(o.vLat, o.vLon) * g.planet.radiusKm
+        const dir = `${o.vLon >= 0 ? '東' : '西'}${o.vLat > 0.004 ? '北' : o.vLat < -0.004 ? '南' : ''}`
+        desc = `${g.hasWeatherSat ? '氣象衛星' : `${esc(g.tier.ship.name)}的軌道相機`}在 ${o.global ? '全球各地' : fmtLatLon(p.lat, p.lon)} 發現${o.global ? '一場全球性沙塵暴，整顆星球都籠罩在塵埃中' : '一場正在形成的沙塵暴'}。
+          沙塵暴中太陽能發電大幅下降，登陸艇無法降落或起飛。${g.hasWeatherSat ? '' : '地圖上的位置只在方舟號經過或地面看到時更新，之後以推算顯示（虛線）。'}`
+        const list = [
+          ...tg.bases.map(b => `「${esc(b.name)}」${now.bases.includes(b) ? '（已籠罩）' : ''}`),
+          ...tg.teams.map(m => `${m.kind === 'recon' ? '偵查隊' : '建站隊'} ${g.tileName(m.col, m.row)}`),
+        ]
+        body = `${grid([
+            st('target', '中心', o.global ? '全球' : fmtLatLon(p.lat, p.lon)),
+            st('scan', '半徑', o.global ? '覆蓋全球' : `約 ${f0(o.radius * g.planet.radiusKm)} km`),
+            st('orbit', '移動', o.global ? '—' : `向${dir} ${f0(speed)} km/sol`),
+          ])}
+          ${list.length
+            ? `<div class="card warnlist">${icon('risk')}預計 ${ahead} sol 內受影響：${list.join('、')}</div>`
+            : `<div class="hint">目前推算的路徑上沒有我方哨站或地面隊伍。</div>`}
+          <div class="hint">之後的提醒：
+            <button class="${(g.state.stormNotify ?? 'all') === 'all' ? 'active' : ''}" data-action="stormnotify" data-arg="all">全部</button>
+            <button data-action="stormnotify" data-arg="near">只提醒會影響我方的</button>
+            <button data-action="stormnotify" data-arg="off">只記在日誌</button></div>`
+        buttons = `<button data-action="stormlook">前往查看</button>
+          <button class="primary" data-action="dlgclose">知道了</button>`
+      }
     } else if (d.kind === 'storm') {
       const m = g.state.missions.find(x => x.id === d.reqId)
       title = '沙塵暴逼近偵查隊'
@@ -605,14 +667,14 @@ export class Hud {
       if (now || soon) body = `<div class="card warnlist">${icon('risk')}${now ? '這裡目前被沙塵暴籠罩，登陸艇會在軌道上等到能見度恢復才降落。' : '預報沙塵暴即將抵達這裡，降落或停留期間可能被困。'}</div>` + body
     }
     this.dlgEl.innerHTML = `<div class="dlg panel">
-      <div class="dlg-art">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind)}</div>
+      <div class="dlg-art">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind === 'stormnew' ? 'storm' : d.kind)}</div>
       <div class="dlg-main">
         <div class="dlg-head"><h2>${title}</h2><span class="muted">${place}</span></div>
         <p class="hint">${desc}</p>
         ${body}
         <div class="dlg-foot">
           <span class="muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 甲烷液氧 ${f0(sh.stock.methalox)} t · 時間已暫停</span>
-          ${d.kind === 'request' || d.kind === 'event' || d.kind === 'rescue' || d.kind === 'storm' ? '' : '<button data-action="dlgclose">取消</button>'}
+          ${d.kind === 'request' || d.kind === 'event' || d.kind === 'rescue' || d.kind === 'storm' || d.kind === 'stormnew' ? '' : '<button data-action="dlgclose">取消</button>'}
           ${buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')}
         </div>
       </div></div>`
@@ -767,6 +829,8 @@ export class Hud {
     }).join('')
     return `<h3>天氣 <span class="muted" style="text-transform:none">${src}</span></h3>
       ${rows || '<div class="hint">目前沒有觀測到沙塵暴。</div>'}
+      <div class="hint">新沙塵暴提醒：${([['all', '全部'], ['near', '只限影響我方'], ['off', '只記日誌']] as const).map(([k, l]) =>
+        `<button class="${(s.stormNotify ?? 'all') === k ? 'active' : ''}" data-action="stormnotify" data-arg="${k}">${l}</button>`).join(' ')}</div>
       ${sat ? '' : '<div class="hint">在「製造與設施」建造氣象衛星，可以即時掌握全球沙塵暴並提早預警。</div>'}`
   }
 

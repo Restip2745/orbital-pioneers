@@ -263,6 +263,12 @@ export interface GameState {
   stormObs?: StormObs[]
   /** Recon missions with a storm bearing down, waiting for the player to decide. */
   stormAlerts?: number[]
+  /** Newly sighted storms the player hasn't been told about yet. */
+  stormNews?: number[]
+  /** Which new storms pop up a dialog: all of them, or only ones near bases and teams. */
+  stormNotify?: 'all' | 'near' | 'off'
+  /** When the next storm forms, if one is scheduled (the first one comes early so players meet the system). */
+  nextStormT?: number
   climate: Climate
   research: number
   unlocked: string[]

@@ -77,4 +77,20 @@ describe('dust storms', () => {
     expect(g.state.missions.length).toBe(0)
     expect(g.state.ship.crew).toBe(crew + 1)
   })
+
+  it('the first storm forms early under the ship and is announced', () => {
+    const g = new Game({ seed: 'wx-first', missionId: 'hibernation', arrivalIncDeg: 50 })
+    g.stopOnDecisions = true
+    for (let i = 0; i < 40 && !(g.state.stormNews ?? []).length; i++) { g.interrupted = false; g.advance(g.solSeconds * 0.25) }
+    expect(g.state.t / g.solSeconds).toBeLessThan(8)
+    expect(g.state.stormNews!.length).toBe(1)
+    expect(g.state.stormObs!.length).toBeGreaterThan(0)
+    expect(g.state.nextStormT).toBe(-1)
+    // Turning announcements off keeps them in the log only.
+    const h = new Game({ seed: 'wx-first', missionId: 'hibernation', arrivalIncDeg: 50 })
+    h.state.stormNotify = 'off'
+    h.advance(h.solSeconds * 8)
+    expect(h.state.stormNews ?? []).toHaveLength(0)
+    expect(h.state.stormObs!.length).toBeGreaterThan(0)
+  })
 })
