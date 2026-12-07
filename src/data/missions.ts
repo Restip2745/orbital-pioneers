@@ -10,7 +10,7 @@ export const MISSIONS: MissionProfile[] = [
     reactorYears: 30,
     crew: 12, stasis: 1000, embryos: 0, robots: 40,
     probes: 8, outpostKits: 3,
-    items: { reactorCore: 4 },
+    items: { reactorCore: 4, electronics: 3 },
   },
   {
     id: 'seed',
@@ -21,7 +21,7 @@ export const MISSIONS: MissionProfile[] = [
     reactorYears: 40,
     crew: 16, stasis: 60, embryos: 30000, robots: 160,
     probes: 10, outpostKits: 3,
-    items: { reactorCore: 4 },
+    items: { reactorCore: 4, electronics: 3 },
   },
   {
     id: 'vanguard',
@@ -32,6 +32,6 @@ export const MISSIONS: MissionProfile[] = [
     reactorYears: 35,
     crew: 6, stasis: 300, embryos: 5000, robots: 400,
     probes: 16, outpostKits: 4,
-    items: { reactorCore: 6 },
+    items: { reactorCore: 6, electronics: 4 },
   },
 ]

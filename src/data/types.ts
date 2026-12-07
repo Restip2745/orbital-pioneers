@@ -149,7 +149,7 @@ export interface ShipProductDef {
   cost: ResourceBag
   buildSols: number
   /** What the product adds to ship stock. */
-  yields: { probes?: number; robots?: number; outpostKits?: number; landers?: number }
+  yields: { probes?: number; robots?: number; outpostKits?: number; landers?: number; items?: Record<string, number> }
 }
 
 /** How colonists travel. */

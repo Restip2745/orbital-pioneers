@@ -1,5 +1,5 @@
 import type { Game, TileView } from './game'
-import { STOCK_NAMES } from './game'
+import { ITEMS, STOCK_NAMES } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import type { BaseState, Stock } from './state'
 
@@ -154,7 +154,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
           return !!d.requiresItem && (b.items[d.requiresItem] ?? 0) < 1
         })
         const names = prev.waitingFor!
-        prev.text = core ? '從飛船運下建材與反應爐芯' : '從飛船運下建材'
+        const itemNames = [...new Set(prev.waitingIds!.map(id => g.buildingDef(id).requiresItem).filter((x): x is string => !!x && (b.items[x] ?? 0) < 1).map(x => ITEMS[x]?.name ?? x))]
+        prev.text = core ? `從方舟運下建材與${itemNames.join('、')}` : '從飛船運下建材'
         prev.why = `基地缺材料，要蓋${names.slice(0, 3).join('、')}${names.length > 3 ? `等 ${names.length} 項設施` : ''}。`
         return
       }

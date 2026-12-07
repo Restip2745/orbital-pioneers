@@ -1,5 +1,5 @@
 import type { Game } from '../sim/game'
-import { RESEARCH, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
+import { ITEMS, RESEARCH, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
 import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
@@ -10,6 +10,7 @@ import { Tutorial } from './tutorial'
 import { eventDef, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
+import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
 import {
   OVERLAND, ROUTE, baseSpecialty, buildRoute, canBuildRoute, fmtBag, launchPioneers, migrate, pioneerOrigins, pioneerPlan,
   routeBetween, routeCost, routesOf, tileKm, tileSpecialty,
@@ -34,7 +35,7 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
   { label: '100 sol/秒', secPerSec: s => s * 100 },
 ]
 
-type LeftTab = 'status' | 'orbit' | 'fab'
+type LeftTab = 'status' | 'orbit' | 'fab' | 'requests'
 type BaseTab = 'overview' | 'build' | 'network'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
@@ -283,6 +284,14 @@ export class Hud {
         if (from && d.reqId !== undefined) this.launch(g.launchAirlift(from.id, d.reqId, this.movePayload()))
         break
       }
+      case 'requp': case 'reqdown': g.moveRequest(Number(arg), a === 'requp' ? -1 : 1); this.renderLeft(); break
+      case 'reqopen': {
+        const r = g.state.requests?.find(x => x.id === Number(arg))
+        const b = r && g.state.bases.find(x => x.id === r.baseId)
+        if (r && b) { this.view.select({ col: b.col, row: b.row }); this.openDialog('request', b.col, b.row, { reqId: r.id }) }
+        break
+      }
+      case 'reqpopups': g.state.requestPopups = g.state.requestPopups === false; this.renderLeft(); break
       case 'rescuedlg': {
         const st = g.state.stranded?.find(x => x.id === Number(arg))
         if (st) { this.view.select({ col: st.col, row: st.row }); this.openDialog('rescue', st.col, st.row, { reqId: st.id }) }
@@ -480,8 +489,9 @@ export class Hud {
       this.openDialog('event', b.col, b.row, { evId: ev.id })
       return
     }
-    const r = g.state.requests?.[0]
-    if (!r) return
+    // Supply requests: the top of the player's queue, unless they handle them from the list.
+    const r = g.requestQueue()[0]
+    if (!r || (g.state.requestPopups === false && r.kind !== 'life')) return
     const b = g.state.bases.find(x => x.id === r.baseId)
     if (!b) { g.resolveRequest(r.id, 'no'); return }
     this.view.select({ col: b.col, row: b.row })
@@ -695,7 +705,7 @@ export class Hud {
         const miss = sf.stock[k]
         return st(STOCK_ICON[k], STOCK_NAMES[k], `${t(cost[k] ?? 0)} t`, { cls: miss ? 'bad' : 'good', sub: miss ? `缺 ${t(miss)} t` : `庫存 ${t(base.stock[k])}` })
       })
-      if (def.requiresItem) cells.push(st('core', '反應爐芯', '1', { cls: sf.items[def.requiresItem] ? 'bad' : 'good', sub: sf.items[def.requiresItem] ? '在飛船上' : '基地已有' }))
+      if (def.requiresItem) cells.push(st(ITEMS[def.requiresItem]?.icon ?? 'core', ITEMS[def.requiresItem]?.name ?? def.requiresItem, '1', { cls: sf.items[def.requiresItem] ? 'bad' : 'good', sub: sf.items[def.requiresItem] ? '在方舟上' : '基地已有', tip: ITEMS[def.requiresItem]?.tip }))
       cells.push(st('labor', '工作量', `${def.labor} 工`, { sub: `約 ${f1(def.labor / Math.max(0.1, base.rates.labor))} sol`, tip: `目前建造人力 ${f1(base.rates.labor)} 工/sol` }))
       body = `<h3>所需材料</h3>${grid(cells)}
         <div class="hint">${buildingEffects(def)}</div>
@@ -754,6 +764,12 @@ export class Hud {
       disabled = g.landersFree() < 1
     }
     // Landers can't fly through dust: warn before sending one into a known storm.
+    // Landers leave only while the ark passes within reach of the site.
+    if (['probe', 'recon', 'outpost', 'transport', 'request', 'build', 'rescue', 'airlift'].includes(d.kind)) {
+      const pass = nextPass(g, d.col, d.row, LAND_ELEV)
+      const wait = pass === null ? -1 : (pass - g.state.t) / 3600
+      body += `<div class="hint ${pass === null ? 'bad' : ''}">${icon('orbit')} ${pass === null ? '方舟目前的軌道到不了這裡，登陸艇無法出發。請到「軌道」調整傾角。' : wait < 0.05 ? '方舟正經過上空，登陸艇可以立刻出發。' : `降落窗口：方舟約 ${f1(wait)} 小時後經過上空，登陸艇會先在船上待命，到時自動出發。`}</div>`
+    }
     if (['recon', 'outpost', 'transport', 'request', 'build'].includes(d.kind)) {
       const now = g.knownStormAt(d.col, d.row)
       const soon = now ? undefined : g.knownStormAt(d.col, d.row, g.hasWeatherSat ? 3 : 1)
@@ -830,7 +846,7 @@ export class Hud {
     const stock: Partial<Stock> = {}
     for (const k of STOCK_KEYS) if (f[k]) stock[k] = f[k]
     const items: Record<string, number> = {}
-    if (f.reactorCore) items.reactorCore = Math.floor(f.reactorCore)
+    for (const k of Object.keys(ITEMS)) if (f[k]) items[k] = Math.floor(f[k])
     return {
       colonists: Math.floor(f.colonists ?? 0), crew: Math.floor(f.crew ?? 0), robots: Math.floor(f.robots ?? 0),
       embryos: Math.floor(f.embryos ?? 0), stock, items,
@@ -928,10 +944,12 @@ export class Hud {
   }
 
   private renderLeft(): void {
-    const tabs: [LeftTab, string][] = [['status', '飛船狀態'], ['orbit', '軌道'], ['fab', '製造與設施']]
+    const nReq = this.game.state.requests?.length ?? 0
+    const tabs: [LeftTab, string][] = [['status', '飛船狀態'], ['orbit', '軌道'], ['fab', '製造與設施'], ['requests', `請求${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`]]
     let body = ''
     if (this.leftTab === 'status') body = this.shipStatus()
     else if (this.leftTab === 'orbit') body = this.orbitPanel()
+    else if (this.leftTab === 'requests') body = this.requestsPanel()
     else body = this.fabPanel()
     const scrollEl = this.left.querySelector('.panel-body')
     const scroll = scrollEl?.scrollTop ?? 0
@@ -970,7 +988,7 @@ export class Hud {
         st('embryo', '胚胎', f0(sh.embryos)),
         st('robot', '機器人', f0(sh.robots)),
         st('kit', '前哨登陸套件', `${sh.outpostKits}`),
-        st('core', '反應爐芯', `${sh.items.reactorCore ?? 0}`, { tip: '每個 2 t，送到地面才能蓋小型核分裂堆' }),
+        ...Object.entries(ITEMS).map(([k, it]) => st(it.icon, it.name, `${sh.items[k] ?? 0}`, { tip: it.tip })),
       ])}
       <h3>船員</h3>
       ${rosterChips(g.peopleAt('ship'), [])}
@@ -1017,6 +1035,37 @@ export class Hud {
       </div>
       <button class="primary" data-action="orbit" ${!changed || !pv.ok ? 'disabled' : ''}>執行機動</button>
       <p class="hint">低軌道看得清楚但掃描帶窄；高軌道一次看得廣但模糊。傾角決定能看到的最高緯度：要測繪極區冰層就需要高傾角。平面變更非常昂貴，在高軌道做比較省。</p>`
+  }
+
+  /** Every outpost's open requests to the ark, in the order the player wants them handled, plus who is in contact. */
+  private requestsPanel(): string {
+    const g = this.game
+    const s = g.state
+    const q = g.requestQueue()
+    const relay = hasRelaySat(g)
+    const rows = q.map((r, i) => {
+      const b = s.bases.find(x => x.id === r.baseId)
+      return `<div class="card compact"><div class="title"><b>${i + 1}. 「${esc(b?.name ?? '?')}」${esc(r.title)}</b>
+          <span class="row" style="gap:4px"><button data-action="requp" data-arg="${r.id}" ${i === 0 ? 'disabled' : ''} title="提前">▲</button><button data-action="reqdown" data-arg="${r.id}" ${i === q.length - 1 ? 'disabled' : ''} title="延後">▼</button></span></div>
+        <div class="meta">${esc(r.why)} · ${f1((s.t - r.t) / g.solSeconds)} sol 前</div>
+        <div class="row" style="margin-top:4px"><button class="primary" data-action="reqopen" data-arg="${r.id}">處理</button></div></div>`
+    }).join('')
+    const contacts = s.bases.map(b => {
+      const via = contactVia(g, b)
+      const next = via === 'none' ? nextPass(g, b.col, b.row, COMM_ELEV) : null
+      const label = via === 'relay' ? '<span class="good">中繼衛星</span>' : via === 'tower' ? '<span class="good">經中繼塔</span>' : via === 'pass' ? '<span class="good">方舟過頂中</span>' : `<span class="warn">失聯</span>${next !== null ? ` · ${f1((next - s.t) / 3600)} 小時後過頂` : ''}`
+      return `<div class="mission"><span>${icon('house')} ${esc(b.name)}${hasTower(g, b) ? ' · 中繼塔' : ''}</span><span class="muted">${label}</span></div>`
+    }).join('')
+    return `
+      <div class="autorow ${s.requestPopups !== false ? 'on' : ''}" data-tip="自動彈出請求|開啟時，排在最前面的請求會直接跳出對話框；關閉後只有維生物資的緊急請求會跳出，其餘在這裡依順序處理。">
+        <span>${icon('lander')} 自動彈出請求：<b>${s.requestPopups !== false ? '開' : '關'}</b></span>
+        <button data-action="reqpopups">${s.requestPopups !== false ? '改在清單處理' : '開啟'}</button>
+      </div>
+      <h3>哨站請求 <span class="muted" style="text-transform:none">方舟一次只能照顧一部分，用 ▲▼ 排定先後</span></h3>
+      ${rows || '<div class="hint">目前沒有待處理的請求。</div>'}
+      <h3>通訊 <span class="muted" style="text-transform:none">${relay ? '中繼衛星全天候連線' : '方舟只在過頂的幾分鐘內和哨站通聯'}</span></h3>
+      ${contacts || '<div class="hint">還沒有哨站。</div>'}
+      <div class="hint">${relay ? '所有哨站都在線上。' : `失聯的哨站照常運作，但機器人沒有遙控、效率降到 ${pct(OFFLINE_ROBOT_EFF)}，回報與請求要等下次過頂。在「製造與設施」建造通訊中繼衛星，或在哨站蓋地面中繼塔互相轉發，可以減少失聯。`}</div>`
   }
 
   private fabPanel(): string {
@@ -1079,7 +1128,11 @@ export class Hud {
     return `<div class="panel-head"><h2>${base ? esc(base.name) : '地區 ' + g.tileName(col, row)}</h2>
       <div style="margin-top:4px">${isBase ? `<span class="muted">${g.tileName(col, row)}</span> ` : ''}
       ${v.surveyed ? '<span class="badge good">地面已確認</span>' : v.scan > 0 ? `<span class="badge">軌道掃描 ${pct(v.scan)}</span>` : '<span class="badge warn">未測繪</span>'}
-      ${v.polarCap ? '<span class="badge">極冠</span>' : ''}</div></div>`
+      ${v.polarCap ? '<span class="badge">極冠</span>' : ''}
+      ${base ? (() => {
+        const via = contactVia(g, base)
+        return via === 'none' ? '<span class="badge warn" data-tip="失聯|方舟不在上空，機器人自主運作、回報要等下次過頂。">失聯</span>' : `<span class="badge good" data-tip="在線|${via === 'relay' ? '透過中繼衛星' : via === 'tower' ? '透過地面中繼塔' : '方舟正經過上空'}">在線</span>`
+      })() : ''}</div></div>`
   }
 
   private recommendedList(): string {
@@ -1263,7 +1316,13 @@ export class Hud {
     const convoys = (s.convoys ?? []).filter(c => c.from === b.id || c.to === b.id).map(c =>
       `<div class="mission"><span>${c.kind === 'pioneer' ? `拓荒隊 → ${esc(c.name ?? '')}` : c.from === b.id ? `遷出 → ${esc(s.bases.find(x => x.id === c.to)?.name ?? '')}` : `遷入 ← ${esc(s.bases.find(x => x.id === c.from)?.name ?? '')}`}</span>
         <span class="muted">${c.held ? '<span class="warn">沙塵暴中等待</span>' : `${pct(c.done / Math.max(1, c.km))}`}</span></div>`).join('')
+    const via = contactVia(g, b)
+    const next = via === 'none' ? nextPass(g, b.col, b.row, COMM_ELEV) : null
     return `
+      <h3>通訊</h3>
+      <div class="card compact"><div class="title"><b>${icon('orbit')} ${via === 'relay' ? '中繼衛星連線' : via === 'tower' ? '經地面中繼塔連上方舟' : via === 'pass' ? '方舟正經過上空' : '失聯'}</b>
+        <span class="muted">${next !== null ? `約 ${f1((next - s.t) / 3600)} 小時後過頂` : ''}</span></div>
+        <div class="meta">${hasTower(g, b) ? '這裡有地面中繼塔。' : '蓋一座地面中繼塔（建造分頁），就能和附近有中繼塔的哨站互相轉發。'}${via === 'none' ? ` 失聯時機器人效率 ${pct(OFFLINE_ROBOT_EFF)}。` : ''}</div></div>
       <h3>專長</h3>
       <div class="card spec"><div class="title"><b>${icon(sp.icon)} ${sp.name}</b></div><div class="desc">${sp.desc}</div></div>
       <h3>路線 <span class="muted" style="text-transform:none">車隊每 sol 可運 ${ROUTE.capacityT} t，自動把物資送到缺的一端</span></h3>
@@ -1356,7 +1415,7 @@ export class Hud {
       <h3>庫存（t）</h3>
       ${grid([
         ...STOCK_KEYS.map(k => st(STOCK_ICON[k], STOCK_NAMES[k], t(b.stock[k]), { sub: net(k) })),
-        ...(b.items.reactorCore ? [st('core', '反應爐芯', `${b.items.reactorCore}`)] : []),
+        ...Object.entries(ITEMS).filter(([k]) => b.items[k]).map(([k, it]) => st(it.icon, it.name, `${b.items[k]}`, { tip: it.tip })),
       ])}`
   }
 
@@ -1383,7 +1442,7 @@ export class Hud {
           d.produces ? Object.entries(d.produces).map(([k, v]) => `+${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
           d.consumes ? Object.entries(d.consumes).map(([k, v]) => `−${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
         ].filter(Boolean).join(' · ')
-        return `<div class="card"><div class="title"><b>${d.name}</b><button data-action="dlgbuild" data-arg="${d.id}" ${why && !why.includes('不足') && !why.includes('反應爐芯') ? 'disabled' : ''}>建造</button></div>
+        return `<div class="card"><div class="title"><b>${d.name}</b><button data-action="dlgbuild" data-arg="${d.id}" ${why && !why.includes('不足') && !why.includes('需要從方舟') ? 'disabled' : ''}>建造</button></div>
           <div class="desc">${d.description}</div>
           <div class="meta">${cost(g.buildingCost(d))} · ${d.labor} 工</div>
           <div class="meta">${out}</div>
@@ -1423,7 +1482,7 @@ export class Hud {
         ${field('robots', 'robot', '機器人', sh.robots)}
         ${field('embryos', 'embryo', '胚胎', sh.embryos)}
         ${STOCK_KEYS.map(k => field(k, STOCK_ICON[k], STOCK_NAMES[k], sh.stock[k], 0.5)).join('')}
-        ${field('reactorCore', 'core', '反應爐芯', sh.items.reactorCore ?? 0)}
+        ${Object.entries(ITEMS).map(([k, it]) => field(k, it.icon, it.name, sh.items[k] ?? 0)).join('')}
       </div>
       <div class="estimate" data-est="transport">${this.transportEst(b)}</div>`
   }
@@ -1474,7 +1533,7 @@ export class Hud {
     const g = this.game
     const s = g.state
     const kinds = { probe: '探測器', recon: '偵查隊', outpost: '建站', transport: '運輸', rescue: '救援', airlift: '空運' }
-    const phases = { descent: '下降中', surface: '地面作業', hop: '跳躍飛行', ascent: '返航中' }
+    const phases = { scheduled: '等待過頂', descent: '下降中', surface: '地面作業', hop: '跳躍飛行', ascent: '返航中' }
     const convoys = (s.convoys ?? []).map(c => {
       const left = Math.max(0, c.km - c.done) / c.speedKm
       const what = c.kind === 'pioneer' ? `拓荒隊 → ${esc(c.name ?? '')}` : `遷移 → ${esc(s.bases.find(b => b.id === c.to)?.name ?? '')}`

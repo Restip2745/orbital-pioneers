@@ -6,6 +6,7 @@ import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
 import { maybeStartEvent, proposeBuilding } from './events'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
+import { LAND_ELEV, OFFLINE_ROBOT_EFF, contactFractions, inContact, landingWindowBlock, nextPass } from './comms'
 import {
   addRouteLabor, baseSpecialty, hopDv, keepTarget, linkedBases, networkLaborMul, routeBetween, routeSites, specialtyMul, stepNetwork, tileKm,
 } from './network'
@@ -93,6 +94,8 @@ export class Game {
   onEvent: (kind: string, data: unknown) => void = () => {}
   /** Set when something needs the player's decision; advance() stops early so the UI can pause. */
   interrupted = false
+  /** Start of the simulation step in progress (contact is judged over the whole step). */
+  stepStart?: number
   /** Stop advance() as soon as something needs a decision (the UI turns this on; tests leave it off). */
   stopOnDecisions = false
 
@@ -200,6 +203,7 @@ export class Game {
     const dt = seconds / steps
     for (let i = 0; i < steps; i++) {
       const t0 = this.state.t
+      this.stepStart = t0
       this.state.t += dt
       this.stepOrbit(t0, this.state.t)
       this.stepMissions()
@@ -418,6 +422,8 @@ export class Game {
     const s = this.state
     if (s.ship.probes < 1) return fail('沒有探測器庫存，請在製造廠生產。')
     if (s.surveyed[row * TILE_COLS + col]) return fail('這一格已經有地面資料。')
+    const wb = landingWindowBlock(this, col, row)
+    if (wb) return fail(wb)
     s.ship.probes--
     this.newMission('probe', col, row, emptyPayload(), 0, 0.6)
     this.log('info', `穿透式探測器已投放，目標 ${this.tileName(col, row)}。`)
@@ -428,6 +434,8 @@ export class Game {
     const s = this.state
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     if (robots < 0 || crew < 0 || robots + crew < 1) return fail('偵查隊至少要一個成員。')
+    const wb = landingWindowBlock(this, col, row)
+    if (wb) return fail(wb)
     if (robots > s.ship.robots) return fail('飛船上的機器人不夠。')
     if (crew > s.ship.crew - 1) return fail('至少要留一名船員在飛船上。')
     if (crew > this.tier.lander.passengers) return fail('超過登陸艇座位數。')
@@ -479,6 +487,8 @@ export class Game {
     if (s.ship.outpostKits < 1) return fail('沒有前哨登陸套件，請在製造廠生產。')
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     if (this.terrain.tiles[row * TILE_COLS + col].polarCap) return fail('極冠冰層太軟，無法承載基地。')
+    const wb = landingWindowBlock(this, col, row)
+    if (wb) return fail(wb)
     if (colonists > s.ship.stasis) return fail('休眠艙中的人數不夠。')
     if (robots > s.ship.robots) return fail('飛船上的機器人不夠。')
     if (colonists > Math.min(kit.housing, this.tier.lander.passengers)) return fail(`前哨核心艙只容納 ${kit.housing} 人。`)
@@ -505,7 +515,7 @@ export class Game {
     let m = p.robots * this.cargoMass('robot') + p.embryos * this.cargoMass('embryo') +
       (p.colonists + p.crew) * PASSENGER_MASS_T
     for (const k of STOCK_KEYS) m += p.stock[k] ?? 0
-    for (const k in p.items) m += (p.items[k] ?? 0) * 2
+    for (const k in p.items) m += (p.items[k] ?? 0) * (ITEMS[k]?.massT ?? 2)
     return m
   }
 
@@ -582,7 +592,13 @@ export class Game {
     const from = inertialToFixed(this.planet, orbitPosition(this.planet, s.orbit, s.t), s.t)
     const m: Mission = {
       id: s.nextId++, kind, col, row, phase: 'descent', launchT: s.t, phaseStart: s.t,
-      phaseEnd: s.t + descentHours * 3600, from, payload, ascentProp,
+      phaseEnd: s.t + descentHours * 3600, from, payload, ascentProp, descentH: descentHours,
+    }
+    // A lander can only leave while the ship passes within reach of the site; otherwise it waits aboard.
+    const pass = nextPass(this, col, row, LAND_ELEV)
+    if (pass !== null && pass > s.t + 60) {
+      m.phase = 'scheduled'
+      m.phaseEnd = pass
     }
     s.missions.push(m)
     this.onEvent('launch', m)
@@ -593,11 +609,23 @@ export class Game {
     const s = this.state
     for (const m of [...s.missions]) {
       if (s.t < m.phaseEnd) continue
-      if (m.phase === 'descent') this.arrive(m)
+      if (m.phase === 'scheduled') this.startDescent(m)
+      else if (m.phase === 'descent') this.arrive(m)
       else if (m.phase === 'hop') this.airliftArrive(m)
       else if (m.phase === 'surface') this.departSurface(m)
       else if (m.phase === 'ascent') this.dock(m)
     }
+  }
+
+  /** The ship is overhead: the scheduled lander separates and starts down. */
+  private startDescent(m: Mission): void {
+    const s = this.state
+    m.phase = 'descent'
+    m.from = inertialToFixed(this.planet, orbitPosition(this.planet, s.orbit, s.t), s.t)
+    m.launchT = s.t
+    m.phaseStart = s.t
+    m.phaseEnd = s.t + (m.descentH ?? this.tier.lander.descentHours) * 3600
+    if (m.kind !== 'probe') this.log('info', `方舟號經過 ${this.tileName(m.col, m.row)} 上空，登陸艇分離下降。`)
   }
 
   private arrive(m: Mission): void {
@@ -716,6 +744,7 @@ export class Game {
     let why = ''
     if (!a || !b || a === b) why = '請選擇兩座不同的基地。'
     else if (this.landersFree() < 1) why = '沒有可用的登陸艇。'
+    else if (landingWindowBlock(this, a.col, a.row)) why = landingWindowBlock(this, a.col, a.row)
     else if (mass > L.payloadT + 1e-9) why = `酬載 ${mass.toFixed(1)} t 超過登陸艇上限 ${L.payloadT} t。`
     else if (p.colonists + p.crew > L.passengers) why = `座位只有 ${L.passengers} 個。`
     else if (p.colonists > a.adults - 1) why = `「${a.name}」至少要留 1 人。`
@@ -878,6 +907,8 @@ export class Game {
     if (s.missions.some(m => m.rescueId === id)) return fail('救援登陸艇已經在路上。')
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     const e = this.rescueEstimate(st)
+    const wb = landingWindowBlock(this, e.site.col, e.site.row)
+    if (wb) return fail(wb)
     if (s.ship.stock.methalox < e.descentProp + e.ascentProp) return fail('甲烷液氧不足。')
     s.ship.stock.methalox -= e.descentProp + e.ascentProp
     const m = this.newMission('rescue', e.site.col, e.site.row, emptyPayload(), e.ascentProp, this.tier.lander.descentHours)
@@ -992,6 +1023,8 @@ export class Game {
     if (can < 5) return fail(`「${base.name}」的燃料盈餘不足（可回送 ${can.toFixed(1)} t，至少要 5 t）。`)
     const est = this.landerEstimate(base.col, base.row, 0)
     if (!est.groundRefuel) return fail('基地沒有登陸墊或燃料不夠加注回程。')
+    const wb = landingWindowBlock(this, base.col, base.row)
+    if (wb) return fail(wb)
     if (s.ship.stock.methalox < est.descentProp) return fail('甲烷液氧不足。')
     s.ship.stock.methalox -= est.descentProp
     const m = this.newMission('transport', base.col, base.row, emptyPayload(), 0, this.tier.lander.descentHours)
@@ -1100,7 +1133,7 @@ export class Game {
     for (const k of Object.keys(cost) as (keyof Stock)[]) {
       if ((base.stock[k] ?? 0) < (cost[k] ?? 0) - 1e-9) return `基地${STOCK_NAMES[k]}不足`
     }
-    if (def.requiresItem && (base.items[def.requiresItem] ?? 0) < 1) return '需要從飛船運下反應爐芯'
+    if (def.requiresItem && (base.items[def.requiresItem] ?? 0) < 1) return `需要從方舟運下${ITEMS[def.requiresItem]?.name ?? def.requiresItem}`
     const env = def.envelope
     const tr = this.tile(base.col, base.row)
     if (env?.maxRadiation !== undefined && tr.radiation > env.maxRadiation) return '輻射超出耐受範圍'
@@ -1440,6 +1473,22 @@ export class Game {
     return p
   }
 
+  /** Open requests in the player's order (life support first, then as ranked). */
+  requestQueue(): SupplyRequest[] {
+    return [...(this.state.requests ?? [])].sort((a, b) => (a.priority ?? a.t) - (b.priority ?? b.t))
+  }
+
+  /** Move a request up (-1) or down (+1) the queue. */
+  moveRequest(id: number, dir: -1 | 1): void {
+    const q = this.requestQueue()
+    const i = q.findIndex(r => r.id === id)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= q.length) return
+    q.forEach((r, k) => (r.priority = k))
+    q[i].priority = j
+    q[j].priority = i
+  }
+
   /** Close a request: 'sent' (supplies on the way), 'later' (ask again soon) or 'no'. */
   resolveRequest(id: number, how: 'sent' | 'later' | 'no'): void {
     const s = this.state
@@ -1468,8 +1517,11 @@ export class Game {
         }
       }
       if (s.t < (b.nextAutoT ?? 0)) continue
+      // Out of contact the base keeps working, but its reports and questions wait for the next pass.
+      if (!inContact(this, b)) continue
       b.nextAutoT = s.t + this.solSeconds * 0.5
-      maybeStartEvent(this, b)
+      maybeStartEvent(this, b, b.lastReportT === undefined ? 1 : (s.t - b.lastReportT) / (this.solSeconds * 0.5))
+      b.lastReportT = s.t
       if (!this.isAuto(b)) continue
       const advice = baseAdvice(this, b)
       const queued = b.buildings.filter(x => !x.done).length
@@ -1518,10 +1570,12 @@ export class Game {
     const p = this.suggestTransport(b, kind, forBuildings)
     if (kind !== 'fuel' && this.payloadMass(p) <= 0 && p.colonists === 0) return false
     if (kind === 'people' && p.colonists < 6) return false
-    const r: SupplyRequest = { id: s.nextId++, baseId: b.id, kind, title, why, forBuildings, t: s.t }
+    const urgent = kind === 'life'
+    const prio = s.requests.reduce((a, x) => Math.max(a, x.priority ?? 0), 0) + 1
+    const r: SupplyRequest = { id: s.nextId++, baseId: b.id, kind, title, why, forBuildings, t: s.t, priority: urgent ? -prio : prio }
     s.requests.push(r)
     this.log('warn', `「${b.name}」向方舟號提出請求：${title}。`)
-    this.interrupted = true
+    if (s.requestPopups !== false || urgent) this.interrupted = true
     this.onEvent('request', r)
     return true
   }
@@ -1684,6 +1738,7 @@ export class Game {
             sh.robots += y.robots ?? 0
             sh.outpostKits += y.outpostKits ?? 0
             sh.landers += y.landers ?? 0
+            for (const [k, v] of Object.entries(y.items ?? {})) sh.items[k] = (sh.items[k] ?? 0) + v
           } else {
             sh.facilities.push(job.id)
             this.onEvent('facility', job.id)
@@ -1748,7 +1803,9 @@ export class Game {
     const defs = done.map(x => this.buildingDef(x.def))
 
     // Staffing.
-    const robotEff = this.robotEfficiency()
+    // Out of contact, robots can't be teleoperated and fall back on slow autonomy.
+    const link = contactFractions(this).get(b.id) ?? 0
+    const robotEff = this.robotEfficiency() * (OFFLINE_ROBOT_EFF + (1 - OFFLINE_ROBOT_EFF) * link)
     const staffNeed = defs.reduce((a, d) => a + d.staff, 0)
     const humanNeed = defs.filter(d => d.humanOnly).reduce((a, d) => a + d.staff, 0)
     const workers = b.adults + b.robots
@@ -2201,6 +2258,12 @@ export class Game {
     this.state.rng = this.rng.state
     return JSON.stringify(this.state)
   }
+}
+
+/** Special items only the ship can make or carry (reactor cores, clean-room electronics). */
+export const ITEMS: Record<string, { name: string; massT: number; icon: string; tip: string }> = {
+  reactorCore: { name: '反應爐芯', massT: 2, icon: 'core', tip: '每個 2 t，送到地面才能蓋小型核分裂堆。' },
+  electronics: { name: '精密電子模組', massT: 0.2, icon: 'parts', tip: '只有方舟的無塵製造廠做得出來。製造廠、人工子宮實驗室與溫室氣體工廠都需要一組。' },
 }
 
 export const STOCK_NAMES: Record<keyof Stock, string> = {

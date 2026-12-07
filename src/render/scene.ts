@@ -537,6 +537,8 @@ export class SceneView {
     const g = this.game
     const live = new Set<number>()
     for (const m of missions) {
+      // Still aboard the ship, waiting for a pass over the site.
+      if (m.phase === 'scheduled') continue
       live.add(m.id)
       let v = this.missions.get(m.id)
       if (!v) {

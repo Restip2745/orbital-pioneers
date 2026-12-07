@@ -413,3 +413,4 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
 .card .title b svg, .mission svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--accent); margin-right: 3px; }
 .card.spec { border-left: 3px solid var(--accent); }
 .card.spec .desc { margin-top: 3px; }
+.hint > svg, .dlg .hint svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--accent); margin-right: 3px; }

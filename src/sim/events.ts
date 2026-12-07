@@ -384,11 +384,12 @@ const DEFS = new Map(EVENTS.map(e => [e.id, e]))
 export const eventDef = (id: string): EventDef | undefined => DEFS.get(id)
 
 /** Roughly one event per base every ~15 sols, once the base has settled in. Called twice a sol. */
-export function maybeStartEvent(g: Game, b: BaseState): void {
+/** `checks`: how many half-sol check-ins this roll stands for (a base out of contact reports what happened since). */
+export function maybeStartEvent(g: Game, b: BaseState, checks = 1): void {
   const s = g.state
   if (s.t - b.founded < 3 * g.solSeconds) return
   if (s.events?.some(e => e.baseId === b.id)) return
-  if (!g.roll(1 / 30)) return
+  if (!g.roll(1 - Math.pow(1 - 1 / 30, Math.max(1, Math.min(6, checks))))) return
   const options = EVENTS.map(e => ({ e, w: e.weight(g, b) })).filter(x => x.w > 0)
   const total = options.reduce((a, x) => a + x.w, 0)
   if (!total) return

@@ -94,6 +94,8 @@ export interface BaseState {
   auto?: boolean
   /** Buildings to start as soon as the materials are on hand (e.g. after a delivery). */
   plan?: string[]
+  /** Last time the base reported in (events roll for the time since). */
+  lastReportT?: number
   /** Earliest time the base may start another building on its own. */
   nextAutoT?: number
   /** Roster id of the person running this base. */
@@ -129,10 +131,12 @@ export interface SupplyRequest {
   /** Buildings the base wants to start once the delivery lands. */
   forBuildings: string[]
   t: number
+  /** Player's ordering: lower goes first. */
+  priority?: number
 }
 
 export type MissionKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'rescue' | 'airlift'
-export type MissionPhase = 'descent' | 'surface' | 'hop' | 'ascent'
+export type MissionPhase = 'scheduled' | 'descent' | 'surface' | 'hop' | 'ascent'
 
 export interface TransportPayload {
   colonists: number
@@ -176,6 +180,8 @@ export interface Mission {
   stormWarned?: boolean
   /** Recon: ordered home early. */
   recalled?: boolean
+  /** Hours the descent takes (it starts later if the mission waits for a pass). */
+  descentH?: number
   /** Airlift: the base it picks up from (the mission flies there first, then hops to baseId). */
   fromBaseId?: number
   /** Airlift: what to pick up at the origin. */
@@ -342,6 +348,8 @@ export interface GameState {
   stranded?: Stranded[]
   routes?: Route[]
   convoys?: Convoy[]
+  /** Pop request dialogs automatically (default on); off = handle them from the ship's request list. */
+  requestPopups?: boolean
   /** Open supply requests from bases. */
   requests?: SupplyRequest[]
   /** `${baseId}:${kind}` → time before which that base will not ask again. */

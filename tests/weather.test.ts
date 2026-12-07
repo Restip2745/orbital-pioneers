@@ -49,7 +49,7 @@ describe('dust storms', () => {
     const s = topSites(g, 1)[0]
     expect(g.launchRecon(s.col, s.row, 1, 2, 3).ok).toBe(true)
     const m = g.state.missions[0]
-    for (let i = 0; i < 20 && m.phase !== 'surface'; i++) g.advance(1800)
+    for (let i = 0; i < 120 && m.phase !== 'surface'; i++) g.advance(1800)
     expect(m.phase).toBe('surface')
     stormOver(g, s.col, s.row, 40)
     expect(g.recallRecon(m.id).ok).toBe(false)
@@ -64,7 +64,7 @@ describe('dust storms', () => {
     const s = topSites(g, 1)[0]
     expect(g.launchRecon(s.col, s.row, 1, 1, 5).ok).toBe(true)
     const m = g.state.missions[0]
-    for (let i = 0; i < 20 && m.phase !== 'surface'; i++) g.advance(1800)
+    for (let i = 0; i < 120 && m.phase !== 'surface'; i++) g.advance(1800)
     const c = Terrain.center(s.col, s.row)
     // A storm just west of the team, blowing east.
     g.state.ship.facilities.push('weathersat')

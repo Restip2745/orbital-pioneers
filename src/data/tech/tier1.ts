@@ -106,7 +106,7 @@ export const TIER1: TechTier = {
     {
       id: 'fab', name: '製造廠',
       description: '把金屬與聚合物加工成備用零件。',
-      cost: { metals: 6, polymers: 2, parts: 3 }, labor: 30, power: -40, staff: 2,
+      cost: { metals: 6, polymers: 2, parts: 3 }, labor: 30, power: -40, staff: 2, requiresItem: 'electronics',
       produces: { parts: 0.08 }, consumes: { metals: 0.08, polymers: 0.02 },
     },
     {
@@ -115,14 +115,19 @@ export const TIER1: TechTier = {
       cost: { metals: 2 }, labor: 15, power: 0, staff: 0, landingPad: true,
     },
     {
+      id: 'commtower', name: '地面中繼塔',
+      description: '桅杆天線與中繼電台。有中繼塔的哨站彼此相距 800 km 內（通訊高地 1,500 km）或有路線相連，就能互相轉發，只要其中一座看得到方舟，整串都在線上。',
+      cost: { metals: 3, polymers: 1, parts: 1 }, labor: 12, power: -10, staff: 0,
+    },
+    {
       id: 'gestation', name: '人工子宮實驗室',
       description: '同時培育 20 個胚胎，約 270 天出生。需要照護人員（機器人亦可）。',
-      cost: { metals: 4, polymers: 4, parts: 4 }, labor: 30, power: -25, staff: 2, gestation: 20,
+      cost: { metals: 4, polymers: 4, parts: 4 }, labor: 30, power: -25, staff: 2, gestation: 20, requiresItem: 'electronics',
     },
     {
       id: 'pfc', name: '溫室氣體工廠',
       description: '合成全氟碳化物排入大氣，緩慢提高全球溫度。',
-      cost: { metals: 20, polymers: 10, parts: 4 }, labor: 60, power: -400, staff: 3,
+      cost: { metals: 20, polymers: 10, parts: 4 }, labor: 60, power: -400, staff: 3, requiresItem: 'electronics',
       terraformKPerYear: 0.05,
     },
   ],
@@ -153,6 +158,8 @@ export const TIER1: TechTier = {
     { id: 'robot', name: '工作機器人', cost: { metals: 0.8, polymers: 0.2, parts: 0.5 }, buildSols: 6, yields: { robots: 1 } },
     // A whole methalox lander: engines and tanks from parts, the hull from metal stock.
     { id: 'lander', name: '登陸艇', cost: { metals: 6, polymers: 1.5, parts: 3 }, buildSols: 30, yields: { landers: 1 } },
+    // Clean-room electronics: only the ship's fab can make them, so every outpost's factories depend on the ark.
+    { id: 'electronics', name: '精密電子模組', cost: { parts: 1, polymers: 0.5 }, buildSols: 4, yields: { items: { electronics: 2 } } },
     { id: 'kit', name: '前哨登陸套件', cost: { metals: 8, polymers: 6, parts: 4 }, buildSols: 20, yields: { outpostKits: 1 } },
   ],
   outpostKit: { massT: 14, housing: 8, solarPeakKw: 250, cost: { metals: 8, polymers: 6, parts: 4 } },
