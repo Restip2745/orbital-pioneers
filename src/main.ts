@@ -98,7 +98,7 @@ function showStart(inGame = false): void {
         <div>
           <h3>星球種子</h3>
           <div class="row"><input id="seed" type="text" value="${randomSeed()}" style="flex:1"><button id="reseed">隨機</button></div>
-          <div class="hint">同一個種子會產生同一顆星球的地貌。</div>
+          <div class="hint">同一個種子會產生同一顆星球的地貌與大小。<br><span id="psize"></span></div>
         </div>
         <div>
           <h3>抵達軌道傾角 <span id="incv" class="num">55°</span></h3>
@@ -125,7 +125,13 @@ function showStart(inGame = false): void {
     el.classList.add('sel')
     profile = el.dataset.profile!
   }))
-  q<HTMLButtonElement>('#reseed').onclick = () => { q<HTMLInputElement>('#seed').value = randomSeed() }
+  const showSize = () => {
+    const p = Game.previewPlanet(q<HTMLInputElement>('#seed').value.trim() || 'x')
+    q('#psize').textContent = `這顆星球：半徑 ${p.radiusKm.toLocaleString()} km · 表面重力 ${(p.gravity / 9.81).toFixed(2)} g（越大越難離開地表）`
+  }
+  q<HTMLButtonElement>('#reseed').onclick = () => { q<HTMLInputElement>('#seed').value = randomSeed(); showSize() }
+  q<HTMLInputElement>('#seed').oninput = showSize
+  showSize()
   q<HTMLInputElement>('#inc').oninput = e => { q('#incv').textContent = `${(e.target as HTMLInputElement).value}°` }
   q<HTMLButtonElement>('#help').onclick = () => showHelp(true)
   const qs = q<HTMLSelectElement>('#quality')

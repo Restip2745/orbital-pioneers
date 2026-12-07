@@ -100,7 +100,7 @@ export class Game {
       this.state = Game.initialState(opts.seed, profile, opts.arrivalIncDeg)
     }
     const s = this.state
-    this.planet = getPlanet(s.planetId)
+    this.planet = sizedPlanet(getPlanet(s.planetId), s.planetScale ?? 1)
     this.tier = getTier(s.tierId)
     this.profile = MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]
     this.terrain = new Terrain(this.planet, s.seed)
@@ -108,16 +108,29 @@ export class Game {
     for (const b of this.tier.buildings) this.buildingMap.set(b.id, b)
   }
 
+  /** Planet size factor for a seed (0.8–1.2). */
+  static planetScaleFor(seed: string): number {
+    return Math.round((0.8 + 0.4 * new Rng(hashSeed(seed + ':size')).next()) * 100) / 100
+  }
+
+  /** The planet a seed will produce, for previews before a game starts. */
+  static previewPlanet(seed: string): PlanetArchetype {
+    return sizedPlanet(getPlanet('cold-arid-rocky'), Game.planetScaleFor(seed))
+  }
+
   static initialState(seed: string, profile: MissionProfile, arrivalIncDeg: number): GameState {
     const planet = 'cold-arid-rocky'
     const tier = getTier(profile.tier)
     const tiles = TILE_COLS * TILE_ROWS
-    const p = getPlanet(planet)
+    // The planet's size comes from the seed too: radius ±20 %, gravity in step (same density).
+    const planetScale = Game.planetScaleFor(seed)
+    const p = sizedPlanet(getPlanet(planet), planetScale)
     const rng = new Rng(hashSeed(seed) ^ 0xabcdef)
     const s: GameState = {
       version: 1,
       seed,
       planetId: planet,
+      planetScale,
       tierId: profile.tier,
       missionId: profile.id,
       t: 0,
@@ -160,6 +173,7 @@ export class Game {
       outcomeText: '',
       nextId: 1,
     }
+    s.log.push({ t: 0, level: 'info', text: `${p.name}：半徑 ${p.radiusKm.toLocaleString()} km、表面重力 ${(p.gravity / 9.81).toFixed(2)} g。` })
     s.log.push({ t: 0, level: 'info', text: `${tier.ship.name}已進入 ${p.name} 的 450 km 停泊軌道，傾角 ${arrivalIncDeg}°。開始軌道測繪。` })
     return s
   }
@@ -1019,6 +1033,11 @@ export class Game {
   }
 
   /** Temporary labour change at a base. */
+  /** How many buildings a base can work on at once: one crew per ~4 workers' labour, up to 6. */
+  buildCrews(base: BaseState, labor = base.rates.labor): number {
+    return Math.max(1, Math.min(6, Math.floor(labor / (4 * HUMAN_LABOR))))
+  }
+
   addLaborMod(base: BaseState, laborMul: number, sols: number, why: string): void {
     base.mods ??= []
     base.mods.push({ laborMul, until: this.state.t + sols * this.solSeconds, why })
@@ -1183,7 +1202,8 @@ export class Game {
       if (!this.isAuto(b)) continue
       const advice = baseAdvice(this, b)
       const queued = b.buildings.filter(x => !x.done).length
-      if (queued < 2) {
+      // Keep every crew busy, plus one job waiting.
+      if (queued < this.buildCrews(b) + 1) {
         const buildable = advice.filter(a => a.build && !this.canBuild(b, a.build))
         const pick = buildable[0]
         if (pick?.build) {
@@ -1532,14 +1552,16 @@ export class Game {
       }
     }
 
-    // Construction: labour goes to the first two unfinished buildings.
+    // Construction: the workforce splits into crews, one per site. A big base
+    // builds several things at once; a small one works through them in order.
     let left = labor * dtSols
-    for (const x of b.buildings) {
-      if (left <= 0) break
-      if (x.done) continue
+    const sites = b.buildings.filter(x => !x.done).slice(0, this.buildCrews(b, labor))
+    for (let i = 0; i < sites.length && left > 1e-12; i++) {
+      const x = sites[i]
       const d = this.buildingDef(x.def)
       const need = (1 - x.progress) * d.labor
-      const use = Math.min(need, left * 0.7 + (left === labor * dtSols ? 0 : left * 0.3))
+      // An even share of what is left; whatever a nearly finished site doesn't need rolls on.
+      const use = Math.min(need, left / (sites.length - i))
       x.progress += use / Math.max(1e-9, d.labor)
       left -= use
       if (x.progress >= 0.9999) {
@@ -1746,3 +1768,9 @@ function fractHash(n: number): number {
 }
 
 export type { BuildingState }
+
+/** An archetype resized for one game: radius × scale, gravity × scale (constant density). */
+export function sizedPlanet(p: PlanetArchetype, scale: number): PlanetArchetype {
+  if (scale === 1) return p
+  return { ...p, radiusKm: Math.round(p.radiusKm * scale / 10) * 10, gravity: Math.round(p.gravity * scale * 100) / 100 }
+}

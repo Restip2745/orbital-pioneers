@@ -198,6 +198,8 @@ export interface GameState {
   version: 1
   seed: string
   planetId: string
+  /** Planet size relative to its archetype (radius; gravity scales with it). Missing = 1. */
+  planetScale?: number
   tierId: string
   missionId: string
   t: number

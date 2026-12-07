@@ -639,7 +639,7 @@ export class Hud {
     const wp = g.winProgress()
     const humans = g.totalHumans()
     this.set(this.topbar, `
-      <div class="brand">ORBITAL DAWN<small>${esc(g.planet.name)}</small></div>
+      <div class="brand">ORBITAL DAWN<small data-tip="${esc(g.planet.name)}|半徑 ${g.planet.radiusKm.toLocaleString()} km · 表面重力 ${(g.planet.gravity / 9.81).toFixed(2)} g">${esc(g.planet.name)}</small></div>
       <div class="clock">Sol ${Math.floor(sol)} · ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor((hours % 1) * 60)).padStart(2, '0')}
         <span class="muted">（地球 ${years.toFixed(2)} 年）</span></div>
       <div class="speeds">${SPEEDS.map((sp, i) => `<button data-action="speed" data-arg="${i}" class="${i === this.ctl.speedIndex ? 'active' : ''}">${sp.label}</button>`).join('')}</div>
@@ -979,7 +979,8 @@ export class Hud {
         st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true }),
         st('sun', '太陽能係數', pct(r.solarFactor), { tip: '隨緯度、晝夜與沙塵暴變化' }),
         st('staff', '設施人手', pct(r.staffRatio)),
-        st('labor', '建造人力', `${f1(r.labor)} 工/sol`, { wide: true }),
+        st('labor', '建造人力', `${f1(r.labor)} 工/sol`),
+        st('kit', '施工隊', `${g.buildCrews(b)} 隊`, { tip: '每約 4 人份的人力組成一隊，可同時施工的項目數（最多 6）。人越多、機器人越多，越能並行建設。' }),
       ])}
       <h3>庫存（t）</h3>
       ${grid([
@@ -995,7 +996,7 @@ export class Hud {
     const done = new Map<string, number>()
     for (const x of b.buildings) if (x.done) done.set(x.def, (done.get(x.def) ?? 0) + 1)
     return `
-      <h3>建造中</h3>
+      <h3>建造中 <span class="muted" style="text-transform:none">· ${g.buildCrews(b)} 隊可同時施工</span></h3>
       ${queue.length ? queue.map(x => `<div class="card"><div class="title"><b>${g.buildingDef(x.def).name}</b><span><span class="num muted">${pct(x.progress)}</span> <button data-action="cancel" data-arg="${x.uid}">取消</button></span></div><div class="bar"><i style="width:${x.progress * 100}%"></i></div></div>`).join('') : '<div class="hint">沒有建造中的設施。</div>'}
       <h3>已完成</h3>
       <div class="hint">${[...done.entries()].map(([d, n]) => `${g.buildingDef(d).name}${n > 1 ? ' ×' + n : ''}`).join('、') || '—'}</div>

@@ -12,17 +12,24 @@ import {
 } from './planetMesh'
 import { buildBuilding, buildFlame, buildLander, buildScaffold, buildShip } from './models'
 import { buildNebula, buildStars, buildSun } from './sky'
+import { icon } from '../ui/icons'
 
 export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number }
 
 /** Sun direction in the inertial frame. */
 const SUN_DIR = new THREE.Vector3(1, 0.12, 0.35).normalize()
-/** Visual scale of the ship model, planet radii. */
-const SHIP_SCALE = 0.022
-/** Visual scale of a building footprint, planet radii (≈ 16 km; exaggerated to read from orbit). */
-const BUILDING_SCALE = 0.004
-const LANDER_SCALE = 0.006
+/**
+ * True sizes, km per model unit. Everything is drawn at real scale (the world
+ * unit is one planet radius); when a unit is too small to see, a screen-space
+ * icon marks it instead.
+ */
+const SHIP_KM = 0.36 // ship model ≈ 1.1 units → ≈ 400 m
+const BUILDING_KM = 0.06 // one module ≈ 60 m
+const LANDER_KM = 0.021 // lander ≈ 25 m tall
+const PROBE_KM = 0.003
+/** Below this on-screen size (px) a unit is marked by its icon. */
+const ICON_BELOW_PX = 14
 
 interface BaseVisual {
   group: THREE.Group
@@ -34,6 +41,8 @@ interface BaseVisual {
 interface MissionVisual {
   obj: THREE.Group
   flame: THREE.Mesh
+  marker: THREE.Sprite
+  sizeKm: number
 }
 
 /**
@@ -88,7 +97,7 @@ export class SceneView {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.camera = new THREE.PerspectiveCamera(45, 1, 0.0005, 5000)
+    this.camera = new THREE.PerspectiveCamera(45, 1, 1e-6, 5000)
     this.camera.position.set(0.6, 1.4, 3.6)
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
@@ -134,9 +143,9 @@ export class SceneView {
     this.scene.add(this.atmo)
 
     this.ship = buildShip()
-    this.ship.group.scale.setScalar(SHIP_SCALE)
+    this.ship.group.scale.setScalar(this.km(SHIP_KM))
     this.scene.add(this.ship.group)
-    this.shipMarker = makeLabelSprite(g.tier.ship.name, '#7fe3ff', true)
+    this.shipMarker = makeMarker('ship', g.tier.ship.name, '#7fe3ff')
     this.scene.add(this.shipMarker)
     this.orbitLine = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x55c8ff, transparent: true, opacity: 0.45 }))
     this.scene.add(this.orbitLine)
@@ -183,10 +192,11 @@ export class SceneView {
     if (f.kind === 'planet') {
       this.controls.minDistance = 1.15
     } else if (f.kind === 'ship') {
-      this.controls.minDistance = 0.008
+      this.controls.minDistance = this.km(0.8)
     } else {
       // Orbit around the planet's centre, so the floor is the surface.
-      this.controls.minDistance = 1.01
+      // Distance is from the planet's centre; the ground clamp in updateCamera keeps it above the surface.
+      this.controls.minDistance = 0.99
     }
   }
 
@@ -218,9 +228,9 @@ export class SceneView {
     this.ship.ring.rotation.z += realDt * 0.4
     const docked = Math.max(0, g.landersFree())
     this.ship.landers.forEach((l, i) => (l.visible = i < docked))
-    this.shipMarker.position.copy(shipPos).multiplyScalar(1.0 + 0.02)
+    this.shipMarker.position.copy(shipPos)
     const camDistShip = this.camera.position.distanceTo(shipPos)
-    this.shipMarker.visible = camDistShip > 0.25 && !this.occluded(shipPos)
+    this.shipMarker.visible = this.pixels(this.km(SHIP_KM * 1.1), camDistShip) < ICON_BELOW_PX * 2 && !this.occluded(shipPos)
     // Scan beam: a cone from the ship to the ground track.
     const alt = shipPos.length() - 1
     const half = Math.tan((g.tier.ship.scanSwathDeg / 2) * DEG * Math.max(0.5, Math.min(3, s.orbit.altKm / 400))) * 1
@@ -301,7 +311,7 @@ export class SceneView {
         want = up.clone().multiplyScalar(point.length() + 0.18)
       } else if (f.kind === 'ship') {
         const back = shipPos.clone().sub(new THREE.Vector3(...orbitPosition(this.game.planet, this.game.state.orbit, this.game.state.t + 30))).normalize()
-        want = point.clone().add(up.multiplyScalar(0.025)).add(back.multiplyScalar(0.045))
+        want = point.clone().add(up.multiplyScalar(this.km(0.5))).add(back.multiplyScalar(this.km(1.2)))
       } else {
         const dir = this.camera.position.clone().normalize()
         want = dir.multiplyScalar(3.4)
@@ -336,12 +346,20 @@ export class SceneView {
     const c = this.camera.position
     const { lat, lon } = latLonFromDir(c.x, c.y, c.z)
     const ground = surfaceRadius(heightAt(this.heights, lat, lon - rot), this.game.planet.radiusKm)
-    const minR = f.kind === 'planet' ? 1.12 : ground + 0.004
+    const minR = f.kind === 'planet' ? 1.12 : ground + this.km(0.15)
     if (camR < minR) this.camera.position.setLength(minR)
-    // Rotation slows as the surface comes up (argus orbitRotateSpeed).
     const d = this.camera.position.distanceTo(controls.target)
-    controls.rotateSpeed = f.kind !== 'ship' ? Math.min(1, Math.max(0.08, (camR - 1) / 2.5)) : Math.min(0.8, Math.max(0.15, d * 5))
-    controls.zoomSpeed = f.kind === 'ship' ? 0.8 : 1.1
+    if (f.kind === 'ship') {
+      controls.rotateSpeed = 0.6
+      controls.zoomSpeed = 0.8
+    } else {
+      // Rotation and zoom follow the height above ground, so you can come down
+      // from orbit to a few hundred metres and still steer finely.
+      const alt = Math.max(this.km(0.05), this.camera.position.length() - ground)
+      controls.rotateSpeed = Math.min(1, Math.max(0.00005, alt / 2.5))
+      const step = 1 - Math.min(0.5, (0.16 * alt) / d) // each wheel notch: ~16 % of the altitude
+      controls.zoomSpeed = Math.log(step) / Math.log(0.95)
+    }
     controls.enabled = this.focusBlend >= 1
   }
 
@@ -358,10 +376,18 @@ export class SceneView {
   }
 
   tileWorld(col: number, row: number): THREE.Vector3 {
-    const { lat, lon } = Terrain.center(col, row)
-    const r = surfaceRadius(heightAt(this.heights, lat, lon), this.game.planet.radiusKm)
-    const v = new THREE.Vector3(...dirFromLatLon(lat, lon)).multiplyScalar(r)
-    return this.planetGroup.localToWorld(v)
+    return this.planetGroup.localToWorld(this.tileSurface(col, row))
+  }
+
+  /** World units for a length in km (one unit = one planet radius). */
+  km(v: number): number {
+    return v / this.game.planet.radiusKm
+  }
+
+  /** On-screen size in px of something `size` units across at `dist`. */
+  private pixels(size: number, dist: number): number {
+    const h = this.canvas.clientHeight || 800
+    return (size / Math.max(1e-9, dist)) * (h / (2 * Math.tan((this.camera.fov * DEG) / 2)))
   }
 
   private surfacePoint(dir: Vec3): THREE.Vector3 {
@@ -420,8 +446,12 @@ export class SceneView {
       v.beacon.material.opacity = 0.4 + 0.6 * pulse
       const camD = this.camera.position.distanceTo(this.tileWorld(b.col, b.row))
       const wpos = this.tileWorld(b.col, b.row)
-      v.label.visible = camD > 0.06 && !this.occluded(wpos.multiplyScalar(1.02))
-      v.beacon.visible = !this.occluded(this.tileWorld(b.col, b.row).multiplyScalar(1.01))
+      // The whole base is a few hundred metres across: icon + name until it is big enough to see.
+      const span = this.km(BUILDING_KM * 1.25 * (Math.ceil(Math.sqrt(v.buildings.size)) + 1))
+      const small = this.pixels(span, camD) < ICON_BELOW_PX * 4
+      const hidden = this.occluded(wpos.clone().multiplyScalar(1 + this.km(0.1)))
+      v.label.visible = small && !hidden
+      v.beacon.visible = small && !hidden
       void realDt
     }
   }
@@ -431,27 +461,48 @@ export class SceneView {
     const p = this.tileSurface(b.col, b.row)
     group.position.copy(p)
     group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize())
-    group.scale.setScalar(BUILDING_SCALE)
+    group.scale.setScalar(this.km(BUILDING_KM))
     this.planetGroup.add(group)
     const beacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x66ffcc, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false }))
     beacon.scale.setScalar(0.035)
-    beacon.position.copy(p).multiplyScalar(1.001)
+    beacon.position.copy(p).multiplyScalar(1 + this.km(0.05))
     this.planetGroup.add(beacon)
-    const label = makeLabelSprite(b.name, '#9dffd9', false)
-    label.position.copy(p).multiplyScalar(1.02)
+    const label = makeMarker('house', b.name, '#9dffd9')
+    label.position.copy(p).multiplyScalar(1 + this.km(0.05))
     this.planetGroup.add(label)
     // Floodlights so the base reads on the night side.
-    const lamp = new THREE.PointLight(0xffd8a0, 0.6, 0.05, 1.5)
-    lamp.position.copy(p).multiplyScalar(1.006)
+    const lamp = new THREE.PointLight(0xffd8a0, 0.6, this.km(1.5), 1.5)
+    lamp.position.copy(p).multiplyScalar(1 + this.km(0.2))
     this.planetGroup.add(lamp)
     const v: BaseVisual = { group, buildings: new Map(), beacon, label }
     this.bases.set(b.id, v)
     return v
   }
 
+  private surfaceCache = new Map<number, THREE.Vector3>()
+  private surfaceRay = new THREE.Raycaster()
+
+  /**
+   * A tile's centre on the rendered terrain mesh (planet-local). At true scale a
+   * 25 m lander would float or sink on the analytic height, so hit the mesh itself.
+   */
   private tileSurface(col: number, row: number): THREE.Vector3 {
+    const key = row * TILE_COLS + col
+    const hit = this.surfaceCache.get(key)
+    if (hit) return hit.clone()
     const { lat, lon } = Terrain.center(col, row)
-    return this.surfacePoint(dirFromLatLon(lat, lon))
+    const dir = new THREE.Vector3(...dirFromLatLon(lat, lon)).normalize()
+    let p = this.surfacePoint(dir.toArray() as Vec3)
+    if (this.planetMesh) {
+      const geo = this.planetMesh.geometry
+      // Ray in the mesh's own frame: the mesh has no transform of its own inside planetGroup.
+      this.surfaceRay.set(dir.clone().multiplyScalar(1.2), dir.clone().negate())
+      const tmp = new THREE.Mesh(geo, this.planetMesh.material)
+      const hits = this.surfaceRay.intersectObject(tmp)
+      if (hits.length) p = hits[0].point.clone()
+    }
+    this.surfaceCache.set(key, p)
+    return p.clone()
   }
 
   // ── Missions (landers and probes) ──────────────────────────────────────
@@ -468,9 +519,13 @@ export class SceneView {
         obj.add(body)
         const flame = buildFlame()
         obj.add(flame)
-        obj.scale.setScalar(m.kind === 'probe' ? LANDER_SCALE * 0.6 : LANDER_SCALE)
+        const sizeKm = m.kind === 'probe' ? PROBE_KM : LANDER_KM
+        obj.scale.setScalar(this.km(sizeKm))
         this.planetGroup.add(obj)
-        v = { obj, flame }
+        const [ic, text, color] = MISSION_MARK[m.kind] ?? MISSION_MARK.transport
+        const marker = makeMarker(ic, text, color)
+        this.planetGroup.add(marker)
+        v = { obj, flame, marker, sizeKm }
         this.missions.set(m.id, v)
       }
       const s = g.state
@@ -495,11 +550,17 @@ export class SceneView {
       v.flame.visible = burning
       if (burning) v.flame.scale.set(1, 0.8 + Math.random() * 0.5, 1)
       // Lander sits at the base pad, just off the buildings.
-      if (m.phase === 'surface') v.obj.position.add(pos.clone().normalize().cross(new THREE.Vector3(0, 1, 0)).setLength(0.004))
+      if (m.phase === 'surface' && m.kind !== 'probe') v.obj.position.add(pos.clone().normalize().cross(new THREE.Vector3(0, 1, 0)).setLength(this.km(0.15)))
+      // Icon marker while the craft is too small to see.
+      v.marker.position.copy(v.obj.position)
+      const wp = this.planetGroup.localToWorld(v.obj.position.clone())
+      const dist = this.camera.position.distanceTo(wp)
+      v.marker.visible = this.pixels(this.km(v.sizeKm * 1.2), dist) < ICON_BELOW_PX && !this.occluded(wp.multiplyScalar(1 + this.km(0.02)))
     }
     for (const [id, v] of this.missions) {
       if (!live.has(id)) {
         this.planetGroup.remove(v.obj)
+        this.planetGroup.remove(v.marker)
         this.missions.delete(id)
       }
     }
@@ -716,8 +777,10 @@ function addSurfaceDetail(mat: THREE.MeshStandardMaterial): void {
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
           float d1 = dn(vObjPos * 90.0), d2 = dn(vObjPos * 260.0), d3 = dn(vObjPos * 800.0), d4 = dn(vObjPos * 2400.0);
-          float d = d1 * 0.35 + d2 * 0.3 + d3 * 0.2 + d4 * 0.15;
-          float rocks = smoothstep(0.72, 0.8, d3) * 0.25;
+          // Two finer octaves (≈ 400 m and 130 m) for the true-scale close-ups around bases.
+          float d5 = dn(vObjPos * 9000.0), d6 = dn(vObjPos * 30000.0);
+          float d = d1 * 0.3 + d2 * 0.25 + d3 * 0.17 + d4 * 0.12 + d5 * 0.09 + d6 * 0.07;
+          float rocks = smoothstep(0.72, 0.8, d3) * 0.2 + smoothstep(0.75, 0.82, d6) * 0.15;
           diffuseColor.rgb *= (0.55 + 0.9 * d) * (1.0 - rocks);
         }`)
   }
@@ -776,35 +839,56 @@ export function glowTexture(): THREE.Texture {
   return _glow
 }
 
-function makeLabelSprite(text: string, color: string, diamond: boolean): THREE.Sprite {
+const MISSION_MARK: Record<string, [string, string, string]> = {
+  probe: ['probe', '探測器', '#ffd25a'],
+  recon: ['staff', '偵查隊', '#ffd25a'],
+  outpost: ['kit', '建站', '#9dffd9'],
+  transport: ['lander', '登陸艇', '#7fe3ff'],
+}
+
+/**
+ * Screen-space unit marker: a round icon badge with a name, drawn from the
+ * same SVG icons as the HUD. Fixed pixel size at any distance.
+ */
+function makeMarker(iconName: string, text: string, color: string): THREE.Sprite {
   const c = document.createElement('canvas')
-  c.width = 256
+  c.width = 320
   c.height = 64
   const x = c.getContext('2d')!
-  x.font = '600 26px "Noto Sans TC", "Microsoft JhengHei", sans-serif'
-  x.fillStyle = color
-  x.strokeStyle = color
-  x.lineWidth = 2
-  if (diamond) {
-    x.beginPath()
-    x.moveTo(20, 18); x.lineTo(32, 32); x.lineTo(20, 46); x.lineTo(8, 32); x.closePath()
-    x.stroke()
-  } else {
-    x.beginPath()
-    x.arc(20, 32, 8, 0, Math.PI * 2)
-    x.stroke()
-  }
-  x.shadowColor = 'rgba(0,0,0,0.9)'
-  x.shadowBlur = 6
-  x.fillText(text, 42, 41)
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace
+  const draw = (img?: HTMLImageElement) => {
+    x.clearRect(0, 0, c.width, c.height)
+    x.beginPath()
+    x.arc(32, 32, 24, 0, Math.PI * 2)
+    x.fillStyle = 'rgba(6, 12, 22, 0.85)'
+    x.fill()
+    x.lineWidth = 3
+    x.strokeStyle = color
+    x.stroke()
+    if (img) x.drawImage(img, 17, 17, 30, 30)
+    x.font = '600 26px "Noto Sans TC", "Microsoft JhengHei", sans-serif'
+    x.fillStyle = color
+    x.shadowColor = 'rgba(0,0,0,0.9)'
+    x.shadowBlur = 6
+    x.fillText(text, 66, 41)
+    x.shadowBlur = 0
+    tex.needsUpdate = true
+  }
+  draw()
+  if (typeof Image !== 'undefined') {
+    const img = new Image()
+    const svg = icon(iconName).replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" style="color:${color}" `).replace(/currentColor/g, color)
+    img.onload = () => draw(img)
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  }
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, sizeAttenuation: false }))
-  s.center.set(20 / 256, 0.5)
-  s.scale.set(0.16, 0.04, 1)
+  s.center.set(32 / 320, 0.5)
+  s.scale.set(0.2, 0.04, 1)
   s.renderOrder = 10
   return s
 }
+
 
 function buildProbe(): THREE.Group {
   const g = new THREE.Group()

@@ -84,3 +84,38 @@ describe('base autonomy', () => {
     expect(b.buildings.filter(x => x.def === 'berm' && !x.done).length).toBeLessThanOrEqual(1)
   })
 })
+
+describe('parallel construction', () => {
+  it('a well-staffed base builds several things at once', () => {
+    const g = new Game({ seed: 'par1', missionId: 'hibernation', arrivalIncDeg: 50 })
+    g.advance(g.solSeconds * 10)
+    const s = topSites(g, 1)[0]
+    expect(g.foundOutpost(s.col, s.row, g.suggestBaseName(), 8, 2).ok).toBe(true)
+    g.advance(g.solSeconds)
+    const b = g.state.bases[0]
+    g.setAuto(b.id, false)
+    b.buildings.forEach(x => { x.progress = 1; x.done = true })
+    const small = g.buildCrews(b)
+    b.adults += 20; b.robots += 10
+    b.stock.metals += 200; b.stock.polymers += 200; b.stock.parts += 100
+    g.advance(g.solSeconds * 0.1)
+    expect(g.buildCrews(b)).toBeGreaterThan(small)
+    for (const id of ['berm', 'berm', 'berm']) expect(g.queueBuilding(b.id, id).ok).toBe(true)
+    g.advance(g.solSeconds * 0.5)
+    const going = b.buildings.filter(x => !x.done && x.progress > 0).length
+    expect(going).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('planet size', () => {
+  it('comes from the seed, with gravity in step', () => {
+    const sizes = ['a', 'b', 'c', 'd', 'e', 'f'].map(x => new Game({ seed: x, missionId: 'hibernation', arrivalIncDeg: 50 }).planet)
+    expect(new Set(sizes.map(p => p.radiusKm)).size).toBeGreaterThan(1)
+    for (const p of sizes) {
+      expect(p.radiusKm).toBeGreaterThanOrEqual(3100)
+      expect(p.radiusKm).toBeLessThanOrEqual(4700)
+      expect(p.gravity / p.radiusKm).toBeCloseTo(4.2 / 3900, 4)
+    }
+    expect(Game.previewPlanet('a').radiusKm).toBe(sizes[0].radiusKm)
+  })
+})
