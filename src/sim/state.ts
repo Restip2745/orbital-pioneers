@@ -180,6 +180,20 @@ export interface Mission {
   stormWarned?: boolean
   /** Recon: ordered home early. */
   recalled?: boolean
+  /** Recon: index into the survey order (centre, ring of 8, ring of 16) and work done on that tile. */
+  surveyIdx?: number
+  surveyWork?: number
+  /** Recon: tiles this team surveyed. */
+  surveyedN?: number
+  /** Recon: life support taken from the ship, tonnes. */
+  carried?: { food: number; oxygen: number; water: number }
+  /** Recon: when the team landed (sim seconds). */
+  landT?: number
+  /** Recon: dose each team member took on the surface, mSv. */
+  dose?: number
+  /** Recon: robots broken down / people injured on the surface. */
+  robotsDown?: number
+  injured?: number
   /** Hours the descent takes (it starts later if the mission waits for a pass). */
   descentH?: number
   /** Airlift: the base it picks up from (the mission flies there first, then hops to baseId). */
@@ -300,6 +314,15 @@ export interface PendingPlaneChange {
   prop: number
 }
 
+export type FindKind = 'lavaTube' | 'iceVein' | 'oreVein'
+
+export interface FieldFind {
+  col: number
+  row: number
+  kind: FindKind
+  t: number
+}
+
 export interface GameState {
   version: 1
   seed: string
@@ -346,6 +369,8 @@ export interface GameState {
   /** Open outpost events waiting for a decision. */
   events?: GameEvent[]
   stranded?: Stranded[]
+  /** Field discoveries made by recon teams. */
+  finds?: FieldFind[]
   routes?: Route[]
   convoys?: Convoy[]
   /** Pop request dialogs automatically (default on); off = handle them from the ship's request list. */

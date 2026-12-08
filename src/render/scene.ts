@@ -2,6 +2,7 @@ import { assessSite, topSites, type SiteAssessment } from '../sim/advisor'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Game } from '../sim/game'
+import { FIND_INFO } from '../sim/recon'
 import { Terrain, TILE_COLS, TILE_ROWS } from '../sim/terrain'
 import { inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint } from '../sim/orbit'
 import { DEG, dirFromLatLon, latLonFromDir, type Vec3 } from '../sim/geo'
@@ -74,6 +75,7 @@ export class SceneView {
   private strandedMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private routeLines = new Map<number, { line: THREE.Line; key: string }>()
   private convoyMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
+  private findMarks = new Map<string, THREE.Sprite>()
   private selection = new THREE.Group()
   private outlines = new Map<string, THREE.Line>()
   private nearGrid: { key: string; obj: THREE.LineSegments } | null = null
@@ -299,6 +301,7 @@ export class SceneView {
     this.syncMissions(s.missions, rot)
     this.syncStranded()
     this.syncNetwork()
+    this.syncFinds()
     this.syncOutlines()
 
     const now = performance.now()
@@ -680,6 +683,29 @@ export class SceneView {
       v.sprite.visible = !this.occluded(wp)
     }
     for (const [id, v] of this.convoyMarks) if (!liveC.has(id)) { this.planetGroup.remove(v.sprite); this.convoyMarks.delete(id) }
+  }
+
+  /** Field finds from recon teams (hidden once a base sits on top). */
+  private syncFinds(): void {
+    const s = this.game.state
+    const live = new Set<string>()
+    for (const f of s.finds ?? []) {
+      if (this.game.baseAt(f.col, f.row)) continue
+      const k = `${f.col},${f.row}`
+      live.add(k)
+      let sp = this.findMarks.get(k)
+      if (!sp) {
+        const info = FIND_INFO[f.kind]
+        sp = makeMarker(info.icon, info.name, info.color)
+        sp.scale.multiplyScalar(0.8)
+        const { lat, lon } = Terrain.center(f.col, f.row)
+        sp.position.copy(this.surfacePoint(dirFromLatLon(lat, lon))).multiplyScalar(1 + this.km(0.3))
+        this.planetGroup.add(sp)
+        this.findMarks.set(k, sp)
+      }
+      sp.visible = !this.occluded(this.planetGroup.localToWorld(sp.position.clone()))
+    }
+    for (const [k, sp] of this.findMarks) if (!live.has(k)) { this.planetGroup.remove(sp); this.findMarks.delete(k) }
   }
 
   // ── Tile outlines (crisp at any zoom, unlike the overlay texture) ──────

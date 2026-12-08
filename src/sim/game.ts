@@ -1,5 +1,6 @@
 import type { BuildingDef, MissionProfile, PlanetArchetype, TechTier, ResourceBag } from '../data/types'
 import { getPlanet, getTier, MISSION_PROFILES } from '../data/registry'
+import { stepRecon, reconResearch, reconDock, reconPreview, missionTraits, findAt, findMul } from './recon'
 import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terrain'
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
@@ -88,7 +89,7 @@ export class Game {
   readonly terrain: Terrain
   readonly profile: MissionProfile
   state: GameState
-  private rng: Rng
+  readonly rng: Rng
   private buildingMap = new Map<string, BuildingDef>()
   /** Listeners for visual events (landing, base founded, ...). */
   onEvent: (kind: string, data: unknown) => void = () => {}
@@ -430,8 +431,10 @@ export class Game {
     return ok()
   }
 
-  launchRecon(col: number, row: number, robots: number, crew: number, staySols: number): Result {
+  launchRecon(col: number, row: number, robots: number, crew: number, staySols: number, crewIds?: number[]): Result {
     const s = this.state
+    const chosen = crewIds ? (s.roster ?? []).filter(p => crewIds.includes(p.id) && p.loc === 'ship' && p.kind === 'human') : undefined
+    if (chosen) crew = chosen.length
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     if (robots < 0 || crew < 0 || robots + crew < 1) return fail('偵查隊至少要一個成員。')
     const wb = landingWindowBlock(this, col, row)
@@ -444,6 +447,12 @@ export class Game {
     const est = this.landerEstimate(col, row, mass)
     const roundTrip = est.descentProp + est.ascentProp
     if (s.ship.stock.methalox < roundTrip) return fail('甲烷液氧不足。')
+    const roles = chosen ? chosen.map(p => p.role) : (s.roster ?? []).filter(p => p.loc === 'ship' && p.kind === 'human').slice(0, crew).map(p => p.role)
+    const pv = reconPreview(this, col, row, robots, roles, staySols)
+    for (const k of ['food', 'oxygen', 'water'] as const) {
+      if (s.ship.stock[k] < pv.supplies[k]) return fail(`方舟上的${k === 'food' ? '食物' : k === 'oxygen' ? '氧氣' : '水'}不夠偵查隊帶下去。`)
+    }
+    for (const k of ['food', 'oxygen', 'water'] as const) s.ship.stock[k] -= pv.supplies[k]
     s.ship.stock.methalox -= est.descentProp
     s.ship.robots -= robots
     s.ship.crew -= crew
@@ -452,6 +461,8 @@ export class Game {
     p.crew = crew
     const m = this.newMission('recon', col, row, p, est.ascentProp, this.tier.lander.descentHours)
     m.staySols = staySols
+    m.carried = pv.supplies
+    for (const p of chosen ?? []) { p.loc = `m${m.id}`; p.since = s.t }
     // The ascent propellant rides down with the lander.
     s.ship.stock.methalox -= est.ascentProp
     this.log('info', `偵查隊出發：${crew} 名船員、${robots} 台機器人，目標 ${this.tileName(col, row)}，停留 ${staySols} 個 sol。`)
@@ -654,7 +665,7 @@ export class Game {
     }
     m.stormHold = false
     // Landing risk is rolled against the real ground.
-    const risk = this.landingRisk(m.col, m.row, true)
+    const risk = this.landingRisk(m.col, m.row, true) * (m.kind === 'recon' ? missionTraits(this, m).landingMul : 1)
     if (this.rng.chance(risk)) {
       const lostLander = this.rng.chance(0.5)
       const p = m.payload
@@ -715,8 +726,9 @@ export class Game {
       m.phase = 'surface'
       m.phaseStart = s.t
       m.phaseEnd = s.t + (m.staySols ?? 5) * this.solSeconds
-      // The team carries food and air for the planned stay plus a few days' margin.
-      m.supplyUntil = m.phaseEnd + 3 * this.solSeconds
+      m.landT = s.t
+      // The team carries food and air for the planned stay plus a few days' margin (more with a medic).
+      m.supplyUntil = m.phaseEnd + (3 + missionTraits(this, m).graceSols) * this.solSeconds
     }
   }
 
@@ -954,22 +966,10 @@ export class Game {
     if (m.kind === 'airlift' && m.loaded && !m.hopped) { this.airliftHop(m); return }
     if (m.stormHold) this.log('info', `${this.tileName(m.col, m.row)} 的沙塵暴減弱，登陸艇起飛。`)
     m.stormHold = false
-    const early = m.kind === 'recon' && m.recalled && s.t - m.phaseStart < (m.staySols ?? 5) * this.solSeconds * 0.5
-    if (m.kind === 'recon' && early) {
-      // Pulled out early: only the landing site itself got a proper look.
-      s.surveyed[m.row * TILE_COLS + m.col] = 1
-      s.scan[m.row * TILE_COLS + m.col] = 1
-      this.log('info', `偵查隊提前撤離，只完成 ${this.tileName(m.col, m.row)} 這一格的調查。`)
-    } else if (m.kind === 'recon') {
-      // Survey the neighbourhood the team walked.
-      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-        const r = m.row + dr
-        if (r < 0 || r >= TILE_ROWS) continue
-        const c = (m.col + dc + TILE_COLS) % TILE_COLS
-        s.surveyed[r * TILE_COLS + c] = 1
-        s.scan[r * TILE_COLS + c] = 1
-      }
-      this.log('good', `偵查隊完成 ${this.tileName(m.col, m.row)} 周邊 9 格的地面調查，啟程返回。`)
+    if (m.kind === 'recon') {
+      const n = m.surveyedN ?? 0
+      const found = (s.finds ?? []).filter(f => f.t >= (m.landT ?? 0) && Math.abs(f.row - m.row) <= 2).length
+      this.log(n ? 'good' : 'info', `偵查隊${m.recalled ? '提前撤離' : '結束停留'}，在 ${this.tileName(m.col, m.row)} 一帶完成 ${n} 格地面調查${found ? `，有 ${found} 項實地發現` : ''}，啟程返回。`)
     }
     if (m.kind === 'transport') this.loadFuelUp(m)
     m.phase = 'ascent'
@@ -1040,6 +1040,7 @@ export class Game {
       s.ship.stock.methalox += m.fuelUp
       this.log('good', `${this.tier.ship.name}收到 ${m.fuelUp.toFixed(1)} t 地產甲烷液氧。`)
     }
+    if (m.kind === 'recon') reconDock(this, m)
     if (m.kind === 'recon' || m.kind === 'rescue') {
       s.ship.robots += m.payload.robots
       s.ship.crew += m.payload.crew
@@ -1677,6 +1678,7 @@ export class Game {
       if (r.net.food < 0 || r.net.oxygen < 0 || r.net.water < 0 || r.powerGen < r.powerUse) allGood = false
     }
     this.stepClimate(dtSols)
+    stepRecon(this, dtSols)
     this.stepResearch(dtSols)
     if (allGood) s.selfSufficientSols += dtSols
     else s.selfSufficientSols = 0
@@ -1844,8 +1846,8 @@ export class Game {
     const tox = s.unlocked.includes('perchlorate') ? 0 : tr.toxicity
     for (const d of defs) {
       let f = (d.staff > 0 || d.power < 0 ? opRatio : 1) * specialtyMul(this, b, d.id)
-      if (d.scalesWith === 'ice') f *= 0.2 + 1.3 * tr.ice * Math.min(1, 8 / Math.max(1, tr.iceDepthM))
-      if (d.scalesWith === 'metal') f *= 0.2 + 1.3 * tr.metal
+      if (d.scalesWith === 'ice') f *= (0.2 + 1.3 * tr.ice * Math.min(1, 8 / Math.max(1, tr.iceDepthM))) * findMul(this, b.col, b.row, 'ice')
+      if (d.scalesWith === 'metal') f *= (0.2 + 1.3 * tr.metal) * findMul(this, b.col, b.row, 'metal')
       if (d.id === 'greenhouse' || d.id === 'chem') f *= 1 - 0.4 * tox
       if (d.id === 'greenhouse' && s.unlocked.includes('agronomy')) f *= 1.4
       // Inputs limit outputs.
@@ -1867,7 +1869,8 @@ export class Game {
     net.parts -= b.robots * ROBOT.parts
 
     const housing = defs.reduce((a, d) => a + (d.housing ?? 0), 0)
-    const shielding = defs.reduce((a, d) => a + (d.shielding ?? 0), 0)
+    // A lava tube shelters everyone.
+    const shielding = defs.reduce((a, d) => a + (d.shielding ?? 0), 0) + (findAt(this, b.col, b.row)?.kind === 'lavaTube' ? pop : 0)
 
     b.rates = {
       powerGen: gen, powerUse: lifeUse + indUse, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,
@@ -2184,7 +2187,7 @@ export class Game {
     const s = this.state
     let pts = 0
     for (const m of s.missions) {
-      if (m.kind === 'recon' && m.phase === 'surface') pts += m.payload.crew * 0.5 + m.payload.robots * 0.15
+      if (m.kind === 'recon' && m.phase === 'surface') pts += reconResearch(this, m)
     }
     for (const b of s.bases) pts += Math.min(b.adults, 20) * 0.05 + Math.min(b.robots, 20) * 0.01
     s.research += pts * dt
