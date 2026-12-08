@@ -1,13 +1,16 @@
 import type { MissionProfile } from './types'
 
+const rep = (id: string, n: number) => Array<string>(n).fill(id)
+
+/** Starting blueprints. The player can pick one as is or refit it before departure. */
 export const MISSIONS: MissionProfile[] = [
   {
     id: 'hibernation',
     name: '休眠方舟',
     description: '一千名休眠中的成年人。喚醒就能工作，起步最快，但休眠艙持續消耗反應爐燃料。',
     tier: 'tier1',
+    modules: [...rep('stasis', 4), 'farm', 'printer', 'assembly', ...rep('cargo', 2), ...rep('methalox', 2)],
     stock: { metals: 500, polymers: 200, parts: 150, water: 300, food: 40, oxygen: 20, methalox: 2400, hydrogen: 1600 },
-    reactorYears: 30,
     crew: 12, stasis: 1000, embryos: 0, robots: 40,
     probes: 8, outpostKits: 3,
     items: { reactorCore: 4, electronics: 3 },
@@ -17,8 +20,8 @@ export const MISSIONS: MissionProfile[] = [
     name: '種子方舟',
     description: '三萬個胚胎、少量船員與大量機器人。前期人手極少，要靠人工子宮長期培育人口。',
     tier: 'tier1',
+    modules: ['stasis', ...rep('embryo', 3), 'assembly', 'printer', 'medbay', ...rep('cargo', 3), ...rep('methalox', 2), 'farm', 'reactorFuel'],
     stock: { metals: 700, polymers: 260, parts: 220, water: 300, food: 30, oxygen: 15, methalox: 2400, hydrogen: 1600 },
-    reactorYears: 40,
     crew: 16, stasis: 60, embryos: 30000, robots: 160,
     probes: 10, outpostKits: 3,
     items: { reactorCore: 4, electronics: 3 },
@@ -28,10 +31,43 @@ export const MISSIONS: MissionProfile[] = [
     name: '機械先遣',
     description: '四百台機器人先下去建好基地，再喚醒三百名休眠者。材料最多，但人口起點小。',
     tier: 'tier1',
+    modules: [...rep('stasis', 2), 'embryo', 'assembly', ...rep('printer', 2), ...rep('cargo', 4), ...rep('methalox', 3)],
     stock: { metals: 900, polymers: 300, parts: 400, water: 200, food: 20, oxygen: 10, methalox: 2600, hydrogen: 1600 },
-    reactorYears: 35,
     crew: 6, stasis: 300, embryos: 5000, robots: 400,
     probes: 16, outpostKits: 4,
     items: { reactorCore: 6, electronics: 4 },
+  },
+  {
+    id: 'factory',
+    name: '軌道工廠',
+    description: '只帶兩百名休眠者，但有雙列印線與雙組裝線、大量原料。在軌道上邊造機器人與套件邊擴張。',
+    tier: 'tier1',
+    modules: ['stasis', ...rep('printer', 2), ...rep('assembly', 2), ...rep('cargo', 4), 'methalox', 'reactorFuel', 'hydrogen', 'medbay'],
+    stock: { metals: 1200, polymers: 450, parts: 300, water: 150, food: 25, oxygen: 10, methalox: 1800, hydrogen: 2400 },
+    crew: 12, stasis: 200, embryos: 0, robots: 120,
+    probes: 8, outpostKits: 3,
+    items: { reactorCore: 4, electronics: 6 },
+  },
+  {
+    id: 'rush',
+    name: '快速殖民',
+    description: '一千兩百五十名休眠者與加大的機庫，可以同時多趟登陸。沒有製造能力，物資很緊。',
+    tier: 'tier1',
+    modules: [...rep('stasis', 5), 'hangar', ...rep('methalox', 2), ...rep('cargo', 2)],
+    stock: { metals: 450, polymers: 180, parts: 130, water: 300, food: 50, oxygen: 20, methalox: 2400, hydrogen: 1600 },
+    crew: 12, stasis: 1250, embryos: 0, robots: 30,
+    probes: 6, outpostKits: 4,
+    items: { reactorCore: 4, electronics: 4 },
+  },
+  {
+    id: 'science',
+    name: '科學先遣',
+    description: '兩座實驗室、抵達即部署的中繼與氣象衛星、大量探測器。前期很快把整顆星球摸清楚。',
+    tier: 'tier1',
+    modules: [...rep('lab', 2), 'satRelay', 'satWeather', ...rep('stasis', 2), 'printer', 'assembly', ...rep('cargo', 2), ...rep('methalox', 2), 'medbay'],
+    stock: { metals: 500, polymers: 200, parts: 150, water: 300, food: 40, oxygen: 20, methalox: 2400, hydrogen: 1600 },
+    crew: 12, stasis: 500, embryos: 0, robots: 40,
+    probes: 30, outpostKits: 2,
+    items: { reactorCore: 4, electronics: 4 },
   },
 ]

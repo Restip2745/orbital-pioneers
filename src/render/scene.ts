@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Game } from '../sim/game'
 import { FIND_INFO } from '../sim/recon'
+import { MODULE_MAP } from '../data/modules'
 import { Terrain, TILE_COLS, TILE_ROWS } from '../sim/terrain'
 import { inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint } from '../sim/orbit'
 import { DEG, dirFromLatLon, latLonFromDir, type Vec3 } from '../sim/geo'
@@ -11,7 +12,7 @@ import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
   atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
-import { buildBuilding, buildFlame, buildLander, buildScaffold, buildShip } from './models'
+import { buildBuilding, buildFlame, buildLander, buildScaffold, buildShip, buildModules } from './models'
 import { buildNebula, buildStars, buildSun } from './sky'
 import { icon } from '../ui/icons'
 import { along, convoyPos } from '../sim/network'
@@ -76,6 +77,7 @@ export class SceneView {
   private routeLines = new Map<number, { line: THREE.Line; key: string }>()
   private convoyMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private findMarks = new Map<string, THREE.Sprite>()
+  private shipMods: { key: string; group: THREE.Group } | null = null
   private selection = new THREE.Group()
   private outlines = new Map<string, THREE.Line>()
   private nearGrid: { key: string; obj: THREE.LineSegments } | null = null
@@ -153,6 +155,7 @@ export class SceneView {
     this.scene.add(this.atmo)
 
     this.ship = buildShip()
+    this.syncShipModules()
     this.ship.group.scale.setScalar(this.km(SHIP_KM))
     this.scene.add(this.ship.group)
     this.shipMarker = makeMarker('ship', g.tier.ship.name, '#7fe3ff')
@@ -236,6 +239,7 @@ export class SceneView {
     this.ship.group.up.copy(shipPos).normalize()
     this.ship.group.lookAt(ahead)
     this.ship.ring.rotation.z += realDt * 0.4
+    this.syncShipModules()
     const docked = Math.max(0, g.landersFree())
     this.ship.landers.forEach((l, i) => (l.visible = i < docked))
     this.shipMarker.position.copy(shipPos)
@@ -683,6 +687,17 @@ export class SceneView {
       v.sprite.visible = !this.occluded(wp)
     }
     for (const [id, v] of this.convoyMarks) if (!liveC.has(id)) { this.planetGroup.remove(v.sprite); this.convoyMarks.delete(id) }
+  }
+
+  /** Rebuild the ark's module sections when a refit changes them. */
+  private syncShipModules(): void {
+    const ids = this.game.state.ship.modules ?? []
+    const key = ids.join(',')
+    if (this.shipMods?.key === key) return
+    if (this.shipMods) this.ship.group.remove(this.shipMods.group)
+    const group = buildModules(ids, id => MODULE_MAP.get(id)?.slots ?? 1)
+    this.ship.group.add(group)
+    this.shipMods = { key, group }
   }
 
   /** Field finds from recon teams (hidden once a base sits on top). */

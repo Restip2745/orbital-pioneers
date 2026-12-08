@@ -19,7 +19,7 @@ export function emptyStock(): Stock {
 export interface FabJob {
   /** Product id or orbital facility id. */
   id: string
-  kind: 'product' | 'facility'
+  kind: 'product' | 'facility' | 'module'
   progress: number
 }
 
@@ -38,6 +38,8 @@ export interface ShipState {
   landers: number
   fabQueue: FabJob[]
   facilities: string[]
+  /** Ark modules in the slots (data/modules.ts). */
+  modules: string[]
   /** Last computed power figures, kW. */
   powerGen: number
   powerUse: number
@@ -180,6 +182,9 @@ export interface Mission {
   stormWarned?: boolean
   /** Recon: ordered home early. */
   recalled?: boolean
+  /** Uplift: what to bring up from the base, and what was loaded. */
+  uplift?: Partial<Stock>
+  upCargo?: Partial<Stock>
   /** Recon: index into the survey order (centre, ring of 8, ring of 16) and work done on that tile. */
   surveyIdx?: number
   surveyWork?: number

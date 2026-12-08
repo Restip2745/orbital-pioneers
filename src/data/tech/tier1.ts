@@ -154,6 +154,7 @@ export const TIER1: TechTier = {
     },
   ],
   products: [
+    { id: 'parts', name: '零件', cost: { metals: 0.8, polymers: 0.3 }, buildSols: 1, yields: { stock: { parts: 1 } } },
     { id: 'probe', name: '穿透式探測器', cost: { metals: 0.3, polymers: 0.1, parts: 0.05 }, buildSols: 2, yields: { probes: 1 } },
     { id: 'robot', name: '工作機器人', cost: { metals: 0.8, polymers: 0.2, parts: 0.5 }, buildSols: 6, yields: { robots: 1 } },
     // A whole methalox lander: engines and tanks from parts, the hull from metal stock.

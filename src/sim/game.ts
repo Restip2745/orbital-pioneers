@@ -1,6 +1,8 @@
 import type { BuildingDef, MissionProfile, PlanetArchetype, TechTier, ResourceBag } from '../data/types'
 import { getPlanet, getTier, MISSION_PROFILES } from '../data/registry'
 import { stepRecon, reconResearch, reconDock, reconPreview, missionTraits, findAt, findMul } from './recon'
+import { MODULE_MAP, fabLine, shipCaps, LINE_NAMES, type ShipCaps } from '../data/modules'
+import { BULK_KEYS, blueprintOf, blueprintStats, type Blueprint } from './blueprint'
 import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terrain'
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
@@ -100,14 +102,16 @@ export class Game {
   /** Stop advance() as soon as something needs a decision (the UI turns this on; tests leave it off). */
   stopOnDecisions = false
 
-  constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number } | { load: GameState }) {
+  constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number; blueprint?: Blueprint } | { load: GameState }) {
     if ('load' in opts) {
       this.state = opts.load
     } else {
       const profile = MISSION_PROFILES.find(m => m.id === opts.missionId) ?? MISSION_PROFILES[0]
-      this.state = Game.initialState(opts.seed, profile, opts.arrivalIncDeg)
+      this.state = Game.initialState(opts.seed, profile, opts.arrivalIncDeg, opts.blueprint)
     }
     const s = this.state
+    // Saves from before modular arks: fit the preset's modules.
+    if (!s.ship.modules) s.ship.modules = (MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]).modules.filter(id => !MODULE_MAP.get(id)?.satellite)
     this.planet = sizedPlanet(getPlanet(s.planetId), s.planetScale ?? 1)
     this.tier = getTier(s.tierId)
     this.profile = MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]
@@ -126,8 +130,10 @@ export class Game {
     return sizedPlanet(getPlanet('cold-arid-rocky'), Game.planetScaleFor(seed))
   }
 
-  static initialState(seed: string, profile: MissionProfile, arrivalIncDeg: number): GameState {
+  static initialState(seed: string, profile: MissionProfile, arrivalIncDeg: number, blueprint?: Blueprint): GameState {
     const planet = 'cold-arid-rocky'
+    const bp = blueprint ?? blueprintOf(profile)
+    const stats = blueprintStats(bp, getTier(profile.tier))
     const tier = getTier(profile.tier)
     const tiles = TILE_COLS * TILE_ROWS
     // The planet's size comes from the seed too: radius ±20 %, gravity in step (same density).
@@ -146,24 +152,26 @@ export class Game {
       orbit: { altKm: 450, inc: arrivalIncDeg * DEG, raan: rng.range(0, Math.PI * 2), u0: 0 },
       pendingPlane: null,
       ship: {
-        hydrogen: profile.stock.hydrogen,
+        hydrogen: bp.stock.hydrogen,
         stock: {
-          metals: profile.stock.metals, polymers: profile.stock.polymers, parts: profile.stock.parts,
-          water: profile.stock.water, food: profile.stock.food, oxygen: profile.stock.oxygen,
-          methalox: profile.stock.methalox,
+          metals: bp.stock.metals, polymers: bp.stock.polymers, parts: bp.stock.parts,
+          water: bp.stock.water, food: bp.stock.food, oxygen: bp.stock.oxygen,
+          methalox: bp.stock.methalox,
         },
-        reactorYears: profile.reactorYears,
-        crew: profile.crew,
+        reactorYears: stats.reactorYears,
+        crew: bp.crew,
         crewDose: 0,
-        stasis: profile.stasis,
-        embryos: profile.embryos,
-        robots: profile.robots,
-        probes: profile.probes,
-        outpostKits: profile.outpostKits,
-        items: { ...profile.items },
-        landers: tier.ship.landers,
+        stasis: bp.stasis,
+        embryos: bp.embryos,
+        robots: bp.robots,
+        probes: bp.probes,
+        outpostKits: bp.outpostKits,
+        items: { ...bp.items },
+        landers: stats.landers,
         fabQueue: [],
-        facilities: [],
+        // Satellite payloads deploy on arrival and free their slots.
+        facilities: bp.modules.map(id => MODULE_MAP.get(id)?.satellite).filter((x): x is string => !!x),
+        modules: bp.modules.filter(id => !MODULE_MAP.get(id)?.satellite),
         powerGen: 0,
         powerUse: 0,
       },
@@ -230,9 +238,14 @@ export class Game {
     const m = (id: string) => cargo.find(c => c.id === id)?.massT ?? 0
     let stock = 0
     for (const k of STOCK_KEYS) stock += sh.stock[k]
-    return this.tier.ship.dryMassT + sh.hydrogen + stock +
+    return this.caps().massT + sh.hydrogen + stock +
       sh.stasis * m('stasis') + sh.embryos * m('embryo') + sh.robots * m('robot') +
       sh.outpostKits * this.tier.outpostKit.massT
+  }
+
+  /** What the ark's modules add up to. */
+  caps(): ShipCaps {
+    return shipCaps(this.state.ship.modules ?? [])
   }
 
   shipDeltaV(): number {
@@ -302,7 +315,7 @@ export class Game {
     const s = this.state
     const T = this.orbitPeriod
     const q = scanQuality(s.orbit.altKm)
-    const half = swathHalfWidth(this.tier.ship.scanSwathDeg, s.orbit.altKm)
+    const half = swathHalfWidth(this.tier.ship.scanSwathDeg * this.caps().scanMul, s.orbit.altKm)
     const n = Math.min(600, Math.max(1, Math.ceil((t1 - t0) / (T / 120))))
     for (let i = 0; i < n; i++) {
       const t = t0 + ((i + 0.5) / n) * (t1 - t0)
@@ -592,7 +605,8 @@ export class Game {
   private revive(n: number): number {
     const s = this.state
     let ok = 0
-    for (let i = 0; i < n; i++) if (this.rng.chance(REVIVAL_SUCCESS)) ok++
+    const p = this.caps().medical ? 0.99 : REVIVAL_SUCCESS
+    for (let i = 0; i < n; i++) if (this.rng.chance(p)) ok++
     s.ship.stasis -= n
     if (ok < n) this.log('bad', `喚醒程序：${n - ok} 名休眠者未能甦醒。`)
     return ok
@@ -971,6 +985,7 @@ export class Game {
       const found = (s.finds ?? []).filter(f => f.t >= (m.landT ?? 0) && Math.abs(f.row - m.row) <= 2).length
       this.log(n ? 'good' : 'info', `偵查隊${m.recalled ? '提前撤離' : '結束停留'}，在 ${this.tileName(m.col, m.row)} 一帶完成 ${n} 格地面調查${found ? `，有 ${found} 項實地發現` : ''}，啟程返回。`)
     }
+    if (m.kind === 'transport' && m.uplift) this.loadUplift(m)
     if (m.kind === 'transport') this.loadFuelUp(m)
     m.phase = 'ascent'
     m.phaseStart = s.t
@@ -1006,11 +1021,77 @@ export class Game {
   private loadFuelUp(m: Mission): void {
     const base = this.state.bases.find(b => b.id === m.baseId)
     if (!base || (base.fuelExport === false && !m.fuelRun)) return
-    const c = Math.floor(this.fuelExportable(base, true) * 2) / 2
+    const room = this.caps().methaloxT - this.state.ship.stock.methalox
+    const c = Math.floor(Math.min(room, this.fuelExportable(base, true)) * 2) / 2
     if (c < 3) return
     base.stock.methalox -= c * (1 + this.ascentFuelPerTonne())
     m.fuelUp = c
     this.log('info', `登陸艇從「${base.name}」載 ${c.toFixed(1)} t 地產甲烷液氧返回${this.tier.ship.name}（升空另耗 ${(c * this.ascentFuelPerTonne()).toFixed(1)} t）。`)
+  }
+
+  /** Room left in the ark's holds, t. */
+  cargoRoom(): number {
+    const sh = this.state.ship
+    const pending = (b?: Partial<Stock>) => Object.values(b ?? {}).reduce((x: number, v) => x + (v ?? 0), 0)
+    return this.caps().cargoT - BULK_KEYS.reduce((a, k) => a + sh.stock[k], 0) -
+      this.state.missions.reduce((a, m) => a + pending(m.uplift) + pending(m.upCargo), 0)
+  }
+
+  /** Lander from the ark picks up base materials and brings them back to orbit. */
+  upliftEstimate(baseId: number, bag: Partial<Stock>): { massT: number; shipFuel: number; groundFuel: number; groundRefuel: boolean; why: string } {
+    const s = this.state
+    const base = s.bases.find(b => b.id === baseId)
+    const massT = BULK_KEYS.reduce((a, k) => a + (bag[k] ?? 0), 0)
+    if (!base) return { massT, shipFuel: 0, groundFuel: 0, groundRefuel: false, why: '找不到基地。' }
+    const est = this.landerEstimate(base.col, base.row, 0)
+    const extra = massT * this.ascentFuelPerTonne()
+    // With a pad and fuel the base fills the tanks; otherwise the lander carries it all down from the ship.
+    const groundRefuel = est.groundRefuel && base.stock.methalox >= est.ascentProp + extra
+    const shipFuel = groundRefuel ? est.descentProp : est.descentProp + est.ascentProp + extra * 1.3
+    const groundFuel = groundRefuel ? est.ascentProp + extra : 0
+    let why = ''
+    if (massT <= 0) why = '沒有選任何物資。'
+    else if (massT > this.tier.lander.payloadT) why = `超過登陸艇酬載 ${this.tier.lander.payloadT} t。`
+    else if (BULK_KEYS.some(k => (bag[k] ?? 0) > base.stock[k])) why = `「${base.name}」的庫存不夠。`
+    else if (massT > this.cargoRoom()) why = `方舟貨艙只剩 ${Math.max(0, this.cargoRoom()).toFixed(1)} t 空間。`
+    else if (s.ship.stock.methalox < shipFuel) why = '方舟的甲烷液氧不足。'
+    else if (this.landersFree() < 1) why = '沒有可用的登陸艇。'
+    return { massT, shipFuel, groundFuel, groundRefuel, why }
+  }
+
+  launchUplift(baseId: number, bag: Partial<Stock>): Result {
+    const s = this.state
+    const base = s.bases.find(b => b.id === baseId)
+    if (!base) return fail('找不到基地。')
+    const e = this.upliftEstimate(baseId, bag)
+    if (e.why) return fail(e.why)
+    const wb = landingWindowBlock(this, base.col, base.row)
+    if (wb) return fail(wb)
+    s.ship.stock.methalox -= e.shipFuel
+    const m = this.newMission('transport', base.col, base.row, emptyPayload(), 0, this.tier.lander.descentHours)
+    m.baseId = base.id
+    m.uplift = Object.fromEntries(BULK_KEYS.filter(k => (bag[k] ?? 0) > 0).map(k => [k, bag[k]]))
+    m.ascentProp = e.groundRefuel ? 0 : 1
+    this.log('info', `登陸艇前往「${base.name}」載運 ${e.massT.toFixed(1)} t 物資回方舟。`)
+    return ok()
+  }
+
+  private loadUplift(m: Mission): void {
+    const base = this.state.bases.find(b => b.id === m.baseId)
+    if (!base || !m.uplift) return
+    const got: Partial<Stock> = {}
+    let mass = 0
+    for (const k of BULK_KEYS) {
+      const want = Math.min(m.uplift[k] ?? 0, base.stock[k])
+      if (want <= 0) continue
+      base.stock[k] -= want
+      got[k] = want
+      mass += want
+    }
+    // Extra ascent fuel for the load, from the ground tanks when the base refuels the lander.
+    if (m.ascentProp === 0) base.stock.methalox = Math.max(0, base.stock.methalox - mass * this.ascentFuelPerTonne())
+    m.upCargo = got
+    m.uplift = undefined
   }
 
   /** Send an empty lander down to bring surplus ground fuel back to the ship. */
@@ -1036,6 +1117,10 @@ export class Game {
 
   private dock(m: Mission): void {
     const s = this.state
+    if (m.upCargo) {
+      for (const [k, v] of Object.entries(m.upCargo)) s.ship.stock[k as keyof Stock] += v ?? 0
+      this.log('good', `${this.tier.ship.name}收到地面送上來的物資：${Object.entries(m.upCargo).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${(v ?? 0).toFixed(1)} t`).join('、')}。`)
+    }
     if (m.fuelUp) {
       s.ship.stock.methalox += m.fuelUp
       this.log('good', `${this.tier.ship.name}收到 ${m.fuelUp.toFixed(1)} t 地產甲烷液氧。`)
@@ -1624,12 +1709,54 @@ export class Game {
 
   // ── Ship fabricator ─────────────────────────────────────────────────────
 
+  /** Build a new ark module in orbit (assembly line), or strip one out. */
+  queueModule(id: string): Result {
+    const sh = this.state.ship
+    const d = MODULE_MAP.get(id)
+    if (!d || !d.cost) return fail('這種模組不能在軌道上建造。')
+    const caps = this.caps()
+    if (caps.assembly < 1) return fail('方舟上沒有機械組裝模組。')
+    const queued = sh.fabQueue.filter(j => j.kind === 'module').reduce((a, j) => a + (MODULE_MAP.get(j.id)?.slots ?? 0), 0)
+    if (caps.slotsUsed + queued + d.slots > caps.slots) return fail(`模組槽不夠（需要 ${d.slots} 格）。`)
+    for (const k of Object.keys(d.cost) as (keyof Stock)[]) if (sh.stock[k] < (d.cost[k] ?? 0)) return fail(`飛船${STOCK_NAMES[k]}不足。`)
+    if ((sh.items.electronics ?? 0) < (d.electronics ?? 0)) return fail(`需要 ${d.electronics} 組精密電子模組。`)
+    for (const k of Object.keys(d.cost) as (keyof Stock)[]) sh.stock[k] -= d.cost[k] ?? 0
+    if (d.electronics) sh.items.electronics -= d.electronics
+    sh.fabQueue.push({ id, kind: 'module', progress: 0 })
+    this.log('info', `開始在軌道上建造「${d.name}」模組。`)
+    return ok()
+  }
+
+  removeModule(id: string): Result {
+    const sh = this.state.ship
+    const i = sh.modules.indexOf(id)
+    const d = MODULE_MAP.get(id)
+    if (i < 0 || !d) return fail('方舟上沒有這個模組。')
+    const after = shipCaps(sh.modules.filter((_, j) => j !== i))
+    const bulk = BULK_KEYS.reduce((a, k) => a + sh.stock[k], 0)
+    if (sh.stasis > after.stasisCap) return fail('拆掉後休眠艙放不下所有休眠者。')
+    if (sh.embryos > after.embryoCap) return fail('拆掉後胚胎庫放不下所有胚胎。')
+    if (bulk > after.cargoT) return fail(`拆掉後貨艙放不下現有物資（${Math.round(bulk)} / ${Math.round(after.cargoT)} t）。`)
+    if (sh.stock.methalox > after.methaloxT) return fail('拆掉後燃料槽裝不下現有甲烷液氧。')
+    if (sh.hydrogen > after.hydrogenT) return fail('拆掉後燃料槽裝不下現有液氫。')
+    if (sh.landers > after.bays) return fail('拆掉後機庫停不下現有的登陸艇。')
+    if (d.line && after[d.line] < 1 && sh.fabQueue.some(j => fabLine(j.kind, j.id) === d.line)) return fail('這條生產線還有工作在排隊。')
+    sh.modules.splice(i, 1)
+    // Half the materials come back as scrap.
+    for (const k of Object.keys(d.cost ?? {}) as (keyof Stock)[]) sh.stock[k] += (d.cost![k] ?? 0) * 0.5
+    this.log('info', `拆除「${d.name}」模組，回收一半材料。`)
+    return ok()
+  }
+
   queueFab(kind: 'product' | 'facility', id: string): Result {
     const sh = this.state.ship
     const def = kind === 'product' ? this.tier.products.find(p => p.id === id) : this.tier.orbital.find(f => f.id === id)
     if (!def) return fail('未知項目。')
     if (kind === 'facility' && (sh.facilities.includes(id) || sh.fabQueue.some(j => j.id === id))) return fail('這項軌道設施已經有了。')
-    if (id === 'lander' && sh.landers + sh.fabQueue.filter(j => j.id === 'lander').length >= Game.HANGAR) return fail(`機庫最多停放 ${Game.HANGAR} 艘登陸艇。`)
+    const caps = this.caps()
+    if (id === 'lander' && sh.landers + sh.fabQueue.filter(j => j.id === 'lander').length >= caps.bays) return fail(`機庫只有 ${caps.bays} 個艙位。加裝「機庫擴充」模組可以多停。`)
+    const line = fabLine(kind, id)
+    if (caps[line] < 1) return fail(`方舟上沒有${LINE_NAMES[line]}模組。`)
     for (const k of Object.keys(def.cost) as (keyof Stock)[]) {
       if (sh.stock[k] < (def.cost[k] ?? 0)) return fail(`飛船${STOCK_NAMES[k]}不足。`)
     }
@@ -1692,7 +1819,13 @@ export class Game {
     const stasisKw = T.cargo.find(c => c.id === 'stasis')!.standbyKw
     const embryoKw = T.cargo.find(c => c.id === 'embryo')!.standbyKw
     let use = T.ship.baseLoadKw + sh.stasis * stasisKw + sh.embryos * embryoKw + sh.crew * 3
-    if (sh.fabQueue.length) use += 300
+    const caps = this.caps()
+    use += caps.kw
+    for (const line of ['print', 'assembly'] as const) {
+      if (sh.fabQueue.some(j => fabLine(j.kind, j.id) === line)) {
+        for (const id of sh.modules) { const d = MODULE_MAP.get(id); if (d?.line === line) use += d.kwActive ?? 0 }
+      }
+    }
     for (const id of sh.facilities) use += T.orbital.find(o => o.id === id)?.shipPower ?? 0
     const gen = sh.reactorYears > 0 ? T.ship.reactorKw : 0
     sh.powerGen = gen
@@ -1709,12 +1842,17 @@ export class Game {
       if (sh.stock.food >= food) sh.stock.food -= food
       else {
         sh.stock.food = 0
-        this.kill('ship', 0.05 * dt)
+        this.kill('ship', 0.05 * dt * (caps.medical ? 0.5 : 1))
       }
       sh.stock.oxygen = Math.max(0, sh.stock.oxygen - sh.crew * PERSON.oxygen * 0.05 * dt)
       sh.stock.water = Math.max(0, sh.stock.water - sh.crew * PERSON.water * 0.05 * dt)
-      sh.crewDose += T.ship.crewDose * dt
-      if (!powered) this.kill('ship', 0.2 * dt)
+      sh.crewDose += T.ship.crewDose * caps.doseMul * dt
+      if (!powered) this.kill('ship', 0.2 * dt * (caps.medical ? 0.5 : 1))
+    }
+    // Farm modules grow food from water and light.
+    if (powered && caps.food > 0 && sh.stock.water >= caps.water * dt) {
+      sh.stock.water -= caps.water * dt
+      sh.stock.food += caps.food * dt
     }
     if (!powered && sh.stasis > 0) {
       const lost = Math.ceil(sh.stasis * Math.min(1, 0.3 * dt))
@@ -1726,28 +1864,38 @@ export class Game {
       sh.stasis--
       this.log('warn', '一個休眠艙發生故障，艙內人員死亡。')
     }
-    // Fabricator.
-    if (powered && sh.fabQueue.length) {
-      const job = sh.fabQueue[0]
-      const def = job.kind === 'product' ? T.products.find(p => p.id === job.id) : T.orbital.find(f => f.id === job.id)
-      if (def) {
-        job.progress += dt / def.buildSols
-        if (job.progress >= 1) {
-          sh.fabQueue.shift()
-          if (job.kind === 'product') {
-            const y = (def as typeof T.products[number]).yields
-            sh.probes += y.probes ?? 0
-            sh.robots += y.robots ?? 0
-            sh.outpostKits += y.outpostKits ?? 0
-            sh.landers += y.landers ?? 0
-            for (const [k, v] of Object.entries(y.items ?? {})) sh.items[k] = (sh.items[k] ?? 0) + v
-          } else {
-            sh.facilities.push(job.id)
-            this.onEvent('facility', job.id)
-          }
-          this.log('good', `製造廠完成：${def.name}。`)
+    // Fab lines: each runs the first job queued for it; more modules, faster.
+    if (powered) {
+      for (const line of ['print', 'assembly'] as const) {
+        const job = sh.fabQueue.find(j => fabLine(j.kind, j.id) === line)
+        if (!job || caps[line] < 1) continue
+        const def = job.kind === 'product' ? T.products.find(p => p.id === job.id) : job.kind === 'facility' ? T.orbital.find(f => f.id === job.id) : MODULE_MAP.get(job.id)
+        const sols = def ? (def as { buildSols?: number }).buildSols ?? 10 : 0
+        if (!def) { sh.fabQueue = sh.fabQueue.filter(j => j !== job); continue }
+        job.progress += dt * caps[line] / sols
+        if (job.progress < 1) continue
+        sh.fabQueue = sh.fabQueue.filter(j => j !== job)
+        if (job.kind === 'product') {
+          const y = (def as typeof T.products[number]).yields
+          sh.probes += y.probes ?? 0
+          sh.robots += y.robots ?? 0
+          sh.outpostKits += y.outpostKits ?? 0
+          sh.landers += y.landers ?? 0
+          for (const [k, v] of Object.entries(y.items ?? {})) sh.items[k] = (sh.items[k] ?? 0) + v
+          for (const [k, v] of Object.entries(y.stock ?? {})) sh.stock[k as keyof Stock] += v ?? 0
+          if (!y.stock) this.log('good', `${LINE_NAMES[line]}完成：${def.name}。`)
+        } else if (job.kind === 'facility') {
+          sh.facilities.push(job.id)
+          this.onEvent('facility', job.id)
+          this.log('good', `${LINE_NAMES[line]}完成：${def.name}。`)
+        } else {
+          const d = MODULE_MAP.get(job.id)!
+          sh.modules.push(job.id)
+          sh.landers += d.landers ?? 0
+          this.onEvent('module', job.id)
+          this.log('good', `新模組「${d.name}」已裝上${T.ship.name}。`)
         }
-      } else sh.fabQueue.shift()
+      }
     }
   }
 
@@ -2040,7 +2188,7 @@ export class Game {
   stormViewRadius(): number {
     const s = this.state
     const horizon = Math.acos(this.planet.radiusKm / (this.planet.radiusKm + s.orbit.altKm))
-    return Math.min(horizon, swathHalfWidth(this.tier.ship.scanSwathDeg, s.orbit.altKm) * 3)
+    return Math.min(horizon, swathHalfWidth(this.tier.ship.scanSwathDeg * this.caps().scanMul, s.orbit.altKm) * 3)
   }
 
   private observeStorms(): void {
@@ -2189,6 +2337,7 @@ export class Game {
     for (const m of s.missions) {
       if (m.kind === 'recon' && m.phase === 'surface') pts += reconResearch(this, m)
     }
+    pts += this.caps().research
     for (const b of s.bases) pts += Math.min(b.adults, 20) * 0.05 + Math.min(b.robots, 20) * 0.01
     s.research += pts * dt
     for (const r of RESEARCH) {

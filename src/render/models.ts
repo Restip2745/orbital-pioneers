@@ -65,16 +65,7 @@ export function buildShip(): { group: THREE.Group; ring: THREE.Object3D; landers
   }
   ring.position.z = 0.33
   g.add(ring)
-  // Stasis / cargo modules: hexagonal clusters along the spine.
-  for (let k = 0; k < 3; k++) {
-    for (let i = 0; i < 6; i++) {
-      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.13, 6), k === 1 ? gold : hull)
-      const a = (i / 6) * Math.PI * 2
-      pod.rotation.x = Math.PI / 2
-      pod.position.set(Math.cos(a) * 0.075, Math.sin(a) * 0.075, 0.17 - k * 0.15)
-      g.add(pod)
-    }
-  }
+  // Module slots are filled by buildModules (they change with the ark's refits).
   // Propellant tanks.
   for (let i = 0; i < 4; i++) {
     const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.12, 6, 12), radiatorMat)
@@ -120,7 +111,7 @@ export function buildShip(): { group: THREE.Group; ring: THREE.Object3D; landers
     const l = buildLander()
     l.scale.setScalar(0.09)
     const a = (i / 3) * Math.PI * 2 + 0.5
-    l.position.set(Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.05)
+    l.position.set(Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0.05)
     l.rotation.x = Math.PI / 2
     g.add(l)
     landers.push(l)
@@ -133,6 +124,68 @@ export function buildShip(): { group: THREE.Group; ring: THREE.Object3D; landers
   green.position.set(0.47, 0, -0.26)
   g.add(green)
   return { group: g, ring, landers }
+}
+
+const farmGlass = new THREE.MeshStandardMaterial({ color: 0x4fbf6a, emissive: 0x1f6a2a, metalness: 0.2, roughness: 0.3 })
+const vaultMat = new THREE.MeshStandardMaterial({ color: 0xdfe8f2, metalness: 0.4, roughness: 0.25, emissive: 0x16304a })
+const redLight = new THREE.MeshBasicMaterial({ color: 0xff5050 })
+
+/**
+ * Ark modules on the spine: 4 columns around it × 4 rings along it.
+ * Two-slot modules take two rings of one column.
+ */
+export function buildModules(ids: string[], slotsOf: (id: string) => number): THREE.Group {
+  const g = new THREE.Group()
+  const ring = (r: number) => 0.21 - r * 0.1
+  const items = [...ids].sort((a, b) => slotsOf(b) - slotsOf(a))
+  const grid: boolean[][] = [0, 1, 2, 3].map(() => [false, false, false, false])
+  for (const id of items) {
+    const n = slotsOf(id)
+    let spot: [number, number] | null = null
+    for (let c = 0; c < 4 && !spot; c++) for (let r = 0; r + n <= 4 && !spot; r++) {
+      if (grid[c].slice(r, r + n).every(x => !x)) spot = [c, r]
+    }
+    if (!spot) continue
+    const [c, r] = spot
+    for (let k = 0; k < n; k++) grid[c][r + k] = true
+    const len = n * 0.1 - 0.012
+    const z = (ring(r) + ring(r + n - 1)) / 2
+    const a = (c / 4) * Math.PI * 2 + Math.PI / 4
+    const m = moduleMesh(id, len)
+    m.position.set(Math.cos(a) * 0.075, Math.sin(a) * 0.075, z)
+    m.rotation.z = a
+    g.add(m)
+  }
+  return g
+}
+
+function moduleMesh(id: string, len: number): THREE.Object3D {
+  const o = new THREE.Group()
+  const cyl = (r: number, mat: THREE.Material, sides = 12) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, sides), mat)
+    m.rotation.x = Math.PI / 2
+    o.add(m)
+    return m
+  }
+  const box = (w: number, h: number, mat: THREE.Material) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), mat); o.add(m); return m }
+  const lamp = (mat: THREE.Material, x: number, y: number, z: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.008), mat); m.position.set(x, y, z); o.add(m) }
+  switch (id) {
+    case 'stasis': cyl(0.036, hull, 6); { const band = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.02, 6), gold); band.rotation.x = Math.PI / 2; o.add(band) } break
+    case 'embryo': cyl(0.03, vaultMat); lamp(lightMat, 0.031, 0, 0) ; break
+    case 'farm': cyl(0.034, farmGlass); break
+    case 'printer': box(0.06, 0.05, hullDark); lamp(warmLight, 0.031, 0.01, 0.02); lamp(warmLight, 0.031, -0.01, -0.02); break
+    case 'assembly': box(0.065, 0.06, hullDark); for (let k = -2; k <= 2; k++) lamp(warmLight, 0.034, 0, k * 0.03); break
+    case 'methalox': { const t = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, Math.max(0.01, len - 0.064), 6, 12), radiatorMat); t.rotation.x = Math.PI / 2; o.add(t) } break
+    case 'hydrogen': { const t = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, Math.max(0.01, len - 0.068), 6, 12), gold); t.rotation.x = Math.PI / 2; o.add(t) } break
+    case 'reactorFuel': cyl(0.022, gold, 8); break
+    case 'cargo': box(0.06, 0.06, hull); break
+    case 'hangar': { const f = box(0.07, 0.07, hullDark); f.scale.set(1, 1, 1); lamp(lightMat, 0.036, 0.03, 0); lamp(lightMat, 0.036, -0.03, 0) } break
+    case 'medbay': cyl(0.032, radiatorMat); lamp(redLight, 0.033, 0, 0); break
+    case 'lab': { cyl(0.03, hull); const d = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), radiatorMat); d.position.x = 0.04; d.rotation.z = -Math.PI / 2; o.add(d) } break
+    case 'shield': cyl(0.04, hullDark, 16); break
+    default: { box(0.04, 0.04, gold); const p = new THREE.Mesh(new THREE.PlaneGeometry(0.03, len * 0.9), panelMat); p.position.x = 0.035; p.rotation.y = Math.PI / 2; o.add(p) }
+  }
+  return o
 }
 
 /** Lander: capsule + legs. Base at y = 0, up along +Y. Height ≈ 1. */

@@ -149,7 +149,7 @@ export interface ShipProductDef {
   cost: ResourceBag
   buildSols: number
   /** What the product adds to ship stock. */
-  yields: { probes?: number; robots?: number; outpostKits?: number; landers?: number; items?: Record<string, number> }
+  yields: { probes?: number; robots?: number; outpostKits?: number; landers?: number; items?: Record<string, number>; stock?: Partial<Record<'metals' | 'polymers' | 'parts', number>> }
 }
 
 /** How colonists travel. */
@@ -244,8 +244,8 @@ export interface MissionProfile {
   stock: Required<Pick<ResourceBag, 'metals' | 'polymers' | 'parts' | 'water' | 'food' | 'oxygen' | 'methalox'>> & {
     hydrogen: number
   }
-  /** Full-power years of reactor fuel. */
-  reactorYears: number
+  /** Ark modules in the slots (see data/modules.ts). */
+  modules: string[]
   crew: number
   stasis: number
   embryos: number

@@ -472,3 +472,57 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
 .card.find { display: flex; gap: 8px; align-items: flex-start; border-left: 3px solid #ffb36b; }
 .card.find > svg { width: 18px; height: 18px; color: #ffb36b; flex: none; margin-top: 2px; }
 .card.find small { display: block; opacity: 0.75; margin-top: 2px; }
+
+/* Ark modules */
+.slotbar { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin: 4px 0 8px; }
+.slotbar i { height: 22px; border: 1px solid var(--line); border-radius: 4px; display: flex; align-items: center; justify-content: center; background: rgba(90, 200, 255, 0.08); }
+.slotbar i svg { width: 13px; height: 13px; color: var(--accent); }
+.slotbar i.empty { background: transparent; border-style: dashed; opacity: 0.5; }
+.modlist { display: grid; gap: 4px; }
+.mod { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, 0.02); }
+.mod > svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.mod > span { flex: 1; min-width: 0; }
+.mod small { display: block; opacity: 0.65; font-size: 11px; }
+.mod button { padding: 2px 8px; font-size: 11px; }
+.caps { display: grid; gap: 5px; margin: 8px 0 4px; }
+.caprow { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 12px; align-items: center; }
+.caprow svg { width: 12px; height: 12px; color: var(--accent); vertical-align: -2px; }
+.caprow .bar { grid-column: 1 / -1; margin: 0; }
+.card .title b svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--accent); }
+
+/* Ark editor (new game) */
+.profile .custom-tag { display: none; margin-left: 6px; font-size: 10px; color: #ffd36b; border: 1px solid rgba(255, 211, 107, 0.5); border-radius: 6px; padding: 0 5px; }
+.profile.custom .custom-tag { display: inline-block; }
+.profile .pmods { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 6px; }
+.profile .pmods i { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; }
+.profile .pmods svg { width: 11px; height: 11px; color: var(--accent); }
+#arkedit svg, .arkedit h3 svg { width: 13px; height: 13px; vertical-align: -2px; }
+.arkedit-bg { z-index: 60; }
+.arkedit { width: min(1100px, 96vw); max-height: 92vh; overflow: auto; }
+.ae-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 6px 0; }
+.ae-m { font-size: 12px; display: grid; grid-template-columns: 1fr auto; gap: 2px 6px; }
+.ae-m .bar { grid-column: 1 / -1; margin: 0; }
+.ae-m.bad b { color: var(--bad); }
+.ae-facts { font-size: 12px; color: var(--muted); margin: 4px 0 6px; }
+.ae-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+.ae-slots { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.ae-slot { height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid var(--line); border-radius: 6px; background: rgba(90, 200, 255, 0.08); font: inherit; font-size: 10px; color: inherit; cursor: pointer; padding: 2px; text-align: center; line-height: 1.2; }
+.ae-slot.s2 { grid-column: span 2; }
+.ae-slot svg { width: 16px; height: 16px; color: var(--accent); }
+.ae-slot:hover { border-color: var(--bad); }
+.ae-slot.empty { border-style: dashed; background: transparent; cursor: default; }
+.ae-pal { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 5px; }
+.ae-mod { display: flex; gap: 7px; align-items: flex-start; text-align: left; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, 0.02); font: inherit; color: inherit; cursor: pointer; }
+.ae-mod:hover { border-color: var(--accent); }
+.ae-mod svg { width: 16px; height: 16px; color: var(--accent); flex: none; margin-top: 2px; }
+.ae-mod b { font-size: 12px; display: block; }
+.ae-mod small { display: block; font-size: 10.5px; opacity: 0.7; }
+.ae-load { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.ae-load label { display: grid; gap: 2px; font-size: 12px; }
+.ae-load label svg { width: 12px; height: 12px; color: var(--accent); vertical-align: -2px; }
+.ae-load small { font-size: 10.5px; opacity: 0.6; }
+@media (max-width: 760px) {
+  .ae-grid, .ae-sum { grid-template-columns: 1fr; }
+  .ae-slots { grid-template-columns: repeat(4, 1fr); }
+}
+.slotbar { grid-auto-rows: 22px; }
