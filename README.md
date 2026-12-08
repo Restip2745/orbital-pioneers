@@ -112,3 +112,12 @@ tests/             Vitest 單元測試
 ## 授權
 
 尚未指定。
+
+## 人物頭像產生器（測試中）
+
+獨立測試頁 `portrait.html`（`npm run dev` 後開 `/portrait.html`，或 `npm run build:portrait` 產生單檔 `dist-portrait/portrait.html`）。
+程式在 `src/portrait/`：分部位、種子決定的漫畫風 SVG 頭像（男、女、機器人），尚未接進遊戲本體。
+
+- `generatePortrait(seed, kind, locks?)` → 部位組合；`renderPortrait(spec)` → SVG 字串；`portraitSvg(seed, kind)` 一步完成
+- `encodeSpec` / `decodeSpec`：外觀代碼，可存檔重現
+- `animatePortrait(element)`：自動眨眼，`talk(true/false)` / `speakFor(ms)` 嘴部碎碎念

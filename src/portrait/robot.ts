@@ -1,0 +1,345 @@
+/** Comic-style robot portrait painter, same 200 x 200 canvas as the humans. */
+import { ZOOM } from './human'
+import { ROBOT_PARTS } from './parts'
+import { INK, LINE, LINE_THIN, Pt, circle, ellipse, f, inked, mirrored, path, poly, rect, shade, stroke } from './svg'
+
+const C = 100
+const EY = 88
+const VY = 120
+
+function opt(key: string, i: number) {
+  return ROBOT_PARTS.find((d) => d.key === key)!.options[i]
+}
+
+interface Shell { d: string; top: number; side: number; bottom: number }
+
+const SHELLS: Shell[] = [
+  { d: poly([[68, 44], [132, 44], [142, 54], [142, 128], [130, 140], [70, 140], [58, 128], [58, 54]]), top: 44, side: 42, bottom: 140 },
+  { d: 'M58 132 L58 92 A42 48 0 0 1 142 92 L142 132 Q142 140 134 140 L66 140 Q58 140 58 132Z', top: 44, side: 42, bottom: 140 },
+  { d: 'M62 74 A38 36 0 0 1 138 74 L138 106 A38 36 0 0 1 62 106Z', top: 38, side: 38, bottom: 142 },
+  { d: poly([[100, 36], [142, 58], [142, 120], [100, 144], [58, 120], [58, 58]]), top: 36, side: 42, bottom: 144 },
+  { d: poly([[72, 40], [128, 40], [146, 118], [132, 140], [68, 140], [54, 118]]), top: 40, side: 42, bottom: 140 },
+  { d: 'M52 90 A48 48 0 1 1 148 90 A48 48 0 1 1 52 90Z', top: 42, side: 48, bottom: 138 },
+  { d: 'M56 122 Q54 40 100 38 Q146 40 144 122 L134 140 L66 140Z', top: 38, side: 44, bottom: 140 },
+]
+
+interface Ctx { p: Record<string, number>; uid: string; shell: Shell; col: string; glow: string; accent: string; bg: string }
+
+function lit(x: Ctx, cx: number, cy: number, r: number, on: boolean): string {
+  if (!on) return circle(cx, cy, r, { fill: shade(x.glow, -0.75) })
+  return circle(cx, cy, r * 1.6, { fill: x.glow, opacity: 0.22 }) + circle(cx, cy, r, { fill: x.glow }) + circle(cx - r * 0.35, cy - r * 0.35, r * 0.35, { fill: '#ffffff', opacity: 0.85 })
+}
+
+function backdrop(x: Ctx): string {
+  const a = x.accent
+  let s = rect(0, 0, 200, 200, { fill: x.bg })
+  s += `<g opacity="0.07" stroke="${a}" stroke-width="0.6">`
+  for (let i = 20; i < 200; i += 20) s += `<path d="M${i} 0V200M0 ${i}H200"/>`
+  s += '</g>'
+  s += circle(C, 92, 74, stroke(a, 1.2, { opacity: 0.16 }))
+  s += circle(C, 92, 86, stroke(a, 0.6, { opacity: 0.12, 'stroke-dasharray': '2 5' }))
+  const k = 14
+  const br = (x0: number, y0: number, sx: number, sy: number) => path(`M${x0} ${y0 + sy * k}V${y0}H${x0 + sx * k}`, stroke(a, 2, { opacity: 0.7, 'stroke-linecap': 'square' }))
+  return s + br(6, 6, 1, 1) + br(194, 6, -1, 1) + br(6, 194, 1, -1) + br(194, 194, -1, -1)
+}
+
+function bodyAndNeck(x: Ctx): string {
+  const col = x.col
+  const dark = '#2a3038'
+  let s = ''
+  s += rect(C - 15, 128, 30, 40, inked(dark))
+  for (let y = 134; y < 166; y += 5) s += path(`M${C - 15} ${y} H${C + 15}`, stroke('#4b545e', 1.4))
+  s += rect(C - 24, 130, 6, 32, inked('#8e99a5', LINE_THIN)) + rect(C + 18, 130, 6, 32, inked('#8e99a5', LINE_THIN))
+  const sh = 'M4 201 C8 180 30 166 66 161 L134 161 C170 166 192 180 196 201Z'
+  switch (x.p.body) {
+    case 0:
+      s += path(sh, inked(shade(col, -0.1)))
+      for (const sd of [1, -1]) {
+        s += path(`M${C + sd * 36} 162 C${C + sd * 66} 160 ${C + sd * 88} 172 ${C + sd * 92} 194 L${C + sd * 60} 194 Q${C + sd * 52} 176 ${C + sd * 36} 170Z`, inked(col))
+        s += circle(C + sd * 72, 184, 2, { fill: INK })
+      }
+      s += rect(C - 20, 170, 40, 30, { ...inked('#2f363e'), rx: 4 })
+      s += rect(C - 14, 176, 10, 4, { fill: x.glow }) + rect(C - 14, 184, 18, 2.5, { fill: '#5a646f' }) + rect(C - 14, 190, 14, 2.5, { fill: '#5a646f' })
+      break
+    case 1:
+      s += path(sh, inked('#262c33'))
+      for (const sd of [1, -1]) {
+        s += path(`M${C + sd * 20} 168 L${C + sd * 70} 172 L${C + sd * 84} 200`, stroke(INK, 7)) + path(`M${C + sd * 20} 168 L${C + sd * 70} 172 L${C + sd * 84} 200`, stroke(shade(col, -0.05), 4.5))
+        s += circle(C + sd * 70, 172, 5, inked('#8e99a5', LINE_THIN))
+        s += path(`M${C + sd * 10} 170 Q${C + sd * 30} 186 ${C + sd * 24} 200`, stroke('#c25a3a', 3)) + path(`M${C + sd * 4} 170 Q${C + sd * 18} 188 ${C + sd * 12} 200`, stroke('#3d7bb0', 3))
+      }
+      s += circle(C, 186, 8, inked('#3a414a')) + circle(C, 186, 4, { fill: x.glow })
+      break
+    default:
+      s += path(sh, inked('#353c44'))
+      for (const sd of [1, -1]) {
+        s += path(`M${C + sd * 30} 162 L${C + sd * 72} 166 L${C + sd * 80} 184 L${C + sd * 34} 180Z`, inked(col))
+        s += path(`M${C + sd * 40} 166 L${C + sd * 36} 200`, stroke(INK, 6)) + path(`M${C + sd * 40} 166 L${C + sd * 36} 200`, stroke('#d9a53a', 4))
+      }
+      s += rect(C - 26, 184, 52, 16, inked('#2b3138'))
+      for (let i = 0; i < 6; i++) s += path(`M${C - 24 + i * 9} 200 l8 -16`, stroke('#dcb33b', 3.5))
+      s += rect(C - 26, 184, 52, 16, stroke(INK, LINE))
+  }
+  return s
+}
+
+function antenna(x: Ctx): string {
+  const t = x.shell.top
+  switch (x.p.antenna) {
+    case 1: return path(`M${C + 22} ${t + 6} L${C + 34} ${t - 26}`, stroke(INK, 4)) + path(`M${C + 22} ${t + 6} L${C + 34} ${t - 26}`, stroke('#9aa5b0', 2)) + circle(C + 34, t - 28, 4.5, inked(x.glow, LINE_THIN))
+    case 2: {
+      let s = ''
+      for (const sd of [1, -1]) {
+        s += path(`M${C + sd * 16} ${t + 6} L${C + sd * 24} ${t - 16}`, stroke(INK, 4)) + path(`M${C + sd * 16} ${t + 6} L${C + sd * 24} ${t - 16}`, stroke('#9aa5b0', 2))
+        s += circle(C + sd * 24, t - 18, 3.6, inked(shade(x.col, 0.1), LINE_THIN))
+      }
+      return s
+    }
+    case 4: return rect(C - 3, t - 10, 6, 14, inked('#7d8894', LINE_THIN)) + path(`M${C - 8} ${t - 10} A8 8 0 0 1 ${C + 8} ${t - 10}Z`, inked(x.glow, LINE_THIN)) + circle(C, t - 13, 12, { fill: x.glow, opacity: 0.18 })
+    default: return ''
+  }
+}
+
+function antennaFront(x: Ctx): string {
+  const t = x.shell.top
+  const sd = x.shell.side
+  if (x.p.antenna === 3) {
+    return path(`M${C + sd - 12} ${t + 10} L${C + sd - 4} ${t - 4}`, stroke(INK, 4)) + path(`M${C + sd - 12} ${t + 10} L${C + sd - 4} ${t - 4}`, stroke('#9aa5b0', 2))
+      + path(`M${C + sd - 18} ${t - 10} Q${C + sd - 2} ${t + 6} ${C + sd + 12} ${t - 8} Q${C + sd + 2} ${t - 22} ${C + sd - 18} ${t - 10}Z`, inked('#cfd6de'))
+      + circle(C + sd - 3, t - 8, 2, { fill: INK })
+  }
+  if (x.p.antenna === 5) {
+    let s = ''
+    for (const k of [1, -1]) s += path(poly([[C + k * (sd - 2), 60], [C + k * (sd + 14), 44], [C + k * (sd + 12), 62], [C + k * (sd - 2), 80]]), inked(shade(x.col, -0.15)))
+    return s
+  }
+  return ''
+}
+
+function ears(x: Ctx): string {
+  const sd = x.shell.side
+  let one = ''
+  switch (x.p.ears) {
+    case 1: one = rect(C + sd - 4, 78, 14, 30, { ...inked('#7d8894'), rx: 4 }) + circle(C + sd + 3, 93, 4, inked('#4a525c', LINE_THIN)); break
+    case 2: {
+      one = circle(C + sd + 3, 94, 13, inked('#4a525c'))
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2
+        one += path(`M${C + sd + 3} 94 L${f(C + sd + 3 + Math.cos(a) * 10)} ${f(94 + Math.sin(a) * 10)}`, stroke('#9aa5b0', 2.2))
+      }
+      one += circle(C + sd + 3, 94, 3, inked('#cfd6de', 1))
+      break
+    }
+    case 3: one = rect(C + sd - 4, 82, 16, 22, inked(shade(x.col, -0.2))) + rect(C + sd + 2, 86, 5, 3, { fill: x.glow }) + path(`M${C + sd} 96 h10 M${C + sd} 100 h10`, stroke(INK, 1)); break
+    default: return ''
+  }
+  return one + mirrored(one)
+}
+
+function sensors(x: Ctx, on: boolean): string {
+  const g = x.glow
+  const housing = '#1b2128'
+  switch (x.p.sensor) {
+    case 0: {
+      let s = ''
+      for (const sd of [1, -1]) {
+        s += circle(C + sd * 17, EY, 12, inked('#8e99a5'))
+        s += circle(C + sd * 17, EY, 8.5, inked(housing, LINE_THIN))
+        s += lit(x, C + sd * 17, EY, 4.6, on)
+      }
+      return s
+    }
+    case 1: {
+      let s = circle(C, EY, 19, inked('#8e99a5')) + circle(C, EY, 14, inked(housing, LINE_THIN))
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2
+        s += path(`M${f(C + Math.cos(a) * 13)} ${f(EY + Math.sin(a) * 13)} L${f(C + Math.cos(a + 0.9) * 7)} ${f(EY + Math.sin(a + 0.9) * 7)}`, stroke('#3a434d', 1.2))
+      }
+      return s + lit(x, C, EY, on ? 6.5 : 6, on) + (on ? circle(C, EY, 10, stroke(g, 1, { opacity: 0.6 })) : '')
+    }
+    case 2: {
+      let s = rect(C - 34, EY - 10, 68, 20, { ...inked(housing), rx: 10 })
+      if (on) {
+        s += rect(C - 28, EY - 2, 56, 4, { fill: g, opacity: 0.35, rx: 2 })
+        s += rect(C - 30, EY - 6, 60, 12, { fill: g, opacity: 0.12, rx: 6 })
+        s += ellipse(C + 10, EY, 7, 4, { fill: g }) + ellipse(C + 10, EY, 12, 7, { fill: g, opacity: 0.25 })
+      } else s += rect(C - 28, EY - 1, 56, 2, { fill: shade(g, -0.7), rx: 1 })
+      return s + path(`M${C - 28} ${EY - 6} Q${C - 10} ${EY - 9} ${C + 4} ${EY - 7}`, stroke('#ffffff', 1.4, { opacity: 0.35 }))
+    }
+    case 3: {
+      let s = rect(C - 32, EY - 13, 64, 26, { ...inked(housing), rx: 6 })
+      const pts: [number, number, number][] = [[C - 18, EY - 4, 5.5], [C + 18, EY - 4, 5.5], [C - 9, EY + 6, 3], [C + 9, EY + 6, 3]]
+      for (const [cx, cy, r] of pts) s += circle(cx, cy, r + 1.5, { fill: '#3a434d' }) + lit(x, cx, cy, r, on)
+      return s
+    }
+    case 4: {
+      let s = ''
+      const pattern = on ? ['0110', '1111', '1111', '0110'] : ['0000', '0000', '1111', '0000']
+      for (const sd of [1, -1]) {
+        s += rect(C + sd * 17 - 12, EY - 12, 24, 24, { ...inked(housing), rx: 4 })
+        for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+          const onDot = pattern[r][c] === '1'
+          s += circle(C + sd * 17 - 7.5 + c * 5, EY - 7.5 + r * 5, 1.7, { fill: onDot ? g : '#2c343d' })
+        }
+      }
+      return s
+    }
+    case 5: {
+      let s = ''
+      for (const sd of [1, -1]) {
+        s += path(poly([[C + sd * 6, EY - 5], [C + sd * 32, EY - 8], [C + sd * 32, EY + 4], [C + sd * 6, EY + 4]]), inked(housing))
+        s += on ? path(poly([[C + sd * 9, EY - 2], [C + sd * 29, EY - 4.5], [C + sd * 29, EY + 1], [C + sd * 9, EY + 1]]), { fill: g }) : path(`M${C + sd * 9} ${EY} H${C + sd * 29}`, stroke(shade(g, -0.7), 1.5))
+      }
+      return s
+    }
+    default: {
+      let s = circle(C - 15, EY, 14, inked('#8e99a5')) + circle(C - 15, EY, 10, inked(housing, LINE_THIN)) + lit(x, C - 15, EY, 5.5, on)
+      s += rect(C + 8, EY - 7, 22, 12, { ...inked('#8e99a5'), rx: 3 }) + circle(C + 14, EY - 1, 3, { fill: housing }) + lit(x, C + 14, EY - 1, 1.8, on) + rect(C + 20, EY - 3, 7, 4, { fill: on ? '#ff4f4f' : '#4a1d1d' })
+      s += path(`M${C + 8} ${EY + 10} H${C + 30}`, stroke(INK, 1.2)) + path(`M${C + 12} ${EY + 8} v4 M${C + 18} ${EY + 8} v4 M${C + 24} ${EY + 8} v4`, stroke(INK, 1))
+      return s
+    }
+  }
+}
+
+function voice(x: Ctx): string[] {
+  const g = x.glow
+  const housing = '#1b2128'
+  const frames: string[] = []
+  const levels = [[0, 0, 0, 0, 0, 0, 0], [0.3, 0.6, 0.9, 0.6, 0.4, 0.2, 0.1], [0.6, 1, 0.7, 1, 0.8, 0.5, 0.3], [0.2, 0.4, 1, 0.9, 0.5, 0.8, 0.4]]
+  for (let k = 0; k < 4; k++) {
+    const lv = levels[k]
+    let s = ''
+    switch (x.p.voice) {
+      case 0: {
+        s += rect(C - 18, VY - 8, 36, 18, { ...inked(housing), rx: 3 })
+        for (let i = 0; i < 4; i++) {
+          const on = k > 0 && lv[i + 1] > 0.45
+          s += rect(C - 14, VY - 5 + i * 4, 28, 2.2, { fill: on ? g : '#3a434d', rx: 1 })
+        }
+        break
+      }
+      case 1: {
+        s += circle(C, VY, 11, inked('#8e99a5')) + circle(C, VY, 8, { fill: housing })
+        if (k > 0) s += circle(C, VY, 3 + lv[2] * 5, { fill: g, opacity: 0.3 + lv[3] * 0.4 })
+        for (const [dx, dy] of [[-4, -4], [0, -5], [4, -4], [-5, 0], [0, 0], [5, 0], [-4, 4], [0, 5], [4, 4]]) s += circle(C + dx, VY + dy, 1, { fill: '#5a646f' })
+        break
+      }
+      case 2: {
+        s += rect(C - 20, VY - 8, 40, 18, { ...inked(housing), rx: 3 })
+        for (let i = 0; i < 7; i++) {
+          const h = k ? 3 + lv[i] * 11 : 12
+          s += rect(C - 17 + i * 5, VY + 1 - h / 2, 3, h, { fill: k && lv[i] > 0.3 ? g : '#3a434d', rx: 1 })
+        }
+        break
+      }
+      case 3: {
+        s += rect(C - 26, VY - 7, 52, 14, { ...inked(housing), rx: 7 })
+        for (let i = 0; i < 9; i++) {
+          const v = k ? lv[i % 7] * (i % 2 ? 0.8 : 1) : 0.05
+          const h = 1.5 + v * 9
+          s += rect(C - 21 + i * 5, VY - h / 2, 3, h, { fill: g, opacity: k ? 1 : 0.5, rx: 1 })
+        }
+        break
+      }
+      case 4: {
+        const drop = [0, 3, 6, 4.5][k]
+        s += rect(C - 20, VY - 6, 40, 10 + drop, { fill: '#0b0f14', rx: 2 })
+        if (k) s += rect(C - 14, VY - 2, 28, drop, { fill: g, opacity: 0.5 })
+        s += path(`M${C - 22} ${VY - 9} H${C + 22} L${C + 20} ${VY - 2} H${C - 20}Z`, inked(shade(x.col, -0.15)))
+        s += `<g transform="translate(0 ${drop})">${path(`M${C - 22} ${VY + 2} H${C + 22} L${C + 18} ${VY + 14} H${C - 18}Z`, inked(shade(x.col, -0.1)))}${path(`M${C - 14} ${VY + 6} H${C + 14}`, stroke(INK, 1.2))}</g>`
+        for (const sd of [1, -1]) s += circle(C + sd * 22, VY - 1, 3, inked('#8e99a5', 1))
+        break
+      }
+      default: {
+        s += path(`M${C - 16} ${VY} H${C + 16}`, stroke(INK, 1.4))
+        s += circle(C + 20, VY, 2.6, { fill: k ? g : shade(g, -0.7), stroke: INK, 'stroke-width': 1 })
+        if (k) s += circle(C + 20, VY, 6, { fill: g, opacity: 0.25 })
+      }
+    }
+    frames.push(s)
+  }
+  return frames
+}
+
+function panel(x: Ctx): string {
+  const sh = x.shell
+  const top = sh.top
+  switch (x.p.panel) {
+    case 1: {
+      let s = ''
+      for (const [dx, y] of [[sh.side - 8, top + 12], [sh.side - 8, sh.bottom - 12]] as Pt[]) {
+        s += circle(C + dx, y, 2.4, inked('#9aa5b0', 1)) + circle(C - dx, y, 2.4, inked('#9aa5b0', 1))
+      }
+      return s
+    }
+    case 2: {
+      const clip = `${x.uid}-hz`
+      let s = `<clipPath id="${clip}">${rect(C - 26, top + 8, 52, 9)}</clipPath>` + rect(C - 26, top + 8, 52, 9, { fill: '#e0b43a' })
+      s += `<g clip-path="url(#${clip})">`
+      for (let i = -2; i < 10; i++) s += path(`M${C - 26 + i * 8} ${top + 17} l9 -9 h4 l-9 9z`, { fill: INK })
+      return s + '</g>' + rect(C - 26, top + 8, 52, 9, stroke(INK, LINE_THIN))
+    }
+    case 3: {
+      const label = opt('serial', x.p.serial).name
+      return rect(C - 20, top + 7, 40, 12, { fill: shade(x.col, -0.35), rx: 2 })
+        + `<text x="${C}" y="${top + 16.5}" text-anchor="middle" font-family="'JetBrains Mono',Consolas,monospace" font-weight="700" font-size="10" fill="${shade(x.col, 0.6)}" letter-spacing="1">${label}</text>`
+    }
+    case 4: {
+      let one = ''
+      for (let i = 0; i < 4; i++) one += path(`M${C + 22} ${VY - 6 + i * 5} l12 -3`, stroke(INK, 2.2))
+      return one + mirrored(one)
+    }
+    default: return ''
+  }
+}
+
+function wear(x: Ctx): string {
+  const r = (n: number) => ((x.p.serial * 9301 + n * 49297) % 233280) / 233280
+  switch (x.p.wear) {
+    case 1: {
+      let s = ''
+      for (let i = 0; i < 6; i++) {
+        const sx = 64 + r(i) * 70
+        const sy = 50 + r(i + 10) * 80
+        s += path(`M${f(sx)} ${f(sy)} l${f(4 + r(i + 20) * 8)} ${f(-2 + r(i + 30) * 6)}`, stroke('#ffffff', 0.9, { opacity: 0.55 }))
+      }
+      return s
+    }
+    case 2: return ellipse(124, 128, 22, 10, { fill: '#1d1408', opacity: 0.3 }) + ellipse(76, 60, 10, 6, { fill: '#1d1408', opacity: 0.22 }) + ellipse(70, 134, 12, 6, { fill: '#1d1408', opacity: 0.25 })
+    case 3: {
+      let s = ''
+      for (let i = 0; i < 5; i++) s += ellipse(64 + r(i) * 72, 52 + r(i + 7) * 84, 3 + r(i + 3) * 4, 2 + r(i + 4) * 3, { fill: '#8a3f1c', opacity: 0.55 })
+      return s
+    }
+    case 4: return path('M118 56 q6 4 12 0', stroke(INK, 1.4, { opacity: 0.6 })) + path('M118 58 q6 4 12 0', stroke('#ffffff', 1, { opacity: 0.4 }))
+      + rect(64, 108, 26, 8, { fill: '#c9c2a8', stroke: INK, 'stroke-width': 1, transform: 'rotate(-28 77 112)', opacity: 0.95 })
+    default: return ''
+  }
+}
+
+export function paintRobot(p: Record<string, number>, uid: string): string {
+  const bg = opt('bg', p.bg)
+  const x: Ctx = { p, uid, shell: SHELLS[p.shell], col: opt('shellColor', p.shellColor).c!, glow: opt('glow', p.glow).c!, accent: bg.c2!, bg: bg.c! }
+  const sh = x.shell
+  let s = backdrop(x) + ZOOM
+  s += antenna(x)
+  s += bodyAndNeck(x)
+  s += ears(x)
+  s += `<clipPath id="${uid}-shell"><path d="${sh.d}"/></clipPath>`
+  s += path(sh.d, inked(x.col, LINE + 0.4))
+  s += `<g clip-path="url(#${uid}-shell)">`
+  s += path(`M${C + sh.side - 14} ${sh.top - 10} Q${C + sh.side - 22} ${EY + 10} ${C + 16} ${sh.bottom + 4} L${C + 80} ${sh.bottom + 10} L${C + 80} ${sh.top - 10}Z`, { fill: shade(x.col, -0.2) })
+  s += path(`M${C - sh.side + 8} ${sh.top + 30} Q${C - sh.side + 10} ${sh.top + 8} ${C - 12} ${sh.top + 6}`, stroke('#ffffff', 3, { opacity: 0.4 }))
+  if (p.shell === 5) s += path(`M52 96 Q100 108 148 96`, stroke(INK, 1.4, { opacity: 0.7 }))
+  if (p.shell === 6) s += path(`M56 72 Q100 60 144 72 L144 80 Q100 68 56 80Z`, { fill: shade(x.col, -0.25) })
+  s += path(`M${C - sh.side + 6} 106 H${C + sh.side - 6}`, stroke(INK, 1, { opacity: 0.35 }))
+  s += wear(x)
+  s += '</g>'
+  s += path(sh.d, stroke(INK, LINE + 0.4))
+  s += antennaFront(x)
+  s += panel(x)
+  s += `<g class="op-eyes"><g data-f="open">${sensors(x, true)}</g><g data-f="closed" display="none">${sensors(x, false)}</g></g>`
+  const vf = voice(x)
+  s += `<g class="op-mouth">${vf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+  return s + '</g>'
+}
