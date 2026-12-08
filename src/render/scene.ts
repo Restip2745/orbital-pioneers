@@ -433,6 +433,12 @@ export class SceneView {
         let bv = v.buildings.get(x.uid)
         if (!bv) {
           const obj = buildBuilding(x.def)
+          // Each building gives off a little warm light of its own (windows, work lamps): no floodlight over the whole site.
+          const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffc890, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }))
+          glow.scale.setScalar(0.9)
+          glow.position.y = 0.25
+          glow.userData.glow = true
+          obj.add(glow)
           const idx = v.buildings.size
           const [ox, oz] = slot(idx)
           obj.position.set(ox, 0, oz)
@@ -446,11 +452,11 @@ export class SceneView {
             bv.obj.add(bv.scaffold)
           }
           const p = Math.max(0.05, x.progress)
-          bv.obj.children.forEach(c => { if (c !== bv!.scaffold) c.scale.y = p })
+          bv.obj.children.forEach(c => { if (c !== bv!.scaffold && !c.userData.glow) c.scale.y = p })
         } else if (bv.scaffold) {
           bv.obj.remove(bv.scaffold)
           bv.scaffold = undefined
-          bv.obj.children.forEach(c => (c.scale.y = 1))
+          bv.obj.children.forEach(c => { if (!c.userData.glow) c.scale.y = 1 })
         }
         bv.obj.traverse(o => {
           if (o.userData.plume) {
@@ -496,10 +502,6 @@ export class SceneView {
     const label = makeMarker('house', b.name, '#9dffd9')
     label.position.copy(p).multiplyScalar(1 + this.km(0.05))
     this.planetGroup.add(label)
-    // Floodlights so the base reads on the night side.
-    const lamp = new THREE.PointLight(0xffd8a0, 0.6, this.km(1.5), 1.5)
-    lamp.position.copy(p).multiplyScalar(1 + this.km(0.2))
-    this.planetGroup.add(lamp)
     const v: BaseVisual = { group, buildings: new Map(), beacon, label }
     this.bases.set(b.id, v)
     return v
@@ -684,10 +686,13 @@ export class SceneView {
   private syncOutlines(): void {
     const s = this.game.state
     const want = new Map<string, number>()
+    // Terrain view: only the selected tile is outlined.
+    if (this.mapMode !== 'terrain') {
     for (const b of s.bases) want.set(`${b.col},${b.row}`, 0x64ffc8)
     for (const m of s.missions) if (!want.has(`${m.col},${m.row}`)) want.set(`${m.col},${m.row}`, 0xffd25a)
     for (const st of s.stranded ?? []) want.set(`${st.col},${st.row}`, 0xff5a4a)
     if (this.mapMode === 'site') for (const r of this.recommended) if (!want.has(`${r.col},${r.row}`)) want.set(`${r.col},${r.row}`, 0xffb43c)
+    }
     if (this.selected) want.set(`${this.selected.col},${this.selected.row}`, 0xffffff)
     for (const [k, line] of this.outlines) {
       const c = want.get(k)
@@ -779,13 +784,15 @@ export class SceneView {
         ctx.fillText(String(i + 1), x, y + 1)
       })
     }
-    // Grid every tile, faint.
+    // Grid every tile, faint (data layers only: the plain terrain view stays clean).
+    if (this.mapMode !== 'terrain') {
     ctx.strokeStyle = 'rgba(140,200,255,0.10)'
     ctx.lineWidth = 1
     ctx.beginPath()
     for (let c = 0; c <= TILE_COLS; c++) { ctx.moveTo(c * cw, 0); ctx.lineTo(c * cw, OVERLAY_H) }
     for (let r = 0; r <= TILE_ROWS; r++) { ctx.moveTo(0, r * ch); ctx.lineTo(OVERLAY_W, r * ch) }
     ctx.stroke()
+    }
     // Dust storms (as observed) and where they are forecast to be.
     const ahead = g.hasWeatherSat ? 3 : 1
     const ell = (lat: number, lon: number, r: number) => {
