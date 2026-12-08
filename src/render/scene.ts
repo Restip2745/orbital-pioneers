@@ -76,6 +76,7 @@ export class SceneView {
   private convoyMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private selection = new THREE.Group()
   private outlines = new Map<string, THREE.Line>()
+  private nearGrid: { key: string; obj: THREE.LineSegments } | null = null
   /** Best landing sites from the advisor, refreshed with the overlay. */
   recommended: SiteAssessment[] = []
   private mapMode: MapMode = 'terrain'
@@ -694,6 +695,7 @@ export class SceneView {
     if (this.mapMode === 'site') for (const r of this.recommended) if (!want.has(`${r.col},${r.row}`)) want.set(`${r.col},${r.row}`, 0xffb43c)
     }
     if (this.selected) want.set(`${this.selected.col},${this.selected.row}`, 0xffffff)
+    this.syncNearGrid()
     for (const [k, line] of this.outlines) {
       const c = want.get(k)
       if (c === undefined) {
@@ -709,6 +711,57 @@ export class SceneView {
       this.selection.add(line)
       this.outlines.set(k, line)
     }
+  }
+
+  /** Terrain view: grid lines around the selected tile that fade out with distance. */
+  private syncNearGrid(): void {
+    const sel = this.mapMode === 'terrain' ? this.selected : null
+    const key = sel ? `${sel.col},${sel.row}` : ''
+    if (this.nearGrid?.key === key) return
+    if (this.nearGrid) {
+      this.selection.remove(this.nearGrid.obj)
+      this.nearGrid.obj.geometry.dispose()
+      ;(this.nearGrid.obj.material as THREE.Material).dispose()
+      this.nearGrid = null
+    }
+    if (!sel) return
+    const R = 3.2 // fade radius in tiles
+    const N = 4 // lines on each side
+    const step = 5 * DEG
+    const cc = sel.col + 0.5, cr = sel.row + 0.5
+    const pos: number[] = [], col: number[] = []
+    const point = (c: number, r: number) => {
+      const la = (90 - r * 5) * DEG, lo = c * step
+      const rad = surfaceRadius(heightAt(this.heights, la, lo), this.game.planet.radiusKm) + 0.002
+      return new THREE.Vector3(...dirFromLatLon(la, lo)).multiplyScalar(rad)
+    }
+    const alpha = (c: number, r: number) => {
+      const d = Math.hypot((c - cc) * Math.max(0.3, Math.cos((90 - r * 5) * DEG)), r - cr)
+      const t = Math.max(0, 1 - d / R)
+      return 0.55 * t * t
+    }
+    const seg = (c0: number, r0: number, c1: number, r1: number) => {
+      const n = 8
+      for (let i = 0; i < n; i++) {
+        const a = [c0 + (c1 - c0) * (i / n), r0 + (r1 - r0) * (i / n)]
+        const b = [c0 + (c1 - c0) * ((i + 1) / n), r0 + (r1 - r0) * ((i + 1) / n)]
+        const aa = alpha(a[0], a[1]), ab = alpha(b[0], b[1])
+        if (aa <= 0 && ab <= 0) continue
+        if (a[1] < 0 || b[1] > TILE_ROWS || a[1] > TILE_ROWS || b[1] < 0) continue
+        pos.push(...point(a[0], a[1]).toArray(), ...point(b[0], b[1]).toArray())
+        col.push(1, 1, 1, aa, 1, 1, 1, ab)
+      }
+    }
+    const rLo = Math.max(0, sel.row - N), rHi = Math.min(TILE_ROWS, sel.row + 1 + N)
+    for (let c = sel.col - N; c <= sel.col + 1 + N; c++) seg(c, rLo, c, rHi)
+    for (let r = rLo; r <= rHi; r++) if (r > 0 && r < TILE_ROWS) seg(sel.col - N, r, sel.col + 1 + N, r)
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4))
+    const obj = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }))
+    obj.renderOrder = 2
+    this.selection.add(obj)
+    this.nearGrid = { key, obj }
   }
 
   private tileOutline(col: number, row: number, color: number): THREE.Line {
@@ -749,7 +802,7 @@ export class SceneView {
         const x = col * cw, y = row * ch
         if (scan <= 0) {
           ctx.fillStyle = 'rgba(4,8,16,0.72)'
-          ctx.fillRect(x, y, cw + 0.5, ch + 0.5)
+          ctx.fillRect(x, y, cw, ch)
           continue
         }
         if (this.mapMode !== 'terrain') {
@@ -757,17 +810,17 @@ export class SceneView {
           let c = ''
           if (this.mapMode === 'site') {
             const a = assessSite(g, col, row)
-            if (!a || a.blockers.length) { ctx.fillStyle = 'rgba(120,30,40,0.45)'; ctx.fillRect(x, y, cw + 0.5, ch + 0.5); continue }
+            if (!a || a.blockers.length) { ctx.fillStyle = 'rgba(120,30,40,0.45)'; ctx.fillRect(x, y, cw, ch); continue }
             c = a.grade === 'A' ? 'rgb(255,214,90)' : a.grade === 'B' ? 'rgb(150,210,120)' : a.grade === 'C' ? 'rgb(70,110,120)' : 'rgb(30,40,60)'
           } else if (this.mapMode === 'ice') c = ramp(v.ice ?? 0, [20, 40, 80], [120, 220, 255])
           else if (this.mapMode === 'metal') c = ramp(v.metal ?? 0, [40, 30, 20], [255, 190, 60])
           else if (this.mapMode === 'temperature') c = ramp(((v.temperatureK ?? 200) - 150) / 150, [60, 80, 255], [255, 80, 40])
           else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
           ctx.fillStyle = c.replace('rgb', 'rgba').replace(')', `,${this.mapMode === 'survey' ? (v.surveyed ? 0.55 : 0.25) : 0.6})`)
-          ctx.fillRect(x, y, cw + 0.5, ch + 0.5)
+          ctx.fillRect(x, y, cw, ch)
         } else if (scan < 0.5) {
           ctx.fillStyle = `rgba(4,8,16,${0.35 * (1 - scan * 2)})`
-          ctx.fillRect(x, y, cw + 0.5, ch + 0.5)
+          ctx.fillRect(x, y, cw, ch)
         }
       }
     }
