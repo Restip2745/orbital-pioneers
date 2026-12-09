@@ -121,8 +121,18 @@ function capTop(xx: number): number {
   return 86 - 52 * (1 - u ** 2.6) ** (1 / 2.6) + 4
 }
 
-function fringe(xL: number, xR: number, baseY: number, tips: Tip[], overlap = 3.5): string {
+/** Individual fringe locks of the current hairstyle, drawn one by one so they overlap in layers. */
+let LOCKS: { d: string; hi: string }[] = []
+
+/**
+ * Fringe: each lock is a soft flame shape. Its root sits under the hair cap, its body
+ * bows toward the sweep direction and it narrows to a slightly hooked point, so the
+ * fringe reads as overlapping clumps with curved edges instead of a zigzag.
+ */
+function fringe(xL: number, xR: number, baseY: number, tips: Tip[], overlap0 = 5): string {
   const w = (xR - xL) / tips.length
+  const overlap = Math.max(overlap0, w * 0.32)
+  const mid = (xL + xR) / 2
   let d = ''
   tips.forEach((t, i) => {
     const x0 = xL + i * w - overlap
@@ -130,12 +140,26 @@ function fringe(xL: number, xR: number, baseY: number, tips: Tip[], overlap = 3.
     const y0 = Math.max(baseY, capTop(x0))
     const y1 = Math.max(baseY, capTop(x1))
     const b = t.bend ?? 0
-    // Sides run straight down, then sweep in to a sharp point: a clump of hair.
     const h = t.y - baseY
-    const mxs = x0 + (x1 - x0) * (0.35 + (i % 2) * 0.25)
-    STRANDS.push(taper([[mxs, baseY + h * 0.25], [(mxs + t.x) / 2 + b * 0.5, baseY + h * 0.6], [t.x + (mxs - t.x) * 0.12, t.y - Math.min(6, h * 0.2)]], 0.1, 0.9, 0.1))
-    d += `M${f(x0)} ${f(y0)} C${f(x0 + b)} ${f(Math.max(y0, baseY + h * 0.55))} ${f(t.x - (t.x - x0) * 0.4)} ${f(t.y - h * 0.28)} ${f(t.x)} ${f(t.y)} `
-      + `C${f(t.x + (x1 - t.x) * 0.4)} ${f(t.y - h * 0.28)} ${f(x1 + b)} ${f(Math.max(y1, baseY + h * 0.55))} ${f(x1)} ${f(y1)} L${f(t.x)} ${f(Math.max(y0, y1))} Z `
+    // Locks fan out from the parting: the ones left of centre sweep left, the rest right.
+    const sw = (t.x < mid - 2 ? -1 : t.x > mid + 2 ? 1 : 0.4) * Math.min(5, w * 0.3) + b * 0.6
+    const tx = t.x + sw
+    const ty = t.y
+    const outer = sw >= 0 ? 1 : -1
+    // Bulging outer edge, gently hollow inner edge, narrow rounded-hook tip.
+    const lx = x0, rx = x1
+    const lock = `M${f(lx)} ${f(y0)} `
+      + `C${f(lx + (outer < 0 ? -3 : 0.5) + b * 0.3)} ${f(y0 + h * 0.55)} ${f(tx - (tx - lx) * (outer < 0 ? 0.7 : 0.45))} ${f(ty - h * 0.14)} ${f(tx - outer * 1.4)} ${f(ty - 1)} `
+      + `Q${f(tx + outer * 0.2)} ${f(ty + 0.8)} ${f(tx + outer * 1.8)} ${f(ty - 2)} `
+      + `C${f(tx + (rx - tx) * (outer > 0 ? 0.7 : 0.45))} ${f(ty - h * 0.18)} ${f(rx + (outer > 0 ? 3 : -0.5) + b * 0.3)} ${f(y1 + h * 0.55)} ${f(rx)} ${f(y1)} `
+      + `L${f((lx + rx) / 2)} ${f(Math.min(y0, y1) - 6)} Z`
+    d += lock + ' '
+    // Strand along the lock's spine, and a highlight sliver on its lit (left) edge.
+    const sx = lx + (rx - lx) * (0.45 + (i % 2) * 0.12)
+    STRANDS.push(taper([[sx, baseY + h * 0.3], [(sx + tx) / 2 + sw * 0.3, baseY + h * 0.62], [tx + (sx - tx) * 0.15, ty - Math.min(5, h * 0.18)]], 0.05, 0.7, 0.05))
+    const hy = baseY + h * 0.28
+    const hi = taper([[lx + (tx - lx) * 0.18 + 2.2, hy - 2], [lx + (tx - lx) * 0.3 + 2.6, hy + h * 0.12], [lx + (tx - lx) * 0.46 + 2.4, hy + h * 0.28]], 0, 1.5, 0)
+    LOCKS.push({ d: lock, hi })
   })
   return d
 }
@@ -190,6 +214,7 @@ function hairLayers(x: Ctx): { back: string; front: string; shadow: string } {
   const ink = (w = LINE) => hairInk(x, w)
   const strand = stroke(x.hl, 0.9, { opacity: 0.7 })
   STRANDS = []
+  LOCKS = []
   let back = ''
   CAP_RX = x.hrx
   let front = ''
@@ -329,20 +354,29 @@ function hairLayers(x: Ctx): { back: string; front: string; shadow: string } {
     }
   }
   if (fr) {
-    // Fill the locks whole, but ink only their lower half so strand lines fade into the crown.
-    const clip = `${x.uid}-fr`
-    // A second, darker layer of locks offset sideways peeks between the front tips, so the
-    // fringe reads as overlapping clumps instead of one zigzag edge.
-    front += path(fr, { fill: shade(H, -0.3), transform: 'translate(4 1.6)' })
-    front += path(fr, { fill: H })
+    // Darker back layer of locks peeking between the front ones for depth.
+    front += path(fr, { fill: shade(H, -0.2), transform: 'translate(2.6 1.6)' })
     // Long flowing strands from the crown sweep down into the locks.
     let flow = ''
     for (let i = 0; i < 5; i++) {
       const sx = C - x.hrx * 0.55 + i * x.hrx * 0.28
       flow += taper([[sx - 2, 44 + Math.abs(i - 2) * 2], [sx + 2 + i, 56], [sx + 1 + i * 1.6, 70]], 0.1, 0.8, 0.05) + ' '
     }
-    front += path(flow, { fill: x.hl, opacity: 0.45 })
-    front += `<clipPath id="${clip}">${rect(0, 60, 200, 140)}</clipPath><g clip-path="url(#${clip})">${path(fr, { fill: 'none', stroke: x.hl, 'stroke-width': LINE_THIN + 0.2, 'stroke-linejoin': 'round' })}${path(STRANDS.join(' '), { fill: x.hl, opacity: 0.75 })}</g>`
+    front += path(flow, { fill: x.hl, opacity: 0.4 })
+    // Locks one at a time, outer ones first, so each overlaps its neighbour with a clean edge.
+    // Ink only below the crown so the roots melt into the cap.
+    const clip = `${x.uid}-fr`
+    const order = LOCKS.map((l, i) => ({ l, k: -Math.abs(i - (LOCKS.length - 1) / 2) }))
+    order.sort((a, b) => a.k - b.k)
+    const light = x.p.hairColor === 5 || x.p.hairColor === 7
+    const hiC = light ? '#ffffff' : mix(H, '#ffffff', 0.38)
+    front += `<clipPath id="${clip}">${rect(0, 58, 200, 140)}</clipPath>`
+    for (const { l } of order) {
+      front += path(l.d, { fill: H })
+      front += `<g clip-path="url(#${clip})">${path(l.d, { fill: 'none', stroke: x.hl, 'stroke-width': LINE_THIN, 'stroke-linejoin': 'round', opacity: 0.9 })}</g>`
+      front += path(l.hi, { fill: hiC, opacity: light ? 0.8 : 0.55 })
+    }
+    front += `<g clip-path="url(#${clip})">${path(STRANDS.join(' '), { fill: x.hl, opacity: 0.55 })}</g>`
   }
   if (x.p.hair >= 2 && x.p.hair !== 16 && x.p.hair !== 7) front += ring(x, x.p.hair === 4 ? 48 : 50)
   return { back, front, shadow: fr }
