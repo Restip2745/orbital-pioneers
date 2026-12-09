@@ -1,0 +1,9 @@
+.card .chk { font-size: 10.5px; font-family: var(--mono); }
+.chk.ok, .report.ok { color: var(--good); }
+.chk.bad { color: var(--warn); }
+.report { font-size: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #0004; }
+.report.bad { color: var(--warn); border-color: var(--warn); }
+.report ul { margin: 4px 0 0; padding-left: 18px; }
+.frames { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.frames .fr { text-align: center; font-size: 10.5px; }
+.frames svg { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); }

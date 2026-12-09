@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "build:portrait": "tsc --noEmit && vite build --config vite.portrait.config.ts",
-    "prompts:portrait": "node scripts/portrait-prompts.mjs"
+    "prompts:portrait": "node scripts/portrait-prompts.mjs",
+    "build:portrait-bitmap": "tsc --noEmit && vite build --config vite.portrait-bitmap.config.ts",
+    "art:portrait": "python3 scripts/portrait-bitmap.py assets src/portrait-bitmap/art"
   },
   "dependencies": {
     "three": "^0.171.0"

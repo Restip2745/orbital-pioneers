@@ -22,7 +22,7 @@ import { optionWeight, partsFor, PortraitKind } from './parts'
 import { paintRobot } from './robot'
 
 export type { PortraitKind } from './parts'
-export { partsFor, HUMAN_PARTS, ROBOT_PARTS, CULTURES, DEPARTMENTS, ROBOT_MODELS } from './parts'
+export { partsFor, HUMAN_PARTS, ROBOT_PARTS, CULTURES, DEPARTMENTS, ROBOT_MODELS, BACKDROPS } from './parts'
 export { generateCharacter, profileFromSpec } from './character'
 export type { CharacterProfile } from './character'
 export { FX } from './fx'
