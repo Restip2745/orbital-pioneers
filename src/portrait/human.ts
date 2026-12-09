@@ -1034,7 +1034,7 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   s += layer('head', HEAD(R(head) + eyesG + R(headB) + mouthG))
   s += layer('hair-front', HEAD(R(hf)))
   s += layer('gear', HEAD(R(warp(gear(x)) + gearNear(x))))
-  s += layer('fx', fxLayer(uid, x.accent, C + 4, 92))
+  s += layer('fx', fxLayer(uid, x.accent, C + 4, 92, x.dept))
   return s + '</g>'
 }
 

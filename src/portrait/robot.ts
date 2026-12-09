@@ -555,6 +555,6 @@ export function paintRobot(p: Record<string, number>, uid: string, threeQuarter 
   s += layer('head', hd)
   s += layer('hair-front', '')
   s += layer('gear', '')
-  s += layer('fx', fxLayer(uid, x.accent, C + 4, EY + 4))
+  s += layer('fx', fxLayer(uid, x.accent, C + 4, EY + 4, DEPARTMENTS[p.dept ?? 0].c, !helm))
   return s + '</g>'
 }
