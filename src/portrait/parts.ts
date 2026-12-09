@@ -285,9 +285,9 @@ export const ROBOT_PARTS: PartDef[] = [
     ],
   },
   {
-    key: 'sensor', label: '感測器', options: [
-      { name: '雙鏡頭', w: 3 }, { name: '獨眼', w: 2 }, { name: '面罩條', w: 2.5 }, { name: '四眼', w: 1.5 },
-      { name: '點陣眼', w: 2 }, { name: '狹縫', w: 1.5 }, { name: '不對稱', w: 1.5 },
+    key: 'sensor', label: '顯示面板', options: [
+      { name: '圓角螢幕', w: 3 }, { name: '寬幅條屏', w: 2 }, { name: '八角面板', w: 2 }, { name: '圓形顯示器', w: 1.5 },
+      { name: '弧形護目', w: 2 }, { name: '盾形面板', w: 1.5 }, { name: 'CRT 曲面', w: 1.5 },
     ],
   },
   {
@@ -297,9 +297,10 @@ export const ROBOT_PARTS: PartDef[] = [
     ],
   },
   {
-    key: 'voice', label: '發聲器', options: [
-      { name: '格柵', w: 3 }, { name: '圓網', w: 2 }, { name: '直條', w: 2 }, { name: '波形條', w: 2 },
-      { name: '機械下顎', w: 1.5 }, { name: '無（指示燈）', w: 1 },
+    key: 'voice', label: '表情', options: [
+      { name: '微笑 (^‿^)', w: 3 }, { name: '平靜 (•_•)', w: 3 }, { name: '開心 (≧▽≦)', w: 2 }, { name: '得意 (￣ー￣)', w: 1.5 },
+      { name: '驚訝 (⊙_⊙)', w: 1.5 }, { name: '用力 (>_<)', w: 1.5 }, { name: '溫和 (◕‿◕)', w: 2 }, { name: '方框 [o_o]', w: 2 },
+      { name: '愛心 (♥‿♥)', w: 1 }, { name: '困惑 (・へ・)', w: 1.5 },
     ],
   },
   {
@@ -314,7 +315,7 @@ export const ROBOT_PARTS: PartDef[] = [
     ],
   },
   {
-    key: 'panel', label: '面板', options: [
+    key: 'panel', label: '額板', options: [
       { name: '素面', w: 1.5 }, { name: '螺栓', w: 2.5 }, { name: '警示條紋', w: 1.5 }, { name: '編號', w: 2.5 },
       { name: '散熱槽', w: 2 },
     ],

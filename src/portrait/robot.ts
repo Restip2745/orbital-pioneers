@@ -32,15 +32,6 @@ const SHELLS: Shell[] = [
 
 interface Ctx { p: Record<string, number>; uid: string; shell: Shell; col: string; glow: string; accent: string; bg: string }
 
-/** A sensor lens: dark glass, lit core, concentric optics and a glass reflection. */
-function lit(x: Ctx, cx: number, cy: number, r: number, on: boolean): string {
-  let s = circle(cx, cy, r, { fill: '#0b1016' })
-  if (on) s += circle(cx, cy, r * 1.7, { fill: x.glow, opacity: 0.16 }) + circle(cx, cy, r * 0.72, { fill: x.glow }) + circle(cx, cy, r * 0.32, { fill: shade(x.glow, 0.7) })
-  else s += circle(cx, cy, r * 0.72, { fill: shade(x.glow, -0.78) })
-  s += circle(cx, cy, r * 0.9, stroke('#5b6672', 0.6, { opacity: 0.8 }))
-  s += path(`M${f(cx - r * 0.75)} ${f(cy - r * 0.15)} A${f(r * 0.78)} ${f(r * 0.78)} 0 0 1 ${f(cx + r * 0.1)} ${f(cy - r * 0.76)}`, stroke('#ffffff', Math.max(0.8, r * 0.16), { opacity: 0.55 }))
-  return s
-}
 
 /** Panel seams with a bevel highlight, rivets and a small hazard label: hard-surface detail. */
 function seams(x: Ctx): string {
@@ -68,7 +59,7 @@ function kitUnder(x: Ctx): string {
   const dark = shade(x.col, -0.55)
   switch (x.p.dept ?? 0) {
     case 1: { // construction: hazard chevrons along the jaw and a bolted brow bar
-      let s = `<clipPath id="${x.uid}-hz"><rect x="${L}" y="${sh.bottom - 13}" width="${sh.side * 2}" height="7"/></clipPath><g clip-path="url(#${x.uid}-hz)">`
+      let s = `<clipPath id="${x.uid}-hzj"><rect x="${L}" y="${sh.bottom - 13}" width="${sh.side * 2}" height="7"/></clipPath><g clip-path="url(#${x.uid}-hzj)">`
       s += rect(L, sh.bottom - 13, sh.side * 2, 7, { fill: '#e0b43a' })
       for (let i = -2; i < 20; i++) s += path(`M${L + i * 7} ${sh.bottom - 6} l7 -7 h3.5 l-7 7Z`, { fill: '#1d1a24' })
       s += '</g>' + path(`M${L} ${sh.bottom - 13} H${R} M${L} ${sh.bottom - 6} H${R}`, stroke(INK, 0.8))
@@ -84,7 +75,7 @@ function kitUnder(x: Ctx): string {
       let s = ''
       for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) {
         const xx = C + sd * (sh.side - 9) - sd * i * 3.4
-        s += path(`M${xx} ${VY - 10} V${VY + 6}`, stroke('#14181d', 1.8)) + path(`M${xx + 0.9} ${VY - 10} V${VY + 6}`, stroke(shade(x.col, 0.4), 0.5, { opacity: 0.6 }))
+        s += path(`M${xx} ${sh.bottom - 30} V${sh.bottom - 16}`, stroke('#14181d', 1.8)) + path(`M${xx + 0.9} ${sh.bottom - 30} V${sh.bottom - 16}`, stroke(shade(x.col, 0.4), 0.5, { opacity: 0.6 }))
       }
       return s
     }
@@ -111,10 +102,8 @@ function kitOver(x: Ctx): string {
     case 3: { // mining: headlamp on the brow
       return rect(C - 9, sh.top - 6, 18, 9, { ...inked('#2b3037', LINE_THIN), rx: 2 }) + ellipse(C, sh.top - 1.5, 6, 3, { fill: '#fff4c2' }) + ellipse(C, sh.top - 1.5, 10, 5, { fill: '#fff4c2', opacity: 0.18 })
     }
-    case 4: { // patrol: armoured visor slit over the sensor line
-      const y0 = EY - 13, y1 = EY + 13
-      return path(`M${C - sh.side + 4} ${y0} L${R - 4} ${y0 - 2} L${R - 2} ${y1 - 3} L${C - sh.side + 2} ${y1}Z`, { fill: '#0a1018', 'fill-opacity': 0.32, stroke: INK, 'stroke-width': 1.6, 'stroke-linejoin': 'round' })
-        + path(`M${C - sh.side + 8} ${y0 + 3} L${C - 6} ${y0 + 2}`, stroke('#ffffff', 1.2, { opacity: 0.45 }))
+    case 4: { // patrol: red / blue light bar on the crown
+      return rect(C - 16, sh.top - 5, 32, 7, { ...inked('#2b3037', LINE_THIN), rx: 2 }) + rect(C - 14, sh.top - 3.5, 13, 4, { fill: '#ff4f4f', rx: 1 }) + rect(C + 1, sh.top - 3.5, 13, 4, { fill: '#4f9bff', rx: 1 })
     }
     case 5: { // hauler: three load-status lights on the crown
       let s = ''
@@ -232,129 +221,107 @@ function ears(x: Ctx): string {
   return one
 }
 
-function sensors(x: Ctx, on: boolean): string {
-  const g = x.glow
-  const housing = '#1b2128'
-  switch (x.p.sensor) {
-    case 0: {
-      let s = ''
-      for (const sd of [1, -1]) {
-        s += circle(C + sd * 17, EY, 12, inked('#8e99a5'))
-        s += circle(C + sd * 17, EY, 8.5, inked(housing, LINE_THIN))
-        s += lit(x, C + sd * 17, EY, 4.6, on)
-      }
-      return s
+// ------------------------------------------------------------ face display
+
+/** Centre of the face display. */
+const SY = 103
+
+interface Screen { outer: string; inner: string; w: number; h: number; font: number; brackets: boolean }
+
+/** Display panel shapes: bezel outline, glass outline, usable size and glyph size. */
+function screenShape(kind: number): Screen {
+  const rectPath = (x: number, y: number, w: number, h: number, r: number) =>
+    `M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y}Z`
+  const R = (w: number, h: number, r: number, pad = 5) => ({
+    outer: rectPath(C - w / 2 - pad, SY - h / 2 - pad, w + pad * 2, h + pad * 2, r + pad * 0.6),
+    inner: rectPath(C - w / 2, SY - h / 2, w, h, r),
+  })
+  const oct = (w: number, h: number, c: number) => {
+    const P = (ww: number, hh: number, cc: number) => poly([[C - ww / 2 + cc, SY - hh / 2], [C + ww / 2 - cc, SY - hh / 2], [C + ww / 2, SY - hh / 2 + cc], [C + ww / 2, SY + hh / 2 - cc], [C + ww / 2 - cc, SY + hh / 2], [C - ww / 2 + cc, SY + hh / 2], [C - ww / 2, SY + hh / 2 - cc], [C - ww / 2, SY - hh / 2 + cc]])
+    return { outer: P(w + 10, h + 10, c + 3), inner: P(w, h, c) }
+  }
+  switch (kind) {
+    case 1: return { ...R(72, 24, 4), w: 72, h: 24, font: 13, brackets: true }
+    case 2: return { ...oct(62, 42, 10), w: 62, h: 42, font: 15, brackets: true }
+    case 3: return { outer: 'M' + (C - 29) + ' ' + SY + ' A29 29 0 1 1 ' + (C + 29) + ' ' + SY + ' A29 29 0 1 1 ' + (C - 29) + ' ' + SY + 'Z', inner: 'M' + (C - 23) + ' ' + SY + ' A23 23 0 1 1 ' + (C + 23) + ' ' + SY + ' A23 23 0 1 1 ' + (C - 23) + ' ' + SY + 'Z', w: 44, h: 40, font: 14, brackets: false }
+    case 4: return {
+      outer: `M${C - 42} ${SY - 20} Q${C} ${SY - 32} ${C + 42} ${SY - 20} L${C + 36} ${SY + 18} Q${C} ${SY + 26} ${C - 36} ${SY + 18}Z`,
+      inner: `M${C - 35} ${SY - 15} Q${C} ${SY - 25} ${C + 35} ${SY - 15} L${C + 30} ${SY + 13} Q${C} ${SY + 20} ${C - 30} ${SY + 13}Z`,
+      w: 64, h: 32, font: 15, brackets: true,
     }
-    case 1: {
-      let s = circle(C, EY, 19, inked('#8e99a5')) + circle(C, EY, 14, inked(housing, LINE_THIN))
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2
-        s += path(`M${f(C + Math.cos(a) * 13)} ${f(EY + Math.sin(a) * 13)} L${f(C + Math.cos(a + 0.9) * 7)} ${f(EY + Math.sin(a + 0.9) * 7)}`, stroke('#3a434d', 1.2))
-      }
-      return s + lit(x, C, EY, on ? 6.5 : 6, on) + (on ? circle(C, EY, 10, stroke(g, 1, { opacity: 0.6 })) : '')
+    case 5: return {
+      outer: `M${C - 37} ${SY - 25} H${C + 37} V${SY + 4} Q${C + 34} ${SY + 22} ${C} ${SY + 32} Q${C - 34} ${SY + 22} ${C - 37} ${SY + 4}Z`,
+      inner: `M${C - 31} ${SY - 19} H${C + 31} V${SY + 3} Q${C + 28} ${SY + 17} ${C} ${SY + 25} Q${C - 28} ${SY + 17} ${C - 31} ${SY + 3}Z`,
+      w: 60, h: 36, font: 15, brackets: true,
     }
-    case 2: {
-      let s = rect(C - 34, EY - 10, 68, 20, { ...inked(housing), rx: 10 })
-      if (on) {
-        s += rect(C - 28, EY - 2, 56, 4, { fill: g, opacity: 0.35, rx: 2 })
-        s += rect(C - 30, EY - 6, 60, 12, { fill: g, opacity: 0.12, rx: 6 })
-        s += ellipse(C + 10, EY, 7, 4, { fill: g }) + ellipse(C + 10, EY, 12, 7, { fill: g, opacity: 0.25 })
-      } else s += rect(C - 28, EY - 1, 56, 2, { fill: shade(g, -0.7), rx: 1 })
-      return s + path(`M${C - 28} ${EY - 6} Q${C - 10} ${EY - 9} ${C + 4} ${EY - 7}`, stroke('#ffffff', 1.4, { opacity: 0.35 }))
+    case 6: return {
+      outer: `M${C - 38} ${SY - 27} Q${C} ${SY - 31} ${C + 38} ${SY - 27} Q${C + 43} ${SY} ${C + 38} ${SY + 27} Q${C} ${SY + 31} ${C - 38} ${SY + 27} Q${C - 43} ${SY} ${C - 38} ${SY - 27}Z`,
+      inner: `M${C - 31} ${SY - 21} Q${C} ${SY - 24} ${C + 31} ${SY - 21} Q${C + 35} ${SY} ${C + 31} ${SY + 21} Q${C} ${SY + 24} ${C - 31} ${SY + 21} Q${C - 35} ${SY} ${C - 31} ${SY - 21}Z`,
+      w: 62, h: 42, font: 16, brackets: true,
     }
-    case 3: {
-      let s = rect(C - 32, EY - 13, 64, 26, { ...inked(housing), rx: 6 })
-      const pts: [number, number, number][] = [[C - 18, EY - 4, 5.5], [C + 18, EY - 4, 5.5], [C - 9, EY + 6, 3], [C + 9, EY + 6, 3]]
-      for (const [cx, cy, r] of pts) s += circle(cx, cy, r + 1.5, { fill: '#3a434d' }) + lit(x, cx, cy, r, on)
-      return s
-    }
-    case 4: {
-      let s = ''
-      const pattern = on ? ['0110', '1111', '1111', '0110'] : ['0000', '0000', '1111', '0000']
-      for (const sd of [1, -1]) {
-        s += rect(C + sd * 17 - 12, EY - 12, 24, 24, { ...inked(housing), rx: 4 })
-        for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
-          const onDot = pattern[r][c] === '1'
-          s += circle(C + sd * 17 - 7.5 + c * 5, EY - 7.5 + r * 5, 1.7, { fill: onDot ? g : '#2c343d' })
-        }
-      }
-      return s
-    }
-    case 5: {
-      let s = ''
-      for (const sd of [1, -1]) {
-        s += path(poly([[C + sd * 6, EY - 5], [C + sd * 32, EY - 8], [C + sd * 32, EY + 4], [C + sd * 6, EY + 4]]), inked(housing))
-        s += on ? path(poly([[C + sd * 9, EY - 2], [C + sd * 29, EY - 4.5], [C + sd * 29, EY + 1], [C + sd * 9, EY + 1]]), { fill: g }) : path(`M${C + sd * 9} ${EY} H${C + sd * 29}`, stroke(shade(g, -0.7), 1.5))
-      }
-      return s
-    }
-    default: {
-      let s = circle(C - 15, EY, 14, inked('#8e99a5')) + circle(C - 15, EY, 10, inked(housing, LINE_THIN)) + lit(x, C - 15, EY, 5.5, on)
-      s += rect(C + 8, EY - 7, 22, 12, { ...inked('#8e99a5'), rx: 3 }) + circle(C + 14, EY - 1, 3, { fill: housing }) + lit(x, C + 14, EY - 1, 1.8, on) + rect(C + 20, EY - 3, 7, 4, { fill: on ? '#ff4f4f' : '#4a1d1d' })
-      s += path(`M${C + 8} ${EY + 10} H${C + 30}`, stroke(INK, 1.2)) + path(`M${C + 12} ${EY + 8} v4 M${C + 18} ${EY + 8} v4 M${C + 24} ${EY + 8} v4`, stroke(INK, 1))
-      return s
-    }
+    default: return { ...R(62, 40, 6), w: 62, h: 40, font: 16, brackets: true }
   }
 }
 
-function voice(x: Ctx): string[] {
-  const g = x.glow
-  const housing = '#1b2128'
-  const frames: string[] = []
-  const levels = [[0, 0, 0, 0, 0, 0, 0], [0.3, 0.6, 0.9, 0.6, 0.4, 0.2, 0.1], [0.6, 1, 0.7, 1, 0.8, 0.5, 0.3], [0.2, 0.4, 1, 0.9, 0.5, 0.8, 0.4]]
-  for (let k = 0; k < 4; k++) {
-    const lv = levels[k]
-    let s = ''
-    switch (x.p.voice) {
-      case 0: {
-        s += rect(C - 18, VY - 8, 36, 18, { ...inked(housing), rx: 3 })
-        for (let i = 0; i < 4; i++) {
-          const on = k > 0 && lv[i + 1] > 0.45
-          s += rect(C - 14, VY - 5 + i * 4, 28, 2.2, { fill: on ? g : '#3a434d', rx: 1 })
-        }
-        break
-      }
-      case 1: {
-        s += circle(C, VY, 11, inked('#8e99a5')) + circle(C, VY, 8, { fill: housing })
-        if (k > 0) s += circle(C, VY, 3 + lv[2] * 5, { fill: g, opacity: 0.3 + lv[3] * 0.4 })
-        for (const [dx, dy] of [[-4, -4], [0, -5], [4, -4], [-5, 0], [0, 0], [5, 0], [-4, 4], [0, 5], [4, 4]]) s += circle(C + dx, VY + dy, 1, { fill: '#5a646f' })
-        break
-      }
-      case 2: {
-        s += rect(C - 20, VY - 8, 40, 18, { ...inked(housing), rx: 3 })
-        for (let i = 0; i < 7; i++) {
-          const h = k ? 3 + lv[i] * 11 : 12
-          s += rect(C - 17 + i * 5, VY + 1 - h / 2, 3, h, { fill: k && lv[i] > 0.3 ? g : '#3a434d', rx: 1 })
-        }
-        break
-      }
-      case 3: {
-        s += rect(C - 26, VY - 7, 52, 14, { ...inked(housing), rx: 7 })
-        for (let i = 0; i < 9; i++) {
-          const v = k ? lv[i % 7] * (i % 2 ? 0.8 : 1) : 0.05
-          const h = 1.5 + v * 9
-          s += rect(C - 21 + i * 5, VY - h / 2, 3, h, { fill: g, opacity: k ? 1 : 0.5, rx: 1 })
-        }
-        break
-      }
-      case 4: {
-        const drop = [0, 3, 6, 4.5][k]
-        s += rect(C - 20, VY - 6, 40, 10 + drop, { fill: '#0b0f14', rx: 2 })
-        if (k) s += rect(C - 14, VY - 2, 28, drop, { fill: g, opacity: 0.5 })
-        s += path(`M${C - 22} ${VY - 9} H${C + 22} L${C + 20} ${VY - 2} H${C - 20}Z`, inked(shade(x.col, -0.15)))
-        s += `<g transform="translate(0 ${drop})">${path(`M${C - 22} ${VY + 2} H${C + 22} L${C + 18} ${VY + 14} H${C - 18}Z`, inked(shade(x.col, -0.1)))}${path(`M${C - 14} ${VY + 6} H${C + 14}`, stroke(INK, 1.2))}</g>`
-        for (const sd of [1, -1]) s += circle(C + sd * 22, VY - 1, 3, inked('#8e99a5', 1))
-        break
-      }
-      default: {
-        s += path(`M${C - 16} ${VY} H${C + 16}`, stroke(INK, 1.4))
-        s += circle(C + 20, VY, 2.6, { fill: k ? g : shade(g, -0.7), stroke: INK, 'stroke-width': 1 })
-        if (k) s += circle(C + 20, VY, 6, { fill: g, opacity: 0.25 })
-      }
-    }
-    frames.push(s)
-  }
-  return frames
+/**
+ * Kaomoji faces for the display: brackets, open eyes, closed eyes and the mouth for
+ * each talk frame (0 = rest). Glyphs are placed in fixed slots so any font lines up.
+ */
+const EMOTES: { b: [string, string]; e: [string, string]; shut: [string, string]; m: string[] }[] = [
+  { b: ['(', ')'], e: ['^', '^'], shut: ['－', '－'], m: ['‿', 'o', 'O', '▽'] },
+  { b: ['(', ')'], e: ['•', '•'], shut: ['－', '－'], m: ['_', 'o', '○', 'o'] },
+  { b: ['(', ')'], e: ['≧', '≦'], shut: ['＞', '＜'], m: ['▽', 'o', 'O', '▽'] },
+  { b: ['(', ')'], e: ['￣', '￣'], shut: ['－', '－'], m: ['ー', 'o', 'O', 'ー'] },
+  { b: ['(', ')'], e: ['⊙', '⊙'], shut: ['－', '－'], m: ['_', 'o', 'O', 'o'] },
+  { b: ['(', ')'], e: ['>', '<'], shut: ['－', '－'], m: ['_', 'o', '□', 'o'] },
+  { b: ['(', ')'], e: ['◕', '◕'], shut: ['◡', '◡'], m: ['‿', 'o', 'O', '‿'] },
+  { b: ['[', ']'], e: ['o', 'o'], shut: ['－', '－'], m: ['_', 'o', 'O', 'o'] },
+  { b: ['(', ')'], e: ['♥', '♥'], shut: ['－', '－'], m: ['‿', 'o', 'O', '▽'] },
+  { b: ['(', ')'], e: ['・', '・'], shut: ['－', '－'], m: ['へ', 'o', 'O', 'へ'] },
+]
+
+const GLYPH_FONT = `'Noto Sans TC','Noto Sans JP','Segoe UI Symbol','Apple Symbols',sans-serif`
+
+/** Glowing glyph: a soft bloom copy under a crisp one. */
+function glyph(x: Ctx, ch: string, cx: number, size: number, dy = 0): string {
+  const esc = ch.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const t = (extra: string) => `<text x="${f(cx)}" y="${f(SY + size * 0.36 + dy)}" text-anchor="middle" font-family="${GLYPH_FONT}" font-size="${size}" font-weight="700" ${extra}>${esc}</text>`
+  return t(`fill="${x.glow}" stroke="${x.glow}" stroke-width="3" opacity="0.28"`) + t(`fill="${shade(x.glow, 0.35)}"`)
+}
+
+/** The display: bezel, dark glass, scanlines and reflection. The face glyphs go on top. */
+function screen(x: Ctx): { under: string; over: string; scr: Screen } {
+  const scr = screenShape(x.p.sensor)
+  const clip = `${x.uid}-scr`
+  let u = path(scr.outer, { fill: shade(x.col, -0.45), stroke: INK, 'stroke-width': LINE, 'stroke-linejoin': 'round' })
+  u += path(scr.outer, stroke(shade(x.col, -0.1), 1, { opacity: 0.6, transform: 'translate(0.6 0.8)', 'stroke-dasharray': '40 300' }))
+  u += `<defs><radialGradient id="${x.uid}-glass" cx="0.5" cy="0.5" r="0.7"><stop offset="0" stop-color="${mixHex(x.glow, '#05090d', 0.82)}"/><stop offset="1" stop-color="#04070a"/></radialGradient></defs>`
+  u += `<clipPath id="${clip}"><path d="${scr.inner}"/></clipPath>`
+  u += path(scr.inner, { fill: `url(#${x.uid}-glass)`, stroke: '#0b0f14', 'stroke-width': 1.2 })
+  let o = `<g clip-path="url(#${clip})">`
+  for (let y = SY - 34; y < SY + 34; y += 2.2) o += path(`M${C - 50} ${f(y)} H${C + 50}`, stroke('#000000', 0.7, { opacity: 0.35 }))
+  o += path(`M${C - scr.w / 2 - 4} ${SY - scr.h / 2 + 6} L${C - scr.w / 2 + 18} ${SY - scr.h / 2 - 4} L${C - scr.w / 2 + 30} ${SY - scr.h / 2 - 4} L${C - scr.w / 2 + 2} ${SY - scr.h / 2 + 12}Z`, { fill: '#ffffff', opacity: 0.12 })
+  o += '</g>'
+  // bezel screws for the boxy screens
+  if (x.p.sensor !== 3 && x.p.sensor !== 6) for (const sd of [-1, 1]) o += circle(C + sd * (scr.w / 2 + 2.2), SY - scr.h / 2 - 1, 0.9, { fill: shade(x.col, 0.3) }) + circle(C + sd * (scr.w / 2 + 2.2), SY + scr.h / 2 + 1, 0.9, { fill: shade(x.col, 0.3) })
+  return { under: u, over: o, scr }
+}
+
+function mixHex(a: string, b: string, t: number): string {
+  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+  const A = p(a), B = p(b)
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('')
+}
+
+/** Kaomoji parts for the eye (blink) and mouth (talk) animation groups. */
+function emoteFrames(x: Ctx, scr: Screen): { brackets: string; open: string; closed: string; mouth: string[] } {
+  const em = EMOTES[x.p.voice % EMOTES.length]
+  const k = scr.font
+  const sx = Math.min(1, scr.w / 64)
+  const slot = (n: number) => C + n * k * 0.82 * sx
+  const br = scr.brackets ? glyph(x, em.b[0], slot(-2.15), k * 1.05) + glyph(x, em.b[1], slot(2.15), k * 1.05) : ''
+  const eyes = (pair: [string, string]) => glyph(x, pair[0], slot(-1.1), k) + glyph(x, pair[1], slot(1.1), k)
+  return { brackets: br, open: eyes(em.e), closed: eyes(em.shut), mouth: em.m.map((m, i) => glyph(x, m, slot(0), i === 2 ? k * 1.1 : k, i ? 0.5 : 0)) }
 }
 
 function panel(x: Ctx): string {
@@ -488,9 +455,13 @@ export function paintRobot(p: Record<string, number>, uid: string, threeQuarter 
   f += path(sh.d, stroke(INK, LINE + 0.4))
   f += antennaFront(x)
   f += panel(x)
-  f += `<g class="op-eyes"><g data-f="open">${sensors(x, true)}</g><g data-f="closed" display="none">${sensors(x, false)}</g></g>`
-  const vf = voice(x)
-  f += `<g class="op-mouth" transform="translate(${C} ${VY}) scale(0.82) translate(${-C} ${-VY})">${vf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+  // Face = a display panel showing a kaomoji; eyes blink and the mouth glyph changes as it talks.
+  const sc = screen(x)
+  const em = emoteFrames(x, sc.scr)
+  f += sc.under + em.brackets
+  f += `<g class="op-eyes"><g data-f="open">${em.open}</g><g data-f="closed" display="none">${em.closed}</g></g>`
+  f += `<g class="op-mouth">${em.mouth.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+  f += sc.over
   f += kitOver(x)
   hd += front(f)
   s += layer('head', hd)

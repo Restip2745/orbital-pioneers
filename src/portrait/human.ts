@@ -963,14 +963,16 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   // Cel shading for a key light at the upper left: hard shadow down the far cheek and jaw,
   // cast shadow under the fringe, cool rim light on the far edge.
   head += `<g clip-path="url(#${uid}-head)">`
-  head += warp(path(`M${C + g.cw + 4} 66 L${C + g.cw - 2} 84 Q${C + g.cw - 6} 98 ${C + g.cw - 3} 108 Q${C + g.jw + 2} 120 ${C + g.chw + 6} ${g.cy - 1} L${C + g.chw + 8} ${g.cy + 8} L${C + 70} ${g.cy + 8} L${C + 70} 66Z`, { fill: x.skinShadow }))
+  let lowerShade = ''
+  lowerShade += warp(path(`M${C + g.cw + 4} 66 L${C + g.cw - 2} 84 Q${C + g.cw - 6} 98 ${C + g.cw - 3} 108 Q${C + g.jw + 2} 120 ${C + g.chw + 6} ${g.cy - 1} L${C + g.chw + 8} ${g.cy + 8} L${C + 70} ${g.cy + 8} L${C + 70} 66Z`, { fill: x.skinShadow }))
   // Shadow under the jaw on the near side and in the cheek hollow below the cheekbone.
   const hollow = path(taper([[C - g.cw + 6, 108], [C - g.cw + 9, 115], [C - g.jw + 4, 121]], 0.1, 1.3, 0.1), { fill: x.skinShadow })
   if (threeQuarter) {
-    head += path(`M${C - g.cw + 4} 119 Q${C - g.jw} 128 ${W(C - g.chw - 2, g.cy - 2.5)} ${g.cy} L${C - g.cw} ${g.cy + 6}Z`, { fill: x.skinShadow, opacity: 0.8 })
-    if (!female) head += hollow
-  } else if (!female) head += flipX(hollow)
-  head += warp(path(`M${C - 3} ${g.cy - 6} Q${C + 6} ${g.cy - 2} ${C + g.chw + 2} ${g.cy - 6}`, stroke(shade(skin, 0.18), 1.4, { opacity: 0.6 })))
+    lowerShade += path(`M${C - g.cw + 4} 119 Q${C - g.jw} 128 ${W(C - g.chw - 2, g.cy - 2.5)} ${g.cy} L${C - g.cw} ${g.cy + 6}Z`, { fill: x.skinShadow, opacity: 0.8 })
+    if (!female) lowerShade += hollow
+  } else if (!female) lowerShade += flipX(hollow)
+  lowerShade += warp(path(`M${C - 3} ${g.cy - 6} Q${C + 6} ${g.cy - 2} ${C + g.chw + 2} ${g.cy - 6}`, stroke(shade(skin, 0.18), 1.4, { opacity: 0.6 })))
+  head += lowerShade
   if (hairL.shadow) head += path(warpPath(hairL.shadow, W), { fill: x.skinShadow, transform: 'translate(2.2 4.8)' })
   head += warp(path(`M${C - EYE_DX - 10} ${EYE_Y - 9} Q${C - EYE_DX} ${EYE_Y - 13} ${C - EYE_DX + 10} ${EYE_Y - 9} L${C - EYE_DX + 10} ${EYE_Y - 6} Q${C - EYE_DX} ${EYE_Y - 9} ${C - EYE_DX - 10} ${EYE_Y - 6}Z`, { fill: x.skinShadow, opacity: 0.5 }))
   if (female) head += warp(ellipse(C - 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.16 }) + ellipse(C + 20, 117, 5, 2.6, { fill: '#ff8090', opacity: 0.1 }))
@@ -978,14 +980,29 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   head += `<clipPath id="${uid}-rim"><rect x="${C + 14}" y="60" width="80" height="100"/></clipPath><g clip-path="url(#${uid}-rim)">${path(face, stroke(x.rim, 2.2, { opacity: 0.55, transform: 'translate(-1.4 0)' }))}</g>`
   head += '</g>'
   // Jawline with pen pressure: swells under the far jaw and lifts off at the chin.
-  head += warp(path(taper([[C + g.cw - 2, 108], [C + g.jw, 121], [C + g.chw, g.cy - 3], [C - 2, g.cy]], 0.3, 2.4, 0.6), { fill: x.sl }))
+  const jawLine = warp(path(taper([[C + g.cw - 2, 108], [C + g.jw, 121], [C + g.chw, g.cy - 3], [C - 2, g.cy]], 0.3, 2.4, 0.6), { fill: x.sl }))
+  head += jawLine
   head += `<g transform="translate(1.2 0)">${warp(nose(x))}</g>`
   let headB = ''
   const eyesG = `<g class="op-eyes"><g data-f="open">${eye.open}</g><g data-f="closed" display="none">${eye.closed}</g></g>`
   headB += warp(brows(x) + mk.over)
-  headB += warp(facialHair(x))
+  const beard = warp(facialHair(x))
+  headB += beard
   const mf = mouth(x)
-  const mouthG = `<g class="op-mouth">${mf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+  // Speaking moves the jaw: each open-mouth frame carries a copy of the lower face
+  // (skin, cel shadows, jawline, beard) stretched down from just under the nose, so the
+  // chin drops and the cheeks lengthen with the mouth instead of the mouth opening on a fixed face.
+  const Y0 = x.V(119.5)
+  const YC = x.V(g.cy)
+  const lower = (i: number) => R(path(face, skinInk(skin, LINE)) + `<g clip-path="url(#${uid}-head)">${lowerShade}</g>` + jawLine + beard.replace(new RegExp(`${uid}-stb`, 'g'), `${uid}-stb${i}`))
+  const DROP = [0, 1.3, 3, 2.1]
+  const jaw = (i: number) => {
+    if (!DROP[i]) return ''
+    const k = 1 + DROP[i] / (YC - Y0)
+    return `<g clip-path="url(#${uid}-jaw)"><g transform="translate(0 ${f(Y0)}) scale(1 ${f(k)}) translate(0 ${f(-Y0)})">${lower(i)}</g></g>`
+  }
+  const mouthG = `<g class="op-mouth"><clipPath id="${uid}-jaw"><rect x="0" y="${f(Y0)}" width="200" height="${f(200 - Y0)}"/></clipPath>`
+    + `${mf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${jaw(i)}${m}</g>`).join('')}</g>`
 
   // --- layer-hair-front: hair over the uncovered side of the skull, then the turned fringe
   let hf = ''
