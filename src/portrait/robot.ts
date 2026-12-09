@@ -138,6 +138,7 @@ function antennaFront(x: Ctx): string {
   return ''
 }
 
+/** One side module, drawn on the right-hand side of a frontal head. */
 function ears(x: Ctx): string {
   const sd = x.shell.side
   let one = ''
@@ -155,7 +156,7 @@ function ears(x: Ctx): string {
     case 3: one = rect(C + sd - 4, 82, 16, 22, inked(shade(x.col, -0.2))) + rect(C + sd + 2, 86, 5, 3, { fill: x.glow }) + path(`M${C + sd} 96 h10 M${C + sd} 100 h10`, stroke(INK, 1)); break
     default: return ''
   }
-  return one + mirrored(one)
+  return one
 }
 
 function sensors(x: Ctx, on: boolean): string {
@@ -339,30 +340,49 @@ function wear(x: Ctx): string {
   }
 }
 
+/** How the three-quarter view squeezes and shifts the front of the head. */
+const FRONT_K = 0.84
+const FRONT_DX = 8
+/** How far the side of the shell shows behind the front, in px. */
+const SIDE_D = 13
+
 export function paintRobot(p: Record<string, number>, uid: string): string {
   const bg = opt('bg', p.bg)
   const x: Ctx = { p, uid, shell: SHELLS[p.shell], col: opt('shellColor', p.shellColor).c!, glow: opt('glow', p.glow).c!, accent: bg.c2!, bg: bg.c! }
   const sh = x.shell
+  // Three-quarter view: the front of the head is squeezed and pushed toward the viewer's
+  // right, and the left side of the shell shows as a darker plane.
+  const front = (inner: string) => `<g transform="translate(${C + FRONT_DX} 0) scale(${FRONT_K} 1) translate(${-C} 0)">${inner}</g>`
+  const frontLeft = C + FRONT_DX - FRONT_K * sh.side
   let s = backdrop(x) + ZOOM
-  s += antenna(x)
-  s += bodyAndNeck(x)
-  s += ears(x)
-  s += `<clipPath id="${uid}-shell"><path d="${sh.d}"/></clipPath>`
-  s += `<defs><linearGradient id="${uid}-sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(x.col, 0.22)}"/><stop offset="0.5" stop-color="${x.col}"/><stop offset="1" stop-color="${shade(x.col, -0.22)}"/></linearGradient></defs>`
-  s += path(sh.d, { fill: `url(#${uid}-sg)` })
-  s += `<g clip-path="url(#${uid}-shell)">`
-  s += path(`M${C + sh.side - 14} ${sh.top - 10} Q${C + sh.side - 22} ${EY + 10} ${C + 16} ${sh.bottom + 4} L${C + 80} ${sh.bottom + 10} L${C + 80} ${sh.top - 10}Z`, { fill: shade(x.col, -0.2) })
-  s += path(`M${C - sh.side + 8} ${sh.top + 30} Q${C - sh.side + 10} ${sh.top + 8} ${C - 12} ${sh.top + 6}`, stroke('#ffffff', 3, { opacity: 0.4 }))
-  if (p.shell === 5) s += path(`M52 96 Q100 108 148 96`, stroke(INK, 1.4, { opacity: 0.7 }))
-  if (p.shell === 6) s += path(`M56 72 Q100 60 144 72 L144 80 Q100 68 56 80Z`, { fill: shade(x.col, -0.25) })
-  s += seams(x)
-  s += wear(x)
-  s += '</g>'
-  s += path(sh.d, stroke(INK, LINE + 0.4))
-  s += antennaFront(x)
-  s += panel(x)
-  s += `<g class="op-eyes"><g data-f="open">${sensors(x, true)}</g><g data-f="closed" display="none">${sensors(x, false)}</g></g>`
+  s += front(antenna(x))
+  s += `<g transform="translate(3 0)">${bodyAndNeck(x)}</g>`
+  // The shell extruded toward the back-left: copies stepped left, the last one inked.
+  if (p.shell !== 5) {
+    const sideC = shade(x.col, -0.4)
+    s += `<g transform="translate(${-SIDE_D} 0)">${front(path(sh.d, inked(sideC, LINE + 0.4)))}</g>`
+    for (const k of [0.75, 0.5, 0.25]) s += `<g transform="translate(${-SIDE_D * k} 0)">${front(path(sh.d, { fill: sideC }))}</g>`
+    s += front(path(sh.d, stroke(shade(x.col, -0.6), 3, { transform: `translate(${-SIDE_D * 0.5 / FRONT_K} 0)`, opacity: 0.35 })))
+  }
+  const earAt = p.shell === 5 ? frontLeft + 3 : frontLeft - SIDE_D * 0.45
+  if (p.ears) s += `<g transform="translate(${earAt} 0) scale(-0.8 1) translate(${-(C + sh.side + 2)} 0)">${ears(x)}</g>`
+  let f = `<clipPath id="${uid}-shell"><path d="${sh.d}"/></clipPath>`
+  f += `<defs><linearGradient id="${uid}-sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(x.col, 0.22)}"/><stop offset="0.5" stop-color="${x.col}"/><stop offset="1" stop-color="${shade(x.col, -0.22)}"/></linearGradient></defs>`
+  f += path(sh.d, { fill: `url(#${uid}-sg)` })
+  f += `<g clip-path="url(#${uid}-shell)">`
+  f += path(`M${C + sh.side - 14} ${sh.top - 10} Q${C + sh.side - 22} ${EY + 10} ${C + 16} ${sh.bottom + 4} L${C + 80} ${sh.bottom + 10} L${C + 80} ${sh.top - 10}Z`, { fill: shade(x.col, -0.2) })
+  f += path(`M${C - sh.side + 8} ${sh.top + 30} Q${C - sh.side + 10} ${sh.top + 8} ${C - 12} ${sh.top + 6}`, stroke('#ffffff', 3, { opacity: 0.4 }))
+  if (p.shell === 5) f += path(`M52 96 Q100 108 148 96`, stroke(INK, 1.4, { opacity: 0.7 })) + path(`M60 50 Q48 90 62 130 L40 130 L40 50Z`, { fill: shade(x.col, -0.3) })
+  if (p.shell === 6) f += path(`M56 72 Q100 60 144 72 L144 80 Q100 68 56 80Z`, { fill: shade(x.col, -0.25) })
+  f += seams(x)
+  f += wear(x)
+  f += '</g>'
+  f += path(sh.d, stroke(INK, LINE + 0.4))
+  f += antennaFront(x)
+  f += panel(x)
+  f += `<g class="op-eyes"><g data-f="open">${sensors(x, true)}</g><g data-f="closed" display="none">${sensors(x, false)}</g></g>`
   const vf = voice(x)
-  s += `<g class="op-mouth" transform="translate(${C} ${VY}) scale(0.82) translate(${-C} ${-VY})">${vf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+  f += `<g class="op-mouth" transform="translate(${C} ${VY}) scale(0.82) translate(${-C} ${-VY})">${vf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+  s += front(f)
   return s + '</g>'
 }

@@ -104,3 +104,102 @@ export function inked(fill: string, w = LINE): Record<string, string | number> {
 export function stroke(color: string, w: number, extra: Record<string, string | number> = {}): Record<string, string | number> {
   return { fill: 'none', stroke: color, 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...extra }
 }
+
+// ------------------------------------------------------------ 3/4 view warp
+
+const ARGS: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 }
+
+/**
+ * Re-map every x coordinate of a path through W (y is kept), converting relative
+ * commands to absolute on the way. Used to turn a frontal drawing into a 3/4 view.
+ */
+export type XMap = (x: number, y: number) => number
+
+export function warpPath(d: string, W: XMap): string {
+  const toks = d.match(/[MmLlHhVvCcSsQqTtAaZz]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) ?? []
+  let i = 0
+  let cx = 0, cy = 0, sx = 0, sy = 0
+  let cmd = ''
+  const out: string[] = []
+  const num = () => Number(toks[i++])
+  while (i < toks.length) {
+    if (/[A-Za-z]/.test(toks[i])) cmd = toks[i++]
+    else if (cmd === 'M') cmd = 'L'
+    else if (cmd === 'm') cmd = 'l'
+    const up = cmd.toUpperCase()
+    const rel = cmd !== up
+    if (up === 'Z') { out.push('Z'); cx = sx; cy = sy; continue }
+    const n = ARGS[up]
+    if (n === undefined || i + n > toks.length) break
+    const a = Array.from({ length: n }, num)
+    const ax = (v: number) => (rel ? cx + v : v)
+    const ay = (v: number) => (rel ? cy + v : v)
+    switch (up) {
+      case 'M': case 'L': case 'T': {
+        const x = ax(a[0]), y = ay(a[1])
+        out.push(`${up}${f(W(x, y))} ${f(y)}`)
+        cx = x; cy = y
+        if (up === 'M') { sx = x; sy = y }
+        break
+      }
+      case 'H': { const x = ax(a[0]); out.push(`L${f(W(x, cy))} ${f(cy)}`); cx = x; break }
+      case 'V': { const y = rel ? cy + a[0] : a[0]; out.push(`L${f(W(cx, y))} ${f(y)}`); cy = y; break }
+      case 'C': case 'S': case 'Q': {
+        const pts: string[] = []
+        for (let k = 0; k < n; k += 2) pts.push(`${f(W(ax(a[k]), ay(a[k + 1])))} ${f(ay(a[k + 1]))}`)
+        const x = ax(a[n - 2]), y = ay(a[n - 1])
+        out.push(up + pts.join(' '))
+        cx = x; cy = y
+        break
+      }
+      case 'A': {
+        const x = ax(a[5]), y = ay(a[6])
+        const mid = (cx + x) / 2
+        const my = (cy + y) / 2
+        const k = Math.abs(W(mid + a[0], my) - W(mid - a[0], my)) / Math.max(0.001, 2 * a[0])
+        out.push(`A${f(a[0] * k)} ${f(a[1])} ${a[2]} ${a[3]} ${a[4]} ${f(W(x, y))} ${f(y)}`)
+        cx = x; cy = y
+        break
+      }
+    }
+  }
+  return out.join(' ')
+}
+
+/** Apply warpPath and the same x mapping to circles, ellipses, rects and rotate() centres in a markup string. */
+export function warpSvg(svg: string, W: XMap): string {
+  return svg
+    .replace(/ d="([^"]*)"/g, (_, d) => ` d="${warpPath(d, W)}"`)
+    .replace(/<circle cx="([-\d.]+)" cy="([-\d.]+)"/g, (_, cx, cy) => `<circle cx="${f(W(+cx, +cy))}" cy="${cy}"`)
+    .replace(/<ellipse cx="([-\d.]+)" cy="([-\d.]+)" rx="([-\d.]+)"/g, (_, cx, cy, rx) => {
+      const a = W(+cx - +rx, +cy), b = W(+cx + +rx, +cy)
+      return `<ellipse cx="${f((a + b) / 2)}" cy="${cy}" rx="${f(Math.max(0.3, Math.abs(b - a) / 2))}"`
+    })
+    .replace(/<rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)"/g, (_, x, y, w, h) => {
+      const my = +y + +h / 2
+      const a = W(+x, my), b = W(+x + +w, my)
+      return `<rect x="${f(Math.min(a, b))}" y="${y}" width="${f(Math.max(0.3, Math.abs(b - a)))}" height="${h}"`
+    })
+    .replace(/rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/g, (_, r, cx, cy) => `rotate(${r} ${f(W(+cx, +cy))} ${cy})`)
+}
+
+/** Mirror a markup string across x = 100 by rewriting its coordinates (no transform, so it can still be warped). */
+export function flipX(svg: string): string {
+  return warpSvg(svg, (x) => 200 - x)
+}
+
+/**
+ * Frontal x -> x seen with the head turned by yaw radians. The head is an ellipsoid
+ * (half-width a, half-height b, depth a) centred on (cx, cy): points on its front move
+ * with the turn, points on its outline stay put, so the frontal silhouette still fits.
+ */
+export function turnMap(cx: number, cy: number, a: number, b: number, yaw: number): XMap {
+  const co = Math.cos(yaw)
+  const si = Math.sin(yaw)
+  return (x: number, y: number) => {
+    const dx = x - cx
+    const dy = y - cy
+    const s = Math.sqrt(Math.max(0, 1 - (dx / a) ** 2 - (dy / b) ** 2))
+    return cx + dx * (co + (1 - co) * (1 - s)) + a * s * si
+  }
+}

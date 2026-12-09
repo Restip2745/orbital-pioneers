@@ -1,6 +1,9 @@
 /** Anime-style (cel-shaded, clean line art) human portrait painter. Draws on a 200 x 200 canvas, face centred on x = 100. */
 import { HUMAN_PARTS } from './parts'
-import { INK, LINE, LINE_THIN, Pt, circle, ellipse, f, inked, mirrored, mix, mx, path, poly, rect, shade, smoothClosed, smoothOpen, stroke } from './svg'
+import { INK, LINE, LINE_THIN, Pt, XMap, circle, ellipse, f, flipX, inked, mix, mx, path, poly, rect, shade, smoothClosed, smoothOpen, stroke, turnMap, warpPath, warpSvg } from './svg'
+
+/** How far heads are turned toward the viewer's right (radians): a three-quarter view. */
+export const YAW = 0.42
 
 const C = 100
 const EYE_Y = 104
@@ -36,6 +39,8 @@ interface Ctx {
   hl: string
   /** Line colour for skin outlines. */
   sl: string
+  /** Frontal x -> three-quarter-view x for points on the face. */
+  W: XMap
 }
 
 function opt(key: string, i: number) {
@@ -435,8 +440,13 @@ function eyes(x: Ctx): { open: string; closed: string } {
   if (x.female) shut += path(`M${f(w + 0.6)} ${f(tilt)} l2.4 -1 M${f(w * 0.4)} ${f(h * 0.5)} l0.6 2 M${f(-w * 0.2)} ${f(h * 0.62)} l0.2 2`, stroke(lash, 1))
 
   const k = x.female ? 1.12 : 1.04
-  const place = (s: string) => `<g transform="translate(${C + EYE_DX} ${EYE_Y}) scale(${k})">${s}</g>`
-  const both = (s: string) => place(s) + mirrored(place(s))
+  // Each eye sits where the turn carries it and is squeezed by the local foreshortening.
+  const place = (s: string, sd: number) => {
+    const ex = C + sd * EYE_DX
+    const kx = (x.W(ex + 1, EYE_Y) - x.W(ex - 1, EYE_Y)) / 2
+    return `<g transform="translate(${f(x.W(ex, EYE_Y))} ${EYE_Y}) scale(${f(sd * k * kx)} ${k})">${s}</g>`
+  }
+  const both = (s: string) => place(s, 1) + place(s, -1)
   return { open: both(one), closed: both(shut) }
 }
 
@@ -469,7 +479,7 @@ function brows(x: Ctx): string {
     bot.push([x0 + (x1 - x0) * s, yy + th / 2])
   }
   const one = path(smoothClosed([...top, ...bot.reverse()], 0.6), { fill: col })
-  return one + mirrored(one)
+  return one + flipX(one)
 }
 
 function nose(x: Ctx): string {
@@ -499,7 +509,8 @@ function mouth(x: Ctx): string[] {
   const lip = mix(x.skin, '#d0606a', x.female ? 0.35 : 0.15)
   const inside = '#5a1d25'
   const tongue = '#d4707a'
-  const at = (s: string) => `<g transform="translate(${C} ${MOUTH_Y})">${s}</g>`
+  const kx = (x.W(C + 1, MOUTH_Y) - x.W(C - 1, MOUTH_Y)) / 2
+  const at = (s: string) => `<g transform="translate(${f(x.W(C, MOUTH_Y) + 1.5)} ${MOUTH_Y}) scale(${f(kx)} 1)">${s}</g>`
   const frames: string[] = []
   let rest = ''
   switch (x.p.mouth) {
@@ -564,7 +575,7 @@ function ageLines(x: Ctx): string {
   if (x.p.age === 2) {
     one += path(`M${C + EYE_DX + 11} ${EYE_Y - 2} l4 -2 M${C + EYE_DX + 11} ${EYE_Y + 1} l4.5 0.5 M${C + EYE_DX + 10} ${EYE_Y + 4} l4 2.5`, st)
   }
-  return one + mirrored(one)
+  return one + flipX(one)
 }
 
 function marks(x: Ctx): { under: string; over: string } {
@@ -651,8 +662,9 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   const skin = opt('skin', p.skin).c!
   const hair = opt('hairColor', p.hairColor).c!
   const bg = opt('bg', p.bg)
+  const W = turnMap(C, 92, g.cw + 9, 58, YAW)
   const x: Ctx = {
-    p, female, uid, g, skin, hair,
+    p, female, uid, g, skin, hair, W,
     skinShadow: mix(shade(skin, -0.17), '#b0507a', 0.07),
     line: shade(skin, -0.4),
     accent: bg.c2!,
@@ -663,43 +675,58 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
     sl: shade(skin, -0.62),
   }
   const iris = opt('eyeColor', p.eyeColor).c!
-  const head = smoothClosed(headPoints(g))
+  const tw = g.tw
+  // Three-quarter head = the frontal face carried round by the turn, plus the side of
+  // the skull and the near jaw corner it uncovers on the viewer's left.
+  const face = warpPath(smoothClosed(headPoints(g)), W)
+  const sideHead = smoothClosed([[C, 38], [C + tw * 0.74, 41], [C + tw + 3, 60], [C + g.cw, 90], [C + 12, 118], [C - 8, 129],
+    [C - g.cw + 6, 123], [C - g.cw - 1, 105], [C - g.cw, 90], [C - tw - 3, 60], [C - tw * 0.74, 41]])
   const hairL = hairLayers(x)
   const eye = eyes(x)
   const mk = marks(x)
   const nw = female ? 9 : 11.5
+  const nx = C + 2
   const skinInk = (fill: string, w = LINE) => ({ fill, stroke: x.sl, 'stroke-width': w, 'stroke-linejoin': 'round' })
+  const sideTone = mix(skin, x.skinShadow, 0.6)
+  const warp = (str: string) => warpSvg(str, W)
 
   let s = backdrop(x) + ZOOM
   s += `<defs><linearGradient id="${uid}-iris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(iris, -0.5)}"/><stop offset="0.55" stop-color="${iris}"/><stop offset="1" stop-color="${shade(iris, 0.35)}"/></linearGradient></defs>`
-  s += `<clipPath id="${uid}-head"><path d="${head}"/></clipPath>`
+  s += `<clipPath id="${uid}-head"><path d="${face}"/><path d="${sideHead}"/></clipPath>`
   s += hairL.back
-  // neck with the chin's cast shadow
-  s += path(`M${C - nw} 118 L${C - nw} 168 L${C + nw} 168 L${C + nw} 118Z`, skinInk(skin))
-  s += path(`M${C - nw} 122 L${C - nw} 136 Q${C} ${g.cy + 9} ${C + nw} 132 L${C + nw} 122Z`, { fill: x.skinShadow })
+  // neck, turned a little with the head, with the jaw's cast shadow
+  s += path(`M${nx - nw} 118 L${nx - nw - 1} 168 L${nx + nw + 1} 168 L${nx + nw} 118Z`, skinInk(skin))
+  s += path(`M${nx - nw} 122 L${nx - nw} 140 Q${nx} ${g.cy + 8} ${nx + nw} 134 L${nx + nw} 122Z`, { fill: x.skinShadow })
+  s += path(`M${nx - nw} 122 L${nx - nw - 1} 168 L${nx - nw + 5} 168 L${nx - nw + 4} 122Z`, { fill: x.skinShadow, opacity: 0.7 })
   s += body(x)
-  for (const sd of [1, -1]) {
-    const ex = C + sd * (g.cw + 0.5)
-    s += ellipse(ex, 104, 5, 8.5, skinInk(skin))
-    s += path(`M${ex + sd * 2} 99 Q${ex - sd * 1} 104 ${ex + sd * 1.2} 109`, stroke(x.sl, 0.9, { opacity: 0.8 }))
-  }
-  s += path(head, { fill: skin })
-  // cel shading inside the head: shaded cheek edge, fringe shadow, faint blush
+  // Outline both shapes thick first, then fill both: only the outer edge of the union stays inked.
+  s += path(sideHead, stroke(x.sl, LINE * 2 + 0.2)) + path(face, stroke(x.sl, LINE * 2 + 0.2))
+  s += path(sideHead, { fill: sideTone }) + path(face, { fill: skin })
+  // the near ear, on the side of the head
+  const ex = C - g.cw + 1
+  s += ellipse(ex, 105, 5.2, 8.8, skinInk(skin))
+  s += path(`M${ex - 2} 99.5 Q${ex + 1.2} 105 ${ex - 1.2} 110`, stroke(x.sl, 0.9, { opacity: 0.8 })) + path(`M${ex + 1} 101 Q${ex + 2.6} 105 ${ex + 1} 108`, stroke(x.skinShadow, 1.6))
+  // cel shading inside the head: fringe shadow, shade where the cheek turns away, faint blush
   s += `<g clip-path="url(#${uid}-head)">`
-  s += path(`M${C + g.cw + 3} 70 Q${C + g.cw - 3} 104 ${C + g.jw - 2} 125 Q${C + g.chw + 2} ${g.cy - 2} ${C + 2} ${g.cy + 3} L${C + 60} ${g.cy + 4} L${C + 60} 70Z`, { fill: x.skinShadow })
-  if (hairL.shadow) s += path(hairL.shadow, { fill: x.skinShadow, transform: 'translate(1.5 4.5)' })
-  if (female) s += ellipse(C + 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.14 }) + ellipse(C - 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.14 })
-  s += mk.under + ageLines(x)
+  if (hairL.shadow) s += path(warpPath(hairL.shadow, W), { fill: x.skinShadow, transform: 'translate(-1.5 4.5)' })
+  s += warp(path(`M${C - g.cw - 2} 84 Q${C - g.cw + 3} 104 ${C - g.jw + 1} 122 Q${C - g.chw - 2} ${g.cy - 4} ${C - 4} ${g.cy + 2} L${C - 60} ${g.cy + 4} L${C - 60} 84Z`, { fill: x.skinShadow, opacity: 0.55 }))
+  if (female) s += warp(ellipse(C + 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.14 }) + ellipse(C - 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.14 }))
+  s += warp(mk.under + ageLines(x))
   s += '</g>'
-  s += path(head, stroke(x.sl, LINE + 0.1))
-  s += nose(x)
+  s += `<g transform="translate(1.2 0)">${warp(nose(x))}</g>`
   s += `<g class="op-eyes"><g data-f="open">${eye.open}</g><g data-f="closed" display="none">${eye.closed}</g></g>`
-  s += brows(x) + mk.over
-  s += facialHair(x)
+  s += warp(brows(x) + mk.over)
+  s += warp(facialHair(x))
   const mf = mouth(x)
   s += `<g class="op-mouth">${mf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
-  s += hairL.front + braids(x)
-  s += gear(x)
+  // Hair over the uncovered side of the skull, down to the near ear (it does not turn with the face).
+  if (p.hair !== 0 && p.hair !== 16) {
+    const rx = x.hrx
+    const sideHair = p.hair === 1 ? mix(hair, skin, 0.35) : p.hair === 5 ? mix(hair, skin, 0.55) : hair
+    s += path(smoothOpen([[C - tw + 8, 50], [C - rx - 1, 70], [C - rx + 1, 94], [C - g.cw + 5, 97], [C - tw + 5, 82], [C - tw + 9, 60]], 0.7), { fill: sideHair, stroke: x.hl, 'stroke-width': LINE, 'stroke-linejoin': 'round' })
+  }
+  s += warp(hairL.front + braids(x))
+  s += warp(gear(x))
   return s + '</g>'
 }
 
