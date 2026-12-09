@@ -129,7 +129,15 @@ let LOCKS: { d: string; hi: string }[] = []
  * bows toward the sweep direction and it narrows to a slightly hooked point, so the
  * fringe reads as overlapping clumps with curved edges instead of a zigzag.
  */
-function fringe(xL: number, xR: number, baseY: number, tips: Tip[], overlap0 = 5): string {
+function fringe(xL: number, xR: number, baseY: number, tips0: Tip[], overlap0 = 5): string {
+  // Fewer, broader clumps read as drawn hair rather than a comb: merge neighbours in wide fringes.
+  const tips: Tip[] = []
+  if (tips0.length >= 5) {
+    for (let i = 0; i < tips0.length; i += 2) {
+      const a = tips0[i], b = tips0[i + 1] ?? a
+      tips.push({ x: (a.x + b.x) / 2, y: Math.max(a.y, b.y) - (i % 4 ? 1.5 : 0), bend: a.bend })
+    }
+  } else tips.push(...tips0)
   const w = (xR - xL) / tips.length
   const overlap = Math.max(overlap0, w * 0.32)
   const mid = (xL + xR) / 2
@@ -180,24 +188,27 @@ function sideLock(sd: number, top: number, tipY: number, inner: number, outer: n
 
 /** Anime hair highlight: a band of pointed glints across the crown, following the skull. */
 function ring(x: Ctx, y = 50, spread = 0.82): string {
-  // Anime "angel ring": a broken band of long sharp lenses that follow the hair flow,
-  // brightest toward the key light (upper left) and fading out on the far side.
+  // Anime "angel ring": one smooth glossy band across the crown, thick on the lit (left)
+  // side and thinning to the right, with a couple of notches where strands cross it.
   const light = x.p.hairColor === 5 || x.p.hairColor === 7
-  const col = light ? '#ffffff' : mix(x.hair, '#ffffff', 0.42)
+  const col = light ? '#ffffff' : mix(x.hair, '#ffffff', 0.4)
   const rx = x.hrx * spread
-  const ry = (86 - y) * 1.0
-  let o = ''
-  const n = 7
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1)
-    const a = Math.PI * (1.18 + 0.62 * t)
-    const px = C + rx * Math.cos(a)
-    const py = 86 + ry * Math.sin(a)
-    const nx = Math.cos(a), ny = Math.sin(a)
-    const up = 3 + (i % 2) * 2.5
-    const down = 7 + ((i * 5) % 3) * 2.5
-    const w = (x.female ? 3 : 2.6) * (1 - t * 0.45)
-    o += path(taper([[px + nx * up, py + ny * up], [px, py], [px - nx * down * 0.6 + 0.6, py - ny * down * 0.6], [px - nx * down + 1, py - ny * down]], 0, w, 0), { fill: col, opacity: (0.85 - t * 0.45).toFixed(2) })
+  const ry = 86 - y
+  const pt = (t: number, r: number): Pt => {
+    const a = Math.PI * (1.12 + 0.62 * t)
+    return [C + rx * r * Math.cos(a), 86 + ry * r * Math.sin(a)]
+  }
+  const top: Pt[] = [], bot: Pt[] = []
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10
+    const th = (1 - t) * 0.07 + 0.012
+    top.push(pt(t, 1 + th * 0.5))
+    bot.push(pt(t, 1 - th * 0.5))
+  }
+  let o = path(smoothClosed([...top, ...bot.reverse()], 0.7), { fill: col, opacity: light ? 0.75 : 0.6 })
+  for (const t of [0.28, 0.52]) {
+    const [px, py] = pt(t, 1)
+    o += path(`M${f(px - 1.2)} ${f(py - 2.4)} L${f(px + 0.6)} ${f(py + 2.6)} L${f(px + 1.6)} ${f(py - 2.2)}Z`, { fill: x.hair })
   }
   return o
 }
@@ -566,7 +577,8 @@ const EYE_GEO = [
 function eyeGeo(x: Ctx) {
   const e = EYE_GEO[x.p.eyes]
   // Realistic proportions: narrower, sharper eyes than the chibi default.
-  return x.female ? { ...e, h: e.h * 0.84 } : { ...e, h: e.h * 0.72, w: e.w * 0.98 }
+  // Anime-realist: tall enough to read the iris clearly, never round chibi eyes.
+  return x.female ? { ...e, h: e.h * 1.02, w: e.w * 1.06 } : { ...e, h: e.h * 0.86, w: e.w * 1.03 }
 }
 
 function eyes(x: Ctx): { open: string; closed: string } {
@@ -578,7 +590,7 @@ function eyes(x: Ctx): { open: string; closed: string } {
   const iris = opt('eyeColor', x.p.eyeColor).c!
   const clip = `${x.uid}-eye`
   const grad = `${x.uid}-iris`
-  const irx = Math.min(w * 0.5, 5.2)
+  const irx = Math.min(w * 0.55, 6)
   const iry = Math.max(irx * 1.15, h * 0.9)
   const lash = '#231a1f'
   // Eye socket: a hard cel shadow under the brow ridge, deepest at the outer corner.
@@ -887,8 +899,8 @@ function gear(x: Ctx): string {
 export function paintHuman(p: Record<string, number>, female: boolean, uid: string, threeQuarter = false): string {
   const g0 = FACES[p.face]
   const g: FaceGeo = female
-    ? { ...g0, jw: g0.jw - 1.5, chw: Math.max(4, g0.chw - 1), cy: g0.cy - 1 }
-    : { ...g0, cw: g0.cw + 1, jw: g0.jw + 2.5, chw: g0.chw + 2.5 }
+    ? { ...g0, jw: g0.jw + 0.5, chw: Math.max(9, g0.chw + 3.5), cy: g0.cy - 1 }
+    : { ...g0, cw: g0.cw + 1, jw: g0.jw + 3.5, chw: g0.chw + 7 }
   const skin = opt('skin', p.skin).c!
   const hair = opt('hairColor', p.hairColor).c!
   const bg = opt('bg', p.bg)
@@ -916,7 +928,7 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   // line and a long jaw running from below the ear to a chin just right of centre.
   const Wp = (q: Pt): Pt => [W(q[0], q[1]), q[1]]
   const jawSoft = female ? 1.5 : 0
-  const rightSide: Pt[] = [[C + tw * 0.74, 41], [C + tw + 3, 60], [C + g.cw, 90], [C + g.cw - 2, 106], [C + g.jw + jawSoft, 121], [C + g.chw, g.cy - 3]]
+  const rightSide: Pt[] = [[C + tw * 0.74, 41], [C + tw + 3, 60], [C + g.cw, 90], [C + g.cw - 2, 106], [C + g.jw + jawSoft, 121], [C + g.chw + 2.5, g.cy - 4.5], [C + g.chw * 0.5, g.cy - 0.9]]
   // Front view: one symmetric face. Three-quarter view: see below.
   const outline: Pt[] = !threeQuarter ? [[C, 38], ...rightSide, [C, g.cy], ...mx(rightSide).reverse()] : [
     Wp([C, 38]), Wp([C + tw * 0.74, 41]), Wp([C + tw + 3, 60]), Wp([C + g.cw, 90]), Wp([C + g.cw - 2, 106]),
