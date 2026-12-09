@@ -95,3 +95,20 @@ describe('views', () => {
     }
   })
 })
+
+describe('builds', () => {
+  it('women are narrower on average, and widths vary within each sex', async () => {
+    const { generatePortrait } = await import('../src/portrait/index')
+    const { shoulderScale } = await import('../src/portrait/human')
+    const avg = (k: 'male' | 'female') => {
+      const v: number[] = []
+      for (let i = 0; i < 400; i++) v.push(shoulderScale(k === 'female', generatePortrait(`b${i}`, k).parts.build))
+      return { mean: v.reduce((a, b) => a + b, 0) / v.length, spread: Math.max(...v) - Math.min(...v) }
+    }
+    const m = avg('male'), f = avg('female')
+    expect(f.mean).toBeLessThan(m.mean - 0.08)
+    expect(m.spread).toBeGreaterThan(0.15)
+    expect(f.spread).toBeGreaterThan(0.1)
+    expect(shoulderScale(true, 4)).toBeLessThan(shoulderScale(false, 2))
+  })
+})

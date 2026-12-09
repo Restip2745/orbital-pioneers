@@ -254,6 +254,13 @@ export const HUMAN_PARTS: PartDef[] = [
   { key: 'suitColor', label: '服色', options: SUIT_COLOR },
   { key: 'gear', label: '配件', options: GEAR },
   { key: 'mark', label: '特徵', options: MARK },
+  // Shoulder width: women average narrower than men (see shoulderScale in human.ts),
+  // and each sex spreads across a range so builds vary.
+  {
+    key: 'build', label: '肩寬', options: [
+      { name: '窄肩', m: 1, f: 1.5 }, { name: '偏窄', m: 2, f: 2.5 }, { name: '標準', m: 3, f: 3 }, { name: '偏寬', m: 2.5, f: 1.5 }, { name: '寬肩', m: 1.5, f: 0.6 },
+    ],
+  },
 ]
 
 // ---------------------------------------------------------------- robots

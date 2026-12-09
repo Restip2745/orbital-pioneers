@@ -401,8 +401,17 @@ function braids(x: Ctx): string {
 
 // ------------------------------------------------------------ body
 
+/**
+ * Shoulder width factor for the torso. Female builds centre on about 0.82 of the male width;
+ * the build part spreads each sex over a range (about 0.72 to 0.88 for women, 0.86 to 1.08 for men).
+ */
+export function shoulderScale(female: boolean, build: number): number {
+  const s = (build - 2) / 2
+  return female ? 0.8 + s * 0.08 : 0.97 + s * 0.11
+}
+
 function body(x: Ctx): string {
-  const k = x.female ? 0.88 : 1
+  const k = shoulderScale(x.female, x.p.build ?? 2)
   const X = (dx: number) => C + 2 + dx * k
   const suit = x.suit
   const dark = shade(suit, -0.32)
