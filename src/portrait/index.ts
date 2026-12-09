@@ -7,6 +7,10 @@
  *   renderPortrait(spec, opts?)          -> SVG markup string
  *   portraitSvg(seed, kind)              -> both in one call
  *   encodeSpec / decodeSpec              -> short text code for an exact look
+ *   generateCharacter(seed, kind, locks?) -> CharacterProfile (name, department, role, spec)
+ *
+ * Layer groups (class="layer-*"): bg, hair-back, body, head, hair-front, gear, fx.
+ * Status overlays in layer-fx are hidden until setPortraitFx(root, name, true).
  *
  * The SVG carries two animation hooks that animate.ts drives:
  *   <g class="op-mouth"> with frames data-f="0".."3" (0 = closed)
@@ -18,7 +22,11 @@ import { optionWeight, partsFor, PortraitKind } from './parts'
 import { paintRobot } from './robot'
 
 export type { PortraitKind } from './parts'
-export { partsFor, HUMAN_PARTS, ROBOT_PARTS } from './parts'
+export { partsFor, HUMAN_PARTS, ROBOT_PARTS, CULTURES, DEPARTMENTS, ROBOT_MODELS } from './parts'
+export { generateCharacter, profileFromSpec } from './character'
+export type { CharacterProfile } from './character'
+export { FX } from './fx'
+export { animatePortrait, setPortraitFx } from './animate'
 
 /** 'human' picks male or female from the seed; 'any' also allows robots. */
 export type KindRequest = PortraitKind | 'human' | 'any'

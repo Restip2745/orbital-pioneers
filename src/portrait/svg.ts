@@ -203,3 +203,43 @@ export function turnMap(cx: number, cy: number, a: number, b: number, yaw: numbe
     return cx + dx * (co + (1 - co) * (1 - s)) + a * s * si
   }
 }
+
+// ------------------------------------------------------------ tapered strokes
+
+/** Sample a Catmull-Rom curve through pts into n+1 points. */
+export function sampleCurve(pts: Pt[], n = 16): Pt[] {
+  const out: Pt[] = []
+  const segs = pts.length - 1
+  for (let i = 0; i <= n; i++) {
+    const u = (i / n) * segs
+    const k = Math.min(segs - 1, Math.floor(u))
+    const t = u - k
+    const p0 = pts[Math.max(0, k - 1)], p1 = pts[k], p2 = pts[k + 1], p3 = pts[Math.min(pts.length - 1, k + 2)]
+    const t2 = t * t, t3 = t2 * t
+    const c = (a: number, b: number, cc: number, d: number) => 0.5 * (2 * b + (-a + cc) * t + (2 * a - 5 * b + 4 * cc - d) * t2 + (-a + 3 * b - 3 * cc + d) * t3)
+    out.push([c(p0[0], p1[0], p2[0], p3[0]), c(p0[1], p1[1], p2[1], p3[1])])
+  }
+  return out
+}
+
+/**
+ * A brush stroke with pen pressure: a filled outline along the curve through pts whose
+ * width goes w0 -> wm (middle) -> w1, so lines start thin, swell and lift off.
+ */
+export function taper(pts: Pt[], w0: number, wm: number, w1: number, n = 18): string {
+  const c = sampleCurve(pts, n)
+  const left: Pt[] = []
+  const right: Pt[] = []
+  for (let i = 0; i < c.length; i++) {
+    const a = c[Math.max(0, i - 1)], b = c[Math.min(c.length - 1, i + 1)]
+    let nx = -(b[1] - a[1]), ny = b[0] - a[0]
+    const len = Math.hypot(nx, ny) || 1
+    nx /= len; ny /= len
+    const t = i / (c.length - 1)
+    const w = t < 0.5 ? w0 + (wm - w0) * (t / 0.5) : wm + (w1 - wm) * ((t - 0.5) / 0.5)
+    const h = w / 2
+    left.push([c[i][0] + nx * h, c[i][1] + ny * h])
+    right.push([c[i][0] - nx * h, c[i][1] - ny * h])
+  }
+  return poly([...left, ...right.reverse()])
+}

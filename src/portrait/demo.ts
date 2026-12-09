@@ -1,9 +1,7 @@
 /** Stand-alone test page for the portrait generator (portrait.html). Not part of the game build. */
 import './demo.css'
-import { hashSeed } from '../sim/rng'
-import { makePerson } from '../sim/roster'
-import { animatePortrait, PortraitAnimator } from './animate'
-import { decodeSpec, encodeSpec, generatePortrait, KindRequest, partsFor, PortraitKind, PortraitSpec, renderPortrait, resolveKind } from './index'
+import { animatePortrait, PortraitAnimator, setPortraitFx } from './animate'
+import { CharacterProfile, decodeSpec, encodeSpec, FX, generatePortrait, KindRequest, partsFor, PortraitKind, PortraitSpec, profileFromSpec, renderPortrait, resolveKind } from './index'
 
 const KIND_NAME: Record<PortraitKind, string> = { male: '男', female: '女', robot: '機器人' }
 const FILTERS: [KindRequest, string][] = [['any', '全部'], ['male', '男性'], ['female', '女性'], ['robot', '機器人']]
@@ -38,6 +36,7 @@ const state = {
   edited: false,
   locks: {} as Record<string, number>,
   locksKind: 'male' as PortraitKind,
+  fx: {} as Record<string, boolean>,
 }
 
 let cards: Card[] = []
@@ -52,8 +51,28 @@ function randomSeed(): string {
   return s
 }
 
-function personFor(seed: string, kind: PortraitKind) {
-  return makePerson(seed, hashSeed(seed) % 900, kind === 'robot' ? 'robot' : 'human', 'awoken', 0)
+/** Visual width of a name: CJK glyphs count 1, Latin letters about 0.56. */
+function nameWidth(s: string): number {
+  let w = 0
+  for (const ch of s) w += /[\u2e80-\u9fff\uac00-\ud7af\u3040-\u30ff]/.test(ch) ? 1 : ch === '·' ? 0.4 : 0.56
+  return w
+}
+
+/** Name that always fits its box: shrink the font, then fall back to the short form. Never "...". */
+function fitName(who: CharacterProfile, room: number, base: number, min: number): string {
+  let name = who.name
+  let size = Math.min(base, (base * room) / nameWidth(name))
+  if (size < min && who.shortName !== who.name) {
+    name = who.shortName
+    size = Math.min(base, (base * room) / nameWidth(name))
+  }
+  size = Math.max(min, size)
+  return `<span class="name" style="font-size:${size.toFixed(1)}px" title="${who.name}">${name}</span>`
+}
+
+function tags(who: CharacterProfile): string {
+  const sex = who.kind === 'robot' ? who.model! : who.sexLabel
+  return `<span class="tag">${sex}</span><span class="tag dept" style="--d:${who.deptColor}">${who.dept}</span>`
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, html = ''): HTMLElementTagNameMap[K] {
@@ -120,9 +139,9 @@ function buildGrid() {
   for (let i = 0; i < state.count; i++) {
     const seed = `${state.base}-${i + 1}`
     const spec = specFor(seed, state.filter)
-    const who = personFor(seed, spec.kind)
-    const card = el('div', { class: 'card panel', title: `種子 ${seed}` })
-    card.innerHTML = renderPortrait(spec, { title: who.name }) + `<div class="meta"><span class="name">${who.name}</span><span class="tag">${KIND_NAME[spec.kind]}</span></div>`
+    const who = profileFromSpec(seed, spec)
+    const card = el('div', { class: 'card panel', title: `${who.name} · ${who.role} · 種子 ${seed}` })
+    card.innerHTML = renderPortrait(spec, { title: who.name }) + `<div class="meta">${fitName(who, 8.5, 13, 9.5)}<div class="tags">${tags(who)}</div><div class="role">${who.role}${who.culture ? ` · ${who.culture}` : ''}</div></div>`
     const anim = animatePortrait(card)
     if (state.allTalk) anim.talk(true)
     card.onmouseenter = () => !state.allTalk && anim.talk(true)
@@ -153,7 +172,7 @@ function renderEditor() {
   dlgAnim?.destroy()
   window.clearTimeout(typeTimer)
   const spec = state.spec
-  const who = personFor(state.seed, spec.kind)
+  const who = profileFromSpec(state.seed, spec)
   const ed = $('editor')
   const defs = partsFor(spec.kind)
   ed.innerHTML = `
@@ -161,8 +180,9 @@ function renderEditor() {
     <div class="big">
       <div class="pic">${renderPortrait(spec, { title: who.name })}</div>
       <div class="side">
-        <div class="who">${who.name}</div>
-        <div class="muted">${who.role}</div>
+        <div class="who">${fitName(who, 11, 20, 13)}</div>
+        <div class="tags">${tags(who)}</div>
+        <div class="muted">${who.role}${who.culture ? ` · ${who.culture}背景` : ''}</div>
         <div class="muted mono" style="font-size:12px">種子 ${state.seed}${state.edited ? '（已手動調整）' : ''}</div>
         <div class="row" id="kinds"></div>
         <div class="row"><button id="talk">說話</button><button id="reroll" title="未鎖定的部位重新隨機">🎲 其他部位</button></div>
@@ -171,14 +191,16 @@ function renderEditor() {
     </div>
     <div class="dialog" id="dlg">
       <div class="face">${renderPortrait(spec)}</div>
-      <div class="txt"><div class="hdr">事件通訊 · 示範</div><div class="nm">${who.name} <span class="muted" style="font-weight:400">· ${who.role}</span></div><div class="line" id="dlgline"></div>
+      <div class="txt"><div class="hdr">事件通訊 · 示範</div><div class="nm">${who.name} <span class="tag dept" style="--d:${who.deptColor}">${who.dept}</span> <span class="muted" style="font-weight:400">${who.role}</span></div><div class="line" id="dlgline"></div>
       <div style="margin-top:6px"><button id="play">▶ 播放對話</button></div></div>
     </div>
+    <div><div class="muted" style="font-size:12px;margin-bottom:4px">狀態特效（layer-fx）</div><div class="row fx" id="fx"></div></div>
     <div class="parts" id="parts"></div>
     <div>
       <div class="muted" style="font-size:12px;margin-bottom:4px">外觀代碼（可複製保存，貼回來就能重現同一張臉）</div>
       <div class="code"><input id="code" spellcheck="false"><button id="copy">複製</button><button id="load">載入</button></div>
-    </div>`
+    </div>
+    <details class="json"><summary>CharacterProfile JSON <button id="copyjson">複製</button></summary><pre id="json"></pre></details>`
 
   const kinds = $('kinds')
   for (const k of ['male', 'female', 'robot'] as PortraitKind[]) {
@@ -199,6 +221,22 @@ function renderEditor() {
     select(seed, generatePortrait(seed, spec.kind, state.locks), Object.keys(state.locks).length > 0)
   }
   $('unlock').onclick = () => { state.locks = {}; renderEditor(); if (state.locksInBatch) buildGrid() }
+
+  const fxBox = $('fx')
+  for (const [key, label] of FX) {
+    const b = el('button', {}, label)
+    b.classList.toggle('on', !!state.fx[key])
+    b.onclick = () => {
+      state.fx[key] = !state.fx[key]
+      b.classList.toggle('on', state.fx[key])
+      for (const root of [pic, ed.querySelector('.dialog .face')!]) setPortraitFx(root, key, state.fx[key])
+    }
+    fxBox.append(b)
+  }
+  for (const root of [pic, ed.querySelector('.dialog .face')!]) for (const [key] of FX) setPortraitFx(root, key, !!state.fx[key])
+  const json = JSON.stringify(who, null, 2)
+  $('json').textContent = json
+  $('copyjson').onclick = (e) => { e.preventDefault(); navigator.clipboard?.writeText(json).catch(() => {}) }
 
   const parts = $('parts')
   for (const d of defs) {

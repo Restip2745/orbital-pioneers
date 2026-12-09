@@ -184,6 +184,7 @@ const GEAR: PartOption[] = [
   { name: '義眼', m: 0.6, f: 0.4 },
   { name: '額上護目鏡', m: 1, f: 1 },
   { name: '鼻氧管', m: 0.5, f: 0.5 },
+  { name: '單邊戰術目鏡', m: 1.2, f: 1 },
 ]
 
 const MARK: PartOption[] = [
@@ -196,21 +197,57 @@ const MARK: PartOption[] = [
   { name: '紅暈', m: 0.2, f: 1.5 },
 ]
 
+/**
+ * Cultural background: drives the name pool and nudges (never dictates) skin, hair and
+ * eye colours. Colonists are a mixed crew, so every combination stays possible.
+ */
+export const CULTURES: PartOption[] = [
+  { name: '華人', w: 2.2 }, { name: '日本', w: 1.2 }, { name: '韓國', w: 1 }, { name: '斯拉夫', w: 1.3 },
+  { name: '拉丁', w: 1.4 }, { name: '南亞', w: 1.4 }, { name: '中東', w: 1.1 }, { name: '非洲', w: 1.3 }, { name: '歐美', w: 1.5 },
+]
+
+const SKIN_BIAS = [
+  [1.5, 3, 3, 1.5, 0.5, 0.2, 0.05, 0.02], [2, 3, 2.5, 1.2, 0.4, 0.1, 0.05, 0.02], [2, 3, 2.5, 1.2, 0.4, 0.1, 0.05, 0.02],
+  [3, 3, 1.5, 0.4, 0.1, 0.05, 0.02, 0.02], [0.8, 1.5, 2.5, 3, 2.5, 1.2, 0.5, 0.2], [0.05, 0.3, 1.2, 2.5, 3, 2.5, 1.2, 0.4],
+  [0.3, 1, 2.5, 3, 2.5, 1, 0.3, 0.05], [0.02, 0.02, 0.1, 0.5, 1.5, 3, 3, 3], [2.5, 3, 2, 0.8, 0.3, 0.2, 0.1, 0.05],
+]
+const HAIR_BIAS = [
+  [6, 3, 0.6, 0.1, 0.1, 0.05, 1, 1, 0.3, 0.3], [6, 3, 0.6, 0.1, 0.1, 0.05, 1, 1, 0.4, 0.4], [6, 3, 0.6, 0.1, 0.1, 0.05, 1, 1, 0.4, 0.4],
+  [0.6, 2, 3, 0.8, 2, 1.5, 1, 1, 0.3, 0.3], [3, 4, 2, 0.5, 0.4, 0.2, 1, 1, 0.3, 0.3], [6, 3, 0.5, 0.1, 0.05, 0.02, 1, 1, 0.3, 0.3],
+  [5, 4, 1, 0.2, 0.1, 0.05, 1, 1, 0.2, 0.2], [7, 2, 0.2, 0.05, 0.05, 0.02, 1, 1, 0.3, 0.3], [1, 2.5, 3, 1.2, 2.5, 1.5, 1, 1, 0.4, 0.4],
+]
+const EYE_BIAS = [
+  [6, 3, 0.3, 0.05, 0.05, 0.1, 0.2], [6, 3, 0.3, 0.05, 0.05, 0.1, 0.2], [6, 3, 0.3, 0.05, 0.05, 0.1, 0.2],
+  [0.6, 1, 1.2, 1.5, 3, 2.5, 0.3], [3, 3, 1.5, 0.6, 0.4, 0.3, 0.5], [6, 3, 0.5, 0.2, 0.05, 0.1, 0.4],
+  [4, 3, 1.5, 0.6, 0.2, 0.2, 0.8], [6, 2, 0.3, 0.05, 0.05, 0.05, 0.3], [1, 1.5, 1.5, 1.5, 2.5, 1.5, 0.3],
+]
+
+/** Colony departments: colour shows on uniform stripes, robot paint and the card tag. */
+export const DEPARTMENTS: PartOption[] = [
+  { name: '指揮', c: '#e8c35a', w: 1 }, { name: '工程', c: '#ff9a3c', w: 2.2 }, { name: '生醫', c: '#5ee8c8', w: 1.3 },
+  { name: '地質', c: '#c9a274', w: 1.5 }, { name: '維安', c: '#ff5f5f', w: 1.1 }, { name: '後勤', c: '#6fb6ff', w: 2 },
+]
+
 export const HUMAN_PARTS: PartDef[] = [
   { key: 'bg', label: '背景', options: BACKDROPS },
-  { key: 'skin', label: '膚色', options: SKIN },
+  { key: 'culture', label: '文化', options: CULTURES },
+  { key: 'dept', label: '部門', options: DEPARTMENTS },
+  { key: 'skin', label: '膚色', options: SKIN, bias: (_o, i, p) => SKIN_BIAS[p.culture ?? 0][i] },
   { key: 'face', label: '臉型', options: FACE },
   { key: 'age', label: '年齡', options: AGE },
   { key: 'eyes', label: '眼型', options: EYES },
-  { key: 'eyeColor', label: '瞳色', options: EYE_COLOR },
+  { key: 'eyeColor', label: '瞳色', options: EYE_COLOR, bias: (_o, i, p) => EYE_BIAS[p.culture ?? 0][i] },
   { key: 'brows', label: '眉毛', options: BROWS },
   { key: 'nose', label: '鼻子', options: NOSE },
   { key: 'mouth', label: '嘴巴', options: MOUTH },
-  { key: 'hair', label: '髮型', options: HAIR_STYLES },
+  {
+    key: 'hair', label: '髮型', options: HAIR_STYLES,
+    bias: (_o, i, p) => (i === 7 ? (p.culture === 7 ? 3 : 0.3) : i === 16 ? (p.culture === 6 || p.culture === 5 ? 2.5 : 0.3) : 1),
+  },
   {
     key: 'hairColor', label: '髮色', options: HAIR_COLOR,
     // Older people go grey much more often.
-    bias: (_o, i, p) => (p.age === 2 ? (i === 6 || i === 7 ? 12 : 1) : p.age === 1 && i === 6 ? 2 : 1),
+    bias: (_o, i, p) => HAIR_BIAS[p.culture ?? 0][i] * (p.age === 2 ? (i === 6 || i === 7 ? 12 : 1) : p.age === 1 && i === 6 ? 2 : 1),
   },
   { key: 'facialHair', label: '鬍子', options: FACIAL_HAIR },
   { key: 'suit', label: '服裝', options: SUIT },
@@ -221,10 +258,12 @@ export const HUMAN_PARTS: PartDef[] = [
 
 // ---------------------------------------------------------------- robots
 
-export const ROBOT_CODES = ['RG', 'HL', 'CN', 'MT', 'SV', 'AX', 'DR', 'KT']
+/** Robot model code and type for each department (same order as DEPARTMENTS). */
+export const ROBOT_MODELS: [string, string][] = [['CM', '通訊型'], ['CN', '建造型'], ['MD', '醫療型'], ['RG', '挖掘型'], ['SV', '巡邏型'], ['HL', '搬運型']]
 
 export const ROBOT_PARTS: PartDef[] = [
   { key: 'bg', label: '背景', options: BACKDROPS },
+  { key: 'dept', label: '部門', options: DEPARTMENTS },
   {
     key: 'shell', label: '頭殼', options: [
       { name: '方盒', w: 3 }, { name: '圓頂', w: 2.5 }, { name: '膠囊', w: 2 }, { name: '六角', w: 2 },
@@ -285,9 +324,7 @@ export const ROBOT_PARTS: PartDef[] = [
   },
   {
     key: 'serial', label: '序號',
-    options: Array.from({ length: ROBOT_CODES.length * 100 }, (_, i) => ({
-      name: `${ROBOT_CODES[Math.floor(i / 100)]}-${String(i % 100).padStart(2, '0')}`, w: 1,
-    })),
+    options: Array.from({ length: 1000 }, (_, i) => ({ name: String(i).padStart(3, '0'), w: 1 })),
   },
 ]
 

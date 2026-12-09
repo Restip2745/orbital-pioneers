@@ -50,3 +50,35 @@ describe('portrait generator', () => {
     expect(id(a)).not.toBe(id(b))
   })
 })
+
+describe('character profiles', () => {
+  it('names agree with the drawn sex and departments agree with the uniform', async () => {
+    const { generateCharacter } = await import('../src/portrait/index')
+    const { NAME_POOLS } = await import('../src/portrait/names')
+    const { CULTURES, DEPARTMENTS } = await import('../src/portrait/parts')
+    for (let i = 0; i < 300; i++) {
+      const c = generateCharacter(`n${i}`, 'any')
+      expect(c.name.length).toBeGreaterThan(1)
+      expect(c.dept).toBe(DEPARTMENTS[c.spec.parts.dept].name)
+      if (c.kind === 'robot') { expect(c.sexLabel).toBe('機器人'); continue }
+      expect(c.sexLabel).toBe(c.kind === 'female' ? '女' : '男')
+      const pool = NAME_POOLS[c.spec.parts.culture]
+      expect(c.culture).toBe(CULTURES[c.spec.parts.culture].name)
+      const wrong = c.kind === 'female' ? pool.male : pool.female
+      const okGiven = [...(c.kind === 'female' ? pool.female : pool.male), ...pool.neutral]
+      expect(okGiven.some((g) => c.name.includes(g))).toBe(true)
+      // no name from the other sex's pool unless it is also allowed for this one
+      const bad = wrong.filter((g) => !okGiven.includes(g) && g.length > 1 && c.name.split(/[·]/).includes(g))
+      expect(bad).toEqual([])
+    }
+  })
+
+  it('every portrait has the layer groups and hidden fx', async () => {
+    const { portraitSvg, FX } = await import('../src/portrait/index')
+    for (const k of ['male', 'female', 'robot'] as const) {
+      const svg = portraitSvg(`L-${k}`, k)
+      for (const l of ['bg', 'hair-back', 'body', 'head', 'hair-front', 'gear', 'fx']) expect(svg).toContain(`class="layer-${l}"`)
+      for (const [fx] of FX) expect(svg).toContain(`data-fx="${fx}" display="none"`)
+    }
+  })
+})

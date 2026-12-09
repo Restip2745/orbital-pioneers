@@ -88,3 +88,11 @@ export function animatePortrait(root: Element, opts: AnimateOptions = {}): Portr
   }
   return api
 }
+
+/** Show or hide one status effect (see FX in fx.ts) on a rendered portrait. */
+export function setPortraitFx(root: Element, name: string, on: boolean): void {
+  const g = root.querySelector(`.layer-fx [data-fx="${name}"]`)
+  if (!g) return
+  if (on) g.removeAttribute('display')
+  else g.setAttribute('display', 'none')
+}

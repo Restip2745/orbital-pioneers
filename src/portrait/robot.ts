@@ -1,6 +1,7 @@
 /** Hard-surface robot portrait painter (gradient metal, panel seams, lens optics), same 200 x 200 canvas as the humans. */
 import { ZOOM } from './human'
-import { ROBOT_PARTS } from './parts'
+import { fxLayer } from './fx'
+import { DEPARTMENTS, ROBOT_MODELS, ROBOT_PARTS } from './parts'
 import { INK, LINE, LINE_THIN, Pt, circle, ellipse, f, inked, mirrored, path, poly, rect, shade, stroke } from './svg'
 
 const C = 100
@@ -303,7 +304,7 @@ function panel(x: Ctx): string {
       return s + '</g>' + rect(C - 26, top + 8, 52, 9, stroke(INK, LINE_THIN))
     }
     case 3: {
-      const label = opt('serial', x.p.serial).name
+      const label = `${ROBOT_MODELS[x.p.dept][0]}-${opt('serial', x.p.serial).name}`
       return rect(C - 20, top + 7, 40, 12, { fill: shade(x.col, -0.35), rx: 2 })
         + `<text x="${C}" y="${top + 16.5}" text-anchor="middle" font-family="'JetBrains Mono',Consolas,monospace" font-weight="700" font-size="10" fill="${shade(x.col, 0.6)}" letter-spacing="1">${label}</text>`
     }
@@ -354,18 +355,24 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
   // right, and the left side of the shell shows as a darker plane.
   const front = (inner: string) => `<g transform="translate(${C + FRONT_DX} 0) scale(${FRONT_K} 1) translate(${-C} 0)">${inner}</g>`
   const frontLeft = C + FRONT_DX - FRONT_K * sh.side
-  let s = backdrop(x) + ZOOM
-  s += front(antenna(x))
-  s += `<g transform="translate(3 0)">${bodyAndNeck(x)}</g>`
+  const layer = (name: string, inner: string) => `<g class="layer-${name}" data-layer="${name}">${inner}</g>`
+  const dept = DEPARTMENTS[p.dept ?? 0]
+  const serial = opt('serial', p.serial ?? 0).name
+  let s = layer('bg', backdrop(x)) + ZOOM
+  s += layer('hair-back', front(antenna(x)))
+  s += layer('body', `<g transform="translate(3 0)">${bodyAndNeck(x)}</g>`)
+  let hd = ''
   // The shell extruded toward the back-left: copies stepped left, the last one inked.
   if (p.shell !== 5) {
     const sideC = shade(x.col, -0.4)
-    s += `<g transform="translate(${-SIDE_D} 0)">${front(path(sh.d, inked(sideC, LINE + 0.4)))}</g>`
-    for (const k of [0.75, 0.5, 0.25]) s += `<g transform="translate(${-SIDE_D * k} 0)">${front(path(sh.d, { fill: sideC }))}</g>`
-    s += front(path(sh.d, stroke(shade(x.col, -0.6), 3, { transform: `translate(${-SIDE_D * 0.5 / FRONT_K} 0)`, opacity: 0.35 })))
+    hd += `<g transform="translate(${-SIDE_D} 0)">${front(path(sh.d, inked(sideC, LINE + 0.4)))}</g>`
+    for (const k of [0.75, 0.5, 0.25]) hd += `<g transform="translate(${-SIDE_D * k} 0)">${front(path(sh.d, { fill: sideC }))}</g>`
+    // cooling grille on the side plane
+    for (let i = 0; i < 4; i++) hd += path(`M${(frontLeft - SIDE_D * 0.85).toFixed(1)} ${EY + 8 + i * 4} l${(SIDE_D * 0.6).toFixed(1)} -1`, stroke(shade(x.col, -0.7), 1.3, { opacity: 0.8 }))
+    hd += front(path(sh.d, stroke(shade(x.col, -0.6), 3, { transform: `translate(${-SIDE_D * 0.5 / FRONT_K} 0)`, opacity: 0.35 })))
   }
   const earAt = p.shell === 5 ? frontLeft + 3 : frontLeft - SIDE_D * 0.45
-  if (p.ears) s += `<g transform="translate(${earAt} 0) scale(-0.8 1) translate(${-(C + sh.side + 2)} 0)">${ears(x)}</g>`
+  if (p.ears) hd += `<g transform="translate(${earAt} 0) scale(-0.8 1) translate(${-(C + sh.side + 2)} 0)">${ears(x)}</g>`
   let f = `<clipPath id="${uid}-shell"><path d="${sh.d}"/></clipPath>`
   f += `<defs><linearGradient id="${uid}-sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(x.col, 0.22)}"/><stop offset="0.5" stop-color="${x.col}"/><stop offset="1" stop-color="${shade(x.col, -0.22)}"/></linearGradient></defs>`
   f += path(sh.d, { fill: `url(#${uid}-sg)` })
@@ -375,6 +382,10 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
   if (p.shell === 5) f += path(`M52 96 Q100 108 148 96`, stroke(INK, 1.4, { opacity: 0.7 })) + path(`M60 50 Q48 90 62 130 L40 130 L40 50Z`, { fill: shade(x.col, -0.3) })
   if (p.shell === 6) f += path(`M56 72 Q100 60 144 72 L144 80 Q100 68 56 80Z`, { fill: shade(x.col, -0.25) })
   f += seams(x)
+  // department colour band across the brow and a stencilled tactical number on the cheek
+  f += path(`M${C - sh.side - 4} ${sh.top + 15} L${C + sh.side + 4} ${sh.top + 11} L${C + sh.side + 4} ${sh.top + 17} L${C - sh.side - 4} ${sh.top + 21}Z`, { fill: dept.c, opacity: 0.85 })
+  f += path(`M${C - sh.side - 4} ${sh.top + 21.6} L${C + sh.side + 4} ${sh.top + 17.6}`, stroke(INK, 0.8, { opacity: 0.5 }))
+  f += `<text x="${C + sh.side - 15}" y="${VY + 2}" text-anchor="middle" font-family="Impact,'Arial Narrow',sans-serif" font-size="12" font-weight="700" letter-spacing="0.5" fill="${shade(x.col, -0.55)}" opacity="0.75" transform="rotate(-4 ${C + sh.side - 15} ${VY})">${serial}</text>`
   f += wear(x)
   f += '</g>'
   f += path(sh.d, stroke(INK, LINE + 0.4))
@@ -383,6 +394,10 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
   f += `<g class="op-eyes"><g data-f="open">${sensors(x, true)}</g><g data-f="closed" display="none">${sensors(x, false)}</g></g>`
   const vf = voice(x)
   f += `<g class="op-mouth" transform="translate(${C} ${VY}) scale(0.82) translate(${-C} ${-VY})">${vf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
-  s += front(f)
+  hd += front(f)
+  s += layer('head', hd)
+  s += layer('hair-front', '')
+  s += layer('gear', '')
+  s += layer('fx', fxLayer(uid, x.accent, C + 4, EY + 4))
   return s + '</g>'
 }

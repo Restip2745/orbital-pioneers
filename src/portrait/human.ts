@@ -1,6 +1,7 @@
 /** Anime-style (cel-shaded, clean line art) human portrait painter. Draws on a 200 x 200 canvas, face centred on x = 100. */
+import { fxLayer } from './fx'
 import { HUMAN_PARTS } from './parts'
-import { INK, LINE, LINE_THIN, Pt, XMap, circle, ellipse, f, flipX, inked, mix, mx, path, poly, rect, shade, smoothClosed, smoothOpen, stroke, turnMap, warpPath, warpSvg } from './svg'
+import { INK, LINE, LINE_THIN, Pt, XMap, circle, taper, ellipse, f, flipX, inked, mix, mx, path, poly, rect, shade, smoothClosed, smoothOpen, stroke, turnMap, warpPath, warpSvg } from './svg'
 
 /** How far heads are turned toward the viewer's right (radians): a three-quarter view. */
 export const YAW = 0.42
@@ -41,6 +42,10 @@ interface Ctx {
   sl: string
   /** Frontal x -> three-quarter-view x for points on the face. */
   W: XMap
+  /** Department colour (uniform stripes, badges). */
+  dept: string
+  /** Cool rim-light colour for edges facing away from the key light. */
+  rim: string
 }
 
 function opt(key: string, i: number) {
@@ -106,17 +111,30 @@ interface Tip { x: number; y: number; bend?: number }
  * A fringe of pointed locks hanging from baseY. Each lock is an open sub-path, so the
  * fill closes it but the ink only runs down the two sides: the overlaps read as strands.
  */
+/** Half-width of the current hair cap, set by hairLayers, so fringe roots stay inside it. */
+let CAP_RX = 40
+
+/** y of the cap's outline above x (superellipse, as in cap()), pushed in a little. */
+function capTop(xx: number): number {
+  const u = Math.min(0.995, Math.abs(xx - C) / CAP_RX)
+  return 86 - 52 * (1 - u ** 2.6) ** (1 / 2.6) + 4
+}
+
 function fringe(xL: number, xR: number, baseY: number, tips: Tip[], overlap = 3.5): string {
   const w = (xR - xL) / tips.length
   let d = ''
   tips.forEach((t, i) => {
     const x0 = xL + i * w - overlap
     const x1 = xL + (i + 1) * w + overlap
+    const y0 = Math.max(baseY, capTop(x0))
+    const y1 = Math.max(baseY, capTop(x1))
     const b = t.bend ?? 0
     // Sides run straight down, then sweep in to a sharp point: a clump of hair.
     const h = t.y - baseY
-    d += `M${f(x0)} ${f(baseY)} C${f(x0 + b)} ${f(baseY + h * 0.55)} ${f(t.x - (t.x - x0) * 0.4)} ${f(t.y - h * 0.28)} ${f(t.x)} ${f(t.y)} `
-      + `C${f(t.x + (x1 - t.x) * 0.4)} ${f(t.y - h * 0.28)} ${f(x1 + b)} ${f(baseY + h * 0.55)} ${f(x1)} ${f(baseY)} `
+    const mxs = x0 + (x1 - x0) * (0.35 + (i % 2) * 0.25)
+    STRANDS.push(taper([[mxs, baseY + h * 0.25], [(mxs + t.x) / 2 + b * 0.5, baseY + h * 0.6], [t.x + (mxs - t.x) * 0.12, t.y - Math.min(6, h * 0.2)]], 0.1, 0.9, 0.1))
+    d += `M${f(x0)} ${f(y0)} C${f(x0 + b)} ${f(Math.max(y0, baseY + h * 0.55))} ${f(t.x - (t.x - x0) * 0.4)} ${f(t.y - h * 0.28)} ${f(t.x)} ${f(t.y)} `
+      + `C${f(t.x + (x1 - t.x) * 0.4)} ${f(t.y - h * 0.28)} ${f(x1 + b)} ${f(Math.max(y1, baseY + h * 0.55))} ${f(x1)} ${f(y1)} L${f(t.x)} ${f(Math.max(y0, y1))} Z `
   })
   return d
 }
@@ -135,11 +153,32 @@ function sideLock(sd: number, top: number, tipY: number, inner: number, outer: n
   return `M${f(xi)} ${f(top)} Q${f(xi - sd * 1.5)} ${f((top + tipY) / 2)} ${f(tx)} ${f(tipY)} Q${f(xo + sd * 2)} ${f((top + tipY) / 2)} ${f(xo)} ${f(top - 6)} `
 }
 
-/** The glossy "angel ring" highlight across the crown. */
-function ring(x: Ctx, y = 50, spread = 0.7): string {
-  const r = x.hrx * spread
-  return path(`M${f(C - r)} ${y + 7} Q${C} ${y - 9} ${f(C + r)} ${y + 7}`, stroke(shade(x.hair, 0.42), 2.6, { 'stroke-dasharray': '9 3 5 3', opacity: 0.75 }))
+/** Anime hair highlight: a band of pointed glints across the crown, following the skull. */
+function ring(x: Ctx, y = 50, spread = 0.82): string {
+  // Anime "angel ring": a broken band of long sharp lenses that follow the hair flow,
+  // brightest toward the key light (upper left) and fading out on the far side.
+  const light = x.p.hairColor === 5 || x.p.hairColor === 7
+  const col = light ? '#ffffff' : mix(x.hair, '#ffffff', 0.42)
+  const rx = x.hrx * spread
+  const ry = (86 - y) * 1.0
+  let o = ''
+  const n = 7
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1)
+    const a = Math.PI * (1.18 + 0.62 * t)
+    const px = C + rx * Math.cos(a)
+    const py = 86 + ry * Math.sin(a)
+    const nx = Math.cos(a), ny = Math.sin(a)
+    const up = 3 + (i % 2) * 2.5
+    const down = 7 + ((i * 5) % 3) * 2.5
+    const w = (x.female ? 3 : 2.6) * (1 - t * 0.45)
+    o += path(taper([[px + nx * up, py + ny * up], [px, py], [px - nx * down * 0.6 + 0.6, py - ny * down * 0.6], [px - nx * down + 1, py - ny * down]], 0, w, 0), { fill: col, opacity: (0.85 - t * 0.45).toFixed(2) })
+  }
+  return o
 }
+
+/** Strand lines collected while building the fringe locks, drawn as thin pressure strokes. */
+let STRANDS: string[] = []
 
 function hairLayers(x: Ctx): { back: string; front: string; shadow: string } {
   const g = x.g
@@ -149,7 +188,9 @@ function hairLayers(x: Ctx): { back: string; front: string; shadow: string } {
   const rx = x.hrx
   const ink = (w = LINE) => hairInk(x, w)
   const strand = stroke(x.hl, 0.9, { opacity: 0.7 })
+  STRANDS = []
   let back = ''
+  CAP_RX = x.hrx
   let front = ''
   let fr = ''
   const L = C - tw - 3
@@ -290,7 +331,7 @@ function hairLayers(x: Ctx): { back: string; front: string; shadow: string } {
     // Fill the locks whole, but ink only their lower half so strand lines fade into the crown.
     const clip = `${x.uid}-fr`
     front += path(fr, { fill: H })
-    front += `<clipPath id="${clip}">${rect(0, 60, 200, 140)}</clipPath><g clip-path="url(#${clip})">${path(fr, { fill: 'none', stroke: x.hl, 'stroke-width': LINE_THIN + 0.2, 'stroke-linejoin': 'round' })}</g>`
+    front += `<clipPath id="${clip}">${rect(0, 60, 200, 140)}</clipPath><g clip-path="url(#${clip})">${path(fr, { fill: 'none', stroke: x.hl, 'stroke-width': LINE_THIN + 0.2, 'stroke-linejoin': 'round' })}${path(STRANDS.join(' '), { fill: x.hl, opacity: 0.75 })}</g>`
   }
   if (x.p.hair >= 2 && x.p.hair !== 16 && x.p.hair !== 7) front += ring(x, x.p.hair === 4 ? 48 : 50)
   return { back, front, shadow: fr }
@@ -316,78 +357,116 @@ function braids(x: Ctx): string {
 // ------------------------------------------------------------ body
 
 function body(x: Ctx): string {
-  const s = x.female ? 0.88 : 1
+  const k = x.female ? 0.88 : 1
+  const X = (dx: number) => C + 2 + dx * k
   const suit = x.suit
-  const dark = shade(suit, -0.3)
-  const light = shade(suit, 0.25)
-  const nw = x.female ? 11 : 13.5
-  const shSmooth = smoothOpen([[C - 94 * s, 201], [C - 88 * s, 180], [C - 68 * s, 165], [C - 26, 158], [C + 26, 158], [C + 68 * s, 165], [C + 88 * s, 180], [C + 94 * s, 201]], 0.8) + 'Z'
-  let o = ''
+  const dark = shade(suit, -0.32)
+  const light = shade(suit, 0.22)
+  const seamC = shade(suit, -0.5)
+  const nw = x.female ? 9 : 11.5
+  const nx = C + 2
+  const dept = x.dept
+  const liner = '#2b3038'
+  const ink = (fill: string, w = LINE) => ({ fill, stroke: INK, 'stroke-width': w, 'stroke-linejoin': 'round' })
+  const seam = (d: string, w = 0.8) => path(d, stroke(seamC, w, { opacity: 0.85 }))
+  // Trapezius slopes from the neck out to the shoulder caps, then down the arms.
+  const silPts: Pt[] = [[X(-98), 202], [X(-91), 182], [X(-75), 168], [X(-52), 160], [X(-30), 153], [nx - nw - 1, 146],
+    [nx + nw + 1, 146], [X(32), 153], [X(54), 160], [X(77), 168], [X(93), 182], [X(100), 202]]
+  const sil = smoothOpen(silPts, 0.8) + 'Z'
+  const clip = `${x.uid}-body`
+  let o = `<clipPath id="${clip}"><path d="${sil}"/></clipPath>`
+  /** High pressure-suit liner collar hugging the neck. */
+  const linerCollar = (top = 138) => path(`M${nx - nw - 2.5} ${top} L${nx - nw - 3} 156 Q${nx} 162 ${nx + nw + 3} 156 L${nx + nw + 2.5} ${top} Q${nx} ${top + 5} ${nx - nw - 2.5} ${top}Z`, ink(liner, LINE_THIN + 0.2))
+    + path(`M${nx - nw - 2} ${top + 4} Q${nx} ${top + 9} ${nx + nw + 2} ${top + 4}`, stroke('#4a525e', 0.8))
+    + path(`M${nx - nw - 2.5} ${top} Q${nx} ${top + 5} ${nx + nw + 2.5} ${top} Q${nx} ${top + 8} ${nx - nw - 2.5} ${top}Z`, { fill: '#000', opacity: 0.35 })
+  const stripe = (sd: number) => path(`M${X(sd * 34)} 154 Q${X(sd * 56)} 158 ${X(sd * 78)} 168`, stroke(INK, 4.2)) + path(`M${X(sd * 34)} 154 Q${X(sd * 56)} 158 ${X(sd * 78)} 168`, stroke(dept, 2.6))
+  const zipper = (y0: number, y1: number, xx = nx) => path(`M${xx} ${y0} V${y1}`, stroke(INK, 1.4)) + path(`M${xx} ${y0} V${y1}`, stroke('#c9d2dc', 2.6, { 'stroke-dasharray': '0.8 1.6', opacity: 0.8 }))
+  const patch = (cx: number, cy: number) => circle(cx, cy, 6.5, ink(shade(suit, -0.45), LINE_THIN)) + circle(cx, cy, 4, stroke(dept, 1.6)) + path(`M${cx - 2.4} ${cy + 1.6} L${cx} ${cy - 2.6} L${cx + 2.4} ${cy + 1.6}`, stroke(dept, 1))
+  const collarbones = () => path(taper([[nx - 2, 160], [nx - 10, 158], [nx - 20, 158.5]], 0.3, 1.2, 0.2), { fill: x.sl, opacity: 0.65 })
+    + path(taper([[nx + 2, 160], [nx + 10, 158], [nx + 19, 158.5]], 0.3, 1.1, 0.2), { fill: x.sl, opacity: 0.65 })
+    + path(`M${nx - 3} 163 Q${nx} 166 ${nx + 3} 163`, stroke(x.sl, 0.7, { opacity: 0.5 }))
+
   switch (x.p.suit) {
-    case 0: { // flight suit
-      o += path(shSmooth, inked(suit))
-      o += path(poly([[C - nw - 2, 156], [C, 184], [C + nw + 2, 156]]), inked(shade(suit, -0.45)))
-      o += path(poly([[C + nw - 2, 154], [C + 30, 160], [C + 18, 184], [C + 2, 186]]), inked(light))
-      o += path(poly([[C - nw + 2, 154], [C - 30, 160], [C - 18, 184], [C - 2, 186]]), inked(light))
-      o += path(`M${C} 186 V200`, stroke(INK, 1.6))
-      o += circle(C + 56 * s, 184, 8, inked(x.bg, LINE_THIN))
-      o += circle(C + 56 * s, 184, 4.5, stroke(x.accent, 1.6))
-      o += rect(C - 60 * s, 182, 22, 7, { ...inked(shade(suit, 0.55), LINE_THIN), rx: 1 })
+    case 0: { // flight suit, open collar
+      o += path(sil, ink(suit))
+      o += path(`M${nx - nw - 1} 146 L${nx} 178 L${nx + nw + 1} 146Z`, { fill: x.skin })
+      o += path(`M${nx - nw - 1} 146 L${nx} 178 L${nx + nw + 1} 146 L${nx + nw - 2} 146 Q${nx + 2} 150 ${nx} 152 Q${nx - 2} 150 ${nx - nw + 2} 146Z`, { fill: x.skinShadow })
+      o += collarbones()
+      o += path(`M${nx - nw - 1} 146 L${nx} 178 L${nx + nw + 1} 146`, stroke(INK, LINE))
+      for (const sd of [1, -1]) o += path(`M${nx + sd * (nw - 1)} 144 L${nx + sd * 31} 152 L${nx + sd * 17} 174 L${nx + sd * 2} 180Z`, ink(light))
+      o += zipper(180, 202)
+      o += stripe(1) + stripe(-1)
+      o += patch(X(52), 184) + rect(X(-62), 182, 22, 6, { ...ink(shade(suit, 0.55), LINE_THIN), rx: 1 })
+      o += seam(`M${X(-40)} 164 Q${X(-46)} 184 ${X(-44)} 202 M${X(40)} 164 Q${X(46)} 184 ${X(44)} 202`)
       break
     }
-    case 1: { // EVA neck ring
-      o += path(shSmooth, inked(suit))
-      for (const sd of [1, -1]) o += path(`M${C + sd * 40} 166 Q${C + sd * 66 * s} 162 ${C + sd * 84 * s} 184`, stroke(dark, 1.6))
-      o += ellipse(C, 162, 36, 9, { ...inked('#aab5c0', LINE), 'stroke-width': LINE })
-      o += ellipse(C, 160, 28, 6, inked('#3a434d', LINE_THIN))
-      for (const dx of [-30, -15, 15, 30]) o += circle(C + dx, 164 + Math.abs(dx) * -0.06, 1.6, { fill: INK })
-      o += rect(C + 44 * s, 176, 20, 12, { ...inked('#8e99a5', LINE_THIN), rx: 3 })
-      o += circle(C + 54 * s, 182, 2.4, { fill: x.accent })
+    case 1: { // EVA pressure suit with neck ring
+      o += path(sil, ink(suit))
+      o += linerCollar(136)
+      for (const sd of [1, -1]) o += path(`M${nx + sd * 40} 166 Q${nx + sd * 64 * k} 160 ${nx + sd * 84 * k} 182`, stroke(dark, 3)) + seam(`M${nx + sd * 38} 170 Q${nx + sd * 62 * k} 164 ${nx + sd * 82 * k} 186`)
+      o += ellipse(nx, 158, 36, 8.5, { fill: '#aab5c0', stroke: INK, 'stroke-width': LINE })
+      o += ellipse(nx, 156.5, 29, 5.5, { fill: '#3a434d', stroke: INK, 'stroke-width': LINE_THIN })
+      o += path(`M${nx - 34} 159 Q${nx} 168 ${nx + 34} 159`, stroke('#ffffff', 1, { opacity: 0.45 }))
+      for (const dx of [-30, -15, 0, 15, 30]) o += circle(nx + dx, 162 - Math.abs(dx) * 0.08, 1.2, { fill: INK })
+      o += rect(X(44), 174, 20, 12, { ...ink('#8e99a5', LINE_THIN), rx: 3 }) + circle(X(54), 180, 2.2, { fill: dept })
+      o += rect(X(-30), 184, 22, 5, { fill: dept, stroke: INK, 'stroke-width': 0.8 })
+      o += zipper(168, 202, nx - 2)
       break
     }
-    case 2: { // mandarin collar uniform
-      o += path(shSmooth, inked(suit))
-      o += path(`M${C - nw - 3} 146 L${C - nw - 3} 162 Q${C} 170 ${C + nw + 3} 162 L${C + nw + 3} 146 Q${C} 152 ${C - nw - 3} 146 Z`, inked(dark))
-      o += path(`M${C + 10} 166 L${C + 24} 200`, stroke(INK, 1.6))
+    case 2: { // mandarin-collar duty uniform
+      o += path(sil, ink(suit))
+      o += path(`M${nx - nw - 3} 136 L${nx - nw - 3} 156 Q${nx} 164 ${nx + nw + 3} 156 L${nx + nw + 3} 136 Q${nx} 142 ${nx - nw - 3} 136Z`, ink(dark))
+      o += path(`M${nx - nw - 3} 136 Q${nx} 142 ${nx + nw + 3} 136 Q${nx} 146 ${nx - nw - 3} 136Z`, { fill: '#000', opacity: 0.35 })
+      o += path(`M${nx + 6} 160 L${nx + 22} 202`, stroke(INK, 1.4)) + path(`M${nx + 7.5} 161 L${nx + 23.5} 202`, stroke(light, 0.7))
+      for (const t of [0.15, 0.45, 0.75]) o += circle(nx + 6 + 16 * t + 3, 160 + 42 * t, 1.1, { fill: '#c9d2dc', stroke: INK, 'stroke-width': 0.5 })
       for (const sd of [1, -1]) {
-        o += rect(C + sd * (nw + 1) - 2, 150, 4, 4, { fill: x.accent, stroke: INK, 'stroke-width': 0.8 })
-        o += path(`M${C + sd * 52 * s} 166 L${C + sd * 74 * s} 172`, stroke(x.accent, 3))
+        o += rect(nx + sd * (nw + 1) - 2, 142, 4, 4, { fill: dept, stroke: INK, 'stroke-width': 0.7 })
+        o += path(`M${X(sd * 46)} 157 L${X(sd * 74)} 165 L${X(sd * 72)} 170 L${X(sd * 44)} 162Z`, ink(dept, LINE_THIN))
       }
+      o += seam(`M${X(-36)} 166 Q${X(-42)} 186 ${X(-40)} 202`)
       break
     }
-    case 3: { // lab coat
+    case 3: { // lab coat over a liner
       const coat = '#eef1f4'
-      o += path(shSmooth, inked(coat))
-      o += path(poly([[C - nw - 1, 158], [C, 188], [C + nw + 1, 158]]), inked(suit))
-      o += path(poly([[C + nw, 156], [C + 26, 162], [C + 14, 200], [C + 6, 200], [C + 4, 184]]), inked(shade(coat, -0.08)))
-      o += path(poly([[C - nw, 156], [C - 26, 162], [C - 14, 200], [C - 6, 200], [C - 4, 184]]), inked(shade(coat, -0.08)))
-      o += rect(C + 44 * s, 184, 16, 16, { ...inked(shade(coat, -0.05), LINE_THIN) })
-      o += rect(C + 48 * s, 178, 2.5, 10, { fill: x.accent, stroke: INK, 'stroke-width': 0.8 })
+      o += path(sil, ink(coat))
+      o += path(`M${nx - nw - 6} 150 L${nx} 196 L${nx + nw + 6} 150Z`, ink(liner, LINE_THIN))
+      o += linerCollar(138)
+      for (const sd of [1, -1]) o += path(`M${nx + sd * (nw + 2)} 148 L${nx + sd * 30} 156 L${nx + sd * 16} 202 L${nx + sd * 7} 202 L${nx + sd * 5} 188Z`, ink(shade(coat, -0.07)))
+      o += rect(X(42), 184, 16, 16, ink(shade(coat, -0.04), LINE_THIN)) + rect(X(46), 178, 2.4, 10, { fill: dept, stroke: INK, 'stroke-width': 0.6 })
+      o += rect(X(-58), 176, 14, 9, { ...ink(shade(dept, 0.5), 0.8), rx: 1.5 }) + rect(X(-56), 178, 10, 1.6, { fill: shade(dept, -0.4) })
       break
     }
-    case 4: { // work vest
-      o += path(shSmooth, inked(suit))
-      const vest = '#d9a53a'
+    case 4: { // work vest over a liner
+      o += path(sil, ink(suit))
+      o += linerCollar(138)
+      const vest = '#5c6470'
       for (const sd of [1, -1]) {
-        o += path(poly([[C + sd * (nw + 4), 160], [C + sd * 50 * s, 164], [C + sd * 62 * s, 200], [C + sd * 6, 200], [C + sd * 6, 176]]), inked(vest))
-        o += path(`M${C + sd * 8} 188 L${C + sd * 58 * s} 188`, stroke('#e9eef2', 4))
-        o += path(`M${C + sd * 8} 188 L${C + sd * 58 * s} 188`, stroke(INK, 0.8, { opacity: 0.5, 'stroke-dasharray': '1 3' }))
+        o += path(`M${nx + sd * (nw + 4)} 152 L${nx + sd * 48 * k} 156 L${nx + sd * 62 * k} 202 L${nx + sd * 5} 202 L${nx + sd * 5} 172Z`, ink(vest))
+        o += path(`M${nx + sd * 7} 186 L${nx + sd * 58 * k} 186`, stroke('#e9eef2', 3.6)) + path(`M${nx + sd * 7} 186 L${nx + sd * 58 * k} 186`, stroke(dept, 1.2))
+        o += rect(nx + sd * 24 - 6, 192, 12, 9, ink(shade(vest, -0.2), 0.9))
       }
+      o += rect(nx - 30, 164, 7, 13, { ...ink('#2b3038', 0.9), rx: 1.5 }) + circle(nx - 26.5, 167, 1, { fill: dept })
+      o += zipper(160, 202, nx)
       break
     }
-    default: { // turtleneck + harness
-      o += path(shSmooth, inked(shade(suit, -0.25)))
-      for (const sd of [1, -1]) o += path(`M${C + sd * 40 * s} 162 L${C + sd * 8} 196`, stroke(INK, 7.5, { 'stroke-linecap': 'butt' })) + path(`M${C + sd * 40 * s} 162 L${C + sd * 8} 196`, stroke('#3b4148', 5, { 'stroke-linecap': 'butt' }))
-      o += rect(C - 8, 188, 16, 12, { ...inked(x.accent, LINE_THIN), rx: 2 })
-      o += path(`M${C - nw - 2} 138 L${C - nw - 2} 162 Q${C} 170 ${C + nw + 2} 162 L${C + nw + 2} 138 Q${C} 144 ${C - nw - 2} 138 Z`, inked(shade(suit, -0.1)))
-      for (let i = -2; i <= 2; i++) o += path(`M${C + i * 5} ${144 + Math.abs(i) * -0.3} V${165 - Math.abs(i)}`, stroke(shade(suit, -0.35), 1))
+    default: { // pressure liner with harness
+      o += path(sil, ink(shade(suit, -0.25)))
+      o += path(`M${nx - nw - 2.5} 130 L${nx - nw - 3} 156 Q${nx} 163 ${nx + nw + 3} 156 L${nx + nw + 2.5} 130 Q${nx} 136 ${nx - nw - 2.5} 130Z`, ink(shade(suit, -0.1)))
+      for (let i = -2; i <= 2; i++) o += path(`M${nx + i * 4.5} ${136} V${157 - Math.abs(i)}`, stroke(shade(suit, -0.35), 0.8))
+      o += path(`M${nx - nw - 2.5} 130 Q${nx} 136 ${nx + nw + 2.5} 130 Q${nx} 140 ${nx - nw - 2.5} 130Z`, { fill: '#000', opacity: 0.35 })
+      for (const sd of [1, -1]) o += path(`M${X(sd * 38)} 156 L${nx + sd * 8} 196`, stroke(INK, 6.4, { 'stroke-linecap': 'butt' })) + path(`M${X(sd * 38)} 156 L${nx + sd * 8} 196`, stroke('#3b4148', 4.4, { 'stroke-linecap': 'butt' }))
+      o += rect(nx - 7, 188, 14, 12, { ...ink(dept, LINE_THIN), rx: 2 }) + rect(nx - 4, 192, 8, 4, { fill: '#2b3038' })
+      o += stripe(1) + stripe(-1)
     }
   }
+  // Key light from the upper left: hard shadow down the right of the torso, cool rim on the right edge.
+  o += `<g clip-path="url(#${clip})">`
+  o += path(`M${X(30)} 140 L${X(58)} 158 Q${X(66)} 182 ${X(60)} 202 L${X(110)} 202 L${X(110)} 140Z`, { fill: '#0a0d18', opacity: 0.22 })
+  o += path(`M${nx - nw - 4} 146 Q${nx} 158 ${nx + nw + 4} 146 L${nx + nw + 4} 150 Q${nx} 162 ${nx - nw - 4} 150Z`, { fill: '#000', opacity: 0.18 })
+  o += path(smoothOpen(silPts.slice(7), 0.8), stroke(x.rim, 1.6, { opacity: 0.55, transform: 'translate(-1.2 1.2)' }))
+  o += '</g>'
   return o
 }
-
-// ------------------------------------------------------------ face features
-
 
 // ------------------------------------------------------------ face features (anime style)
 
@@ -403,7 +482,8 @@ const EYE_GEO = [
 
 function eyeGeo(x: Ctx) {
   const e = EYE_GEO[x.p.eyes]
-  return x.female ? e : { ...e, h: e.h * 0.84, w: e.w * 0.97 }
+  // Realistic proportions: narrower, sharper eyes than the chibi default.
+  return x.female ? { ...e, h: e.h * 0.84 } : { ...e, h: e.h * 0.72, w: e.w * 0.98 }
 }
 
 function eyes(x: Ctx): { open: string; closed: string } {
@@ -428,18 +508,18 @@ function eyes(x: Ctx): { open: string; closed: string } {
   one += circle(0.6 + irx * 0.38, 0.4 + iry * 0.42, 0.85, { fill: '#ffffff', opacity: 0.85 })
   one += path(`M${-irx + 1} ${iry * 0.5} Q0.6 ${iry * 0.95} ${irx} ${iry * 0.4}`, stroke(shade(iris, 0.45), 1, { opacity: 0.7 }))
   one += '</g>'
-  // Upper lash line: heavier toward the outer corner, with a small flick.
-  one += path(topCurve, stroke(lash, x.female ? 2.4 : 2))
-  one += path(`M${f(w * 0.1)} ${f(-h * 1.05 + tilt * 0.4)} C${f(w * 0.5)} ${f(-h * 1.05 + tilt * 0.8)} ${f(w * 0.9)} ${f(tilt - h * 0.4)} ${f(w + 1.8)} ${f(tilt - 0.4)}`, stroke(lash, x.female ? 2.8 : 2.2))
-  if (x.female) one += path(`M${f(w + 0.8)} ${f(tilt - 0.4)} l2.6 -2.2 M${f(w - 1.4)} ${f(tilt - h * 0.55)} l2.4 -2.4`, stroke(lash, 1.1))
+  // Upper lash line as one pressure stroke: thin at the tear duct, heavy at the outer corner, lifting off in a flick.
+  const lashPts: Pt[] = [[-w - 0.4, 0.8], [-w * 0.45, -h * (up - 0.25)], [w * 0.35, -h * 1.05 + tilt * 0.6], [w * 0.85, tilt - h * 0.35], [w + 2.4, tilt - 1.2]]
+  one += path(taper(lashPts, 0.5, x.female ? 2.6 : 2.1, x.female ? 1.2 : 0.6), { fill: lash })
+  if (x.female) one += path(taper([[w - 0.6, tilt - h * 0.5], [w + 1.4, tilt - h * 0.95], [w + 2.8, tilt - h * 1.2]], 1, 0.7, 0.1), { fill: lash })
+  one += path(taper([[w * 0.05, h * 0.95], [w * 0.55, h * 0.88 + tilt * 0.5], [w * 0.98, tilt + h * 0.3]], 0.1, 0.9, 0.3), { fill: x.sl, opacity: 0.85 })
   if (e.heavy) one += path(topCurve, stroke(x.sl, 1, { transform: 'translate(0 1.6)', opacity: 0.6 }))
   if (e.crease) one += path(`M${f(-w * 0.5)} ${f(-h * 1.3 - 1.4)} Q${f(w * 0.2)} ${f(-h * 1.55 - 1.4)} ${f(w * 0.85)} ${f(tilt - h * 0.9 - 1.2)}`, stroke(x.sl, 0.9, { opacity: 0.6 }))
-  one += path(`M${f(-w * 0.1)} ${f(h * 0.92)} Q${f(w * 0.5)} ${f(h * 0.9 + tilt * 0.5)} ${f(w * 0.9)} ${f(tilt + h * 0.35)}`, stroke(x.sl, 0.9, { opacity: 0.7 }))
 
-  let shut = path(`M${f(-w)} 0.6 Q0 ${f(h * 0.75)} ${f(w + 1)} ${f(tilt)}`, stroke(lash, 2.1))
+  let shut = path(taper([[-w, 0.6], [0, h * 0.4], [w + 1.5, tilt]], 0.4, 2, 0.8), { fill: lash })
   if (x.female) shut += path(`M${f(w + 0.6)} ${f(tilt)} l2.4 -1 M${f(w * 0.4)} ${f(h * 0.5)} l0.6 2 M${f(-w * 0.2)} ${f(h * 0.62)} l0.2 2`, stroke(lash, 1))
 
-  const k = x.female ? 1.12 : 1.04
+  const k = x.female ? 1.04 : 1
   // Each eye sits where the turn carries it and is squeezed by the local foreshortening.
   const place = (s: string, sd: number) => {
     const ex = C + sd * EYE_DX
@@ -482,19 +562,27 @@ function brows(x: Ctx): string {
   return one + flipX(one)
 }
 
+/**
+ * Noses are reduced to what a cel-shaded face shows: a hard-edged shadow down the side
+ * of the bridge away from the key light (upper left), a nostril shadow and a tip mark.
+ */
 function nose(x: Ctx): string {
-  const nc = x.sl
   const tipY = 116
-  const st = stroke(nc, 1.2)
-  const shadow = (d: string) => path(d, { fill: x.skinShadow, opacity: 0.9 })
-  switch (x.p.nose) {
-    case 0: return path(`M${C + 1.6} ${tipY - 1.6} L${C + 0.4} ${tipY + 0.6}`, st)
-    case 1: return shadow(`M${C + 1.5} ${EYE_Y + 2} Q${C + 4} ${EYE_Y + 9} ${C + 3.4} ${tipY - 1} L${C + 1.2} ${tipY} Q${C + 2.5} ${EYE_Y + 8} ${C + 1.5} ${EYE_Y + 2}Z`) + path(`M${C - 1.6} ${tipY + 0.4} Q${C} ${tipY + 1.4} ${C + 2.4} ${tipY - 0.4}`, st)
-    case 2: return path(`M${C - 4} ${tipY - 0.4} q1 1.2 2.2 0.6 M${C + 4} ${tipY - 0.4} q-1 1.2 -2.2 0.6`, st) + shadow(`M${C + 3.5} ${tipY - 6} Q${C + 5} ${tipY - 2} ${C + 4} ${tipY - 0.8} L${C + 2.6} ${tipY - 1}Z`)
-    case 3: return path(`M${C + 2} ${EYE_Y + 2} Q${C + 5.5} ${EYE_Y + 8} ${C + 3.6} ${tipY - 1.5} L${C + 1} ${tipY + 0.4}`, st)
-    case 4: return path(`M${C - 2.4} ${tipY + 0.2} Q${C} ${tipY + 2} ${C + 2.4} ${tipY + 0.2}`, st) + ellipse(C, tipY - 2.6, 1.6, 1, { fill: '#ffffff', opacity: 0.4 })
-    default: return path(`M${C + 2.2} ${tipY - 3.4} Q${C + 3} ${tipY - 0.6} ${C + 0.6} ${tipY}`, st) + circle(C - 0.4, tipY - 2.4, 0.8, { fill: '#ffffff', opacity: 0.5 })
-  }
+  const sh = shade(x.skinShadow, -0.05)
+  const NOSES = [
+    { top: EYE_Y + 5, bulge: 2.6, wing: 2.2, tip: 0.8 },
+    { top: EYE_Y - 1, bulge: 3.2, wing: 2.6, tip: 1 },
+    { top: EYE_Y + 4, bulge: 3.6, wing: 4.2, tip: 1.2 },
+    { top: EYE_Y - 3, bulge: 5.2, wing: 2.8, tip: 1.1 },
+    { top: EYE_Y + 4, bulge: 3, wing: 3.2, tip: 1.4 },
+    { top: EYE_Y + 6, bulge: 2.4, wing: 2, tip: 0.7 },
+  ]
+  const n = NOSES[x.p.nose]
+  let o = path(`M${C + 1.2} ${n.top} Q${C + 1.2 + n.bulge} ${(n.top + tipY) / 2} ${C + 2.6} ${tipY - 0.6} L${C + 0.6} ${tipY + 0.2} Q${C + 1.6 + n.bulge * 0.4} ${(n.top + tipY) / 2 + 2} ${C + 1.2} ${n.top}Z`, { fill: sh })
+  o += path(taper([[C - n.wing, tipY + 0.4], [C - n.wing * 0.3, tipY + 1.5], [C + n.wing * 0.6, tipY + 1]], 0.1, 1.1, 0.4), { fill: x.sl, opacity: 0.85 })
+  o += path(taper([[C + 2.4, tipY - 2.6], [C + 2.2, tipY - 0.4], [C + 0.8, tipY + 0.6]], 0.1, n.tip, 0.2), { fill: x.sl })
+  if (x.p.nose === 4 || x.p.nose === 5) o += ellipse(C - 0.6, tipY - 2.8, 1.4, 0.9, { fill: '#ffffff', opacity: 0.45 })
+  return o
 }
 
 const MOUTH_GEO = [
@@ -513,21 +601,28 @@ function mouth(x: Ctx): string[] {
   const at = (s: string) => `<g transform="translate(${f(x.W(C, MOUTH_Y) + 1.5)} ${MOUTH_Y}) scale(${f(kx)} 1)">${s}</g>`
   const frames: string[] = []
   let rest = ''
-  switch (x.p.mouth) {
-    case 0: rest = path(`M${-mw} 0 Q0 0.9 ${mw} 0`, stroke(lineC, 1.3)); break
-    case 1: rest = path(`M${-mw} -1 Q0 2.8 ${mw} -1`, stroke(lineC, 1.3)); break
-    case 2: rest = path(`M${-mw} 0.2 L${mw} 0.2`, stroke(lineC, 1.1)); break
-    case 3: rest = path(`M${-mw} 0 Q0 1 ${mw} 0`, stroke(lineC, 1.2)) + path(`M${-mw * 0.6} 3 Q0 4.6 ${mw * 0.6} 3`, stroke(lip, 1.6, { opacity: 0.9 })); break
-    case 4: rest = path(`M${-mw} 0.6 Q1 1.6 ${mw} -1.8`, stroke(lineC, 1.3)); break
-    case 5: rest = path(`M${-mw} 0.8 Q0 -0.6 ${mw} 0.8`, stroke(lineC, 1.3)); break
-    default: {
-      const d = `M${-mw} -1 Q0 0 ${mw} -1 Q${mw * 0.6} 5.5 0 6 Q${-mw * 0.6} 5.5 ${-mw} -1Z`
-      const clip = `${x.uid}-grin`
-      rest = `<clipPath id="${clip}"><path d="${d}"/></clipPath>` + path(d, { fill: inside })
-        + `<g clip-path="url(#${clip})">${rect(-mw, -2, mw * 2, 3.2, { fill: '#fbf8f4' })}${ellipse(0, 6, mw * 0.6, 2.4, { fill: tongue })}</g>` + path(d, stroke(lineC, 1.1))
+  // Mouths are a broken pressure line plus the shadow under the lower lip.
+  const CURVES: Pt[][] = [
+    [[-mw, 0], [0, 0.7], [mw, 0]], [[-mw, -1], [0, 2], [mw, -1]], [[-mw, 0.2], [0, 0.3], [mw, 0.2]], [[-mw, 0], [0, 0.8], [mw, 0]],
+    [[-mw, 0.6], [0, 1.2], [mw, -1.8]], [[-mw, 0.8], [0, -0.4], [mw, 0.8]],
+  ]
+  if (x.p.mouth === 6) {
+    const d = `M${-mw} -1 Q0 0 ${mw} -1 Q${mw * 0.6} 5.5 0 6 Q${-mw * 0.6} 5.5 ${-mw} -1Z`
+    const clip = `${x.uid}-grin`
+    rest = `<clipPath id="${clip}"><path d="${d}"/></clipPath>` + path(d, { fill: inside })
+      + `<g clip-path="url(#${clip})">${rect(-mw, -2, mw * 2, 3.2, { fill: '#fbf8f4' })}${ellipse(0, 6, mw * 0.6, 2.4, { fill: tongue })}</g>` + path(d, stroke(lineC, 1.1))
+  } else {
+    const c = CURVES[x.p.mouth]
+    const at3 = (t: number): Pt => {
+      const [p0, p1, p2] = c
+      const u = 1 - t
+      return [u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1]]
     }
+    rest = path(taper([at3(0), at3(0.3), at3(0.62)], 0.2, x.p.mouth === 2 ? 1.1 : 1.5, 0.5), { fill: lineC })
+    rest += path(taper([at3(0.72), at3(0.86), at3(1)], 0.5, 0.8, 0.1), { fill: lineC })
+    rest += path(taper([[-mw * 0.45, 3.6], [0, 4.4], [mw * 0.45, 3.6]], 0.1, 1.3, 0.1), { fill: x.skinShadow })
+    if (x.p.mouth === 3) rest += path(taper([[-mw * 0.6, 2.4], [0, 3.6], [mw * 0.6, 2.4]], 0.2, 2, 0.2), { fill: lip, opacity: 0.9 })
   }
-  if (x.female && x.p.mouth !== 3 && x.p.mouth !== 6) rest += path(`M${-mw * 0.45} 2.8 Q0 3.8 ${mw * 0.45} 2.8`, stroke(lip, 1.2, { opacity: 0.7 }))
   frames.push(at(rest))
   const shapes = [{ a: 0.85, o: 3.4 }, { a: 1.05, o: 6 }, { a: 0.6, o: 5 }]
   shapes.forEach(({ a: af, o }, k) => {
@@ -645,6 +740,18 @@ function gear(x: Ctx): string {
       const tube = `M${C - x.g.cw - 1} 104 Q${C - 14} 121 ${C - 3} 118 M${C + x.g.cw + 1} 104 Q${C + 14} 121 ${C + 3} 118`
       return path(tube, stroke(INK, 3.6)) + path(tube, stroke('#d6eef6', 2)) + path(`M${C - 3} 118 L${C + 3} 118`, stroke('#d6eef6', 2.2))
     }
+    case 7: {
+      // Single tactical HUD monocle over the near eye, on an arm from a temple module.
+      const ex = C - EYE_DX
+      const ey = EYE_Y
+      let o = rect(C - x.g.cw - 3, ey - 10, 9, 12, { ...inked('#3a414a', LINE_THIN), rx: 2 }) + circle(C - x.g.cw + 1.5, ey - 6, 1.2, { fill: x.accent })
+      o += path(`M${C - x.g.cw + 5} ${ey - 5} L${ex - 11} ${ey - 4}`, stroke(INK, 2.6)) + path(`M${C - x.g.cw + 5} ${ey - 5} L${ex - 11} ${ey - 4}`, stroke('#7d8894', 1.2))
+      const lens = `M${ex - 12} ${ey - 8} L${ex + 10} ${ey - 9} L${ex + 12} ${ey + 3} L${ex - 10} ${ey + 6} Z`
+      o += path(lens, { fill: x.accent, 'fill-opacity': 0.22, stroke: INK, 'stroke-width': 1.5, 'stroke-linejoin': 'round' })
+      o += path(`M${ex - 7} ${ey - 1} h5 M${ex - 4.5} ${ey - 3.5} v5 M${ex + 3} ${ey - 5} h6 M${ex + 3} ${ey - 3} h4`, stroke(x.accent, 0.7, { opacity: 0.95 }))
+      o += path(`M${ex - 10} ${ey - 6.5} L${ex + 2} ${ey - 7.4}`, stroke('#ffffff', 1, { opacity: 0.6 }))
+      return o
+    }
     default: return ''
   }
 }
@@ -665,7 +772,7 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   const W = turnMap(C, 92, g.cw + 9, 58, YAW)
   const x: Ctx = {
     p, female, uid, g, skin, hair, W,
-    skinShadow: mix(shade(skin, -0.17), '#b0507a', 0.07),
+    skinShadow: mix(shade(skin, -0.2), '#7a4a9a', 0.08),
     line: shade(skin, -0.4),
     accent: bg.c2!,
     bg: bg.c!,
@@ -673,6 +780,8 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
     hrx: g.tw + 8,
     hl: mix(shade(hair, -0.6), INK, 0.45),
     sl: shade(skin, -0.62),
+    dept: opt('dept', p.dept ?? 0).c!,
+    rim: mix(bg.c2!, '#e8f6ff', 0.45),
   }
   const iris = opt('eyeColor', p.eyeColor).c!
   const tw = g.tw
@@ -687,46 +796,71 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   const nw = female ? 9 : 11.5
   const nx = C + 2
   const skinInk = (fill: string, w = LINE) => ({ fill, stroke: x.sl, 'stroke-width': w, 'stroke-linejoin': 'round' })
-  const sideTone = mix(skin, x.skinShadow, 0.6)
   const warp = (str: string) => warpSvg(str, W)
+  // Heads sit at realistic size on the neck: scale the head layers about the chin.
+  const HEAD = (inner: string) => `<g transform="translate(${C + 4} 138) scale(0.9) translate(${-C - 4} -138)">${inner}</g>`
+  const layer = (name: string, inner: string) => `<g class="layer-${name}" data-layer="${name}">${inner}</g>`
 
-  let s = backdrop(x) + ZOOM
-  s += `<defs><linearGradient id="${uid}-iris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(iris, -0.5)}"/><stop offset="0.55" stop-color="${iris}"/><stop offset="1" stop-color="${shade(iris, 0.35)}"/></linearGradient></defs>`
-  s += `<clipPath id="${uid}-head"><path d="${face}"/><path d="${sideHead}"/></clipPath>`
-  s += hairL.back
-  // neck, turned a little with the head, with the jaw's cast shadow
-  s += path(`M${nx - nw} 118 L${nx - nw - 1} 168 L${nx + nw + 1} 168 L${nx + nw} 118Z`, skinInk(skin))
-  s += path(`M${nx - nw} 122 L${nx - nw} 140 Q${nx} ${g.cy + 8} ${nx + nw} 134 L${nx + nw} 122Z`, { fill: x.skinShadow })
-  s += path(`M${nx - nw} 122 L${nx - nw - 1} 168 L${nx - nw + 5} 168 L${nx - nw + 4} 122Z`, { fill: x.skinShadow, opacity: 0.7 })
-  s += body(x)
+  // --- layer-hair-back
+  const hairBack = HEAD(hairL.back)
+
+  // --- layer-body: neck (sternocleidomastoid hint, chin shadow), shoulders and uniform
+  let bodyL = path(`M${nx - nw} 112 L${nx - nw - 1.5} 160 L${nx + nw + 1.5} 160 L${nx + nw} 112Z`, skinInk(skin))
+  bodyL += path(`M${nx - nw} 112 L${nx - nw} 134 Q${nx} ${g.cy + 4} ${nx + nw} 128 L${nx + nw} 112Z`, { fill: x.skinShadow })
+  bodyL += path(`M${nx + nw - 4} 128 L${nx + nw + 1.5} 160 L${nx + nw - 3} 160Z`, { fill: x.skinShadow })
+  bodyL += path(taper([[nx - nw + 3, 132], [nx - 3, 146], [nx - 1, 156]], 0.1, 1, 0.2), { fill: x.sl, opacity: 0.55 })
+  bodyL += path(`M${nx - nw - 1} 140 Q${nx - nw - 0.5} 150 ${nx - nw - 1.5} 158`, stroke(x.rim, 1.1, { opacity: 0.5 }))
+  bodyL += body(x)
+
+  // --- layer-head
+  let head = ''
+  head += `<defs><linearGradient id="${uid}-iris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(iris, -0.55)}"/><stop offset="0.5" stop-color="${iris}"/><stop offset="1" stop-color="${shade(iris, 0.4)}"/></linearGradient></defs>`
+  head += `<clipPath id="${uid}-head"><path d="${face}"/><path d="${sideHead}"/></clipPath>`
   // Outline both shapes thick first, then fill both: only the outer edge of the union stays inked.
-  s += path(sideHead, stroke(x.sl, LINE * 2 + 0.2)) + path(face, stroke(x.sl, LINE * 2 + 0.2))
-  s += path(sideHead, { fill: sideTone }) + path(face, { fill: skin })
-  // the near ear, on the side of the head
+  head += path(sideHead, stroke(x.sl, LINE * 2)) + path(face, stroke(x.sl, LINE * 2))
+  head += path(sideHead, { fill: skin }) + path(face, { fill: skin })
+  // near ear, with its inner shadow
   const ex = C - g.cw + 1
-  s += ellipse(ex, 105, 5.2, 8.8, skinInk(skin))
-  s += path(`M${ex - 2} 99.5 Q${ex + 1.2} 105 ${ex - 1.2} 110`, stroke(x.sl, 0.9, { opacity: 0.8 })) + path(`M${ex + 1} 101 Q${ex + 2.6} 105 ${ex + 1} 108`, stroke(x.skinShadow, 1.6))
-  // cel shading inside the head: fringe shadow, shade where the cheek turns away, faint blush
-  s += `<g clip-path="url(#${uid}-head)">`
-  if (hairL.shadow) s += path(warpPath(hairL.shadow, W), { fill: x.skinShadow, transform: 'translate(-1.5 4.5)' })
-  s += warp(path(`M${C - g.cw - 2} 84 Q${C - g.cw + 3} 104 ${C - g.jw + 1} 122 Q${C - g.chw - 2} ${g.cy - 4} ${C - 4} ${g.cy + 2} L${C - 60} ${g.cy + 4} L${C - 60} 84Z`, { fill: x.skinShadow, opacity: 0.55 }))
-  if (female) s += warp(ellipse(C + 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.14 }) + ellipse(C - 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.14 }))
-  s += warp(mk.under + ageLines(x))
-  s += '</g>'
-  s += `<g transform="translate(1.2 0)">${warp(nose(x))}</g>`
-  s += `<g class="op-eyes"><g data-f="open">${eye.open}</g><g data-f="closed" display="none">${eye.closed}</g></g>`
-  s += warp(brows(x) + mk.over)
-  s += warp(facialHair(x))
+  head += ellipse(ex, 105, 5.2, 8.8, skinInk(skin))
+  head += path(`M${ex + 1} 99 Q${ex - 2.4} 104 ${ex + 0.6} 110 Q${ex + 2.4} 104 ${ex + 1} 99Z`, { fill: x.skinShadow })
+  head += path(taper([[ex - 2.6, 99], [ex - 3.4, 105], [ex - 1.8, 111]], 0.2, 0.9, 0.2), { fill: x.sl, opacity: 0.8 })
+  // Cel shading for a key light at the upper left: hard shadow down the far cheek and jaw,
+  // cast shadow under the fringe, cool rim light on the far edge.
+  head += `<g clip-path="url(#${uid}-head)">`
+  head += warp(path(`M${C + g.cw + 4} 66 L${C + g.cw - 3} 84 Q${C + g.cw - 7} 100 ${C + g.cw - 4} 110 Q${C + g.jw - 2} 121 ${C + g.chw + 4} ${g.cy - 2} L${C + g.chw + 8} ${g.cy + 8} L${C + 70} ${g.cy + 8} L${C + 70} 66Z`, { fill: x.skinShadow }))
+  head += warp(path(`M${C - 3} ${g.cy - 6} Q${C + 6} ${g.cy - 2} ${C + g.chw + 2} ${g.cy - 6}`, stroke(shade(skin, 0.18), 1.4, { opacity: 0.6 })))
+  if (hairL.shadow) head += path(warpPath(hairL.shadow, W), { fill: x.skinShadow, transform: 'translate(2.2 4.8)' })
+  head += warp(path(`M${C - EYE_DX - 10} ${EYE_Y - 9} Q${C - EYE_DX} ${EYE_Y - 13} ${C - EYE_DX + 10} ${EYE_Y - 9} L${C - EYE_DX + 10} ${EYE_Y - 6} Q${C - EYE_DX} ${EYE_Y - 9} ${C - EYE_DX - 10} ${EYE_Y - 6}Z`, { fill: x.skinShadow, opacity: 0.5 }))
+  if (female) head += warp(ellipse(C - 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.16 }) + ellipse(C + 20, 117, 5, 2.6, { fill: '#ff8090', opacity: 0.1 }))
+  head += warp(mk.under + ageLines(x))
+  head += `<clipPath id="${uid}-rim"><rect x="${C + 14}" y="60" width="80" height="100"/></clipPath><g clip-path="url(#${uid}-rim)">${path(face, stroke(x.rim, 2.2, { opacity: 0.55, transform: 'translate(-1.4 0)' }))}</g>`
+  head += '</g>'
+  // Jawline with pen pressure: swells under the far jaw and lifts off at the chin.
+  head += warp(path(taper([[C + g.cw - 2, 108], [C + g.jw, 121], [C + g.chw, g.cy - 3], [C - 2, g.cy]], 0.3, 2.4, 0.6), { fill: x.sl }))
+  head += `<g transform="translate(1.2 0)">${warp(nose(x))}</g>`
+  head += `<g class="op-eyes"><g data-f="open">${eye.open}</g><g data-f="closed" display="none">${eye.closed}</g></g>`
+  head += warp(brows(x) + mk.over)
+  head += warp(facialHair(x))
   const mf = mouth(x)
-  s += `<g class="op-mouth">${mf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
-  // Hair over the uncovered side of the skull, down to the near ear (it does not turn with the face).
+  head += `<g class="op-mouth">${mf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+
+  // --- layer-hair-front: hair over the uncovered side of the skull, then the turned fringe
+  let hf = ''
   if (p.hair !== 0 && p.hair !== 16) {
     const rx = x.hrx
     const sideHair = p.hair === 1 ? mix(hair, skin, 0.35) : p.hair === 5 ? mix(hair, skin, 0.55) : hair
-    s += path(smoothOpen([[C - tw + 8, 50], [C - rx - 1, 70], [C - rx + 1, 94], [C - g.cw + 5, 97], [C - tw + 5, 82], [C - tw + 9, 60]], 0.7), { fill: sideHair, stroke: x.hl, 'stroke-width': LINE, 'stroke-linejoin': 'round' })
+    hf += path(smoothOpen([[C - tw + 8, 50], [C - rx - 1, 70], [C - rx + 1, 94], [C - g.cw + 5, 97], [C - tw + 5, 82], [C - tw + 9, 60]], 0.7), { fill: sideHair, stroke: x.hl, 'stroke-width': LINE, 'stroke-linejoin': 'round' })
+    hf += path(taper([[C - rx + 3, 72], [C - rx + 4, 84], [C - g.cw + 4, 94]], 0.1, 0.9, 0.1), { fill: x.hl, opacity: 0.7 })
   }
-  s += warp(hairL.front + braids(x))
-  s += warp(gear(x))
+  hf += warp(hairL.front + braids(x))
+
+  let s = layer('bg', backdrop(x)) + ZOOM
+  s += layer('hair-back', hairBack)
+  s += layer('body', bodyL)
+  s += layer('head', HEAD(head))
+  s += layer('hair-front', HEAD(hf))
+  s += layer('gear', HEAD(warp(gear(x))))
+  s += layer('fx', fxLayer(uid, x.accent, C + 4, 92))
   return s + '</g>'
 }
 
