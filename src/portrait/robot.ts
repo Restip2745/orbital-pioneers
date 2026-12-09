@@ -27,7 +27,8 @@ const SHELLS: Shell[] = [
   shellPoly([[100, 36], [130, 46], [144, 62], [144, 118], [128, 136], [100, 145], [72, 136], [56, 118], [56, 62], [70, 46]], 36, 44, 145),
   shellPoly([[74, 40], [126, 40], [138, 52], [148, 112], [134, 140], [66, 140], [52, 112], [62, 52]], 40, 44, 140),
   { d: 'M52 90 A48 48 0 1 1 148 90 A48 48 0 1 1 52 90Z', top: 42, side: 48, bottom: 138 },
-  { d: 'M56 122 Q54 40 100 38 Q146 40 144 122 L134 140 L66 140Z', top: 38, side: 44, bottom: 140 },
+  // Space-suit helmet: a wide round dome sitting on a neck ring (see helmet()).
+  { d: 'M52 116 C46 58 70 34 100 34 C130 34 154 58 148 116 L140 134 L60 134Z', top: 34, side: 49, bottom: 134 },
 ]
 
 interface Ctx { p: Record<string, number>; uid: string; shell: Shell; col: string; glow: string; accent: string; bg: string }
@@ -291,19 +292,27 @@ function glyph(x: Ctx, ch: string, cx: number, size: number, dy = 0): string {
 
 /** The display: bezel, dark glass, scanlines and reflection. The face glyphs go on top. */
 function screen(x: Ctx): { under: string; over: string; scr: Screen } {
-  const scr = screenShape(x.p.sensor)
+  const helm = x.p.shell === 6
+  const scr = helm ? { outer: VISOR_OUT, inner: VISOR_IN, w: 60, h: 46, font: 16, brackets: true } : screenShape(x.p.sensor)
   const clip = `${x.uid}-scr`
-  let u = path(scr.outer, { fill: shade(x.col, -0.45), stroke: INK, 'stroke-width': LINE, 'stroke-linejoin': 'round' })
-  u += path(scr.outer, stroke(shade(x.col, -0.1), 1, { opacity: 0.6, transform: 'translate(0.6 0.8)', 'stroke-dasharray': '40 300' }))
+  let u = helm ? '' : path(scr.outer, { fill: shade(x.col, -0.45), stroke: INK, 'stroke-width': LINE, 'stroke-linejoin': 'round' })
+  if (!helm) u += path(scr.outer, stroke(shade(x.col, -0.1), 1, { opacity: 0.6, transform: 'translate(0.6 0.8)', 'stroke-dasharray': '40 300' }))
   u += `<defs><radialGradient id="${x.uid}-glass" cx="0.5" cy="0.5" r="0.7"><stop offset="0" stop-color="${mixHex(x.glow, '#05090d', 0.82)}"/><stop offset="1" stop-color="#04070a"/></radialGradient></defs>`
   u += `<clipPath id="${clip}"><path d="${scr.inner}"/></clipPath>`
   u += path(scr.inner, { fill: `url(#${x.uid}-glass)`, stroke: '#0b0f14', 'stroke-width': 1.2 })
   let o = `<g clip-path="url(#${clip})">`
   for (let y = SY - 34; y < SY + 34; y += 2.2) o += path(`M${C - 50} ${f(y)} H${C + 50}`, stroke('#000000', 0.7, { opacity: 0.35 }))
   o += path(`M${C - scr.w / 2 - 4} ${SY - scr.h / 2 + 6} L${C - scr.w / 2 + 18} ${SY - scr.h / 2 - 4} L${C - scr.w / 2 + 30} ${SY - scr.h / 2 - 4} L${C - scr.w / 2 + 2} ${SY - scr.h / 2 + 12}Z`, { fill: '#ffffff', opacity: 0.12 })
+  if (helm) {
+    // curved sky reflections across the smoked visor glass
+    o += path(`M70 92 Q72 68 100 65 Q118 65 128 72 Q112 69 100 70 Q78 72 74 94Z`, { fill: '#ffffff', opacity: 0.22 })
+    o += path(`M76 100 Q78 80 96 75`, stroke('#ffffff', 1.6, { opacity: 0.35 }))
+    o += path(`M104 124 Q122 122 128 108`, stroke('#ffffff', 1.2, { opacity: 0.18 }))
+  }
   o += '</g>'
+  if (helm) o += path(scr.inner, stroke(INK, 1.4))
   // bezel screws for the boxy screens
-  if (x.p.sensor !== 3 && x.p.sensor !== 6) for (const sd of [-1, 1]) o += circle(C + sd * (scr.w / 2 + 2.2), SY - scr.h / 2 - 1, 0.9, { fill: shade(x.col, 0.3) }) + circle(C + sd * (scr.w / 2 + 2.2), SY + scr.h / 2 + 1, 0.9, { fill: shade(x.col, 0.3) })
+  if (!helm && x.p.sensor !== 3 && x.p.sensor !== 6) for (const sd of [-1, 1]) o += circle(C + sd * (scr.w / 2 + 2.2), SY - scr.h / 2 - 1, 0.9, { fill: shade(x.col, 0.3) }) + circle(C + sd * (scr.w / 2 + 2.2), SY + scr.h / 2 + 1, 0.9, { fill: shade(x.col, 0.3) })
   return { under: u, over: o, scr }
 }
 
@@ -380,6 +389,80 @@ function wear(x: Ctx): string {
   }
 }
 
+// ------------------------------------------------------------ space helmet
+
+/** Visor of the space helmet: metal rim (outer) and smoked glass (inner). */
+const VISOR_OUT = `M59 80 Q61 56 100 54 Q139 56 141 80 L139 114 Q135 132 100 133 Q65 132 61 114Z`
+const VISOR_IN = `M66 82 Q68 62 100 61 Q132 62 134 82 L132 112 Q129 126 100 127 Q71 126 68 112Z`
+
+/**
+ * The helmet shell: glossy dome with a department stripe over the crown, a visor rim with
+ * hinge pivots, a suit valve and a comms port on the sides, and a bolted neck ring.
+ */
+function helmetShell(x: Ctx): string {
+  const sh = x.shell
+  const uid = x.uid
+  const dept = DEPARTMENTS[x.p.dept ?? 0]
+  const dark = shade(x.col, -0.5)
+  const metal = '#c3cad2'
+  let s = `<clipPath id="${uid}-shell"><path d="${sh.d}"/></clipPath>`
+  s += `<defs><radialGradient id="${uid}-hg" cx="0.34" cy="0.26" r="0.85"><stop offset="0" stop-color="${shade(x.col, 0.4)}"/><stop offset="0.45" stop-color="${x.col}"/><stop offset="1" stop-color="${shade(x.col, -0.35)}"/></radialGradient>`
+  s += `<linearGradient id="${uid}-hm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef2f6"/><stop offset="0.5" stop-color="${metal}"/><stop offset="1" stop-color="#6f7a86"/></linearGradient></defs>`
+  s += path(sh.d, { fill: `url(#${uid}-hg)` })
+  s += `<g clip-path="url(#${uid}-shell)">`
+  // cel shadow on the far (lower-right) side of the dome
+  s += path(`M${C + 38} 34 Q${C + 52} 78 ${C + 34} 136 L${C + 60} 136 L${C + 60} 34Z`, { fill: shade(x.col, -0.22), opacity: 0.8 })
+  // department stripe over the crown, with recessed seams either side
+  s += path(`M${C - 11} 30 Q${C} 28 ${C + 11} 30 L${C + 8} 56 L${C - 8} 56Z`, { fill: dept.c })
+  s += path(`M${C - 11} 30 L${C - 8} 56 M${C + 11} 30 L${C + 8} 56`, stroke(dark, 0.9, { opacity: 0.7 }))
+  s += path(`M${C - 8} 34 L${C - 6.5} 52`, stroke('#ffffff', 1.2, { opacity: 0.35 }))
+  // groove around the visor opening
+  s += path(VISOR_OUT, stroke(dark, 1.2, { opacity: 0.55, transform: `translate(${C} 94) scale(1.08 1.07) translate(${-C} -94)` }))
+  // specular highlight on the lit upper-left of the dome
+  s += path(`M60 98 Q56 56 92 40 Q68 58 66 98Z`, { fill: '#ffffff', opacity: 0.42 })
+  s += ellipse(80, 44, 5, 2.4, { fill: '#ffffff', opacity: 0.55, transform: 'rotate(-28 80 44)' })
+  s += wear(x)
+  s += '</g>'
+  s += path(sh.d, stroke(INK, LINE + 0.4))
+  // visor rim and hinge pivots
+  s += path(VISOR_OUT, { fill: `url(#${uid}-hm)`, stroke: INK, 'stroke-width': LINE, 'stroke-linejoin': 'round' })
+  s += path(`M62 100 L62 80 Q64 58 100 56`, stroke('#ffffff', 1.4, { opacity: 0.7 }))
+  for (const [bx, by] of [[C - 30, 59], [C + 30, 59], [C - 37, 122], [C + 37, 122]] as Pt[]) s += circle(bx, by, 1.1, { fill: '#59636e' })
+  for (const sd of [-1, 1]) {
+    s += circle(C + sd * 42, 92, 5.2, inked('#9aa5b0', LINE_THIN)) + circle(C + sd * 42, 92, 2.4, { fill: '#5d6670', stroke: INK, 'stroke-width': 0.6 })
+  }
+  // suit valve (viewer's right) and comms port (left)
+  const vx = C + 50, vy = 96
+  s += rect(vx - 5, vy - 6, 6, 12, inked('#8e99a5', LINE_THIN))
+  s += circle(vx + 3, vy, 9, inked('#b7c0c9')) + circle(vx + 3, vy, 6, { fill: '#6c7783', stroke: INK, 'stroke-width': 0.8 })
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2
+    s += path(`M${f(vx + 3 + Math.cos(a) * 6)} ${f(vy + Math.sin(a) * 6)} L${f(vx + 3 + Math.cos(a) * 8.6)} ${f(vy + Math.sin(a) * 8.6)}`, stroke('#59636e', 0.8))
+  }
+  s += circle(vx + 3, vy, 2.6, { fill: x.accent, stroke: INK, 'stroke-width': 0.6 }) + path(`M${vx - 3} ${vy - 5} q4 -3 9 -1`, stroke('#ffffff', 1, { opacity: 0.7 }))
+  const px = C - 52
+  s += rect(px - 2, 92, 9, 20, { ...inked('#9aa5b0', LINE_THIN), rx: 1.5 })
+  s += rect(px + 0.5, 95, 4, 2.4, { fill: x.glow }) + path(`M${px} 101 h5 M${px} 104 h5 M${px} 107 h5`, stroke(INK, 0.8))
+  return s
+}
+
+/** Bolted neck ring the helmet locks onto: two bands, a latch and the serial stencil. */
+function neckRing(x: Ctx): string {
+  const uid = x.uid
+  const serial = `${ROBOT_MODELS[x.p.dept ?? 0][0]}-${opt('serial', x.p.serial ?? 0).name}`
+  let s = path(`M54 130 Q100 140 146 130 L147 144 Q100 155 53 144Z`, { fill: `url(#${uid}-hm)`, stroke: INK, 'stroke-width': LINE, 'stroke-linejoin': 'round' })
+  s += path(`M56 133 Q100 143 144 133`, stroke('#ffffff', 1.2, { opacity: 0.65 }))
+  s += path(`M53 144 Q100 155 147 144 L145 151 Q100 162 55 151Z`, inked('#5d6670', LINE_THIN))
+  for (let i = -4; i <= 4; i++) {
+    const bx = C + i * 10.5
+    const by = 141.5 - Math.cos((i / 4.6) * Math.PI / 2) * 4.5 + 4
+    if (i !== 0) s += circle(bx, by, 1.2, { fill: '#59636e' }) + circle(bx - 0.3, by - 0.3, 0.45, { fill: '#ffffff', opacity: 0.8 })
+  }
+  s += rect(C - 7, 139, 14, 9, { ...inked('#3a414a', LINE_THIN), rx: 1.5 }) + rect(C - 4, 142, 8, 2.6, { fill: x.glow })
+  s += `<text x="${C + 26}" y="${f(148.5)}" text-anchor="middle" font-family="'JetBrains Mono',Consolas,monospace" font-weight="700" font-size="5.5" fill="#3a414a" opacity="0.8">${serial}</text>`
+  return s
+}
+
 /** How the three-quarter view squeezes and shifts the front of the head. */
 const FRONT_K = 0.84
 const FRONT_DX = 8
@@ -412,49 +495,53 @@ export function paintRobot(p: Record<string, number>, uid: string, threeQuarter 
     for (let i = 0; i < 4; i++) hd += path(`M${(frontLeft - SIDE_D * 0.85).toFixed(1)} ${EY + 8 + i * 4} l${(SIDE_D * 0.6).toFixed(1)} -1`, stroke(shade(x.col, -0.7), 1.3, { opacity: 0.8 }))
     hd += front(path(sh.d, stroke(shade(x.col, -0.6), 3, { transform: `translate(${-SIDE_D * 0.5 / FRONT_K} 0)`, opacity: 0.35 })))
   }
+  const helm0 = p.shell === 6
   const earAt = p.shell === 5 ? frontLeft + 3 : frontLeft - SIDE_D * 0.45
-  if (p.ears && threeQuarter) hd += `<g transform="translate(${earAt} 0) scale(-0.8 1) translate(${-(C + sh.side + 2)} 0)">${ears(x)}</g>`
+  if (helm0) { /* helmet has its own side fittings */ } else if (p.ears && threeQuarter) hd += `<g transform="translate(${earAt} 0) scale(-0.8 1) translate(${-(C + sh.side + 2)} 0)">${ears(x)}</g>`
   else if (p.ears) hd += ears(x) + `<g transform="translate(${2 * C} 0) scale(-1 1)">${ears(x)}</g>`
-  let f = `<clipPath id="${uid}-shell"><path d="${sh.d}"/></clipPath>`
-  f += `<defs><linearGradient id="${uid}-sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(x.col, 0.22)}"/><stop offset="0.5" stop-color="${x.col}"/><stop offset="1" stop-color="${shade(x.col, -0.22)}"/></linearGradient></defs>`
-  f += path(sh.d, { fill: `url(#${uid}-sg)` })
-  f += `<g clip-path="url(#${uid}-shell)">`
-  // Chamfer: an inset face plate, with bevel edges back to the outer corners. Upper-left
-  // bevels catch the key light, lower-right ones fall into shadow.
-  if (p.shell !== 5) {
-    const cy = (sh.top + sh.bottom) / 2 + 2
-    const kx = 0.84, ky = 0.86
-    const inset = (q: Pt): Pt => [C + (q[0] - C) * kx, cy + (q[1] - cy) * ky]
-    if (sh.pts) {
-      const n = sh.pts.length
-      for (let i = 0; i < n; i++) {
-        const a = sh.pts[i], b = sh.pts[(i + 1) % n]
-        const nx = (a[1] + b[1]) / 2 - cy, ny = C - (a[0] + b[0]) / 2
-        const lightness = (-nx * 0.7 - ny * 0.7) / Math.hypot(nx, ny)
-        f += path(poly([a, b, inset(b), inset(a)]), { fill: shade(x.col, lightness * 0.28) })
+  const helm = p.shell === 6
+  let f = helm ? helmetShell(x) : `<clipPath id="${uid}-shell"><path d="${sh.d}"/></clipPath>`
+  if (!helm) {
+    f += `<defs><linearGradient id="${uid}-sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(x.col, 0.22)}"/><stop offset="0.5" stop-color="${x.col}"/><stop offset="1" stop-color="${shade(x.col, -0.22)}"/></linearGradient></defs>`
+    f += path(sh.d, { fill: `url(#${uid}-sg)` })
+    f += `<g clip-path="url(#${uid}-shell)">`
+    // Chamfer: an inset face plate, with bevel edges back to the outer corners. Upper-left
+    // bevels catch the key light, lower-right ones fall into shadow.
+    if (p.shell !== 5) {
+      const cy = (sh.top + sh.bottom) / 2 + 2
+      const kx = 0.84, ky = 0.86
+      const inset = (q: Pt): Pt => [C + (q[0] - C) * kx, cy + (q[1] - cy) * ky]
+      if (sh.pts) {
+        const n = sh.pts.length
+        for (let i = 0; i < n; i++) {
+          const a = sh.pts[i], b = sh.pts[(i + 1) % n]
+          const nx = (a[1] + b[1]) / 2 - cy, ny = C - (a[0] + b[0]) / 2
+          const lightness = (-nx * 0.7 - ny * 0.7) / Math.hypot(nx, ny)
+          f += path(poly([a, b, inset(b), inset(a)]), { fill: shade(x.col, lightness * 0.28) })
+        }
+        for (const q of sh.pts) f += path(`M${f2(q)} L${f2(inset(q))}`, stroke(shade(x.col, -0.5), 0.7, { opacity: 0.7 }))
+        f += path(poly(sh.pts.map(inset)), { fill: `url(#${uid}-sg)`, stroke: shade(x.col, -0.55), 'stroke-width': 0.9 })
+      } else {
+        f += path(sh.d, { fill: `url(#${uid}-sg)`, stroke: shade(x.col, -0.55), 'stroke-width': 0.9 / kx, transform: `translate(${C} ${cy}) scale(${kx} ${ky}) translate(${-C} ${-cy})` })
+        f += path(sh.d, stroke(shade(x.col, 0.35), 1.2 / kx, { opacity: 0.5, transform: `translate(${C - 0.8} ${cy - 0.8}) scale(${kx} ${ky}) translate(${-C} ${-cy})`, 'stroke-dasharray': '60 400' }))
       }
-      for (const q of sh.pts) f += path(`M${f2(q)} L${f2(inset(q))}`, stroke(shade(x.col, -0.5), 0.7, { opacity: 0.7 }))
-      f += path(poly(sh.pts.map(inset)), { fill: `url(#${uid}-sg)`, stroke: shade(x.col, -0.55), 'stroke-width': 0.9 })
-    } else {
-      f += path(sh.d, { fill: `url(#${uid}-sg)`, stroke: shade(x.col, -0.55), 'stroke-width': 0.9 / kx, transform: `translate(${C} ${cy}) scale(${kx} ${ky}) translate(${-C} ${-cy})` })
-      f += path(sh.d, stroke(shade(x.col, 0.35), 1.2 / kx, { opacity: 0.5, transform: `translate(${C - 0.8} ${cy - 0.8}) scale(${kx} ${ky}) translate(${-C} ${-cy})`, 'stroke-dasharray': '60 400' }))
     }
+    f += path(`M${C + sh.side - 14} ${sh.top - 10} Q${C + sh.side - 22} ${EY + 10} ${C + 16} ${sh.bottom + 4} L${C + 80} ${sh.bottom + 10} L${C + 80} ${sh.top - 10}Z`, { fill: shade(x.col, -0.2) })
+    f += path(`M${C - sh.side + 8} ${sh.top + 30} Q${C - sh.side + 10} ${sh.top + 8} ${C - 12} ${sh.top + 6}`, stroke('#ffffff', 3, { opacity: 0.4 }))
+    if (p.shell === 5) f += path(`M52 96 Q100 108 148 96`, stroke(INK, 1.4, { opacity: 0.7 })) + path(`M60 50 Q48 90 62 130 L40 130 L40 50Z`, { fill: shade(x.col, -0.3) })
+    if (p.shell === 6) f += path(`M56 72 Q100 60 144 72 L144 80 Q100 68 56 80Z`, { fill: shade(x.col, -0.25) })
+    f += seams(x)
+    // department colour band across the brow and a stencilled tactical number on the cheek
+    f += path(`M${C - sh.side - 4} ${sh.top + 15} L${C + sh.side + 4} ${sh.top + 11} L${C + sh.side + 4} ${sh.top + 17} L${C - sh.side - 4} ${sh.top + 21}Z`, { fill: dept.c, opacity: 0.85 })
+    f += path(`M${C - sh.side - 4} ${sh.top + 21.6} L${C + sh.side + 4} ${sh.top + 17.6}`, stroke(INK, 0.8, { opacity: 0.5 }))
+    f += `<text x="${C + sh.side - 15}" y="${VY + 2}" text-anchor="middle" font-family="Impact,'Arial Narrow',sans-serif" font-size="12" font-weight="700" letter-spacing="0.5" fill="${shade(x.col, -0.55)}" opacity="0.75" transform="rotate(-4 ${C + sh.side - 15} ${VY})">${serial}</text>`
+    f += kitUnder(x)
+    f += wear(x)
+    f += '</g>'
+    f += path(sh.d, stroke(INK, LINE + 0.4))
   }
-  f += path(`M${C + sh.side - 14} ${sh.top - 10} Q${C + sh.side - 22} ${EY + 10} ${C + 16} ${sh.bottom + 4} L${C + 80} ${sh.bottom + 10} L${C + 80} ${sh.top - 10}Z`, { fill: shade(x.col, -0.2) })
-  f += path(`M${C - sh.side + 8} ${sh.top + 30} Q${C - sh.side + 10} ${sh.top + 8} ${C - 12} ${sh.top + 6}`, stroke('#ffffff', 3, { opacity: 0.4 }))
-  if (p.shell === 5) f += path(`M52 96 Q100 108 148 96`, stroke(INK, 1.4, { opacity: 0.7 })) + path(`M60 50 Q48 90 62 130 L40 130 L40 50Z`, { fill: shade(x.col, -0.3) })
-  if (p.shell === 6) f += path(`M56 72 Q100 60 144 72 L144 80 Q100 68 56 80Z`, { fill: shade(x.col, -0.25) })
-  f += seams(x)
-  // department colour band across the brow and a stencilled tactical number on the cheek
-  f += path(`M${C - sh.side - 4} ${sh.top + 15} L${C + sh.side + 4} ${sh.top + 11} L${C + sh.side + 4} ${sh.top + 17} L${C - sh.side - 4} ${sh.top + 21}Z`, { fill: dept.c, opacity: 0.85 })
-  f += path(`M${C - sh.side - 4} ${sh.top + 21.6} L${C + sh.side + 4} ${sh.top + 17.6}`, stroke(INK, 0.8, { opacity: 0.5 }))
-  f += `<text x="${C + sh.side - 15}" y="${VY + 2}" text-anchor="middle" font-family="Impact,'Arial Narrow',sans-serif" font-size="12" font-weight="700" letter-spacing="0.5" fill="${shade(x.col, -0.55)}" opacity="0.75" transform="rotate(-4 ${C + sh.side - 15} ${VY})">${serial}</text>`
-  f += kitUnder(x)
-  f += wear(x)
-  f += '</g>'
-  f += path(sh.d, stroke(INK, LINE + 0.4))
   f += antennaFront(x)
-  f += panel(x)
+  if (!helm || x.p.panel === 1) f += panel(x)
   // Face = a display panel showing a kaomoji; eyes blink and the mouth glyph changes as it talks.
   const sc = screen(x)
   const em = emoteFrames(x, sc.scr)
@@ -463,6 +550,7 @@ export function paintRobot(p: Record<string, number>, uid: string, threeQuarter 
   f += `<g class="op-mouth">${em.mouth.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
   f += sc.over
   f += kitOver(x)
+  if (helm) f += neckRing(x)
   hd += front(f)
   s += layer('head', hd)
   s += layer('hair-front', '')
