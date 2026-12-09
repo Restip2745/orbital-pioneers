@@ -12,14 +12,20 @@ function opt(key: string, i: number) {
   return ROBOT_PARTS.find((d) => d.key === key)!.options[i]
 }
 
-interface Shell { d: string; top: number; side: number; bottom: number }
+interface Shell { d: string; top: number; side: number; bottom: number; pts?: Pt[] }
 
+const shellPoly = (pts: Pt[], top: number, side: number, bottom: number): Shell => ({ d: poly(pts), top, side, bottom, pts })
+
+/**
+ * Head shells. Faceted ones keep their corner list so the painter can cut a chamfer
+ * (an inset face plate joined to the outer edge by bevel lines) like machined armour.
+ */
 const SHELLS: Shell[] = [
-  { d: poly([[68, 44], [132, 44], [142, 54], [142, 128], [130, 140], [70, 140], [58, 128], [58, 54]]), top: 44, side: 42, bottom: 140 },
-  { d: 'M58 132 L58 92 A42 48 0 0 1 142 92 L142 132 Q142 140 134 140 L66 140 Q58 140 58 132Z', top: 44, side: 42, bottom: 140 },
+  shellPoly([[66, 42], [134, 42], [144, 52], [146, 96], [140, 124], [128, 140], [72, 140], [60, 124], [54, 96], [56, 52]], 42, 44, 140),
+  { d: 'M58 128 L56 92 A44 50 0 0 1 144 92 L142 128 L130 141 L70 141Z', top: 44, side: 43, bottom: 141 },
   { d: 'M62 74 A38 36 0 0 1 138 74 L138 106 A38 36 0 0 1 62 106Z', top: 38, side: 38, bottom: 142 },
-  { d: poly([[100, 36], [142, 58], [142, 120], [100, 144], [58, 120], [58, 58]]), top: 36, side: 42, bottom: 144 },
-  { d: poly([[72, 40], [128, 40], [146, 118], [132, 140], [68, 140], [54, 118]]), top: 40, side: 42, bottom: 140 },
+  shellPoly([[100, 36], [130, 46], [144, 62], [144, 118], [128, 136], [100, 145], [72, 136], [56, 118], [56, 62], [70, 46]], 36, 44, 145),
+  shellPoly([[74, 40], [126, 40], [138, 52], [148, 112], [134, 140], [66, 140], [52, 112], [62, 52]], 40, 44, 140),
   { d: 'M52 90 A48 48 0 1 1 148 90 A48 48 0 1 1 52 90Z', top: 42, side: 48, bottom: 138 },
   { d: 'M56 122 Q54 40 100 38 Q146 40 144 122 L134 140 L66 140Z', top: 38, side: 44, bottom: 140 },
 ]
@@ -51,6 +57,72 @@ function seams(x: Ctx): string {
   s += rect(R - 11, 114, 7, 3.4, { fill: '#d8b23e', stroke: INK, 'stroke-width': 0.5 }) + path(`M${R - 9.5} 117.4 l2 -3.4 M${R - 6.5} 117.4 l2 -3.4`, stroke(INK, 0.7))
   s += rect(L + 5, 114, 12, 1.2, { fill: dark, opacity: 0.7 }) + rect(L + 5, 116.4, 8, 1.2, { fill: dark, opacity: 0.7 })
   return s
+}
+
+const f2 = (q: Pt) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`
+
+/** Model-specific hardware on the shell, inside its clip (department decides the model). */
+function kitUnder(x: Ctx): string {
+  const sh = x.shell
+  const L = C - sh.side, R = C + sh.side
+  const dark = shade(x.col, -0.55)
+  switch (x.p.dept ?? 0) {
+    case 1: { // construction: hazard chevrons along the jaw and a bolted brow bar
+      let s = `<clipPath id="${x.uid}-hz"><rect x="${L}" y="${sh.bottom - 13}" width="${sh.side * 2}" height="7"/></clipPath><g clip-path="url(#${x.uid}-hz)">`
+      s += rect(L, sh.bottom - 13, sh.side * 2, 7, { fill: '#e0b43a' })
+      for (let i = -2; i < 20; i++) s += path(`M${L + i * 7} ${sh.bottom - 6} l7 -7 h3.5 l-7 7Z`, { fill: '#1d1a24' })
+      s += '</g>' + path(`M${L} ${sh.bottom - 13} H${R} M${L} ${sh.bottom - 6} H${R}`, stroke(INK, 0.8))
+      s += rect(L + 8, EY - 22, sh.side * 2 - 16, 5, { fill: dark, opacity: 0.8 })
+      for (const bx of [L + 12, C, R - 12]) s += circle(bx, EY - 19.5, 1.2, { fill: shade(x.col, 0.4) })
+      return s
+    }
+    case 2: { // medical: clean white panel with a cross, soft status ring
+      return rect(R - 22, sh.top + 26, 14, 14, { fill: '#f2f5f8', stroke: dark, 'stroke-width': 0.7, rx: 2 })
+        + path(`M${R - 15} ${sh.top + 28.5} v9 M${R - 19.5} ${sh.top + 33} h9`, stroke('#ff5f5f', 2.4))
+    }
+    case 3: { // mining: vertical intake slots on both cheeks
+      let s = ''
+      for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) {
+        const xx = C + sd * (sh.side - 9) - sd * i * 3.4
+        s += path(`M${xx} ${VY - 10} V${VY + 6}`, stroke('#14181d', 1.8)) + path(`M${xx + 0.9} ${VY - 10} V${VY + 6}`, stroke(shade(x.col, 0.4), 0.5, { opacity: 0.6 }))
+      }
+      return s
+    }
+    case 5: { // hauler: impact bumpers on the jaw corners
+      let s = ''
+      for (const sd of [-1, 1]) s += path(poly([[C + sd * (sh.side + 2), sh.bottom - 24], [C + sd * (sh.side - 12), sh.bottom - 24], [C + sd * (sh.side - 22), sh.bottom + 2], [C + sd * (sh.side + 2), sh.bottom + 2]]), { fill: '#2a2f36', stroke: INK, 'stroke-width': 0.8 })
+        + path(`M${C + sd * (sh.side - 4)} ${sh.bottom - 20} l${-sd * 6} 16`, stroke('#e0b43a', 2))
+      return s
+    }
+    default: return ''
+  }
+}
+
+/** Model hardware drawn over the sensors: visors, lamps, comm dishes. */
+function kitOver(x: Ctx): string {
+  const sh = x.shell
+  const R = C + sh.side
+  switch (x.p.dept ?? 0) {
+    case 0: { // comms: dish module on the far side of the head
+      const cx = R + 6, cy = sh.top + 22
+      return rect(R - 2, cy - 2, 8, 12, { ...inked('#3a414a', LINE_THIN), rx: 1.5 })
+        + path(`M${cx} ${cy - 12} Q${cx + 10} ${cy - 4} ${cx} ${cy + 6} Z`, inked('#c9d2dc', LINE_THIN)) + path(`M${cx + 1} ${cy - 3} L${cx + 7} ${cy - 3}`, stroke(INK, 1)) + circle(cx + 7, cy - 3, 1.2, { fill: x.glow })
+    }
+    case 3: { // mining: headlamp on the brow
+      return rect(C - 9, sh.top - 6, 18, 9, { ...inked('#2b3037', LINE_THIN), rx: 2 }) + ellipse(C, sh.top - 1.5, 6, 3, { fill: '#fff4c2' }) + ellipse(C, sh.top - 1.5, 10, 5, { fill: '#fff4c2', opacity: 0.18 })
+    }
+    case 4: { // patrol: armoured visor slit over the sensor line
+      const y0 = EY - 13, y1 = EY + 13
+      return path(`M${C - sh.side + 4} ${y0} L${R - 4} ${y0 - 2} L${R - 2} ${y1 - 3} L${C - sh.side + 2} ${y1}Z`, { fill: '#0a1018', 'fill-opacity': 0.32, stroke: INK, 'stroke-width': 1.6, 'stroke-linejoin': 'round' })
+        + path(`M${C - sh.side + 8} ${y0 + 3} L${C - 6} ${y0 + 2}`, stroke('#ffffff', 1.2, { opacity: 0.45 }))
+    }
+    case 5: { // hauler: three load-status lights on the crown
+      let s = ''
+      for (let i = -1; i <= 1; i++) s += rect(C + i * 9 - 3, sh.top + 4, 6, 3, { fill: i === 1 ? '#ffb347' : '#59ff9b', stroke: INK, 'stroke-width': 0.6, rx: 1 })
+      return s
+    }
+    default: return ''
+  }
 }
 
 function backdrop(x: Ctx): string {
@@ -377,6 +449,27 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
   f += `<defs><linearGradient id="${uid}-sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(x.col, 0.22)}"/><stop offset="0.5" stop-color="${x.col}"/><stop offset="1" stop-color="${shade(x.col, -0.22)}"/></linearGradient></defs>`
   f += path(sh.d, { fill: `url(#${uid}-sg)` })
   f += `<g clip-path="url(#${uid}-shell)">`
+  // Chamfer: an inset face plate, with bevel edges back to the outer corners. Upper-left
+  // bevels catch the key light, lower-right ones fall into shadow.
+  if (p.shell !== 5) {
+    const cy = (sh.top + sh.bottom) / 2 + 2
+    const kx = 0.84, ky = 0.86
+    const inset = (q: Pt): Pt => [C + (q[0] - C) * kx, cy + (q[1] - cy) * ky]
+    if (sh.pts) {
+      const n = sh.pts.length
+      for (let i = 0; i < n; i++) {
+        const a = sh.pts[i], b = sh.pts[(i + 1) % n]
+        const nx = (a[1] + b[1]) / 2 - cy, ny = C - (a[0] + b[0]) / 2
+        const lightness = (-nx * 0.7 - ny * 0.7) / Math.hypot(nx, ny)
+        f += path(poly([a, b, inset(b), inset(a)]), { fill: shade(x.col, lightness * 0.28) })
+      }
+      for (const q of sh.pts) f += path(`M${f2(q)} L${f2(inset(q))}`, stroke(shade(x.col, -0.5), 0.7, { opacity: 0.7 }))
+      f += path(poly(sh.pts.map(inset)), { fill: `url(#${uid}-sg)`, stroke: shade(x.col, -0.55), 'stroke-width': 0.9 })
+    } else {
+      f += path(sh.d, { fill: `url(#${uid}-sg)`, stroke: shade(x.col, -0.55), 'stroke-width': 0.9 / kx, transform: `translate(${C} ${cy}) scale(${kx} ${ky}) translate(${-C} ${-cy})` })
+      f += path(sh.d, stroke(shade(x.col, 0.35), 1.2 / kx, { opacity: 0.5, transform: `translate(${C - 0.8} ${cy - 0.8}) scale(${kx} ${ky}) translate(${-C} ${-cy})`, 'stroke-dasharray': '60 400' }))
+    }
+  }
   f += path(`M${C + sh.side - 14} ${sh.top - 10} Q${C + sh.side - 22} ${EY + 10} ${C + 16} ${sh.bottom + 4} L${C + 80} ${sh.bottom + 10} L${C + 80} ${sh.top - 10}Z`, { fill: shade(x.col, -0.2) })
   f += path(`M${C - sh.side + 8} ${sh.top + 30} Q${C - sh.side + 10} ${sh.top + 8} ${C - 12} ${sh.top + 6}`, stroke('#ffffff', 3, { opacity: 0.4 }))
   if (p.shell === 5) f += path(`M52 96 Q100 108 148 96`, stroke(INK, 1.4, { opacity: 0.7 })) + path(`M60 50 Q48 90 62 130 L40 130 L40 50Z`, { fill: shade(x.col, -0.3) })
@@ -386,6 +479,7 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
   f += path(`M${C - sh.side - 4} ${sh.top + 15} L${C + sh.side + 4} ${sh.top + 11} L${C + sh.side + 4} ${sh.top + 17} L${C - sh.side - 4} ${sh.top + 21}Z`, { fill: dept.c, opacity: 0.85 })
   f += path(`M${C - sh.side - 4} ${sh.top + 21.6} L${C + sh.side + 4} ${sh.top + 17.6}`, stroke(INK, 0.8, { opacity: 0.5 }))
   f += `<text x="${C + sh.side - 15}" y="${VY + 2}" text-anchor="middle" font-family="Impact,'Arial Narrow',sans-serif" font-size="12" font-weight="700" letter-spacing="0.5" fill="${shade(x.col, -0.55)}" opacity="0.75" transform="rotate(-4 ${C + sh.side - 15} ${VY})">${serial}</text>`
+  f += kitUnder(x)
   f += wear(x)
   f += '</g>'
   f += path(sh.d, stroke(INK, LINE + 0.4))
@@ -394,6 +488,7 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
   f += `<g class="op-eyes"><g data-f="open">${sensors(x, true)}</g><g data-f="closed" display="none">${sensors(x, false)}</g></g>`
   const vf = voice(x)
   f += `<g class="op-mouth" transform="translate(${C} ${VY}) scale(0.82) translate(${-C} ${-VY})">${vf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+  f += kitOver(x)
   hd += front(f)
   s += layer('head', hd)
   s += layer('hair-front', '')

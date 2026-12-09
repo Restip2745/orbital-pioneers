@@ -1,7 +1,7 @@
 /** Anime-style (cel-shaded, clean line art) human portrait painter. Draws on a 200 x 200 canvas, face centred on x = 100. */
 import { fxLayer } from './fx'
 import { HUMAN_PARTS } from './parts'
-import { INK, LINE, LINE_THIN, Pt, XMap, circle, taper, ellipse, f, flipX, inked, mix, mx, path, poly, rect, shade, smoothClosed, smoothOpen, stroke, turnMap, warpPath, warpSvg } from './svg'
+import { INK, LINE, LINE_THIN, Pt, XMap, YMap, knotMap, slopeOf, circle, taper, ellipse, f, flipX, inked, mix, mx, path, poly, rect, shade, smoothClosed, smoothOpen, stroke, turnMap, warpPath, warpSvg } from './svg'
 
 /** How far heads are turned toward the viewer's right (radians): a three-quarter view. */
 export const YAW = 0.42
@@ -46,18 +46,19 @@ interface Ctx {
   dept: string
   /** Cool rim-light colour for edges facing away from the key light. */
   rim: string
+  /** Vertical remap from the drawing grid to adult head proportions. */
+  V: YMap
 }
+
+/**
+ * Adult proportions. Features are drawn on a grid with the eyes low in a big cranium
+ * (the classic anime-child layout); this remap shortens the cranium and lengthens the
+ * mid-face and jaw so the eyes sit near the middle of the head, as on a grown-up.
+ */
+const ADULT: Pt[] = [[0, 4], [34, 36], [60, 58], [96, 86], [104, 92], [112, 101], [118, 109], [123, 115], [129, 121.5], [137, 132], [145, 141], [200, 198]]
 
 function opt(key: string, i: number) {
   return HUMAN_PARTS.find((d) => d.key === key)!.options[i]
-}
-
-function headPoints(g: FaceGeo): Pt[] {
-  const right: Pt[] = [
-    [C + g.tw * 0.74, 41], [C + g.tw + 3, 60], [C + g.cw, 92], [C + g.cw - 2, 107],
-    [C + g.jw, 121], [C + g.chw, g.cy - 3],
-  ]
-  return [[C, 38], ...right, [C, g.cy], ...mx(right).reverse()]
 }
 
 // ------------------------------------------------------------ background
@@ -330,7 +331,17 @@ function hairLayers(x: Ctx): { back: string; front: string; shadow: string } {
   if (fr) {
     // Fill the locks whole, but ink only their lower half so strand lines fade into the crown.
     const clip = `${x.uid}-fr`
+    // A second, darker layer of locks offset sideways peeks between the front tips, so the
+    // fringe reads as overlapping clumps instead of one zigzag edge.
+    front += path(fr, { fill: shade(H, -0.3), transform: 'translate(4 1.6)' })
     front += path(fr, { fill: H })
+    // Long flowing strands from the crown sweep down into the locks.
+    let flow = ''
+    for (let i = 0; i < 5; i++) {
+      const sx = C - x.hrx * 0.55 + i * x.hrx * 0.28
+      flow += taper([[sx - 2, 44 + Math.abs(i - 2) * 2], [sx + 2 + i, 56], [sx + 1 + i * 1.6, 70]], 0.1, 0.8, 0.05) + ' '
+    }
+    front += path(flow, { fill: x.hl, opacity: 0.45 })
     front += `<clipPath id="${clip}">${rect(0, 60, 200, 140)}</clipPath><g clip-path="url(#${clip})">${path(fr, { fill: 'none', stroke: x.hl, 'stroke-width': LINE_THIN + 0.2, 'stroke-linejoin': 'round' })}${path(STRANDS.join(' '), { fill: x.hl, opacity: 0.75 })}</g>`
   }
   if (x.p.hair >= 2 && x.p.hair !== 16 && x.p.hair !== 7) front += ring(x, x.p.hair === 4 ? 48 : 50)
@@ -459,8 +470,37 @@ function body(x: Ctx): string {
       o += stripe(1) + stripe(-1)
     }
   }
+  // Hard-surface kit layered over every uniform except the lab coat.
+  const sp = x.p.suit
+  if (sp !== 3) {
+    // Chamfered shoulder armour (EVA suits and security), or stiff shoulder boards (command, duty uniforms).
+    const armour = sp === 1 || x.p.dept === 4
+    for (const sd of [1, -1]) {
+      if (armour) {
+        const a: Pt[] = [[X(sd * 40), 158], [X(sd * 58), 156], [X(sd * 76), 163], [X(sd * 86), 176], [X(sd * 80), 184], [X(sd * 62), 172], [X(sd * 44), 168]]
+        o += path(poly(a), ink(shade(suit, sd > 0 ? -0.2 : 0.05)))
+        o += path(poly([[X(sd * 44), 163], [X(sd * 58), 160.5], [X(sd * 73), 166.5], [X(sd * 80), 176], [X(sd * 62), 167.5]]), { fill: shade(suit, sd > 0 ? -0.05 : 0.25) })
+        o += path(`M${X(sd * 58)} 156 L${X(sd * 62)} 172`, stroke(seamC, 0.8))
+        o += path(`M${X(sd * 66)} 165 l${sd * 8} 4`, stroke(dept, 2.2))
+        if (sd < 0) o += path(`M${X(-41)} 158.5 L${X(-58)} 156.5 L${X(-75)} 163.5`, stroke('#ffffff', 1, { opacity: 0.45 }))
+      } else if (sp === 2 || x.p.dept === 0) {
+        const b: Pt[] = [[X(sd * 36), 155], [X(sd * 60), 158], [X(sd * 61), 163], [X(sd * 37), 160.5]]
+        o += path(poly(b), ink(shade(suit, -0.35), LINE_THIN))
+        for (let i = 0; i < (x.p.dept === 0 ? 3 : 1); i++) o += path(`M${X(sd * (52 - i * 4))} 158.4 L${X(sd * (52.5 - i * 4))} 162.4`, stroke('#e8c35a', 1.3))
+      }
+    }
+    // Chest ID plate with department colour bar and a tiny barcode, catching the key light.
+    const px = X(-30), py = 178
+    if (sp !== 4) o += rect(px - 10, py - 4, 20, 9, { ...ink(shade(suit, -0.4), LINE_THIN), rx: 1.2 })
+    if (sp !== 4) o += rect(px - 9, py - 3, 4, 7, { fill: dept })
+    if (sp !== 4) for (let i = 0; i < 7; i++) o += path(`M${px - 3 + i * 1.6} ${py - 2.4} v${i % 3 === 0 ? 5.6 : 4.2}`, stroke('#c9d2dc', i % 2 ? 0.5 : 0.9, { opacity: 0.8 }))
+    if (sp !== 4) o += path(`M${px - 9.6} ${py - 3.4} h18`, stroke('#ffffff', 0.6, { opacity: 0.4 }))
+    // Panel seams and reinforced stitching on the sleeves.
+    for (const sd of [1, -1]) o += path(`M${X(sd * 70)} 172 Q${X(sd * 80)} 186 ${X(sd * 84)} 202`, stroke(seamC, 0.7, { 'stroke-dasharray': '1.6 1.4', opacity: 0.8 }))
+  }
   // Key light from the upper left: hard shadow down the right of the torso, cool rim on the right edge.
   o += `<g clip-path="url(#${clip})">`
+  o += path(`M${X(-34)} 152 Q${X(-60)} 156 ${X(-82)} 172`, stroke(shade(suit, 0.45), 2.2, { opacity: 0.45 }))
   o += path(`M${X(30)} 140 L${X(58)} 158 Q${X(66)} 182 ${X(60)} 202 L${X(110)} 202 L${X(110)} 140Z`, { fill: '#0a0d18', opacity: 0.22 })
   o += path(`M${nx - nw - 4} 146 Q${nx} 158 ${nx + nw + 4} 146 L${nx + nw + 4} 150 Q${nx} 162 ${nx - nw - 4} 150Z`, { fill: '#000', opacity: 0.18 })
   o += path(smoothOpen(silPts.slice(7), 0.8), stroke(x.rim, 1.6, { opacity: 0.55, transform: 'translate(-1.2 1.2)' }))
@@ -498,7 +538,10 @@ function eyes(x: Ctx): { open: string; closed: string } {
   const irx = Math.min(w * 0.5, 5.2)
   const iry = Math.max(irx * 1.15, h * 0.9)
   const lash = '#231a1f'
-  let one = `<clipPath id="${clip}"><path d="${shape}"/></clipPath>`
+  // Eye socket: a hard cel shadow under the brow ridge, deepest at the outer corner.
+  let one = path(`M${f(-w - 1.5)} 0 C${f(-w * 0.5)} ${f(-h * up - 6)} ${f(w * 0.55)} ${f(-h * 1.3 + tilt - 6.5)} ${f(w + 3.5)} ${f(tilt - 0.5)} `
+    + `C${f(w * 0.5)} ${f(-h * 1.28 + tilt - 0.5)} ${f(-w * 0.45)} ${f(-h * up - 0.5)} ${f(-w - 1.5)} 0Z`, { fill: x.skinShadow, opacity: 0.55 })
+  one += `<clipPath id="${clip}"><path d="${shape}"/></clipPath>`
   one += path(shape, { fill: '#fbf8f4' })
   one += `<g clip-path="url(#${clip})">`
   one += ellipse(0.6, 0.4, irx, iry, { fill: `url(#${grad})`, stroke: shade(iris, -0.6), 'stroke-width': 0.8 })
@@ -514,6 +557,9 @@ function eyes(x: Ctx): { open: string; closed: string } {
   if (x.female) one += path(taper([[w - 0.6, tilt - h * 0.5], [w + 1.4, tilt - h * 0.95], [w + 2.8, tilt - h * 1.2]], 1, 0.7, 0.1), { fill: lash })
   one += path(taper([[w * 0.05, h * 0.95], [w * 0.55, h * 0.88 + tilt * 0.5], [w * 0.98, tilt + h * 0.3]], 0.1, 0.9, 0.3), { fill: x.sl, opacity: 0.85 })
   if (e.heavy) one += path(topCurve, stroke(x.sl, 1, { transform: 'translate(0 1.6)', opacity: 0.6 }))
+  // Double-eyelid crease (skipped for heavy monolids), plus the pink tear duct.
+  if (!e.heavy && !e.crease) one += path(taper([[-w * 0.3, -h * 1.25 - 1.6], [w * 0.3, -h * 1.45 - 1.8 + tilt * 0.4], [w * 0.9, tilt - h * 0.85 - 1.3]], 0.1, 0.8, 0.2), { fill: x.sl, opacity: 0.55 })
+  one += ellipse(-w + 0.9, 1, 1.1, 0.8, { fill: '#e0909a', opacity: 0.7 })
   if (e.crease) one += path(`M${f(-w * 0.5)} ${f(-h * 1.3 - 1.4)} Q${f(w * 0.2)} ${f(-h * 1.55 - 1.4)} ${f(w * 0.85)} ${f(tilt - h * 0.9 - 1.2)}`, stroke(x.sl, 0.9, { opacity: 0.6 }))
 
   let shut = path(taper([[-w, 0.6], [0, h * 0.4], [w + 1.5, tilt]], 0.4, 2, 0.8), { fill: lash })
@@ -524,7 +570,7 @@ function eyes(x: Ctx): { open: string; closed: string } {
   const place = (s: string, sd: number) => {
     const ex = C + sd * EYE_DX
     const kx = (x.W(ex + 1, EYE_Y) - x.W(ex - 1, EYE_Y)) / 2
-    return `<g transform="translate(${f(x.W(ex, EYE_Y))} ${EYE_Y}) scale(${f(sd * k * kx)} ${k})">${s}</g>`
+    return `<g transform="translate(${f(x.W(ex, EYE_Y))} ${f(x.V(EYE_Y))}) scale(${f(sd * k * kx)} ${f(k * slopeOf(x.V, EYE_Y))})">${s}</g>`
   }
   const both = (s: string) => place(s, 1) + place(s, -1)
   return { open: both(one), closed: both(shut) }
@@ -558,7 +604,15 @@ function brows(x: Ctx): string {
     top.push([x0 + (x1 - x0) * s, yy - th / 2])
     bot.push([x0 + (x1 - x0) * s, yy + th / 2])
   }
-  const one = path(smoothClosed([...top, ...bot.reverse()], 0.6), { fill: col })
+  let one = path(smoothClosed([...top, ...bot.slice().reverse()], 0.6), { fill: col })
+  // Hair flow: short strokes rise from the inner head, then lie flat toward the tail.
+  for (let i = 0; i < 4; i++) {
+    const [bx, by] = bot[i] ?? bot[0]
+    const ang = i < 2 ? -1.15 : -0.55
+    const len = 3.2 - i * 0.3
+    one += path(taper([[bx - 0.4, by + 0.3], [bx + Math.cos(ang) * len * 0.5, by + Math.sin(ang) * len * 0.5], [bx + Math.cos(ang) * len, by + Math.sin(ang) * len]], 0.5, 0.45, 0), { fill: shade(col, -0.25), opacity: 0.85 })
+  }
+  one += path(taper(top.slice(3), 0.1, 0.5, 0), { fill: mix(col, x.skin, 0.4), opacity: 0.6 })
   return one + flipX(one)
 }
 
@@ -598,7 +652,7 @@ function mouth(x: Ctx): string[] {
   const inside = '#5a1d25'
   const tongue = '#d4707a'
   const kx = (x.W(C + 1, MOUTH_Y) - x.W(C - 1, MOUTH_Y)) / 2
-  const at = (s: string) => `<g transform="translate(${f(x.W(C, MOUTH_Y) + 1.5)} ${MOUTH_Y}) scale(${f(kx)} 1)">${s}</g>`
+  const at = (s: string) => `<g transform="translate(${f(x.W(C, MOUTH_Y) + 1.5)} ${f(x.V(MOUTH_Y))}) scale(${f(kx)} ${f(slopeOf(x.V, MOUTH_Y))})">${s}</g>`
   const frames: string[] = []
   let rest = ''
   // Mouths are a broken pressure line plus the shadow under the lower lip.
@@ -655,7 +709,11 @@ function facialHair(x: Ctx): string {
   }
   const mustache = path(`M${C - 10} 124.5 Q${C - 6} 119 ${C} 121 Q${C + 6} 119 ${C + 10} 124.5 Q${C + 5} 122.6 ${C} 123.4 Q${C - 5} 122.6 ${C - 10} 124.5Z`, { fill: H, stroke: x.hl, 'stroke-width': 0.8 })
   switch (v) {
-    case 1: return `<g clip-path="url(#${x.uid}-head)">${path(beard(0), { fill: H, opacity: 0.3 })}</g>`
+    case 1: {
+      let dots = ''
+      for (let i = 0; i < 46; i++) dots += circle(C - 30 + ((i * 37) % 60), 112 + ((i * 23) % 26), 0.45, { fill: H, opacity: 0.35 })
+      return `<g clip-path="url(#${x.uid}-head)"><clipPath id="${x.uid}-stb"><path d="${beard(0)}"/></clipPath>${path(beard(0), { fill: mix(H, x.skinShadow, 0.5), opacity: 0.22 })}<g clip-path="url(#${x.uid}-stb)">${dots}</g></g>`
+    }
     case 2: return mustache
     case 3: return mustache + path(`M${C - 4.5} 132.5 Q${C} 131.5 ${C + 4.5} 132.5 L${C + 3} ${g.cy + 3} Q${C} ${g.cy + 5} ${C - 3} ${g.cy + 3}Z`, hairInk(x, LINE_THIN))
     case 4: return path(beard(6), hairInk(x)) + mustache + path(`M${C - 10} ${g.cy - 2} q4 4 8 1 M${C + 4} ${g.cy} q4 3 8 -1`, stroke(shade(H, 0.3), 1.2, { opacity: 0.6 }))
@@ -698,13 +756,36 @@ function marks(x: Ctx): { under: string; over: string } {
   }
 }
 
+/** A headset ear cup in three-quarter view: shell, cushion ring, status light and seam. */
+function earCup(cx: number, cy: number, sx: number, accent: string): string {
+  let s = ellipse(cx, cy, 7.5 * sx, 11, inked('#2b3037'))
+  s += ellipse(cx + 1.2 * sx, cy, 5 * sx, 8, { fill: '#39414a', stroke: '#14181d', 'stroke-width': 0.8 })
+  s += path(`M${f(cx - 4 * sx)} ${cy - 7} Q${f(cx - 6.5 * sx)} ${cy} ${f(cx - 4 * sx)} ${cy + 7}`, stroke('#6d7884', 1, { opacity: 0.8 }))
+  s += rect(cx - 1, cy - 3.5, 2, 7, { fill: accent, rx: 1, opacity: 0.9 })
+  return s
+}
+
+/** Gear pieces on the near side of the head: drawn in screen space, not turned with the face. */
+function gearNear(x: Ctx): string {
+  const ex = C - x.g.cw + 1
+  switch (x.p.gear) {
+    case 1: return earCup(ex - 1, 104, 1, x.accent)
+    case 7: {
+      const ey = EYE_Y
+      return rect(ex - 4, ey - 12, 8, 13, { ...inked('#3a414a', LINE_THIN), rx: 2 }) + circle(ex, ey - 8, 1.2, { fill: x.accent })
+        + path(`M${ex + 3} ${ey - 6} L${ex + 10} ${ey - 5}`, stroke(INK, 2.6)) + path(`M${ex + 3} ${ey - 6} L${ex + 10} ${ey - 5}`, stroke('#7d8894', 1.2))
+    }
+    default: return ''
+  }
+}
+
 function gear(x: Ctx): string {
   const rx = x.hrx + (x.p.hair === 7 ? 18 : x.p.hair >= 9 && x.p.hair <= 11 ? 2 : 0)
   const metal = '#3a4048'
   switch (x.p.gear) {
     case 1: {
-      let s = path(`M${C - rx - 1} 100 C${C - rx - 4} 22 ${C + rx + 4} 22 ${C + rx + 1} 100`, stroke(INK, 7)) + path(`M${C - rx - 1} 100 C${C - rx - 4} 22 ${C + rx + 4} 22 ${C + rx + 1} 100`, stroke(metal, 4.4))
-      for (const sd of [1, -1]) s += rect(C + sd * (rx + 1) - 6, 90, 12, 22, { ...inked('#2b3037'), rx: 4 })
+      let s = path(`M${C - rx + 2} 96 C${C - rx - 4} 22 ${C + rx + 4} 22 ${C + rx + 1} 100`, stroke(INK, 6)) + path(`M${C - rx + 2} 96 C${C - rx - 4} 22 ${C + rx + 4} 22 ${C + rx + 1} 100`, stroke(metal, 3.6))
+      s += earCup(C + rx + 1, 101, 0.8, x.accent)
       s += path(`M${C + rx} 108 Q${C + rx - 4} 132 ${C + 16} 132`, stroke(INK, 4)) + path(`M${C + rx} 108 Q${C + rx - 4} 132 ${C + 16} 132`, stroke('#4b545e', 2.2))
       s += ellipse(C + 14, 132, 4, 3, inked('#2b3037', LINE_THIN)) + circle(C + rx + 1, 96, 1.8, { fill: x.accent })
       return s
@@ -744,8 +825,7 @@ function gear(x: Ctx): string {
       // Single tactical HUD monocle over the near eye, on an arm from a temple module.
       const ex = C - EYE_DX
       const ey = EYE_Y
-      let o = rect(C - x.g.cw - 3, ey - 10, 9, 12, { ...inked('#3a414a', LINE_THIN), rx: 2 }) + circle(C - x.g.cw + 1.5, ey - 6, 1.2, { fill: x.accent })
-      o += path(`M${C - x.g.cw + 5} ${ey - 5} L${ex - 11} ${ey - 4}`, stroke(INK, 2.6)) + path(`M${C - x.g.cw + 5} ${ey - 5} L${ex - 11} ${ey - 4}`, stroke('#7d8894', 1.2))
+      let o = path(`M${C - x.g.cw + 4} ${ey - 5} L${ex - 11} ${ey - 4}`, stroke(INK, 2.6)) + path(`M${C - x.g.cw + 4} ${ey - 5} L${ex - 11} ${ey - 4}`, stroke('#7d8894', 1.2))
       const lens = `M${ex - 12} ${ey - 8} L${ex + 10} ${ey - 9} L${ex + 12} ${ey + 3} L${ex - 10} ${ey + 6} Z`
       o += path(lens, { fill: x.accent, 'fill-opacity': 0.22, stroke: INK, 'stroke-width': 1.5, 'stroke-linejoin': 'round' })
       o += path(`M${ex - 7} ${ey - 1} h5 M${ex - 4.5} ${ey - 3.5} v5 M${ex + 3} ${ey - 5} h6 M${ex + 3} ${ey - 3} h4`, stroke(x.accent, 0.7, { opacity: 0.95 }))
@@ -782,14 +862,23 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
     sl: shade(skin, -0.62),
     dept: opt('dept', p.dept ?? 0).c!,
     rim: mix(bg.c2!, '#e8f6ff', 0.45),
+    V: knotMap(ADULT),
   }
   const iris = opt('eyeColor', p.eyeColor).c!
   const tw = g.tw
   // Three-quarter head = the frontal face carried round by the turn, plus the side of
   // the skull and the near jaw corner it uncovers on the viewer's left.
-  const face = warpPath(smoothClosed(headPoints(g)), W)
-  const sideHead = smoothClosed([[C, 38], [C + tw * 0.74, 41], [C + tw + 3, 60], [C + g.cw, 90], [C + 12, 118], [C - 8, 129],
-    [C - g.cw + 6, 123], [C - g.cw - 1, 105], [C - g.cw, 90], [C - tw - 3, 60], [C - tw * 0.74, 41]])
+  // One clean three-quarter silhouette: the far side follows the turned frontal face
+  // (brow, cheekbone, jaw), the near side shows the full width of the skull, the ear
+  // line and a long jaw running from below the ear to a chin just right of centre.
+  const Wp = (q: Pt): Pt => [W(q[0], q[1]), q[1]]
+  const jawSoft = female ? 1.5 : 0
+  const outline: Pt[] = [
+    Wp([C, 38]), Wp([C + tw * 0.74, 41]), Wp([C + tw + 3, 60]), Wp([C + g.cw, 90]), Wp([C + g.cw - 2, 106]),
+    Wp([C + g.jw + jawSoft, 121]), Wp([C + g.chw, g.cy - 3]), Wp([C, g.cy]), Wp([C - g.chw - 2, g.cy - 2.5]),
+    [C - g.jw + 2 - jawSoft, 126], [C - g.cw + 5, 118], [C - g.cw, 104], [C - g.cw - 1, 88], [C - tw - 3, 60], [C - tw * 0.74, 41],
+  ]
+  const face = smoothClosed(outline, 0.85)
   const hairL = hairLayers(x)
   const eye = eyes(x)
   const mk = marks(x)
@@ -802,7 +891,8 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   const layer = (name: string, inner: string) => `<g class="layer-${name}" data-layer="${name}">${inner}</g>`
 
   // --- layer-hair-back
-  const hairBack = HEAD(hairL.back)
+  const R = (str: string) => warpSvg(str, (xx) => xx, x.V)
+  const hairBack = HEAD(R(hairL.back))
 
   // --- layer-body: neck (sternocleidomastoid hint, chin shadow), shoulders and uniform
   let bodyL = path(`M${nx - nw} 112 L${nx - nw - 1.5} 160 L${nx + nw + 1.5} 160 L${nx + nw} 112Z`, skinInk(skin))
@@ -815,10 +905,8 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   // --- layer-head
   let head = ''
   head += `<defs><linearGradient id="${uid}-iris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(iris, -0.55)}"/><stop offset="0.5" stop-color="${iris}"/><stop offset="1" stop-color="${shade(iris, 0.4)}"/></linearGradient></defs>`
-  head += `<clipPath id="${uid}-head"><path d="${face}"/><path d="${sideHead}"/></clipPath>`
-  // Outline both shapes thick first, then fill both: only the outer edge of the union stays inked.
-  head += path(sideHead, stroke(x.sl, LINE * 2)) + path(face, stroke(x.sl, LINE * 2))
-  head += path(sideHead, { fill: skin }) + path(face, { fill: skin })
+  head += `<clipPath id="${uid}-head"><path d="${face}"/></clipPath>`
+  head += path(face, skinInk(skin, LINE))
   // near ear, with its inner shadow
   const ex = C - g.cw + 1
   head += ellipse(ex, 105, 5.2, 8.8, skinInk(skin))
@@ -827,7 +915,10 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   // Cel shading for a key light at the upper left: hard shadow down the far cheek and jaw,
   // cast shadow under the fringe, cool rim light on the far edge.
   head += `<g clip-path="url(#${uid}-head)">`
-  head += warp(path(`M${C + g.cw + 4} 66 L${C + g.cw - 3} 84 Q${C + g.cw - 7} 100 ${C + g.cw - 4} 110 Q${C + g.jw - 2} 121 ${C + g.chw + 4} ${g.cy - 2} L${C + g.chw + 8} ${g.cy + 8} L${C + 70} ${g.cy + 8} L${C + 70} 66Z`, { fill: x.skinShadow }))
+  head += warp(path(`M${C + g.cw + 4} 66 L${C + g.cw - 2} 84 Q${C + g.cw - 6} 98 ${C + g.cw - 3} 108 Q${C + g.jw + 2} 120 ${C + g.chw + 6} ${g.cy - 1} L${C + g.chw + 8} ${g.cy + 8} L${C + 70} ${g.cy + 8} L${C + 70} 66Z`, { fill: x.skinShadow }))
+  // Shadow under the jaw on the near side and in the cheek hollow below the cheekbone.
+  head += path(`M${C - g.cw + 4} 119 Q${C - g.jw} 128 ${W(C - g.chw - 2, g.cy - 2.5)} ${g.cy} L${C - g.cw} ${g.cy + 6}Z`, { fill: x.skinShadow, opacity: 0.8 })
+  if (!female) head += path(taper([[C - g.cw + 6, 108], [C - g.cw + 9, 115], [C - g.jw + 4, 121]], 0.1, 1.3, 0.1), { fill: x.skinShadow })
   head += warp(path(`M${C - 3} ${g.cy - 6} Q${C + 6} ${g.cy - 2} ${C + g.chw + 2} ${g.cy - 6}`, stroke(shade(skin, 0.18), 1.4, { opacity: 0.6 })))
   if (hairL.shadow) head += path(warpPath(hairL.shadow, W), { fill: x.skinShadow, transform: 'translate(2.2 4.8)' })
   head += warp(path(`M${C - EYE_DX - 10} ${EYE_Y - 9} Q${C - EYE_DX} ${EYE_Y - 13} ${C - EYE_DX + 10} ${EYE_Y - 9} L${C - EYE_DX + 10} ${EYE_Y - 6} Q${C - EYE_DX} ${EYE_Y - 9} ${C - EYE_DX - 10} ${EYE_Y - 6}Z`, { fill: x.skinShadow, opacity: 0.5 }))
@@ -838,11 +929,12 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   // Jawline with pen pressure: swells under the far jaw and lifts off at the chin.
   head += warp(path(taper([[C + g.cw - 2, 108], [C + g.jw, 121], [C + g.chw, g.cy - 3], [C - 2, g.cy]], 0.3, 2.4, 0.6), { fill: x.sl }))
   head += `<g transform="translate(1.2 0)">${warp(nose(x))}</g>`
-  head += `<g class="op-eyes"><g data-f="open">${eye.open}</g><g data-f="closed" display="none">${eye.closed}</g></g>`
-  head += warp(brows(x) + mk.over)
-  head += warp(facialHair(x))
+  let headB = ''
+  const eyesG = `<g class="op-eyes"><g data-f="open">${eye.open}</g><g data-f="closed" display="none">${eye.closed}</g></g>`
+  headB += warp(brows(x) + mk.over)
+  headB += warp(facialHair(x))
   const mf = mouth(x)
-  head += `<g class="op-mouth">${mf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+  const mouthG = `<g class="op-mouth">${mf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
 
   // --- layer-hair-front: hair over the uncovered side of the skull, then the turned fringe
   let hf = ''
@@ -857,9 +949,9 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   let s = layer('bg', backdrop(x)) + ZOOM
   s += layer('hair-back', hairBack)
   s += layer('body', bodyL)
-  s += layer('head', HEAD(head))
-  s += layer('hair-front', HEAD(hf))
-  s += layer('gear', HEAD(warp(gear(x))))
+  s += layer('head', HEAD(R(head) + eyesG + R(headB) + mouthG))
+  s += layer('hair-front', HEAD(R(hf)))
+  s += layer('gear', HEAD(R(warp(gear(x)) + gearNear(x))))
   s += layer('fx', fxLayer(uid, x.accent, C + 4, 92))
   return s + '</g>'
 }

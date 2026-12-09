@@ -115,7 +115,30 @@ const ARGS: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4,
  */
 export type XMap = (x: number, y: number) => number
 
-export function warpPath(d: string, W: XMap): string {
+/** Optional vertical remap applied together with the x warp (used to set adult head proportions). */
+export type YMap = (y: number) => number
+const ID_Y: YMap = (y) => y
+
+/** Piecewise-linear monotone map through knots [[in, out], ...] (sorted by in). */
+export function knotMap(k: Pt[]): YMap {
+  return (y) => {
+    if (y <= k[0][0]) return k[0][1] + (y - k[0][0])
+    for (let i = 1; i < k.length; i++) {
+      if (y <= k[i][0]) {
+        const [a0, b0] = k[i - 1], [a1, b1] = k[i]
+        return b0 + ((y - a0) * (b1 - b0)) / (a1 - a0)
+      }
+    }
+    const l = k[k.length - 1]
+    return l[1] + (y - l[0])
+  }
+}
+
+export function slopeOf(V: YMap, y: number): number {
+  return (V(y + 1) - V(y - 1)) / 2
+}
+
+export function warpPath(d: string, W: XMap, V: YMap = ID_Y): string {
   const toks = d.match(/[MmLlHhVvCcSsQqTtAaZz]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) ?? []
   let i = 0
   let cx = 0, cy = 0, sx = 0, sy = 0
@@ -137,16 +160,16 @@ export function warpPath(d: string, W: XMap): string {
     switch (up) {
       case 'M': case 'L': case 'T': {
         const x = ax(a[0]), y = ay(a[1])
-        out.push(`${up}${f(W(x, y))} ${f(y)}`)
+        out.push(`${up}${f(W(x, y))} ${f(V(y))}`)
         cx = x; cy = y
         if (up === 'M') { sx = x; sy = y }
         break
       }
-      case 'H': { const x = ax(a[0]); out.push(`L${f(W(x, cy))} ${f(cy)}`); cx = x; break }
-      case 'V': { const y = rel ? cy + a[0] : a[0]; out.push(`L${f(W(cx, y))} ${f(y)}`); cy = y; break }
+      case 'H': { const x = ax(a[0]); out.push(`L${f(W(x, cy))} ${f(V(cy))}`); cx = x; break }
+      case 'V': { const y = rel ? cy + a[0] : a[0]; out.push(`L${f(W(cx, y))} ${f(V(y))}`); cy = y; break }
       case 'C': case 'S': case 'Q': {
         const pts: string[] = []
-        for (let k = 0; k < n; k += 2) pts.push(`${f(W(ax(a[k]), ay(a[k + 1])))} ${f(ay(a[k + 1]))}`)
+        for (let k = 0; k < n; k += 2) pts.push(`${f(W(ax(a[k]), ay(a[k + 1])))} ${f(V(ay(a[k + 1])))}`)
         const x = ax(a[n - 2]), y = ay(a[n - 1])
         out.push(up + pts.join(' '))
         cx = x; cy = y
@@ -157,7 +180,7 @@ export function warpPath(d: string, W: XMap): string {
         const mid = (cx + x) / 2
         const my = (cy + y) / 2
         const k = Math.abs(W(mid + a[0], my) - W(mid - a[0], my)) / Math.max(0.001, 2 * a[0])
-        out.push(`A${f(a[0] * k)} ${f(a[1])} ${a[2]} ${a[3]} ${a[4]} ${f(W(x, y))} ${f(y)}`)
+        out.push(`A${f(a[0] * k)} ${f(a[1] * slopeOf(V, my))} ${a[2]} ${a[3]} ${a[4]} ${f(W(x, y))} ${f(V(y))}`)
         cx = x; cy = y
         break
       }
@@ -167,20 +190,21 @@ export function warpPath(d: string, W: XMap): string {
 }
 
 /** Apply warpPath and the same x mapping to circles, ellipses, rects and rotate() centres in a markup string. */
-export function warpSvg(svg: string, W: XMap): string {
+export function warpSvg(svg: string, W: XMap, V: YMap = ID_Y): string {
   return svg
-    .replace(/ d="([^"]*)"/g, (_, d) => ` d="${warpPath(d, W)}"`)
-    .replace(/<circle cx="([-\d.]+)" cy="([-\d.]+)"/g, (_, cx, cy) => `<circle cx="${f(W(+cx, +cy))}" cy="${cy}"`)
-    .replace(/<ellipse cx="([-\d.]+)" cy="([-\d.]+)" rx="([-\d.]+)"/g, (_, cx, cy, rx) => {
+    .replace(/ d="([^"]*)"/g, (_, d) => ` d="${warpPath(d, W, V)}"`)
+    .replace(/<circle cx="([-\d.]+)" cy="([-\d.]+)"/g, (_, cx, cy) => `<circle cx="${f(W(+cx, +cy))}" cy="${f(V(+cy))}"`)
+    .replace(/<ellipse cx="([-\d.]+)" cy="([-\d.]+)" rx="([-\d.]+)" ry="([-\d.]+)"/g, (_, cx, cy, rx, ry) => {
       const a = W(+cx - +rx, +cy), b = W(+cx + +rx, +cy)
-      return `<ellipse cx="${f((a + b) / 2)}" cy="${cy}" rx="${f(Math.max(0.3, Math.abs(b - a) / 2))}"`
+      return `<ellipse cx="${f((a + b) / 2)}" cy="${f(V(+cy))}" rx="${f(Math.max(0.3, Math.abs(b - a) / 2))}" ry="${f(+ry * slopeOf(V, +cy))}"`
     })
     .replace(/<rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)"/g, (_, x, y, w, h) => {
       const my = +y + +h / 2
       const a = W(+x, my), b = W(+x + +w, my)
-      return `<rect x="${f(Math.min(a, b))}" y="${y}" width="${f(Math.max(0.3, Math.abs(b - a)))}" height="${h}"`
+      const y0 = V(+y), y1 = V(+y + +h)
+      return `<rect x="${f(Math.min(a, b))}" y="${f(y0)}" width="${f(Math.max(0.3, Math.abs(b - a)))}" height="${f(Math.max(0.3, y1 - y0))}"`
     })
-    .replace(/rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/g, (_, r, cx, cy) => `rotate(${r} ${f(W(+cx, +cy))} ${cy})`)
+    .replace(/rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)/g, (_, r, cx, cy) => `rotate(${r} ${f(W(+cx, +cy))} ${f(V(+cy))})`)
 }
 
 /** Mirror a markup string across x = 100 by rewriting its coordinates (no transform, so it can still be warped). */
