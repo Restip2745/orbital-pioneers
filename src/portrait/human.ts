@@ -1001,7 +1001,9 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
     const k = 1 + DROP[i] / (YC - Y0)
     return `<g clip-path="url(#${uid}-jaw)"><g transform="translate(0 ${f(Y0)}) scale(1 ${f(k)}) translate(0 ${f(-Y0)})">${lower(i)}</g></g>`
   }
-  const mouthG = `<g class="op-mouth"><clipPath id="${uid}-jaw"><rect x="0" y="${f(Y0)}" width="200" height="${f(200 - Y0)}"/></clipPath>`
+  // The jaw clip lives outside the animated group: frame switching must never touch it.
+  const jawClip = `<defs><clipPath id="${uid}-jaw"><rect x="0" y="${f(Y0)}" width="200" height="${f(200 - Y0)}"/></clipPath></defs>`
+  const mouthG = jawClip + `<g class="op-mouth">`
     + `${mf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${jaw(i)}${m}</g>`).join('')}</g>`
 
   // --- layer-hair-front: hair over the uncovered side of the skull, then the turned fringe

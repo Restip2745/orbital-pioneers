@@ -23,7 +23,9 @@ export interface AnimateOptions {
 function showFrame(group: Element | null, frame: string): void {
   if (!group) return
   for (const child of Array.from(group.children)) {
-    if (child.getAttribute('data-f') === frame) child.removeAttribute('display')
+    const f = child.getAttribute('data-f')
+    if (f === null) continue // only frame groups switch; leave defs and anything else alone
+    if (f === frame) child.removeAttribute('display')
     else child.setAttribute('display', 'none')
   }
 }
