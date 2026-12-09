@@ -1,7 +1,7 @@
 /** Stand-alone test page for the portrait generator (portrait.html). Not part of the game build. */
 import './demo.css'
 import { animatePortrait, PortraitAnimator, setPortraitFx } from './animate'
-import { CharacterProfile, decodeSpec, encodeSpec, FX, generatePortrait, KindRequest, partsFor, PortraitKind, PortraitSpec, profileFromSpec, renderPortrait, resolveKind } from './index'
+import { CharacterProfile, PortraitView, decodeSpec, encodeSpec, FX, generatePortrait, KindRequest, partsFor, PortraitKind, PortraitSpec, profileFromSpec, renderPortrait, resolveKind } from './index'
 
 const KIND_NAME: Record<PortraitKind, string> = { male: '男', female: '女', robot: '機器人' }
 const FILTERS: [KindRequest, string][] = [['any', '全部'], ['male', '男性'], ['female', '女性'], ['robot', '機器人']]
@@ -37,6 +37,7 @@ const state = {
   locks: {} as Record<string, number>,
   locksKind: 'male' as PortraitKind,
   fx: {} as Record<string, boolean>,
+  view: 'front' as PortraitView,
 }
 
 let cards: Card[] = []
@@ -91,6 +92,7 @@ app.innerHTML = `
   <button id="dice" title="換一組隨機種子">🎲</button>
   <label>數量 <select id="count"><option>12</option><option selected>24</option><option>48</option><option>96</option></select></label>
   <button class="primary" id="regen">重新生成</button>
+  <div class="seg" id="view"><button data-v="front">正面</button><button data-v="three-quarter">3/4 側面</button></div>
   <span class="sp"></span>
   <label title="批量生成時，同類型的頭像也套用右邊鎖定的部位"><input type="checkbox" id="lockbatch" checked> 批量套用鎖定</label>
   <button id="alltalk">全部說話</button>
@@ -103,6 +105,15 @@ app.innerHTML = `
 const $ = (id: string) => document.getElementById(id)!
 const baseInput = $('base') as HTMLInputElement
 baseInput.value = state.base
+
+const viewBox = $('view')
+function renderView() {
+  for (const b of Array.from(viewBox.children)) b.classList.toggle('on', b.getAttribute('data-v') === state.view)
+}
+for (const b of Array.from(viewBox.children) as HTMLButtonElement[]) {
+  b.onclick = () => { state.view = b.getAttribute('data-v') as PortraitView; renderView(); buildGrid(); renderEditor() }
+}
+renderView()
 
 const filterBox = $('filter')
 for (const [k, label] of FILTERS) {
@@ -141,7 +152,7 @@ function buildGrid() {
     const spec = specFor(seed, state.filter)
     const who = profileFromSpec(seed, spec)
     const card = el('div', { class: 'card panel', title: `${who.name} · ${who.role} · 種子 ${seed}` })
-    card.innerHTML = renderPortrait(spec, { title: who.name }) + `<div class="meta">${fitName(who, 8.5, 13, 9.5)}<div class="tags">${tags(who)}</div><div class="role">${who.role}${who.culture ? ` · ${who.culture}` : ''}</div></div>`
+    card.innerHTML = renderPortrait(spec, { title: who.name, view: state.view }) + `<div class="meta">${fitName(who, 8.5, 13, 9.5)}<div class="tags">${tags(who)}</div><div class="role">${who.role}${who.culture ? ` · ${who.culture}` : ''}</div></div>`
     const anim = animatePortrait(card)
     if (state.allTalk) anim.talk(true)
     card.onmouseenter = () => !state.allTalk && anim.talk(true)
@@ -178,7 +189,7 @@ function renderEditor() {
   ed.innerHTML = `
     <h2>頭像編輯</h2>
     <div class="big">
-      <div class="pic">${renderPortrait(spec, { title: who.name })}</div>
+      <div class="pic">${renderPortrait(spec, { title: who.name, view: state.view })}</div>
       <div class="side">
         <div class="who">${fitName(who, 11, 20, 13)}</div>
         <div class="tags">${tags(who)}</div>
@@ -190,7 +201,7 @@ function renderEditor() {
       </div>
     </div>
     <div class="dialog" id="dlg">
-      <div class="face">${renderPortrait(spec)}</div>
+      <div class="face">${renderPortrait(spec, { view: state.view })}</div>
       <div class="txt"><div class="hdr">事件通訊 · 示範</div><div class="nm">${who.name} <span class="tag dept" style="--d:${who.deptColor}">${who.dept}</span> <span class="muted" style="font-weight:400">${who.role}</span></div><div class="line" id="dlgline"></div>
       <div style="margin-top:6px"><button id="play">▶ 播放對話</button></div></div>
     </div>

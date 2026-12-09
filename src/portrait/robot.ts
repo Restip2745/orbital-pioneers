@@ -419,14 +419,16 @@ const FRONT_DX = 8
 /** How far the side of the shell shows behind the front, in px. */
 const SIDE_D = 13
 
-export function paintRobot(p: Record<string, number>, uid: string): string {
+export function paintRobot(p: Record<string, number>, uid: string, threeQuarter = false): string {
   const bg = opt('bg', p.bg)
   const x: Ctx = { p, uid, shell: SHELLS[p.shell], col: opt('shellColor', p.shellColor).c!, glow: opt('glow', p.glow).c!, accent: bg.c2!, bg: bg.c! }
   const sh = x.shell
   // Three-quarter view: the front of the head is squeezed and pushed toward the viewer's
   // right, and the left side of the shell shows as a darker plane.
-  const front = (inner: string) => `<g transform="translate(${C + FRONT_DX} 0) scale(${FRONT_K} 1) translate(${-C} 0)">${inner}</g>`
-  const frontLeft = C + FRONT_DX - FRONT_K * sh.side
+  const FK = threeQuarter ? FRONT_K : 1
+  const FD = threeQuarter ? FRONT_DX : 0
+  const front = (inner: string) => threeQuarter ? `<g transform="translate(${C + FD} 0) scale(${FK} 1) translate(${-C} 0)">${inner}</g>` : inner
+  const frontLeft = C + FD - FK * sh.side
   const layer = (name: string, inner: string) => `<g class="layer-${name}" data-layer="${name}">${inner}</g>`
   const dept = DEPARTMENTS[p.dept ?? 0]
   const serial = opt('serial', p.serial ?? 0).name
@@ -435,7 +437,7 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
   s += layer('body', `<g transform="translate(3 0)">${bodyAndNeck(x)}</g>`)
   let hd = ''
   // The shell extruded toward the back-left: copies stepped left, the last one inked.
-  if (p.shell !== 5) {
+  if (threeQuarter && p.shell !== 5) {
     const sideC = shade(x.col, -0.4)
     hd += `<g transform="translate(${-SIDE_D} 0)">${front(path(sh.d, inked(sideC, LINE + 0.4)))}</g>`
     for (const k of [0.75, 0.5, 0.25]) hd += `<g transform="translate(${-SIDE_D * k} 0)">${front(path(sh.d, { fill: sideC }))}</g>`
@@ -444,7 +446,8 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
     hd += front(path(sh.d, stroke(shade(x.col, -0.6), 3, { transform: `translate(${-SIDE_D * 0.5 / FRONT_K} 0)`, opacity: 0.35 })))
   }
   const earAt = p.shell === 5 ? frontLeft + 3 : frontLeft - SIDE_D * 0.45
-  if (p.ears) hd += `<g transform="translate(${earAt} 0) scale(-0.8 1) translate(${-(C + sh.side + 2)} 0)">${ears(x)}</g>`
+  if (p.ears && threeQuarter) hd += `<g transform="translate(${earAt} 0) scale(-0.8 1) translate(${-(C + sh.side + 2)} 0)">${ears(x)}</g>`
+  else if (p.ears) hd += ears(x) + `<g transform="translate(${2 * C} 0) scale(-1 1)">${ears(x)}</g>`
   let f = `<clipPath id="${uid}-shell"><path d="${sh.d}"/></clipPath>`
   f += `<defs><linearGradient id="${uid}-sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(x.col, 0.22)}"/><stop offset="0.5" stop-color="${x.col}"/><stop offset="1" stop-color="${shade(x.col, -0.22)}"/></linearGradient></defs>`
   f += path(sh.d, { fill: `url(#${uid}-sg)` })

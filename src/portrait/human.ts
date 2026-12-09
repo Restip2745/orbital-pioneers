@@ -841,7 +841,7 @@ function gear(x: Ctx): string {
 
 // ------------------------------------------------------------ assemble
 
-export function paintHuman(p: Record<string, number>, female: boolean, uid: string): string {
+export function paintHuman(p: Record<string, number>, female: boolean, uid: string, threeQuarter = false): string {
   const g0 = FACES[p.face]
   const g: FaceGeo = female
     ? { ...g0, jw: g0.jw - 1.5, chw: Math.max(4, g0.chw - 1), cy: g0.cy - 1 }
@@ -849,7 +849,7 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   const skin = opt('skin', p.skin).c!
   const hair = opt('hairColor', p.hairColor).c!
   const bg = opt('bg', p.bg)
-  const W = turnMap(C, 92, g.cw + 9, 58, YAW)
+  const W: XMap = threeQuarter ? turnMap(C, 92, g.cw + 9, 58, YAW) : (xx) => xx
   const x: Ctx = {
     p, female, uid, g, skin, hair, W,
     skinShadow: mix(shade(skin, -0.2), '#7a4a9a', 0.08),
@@ -873,7 +873,9 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   // line and a long jaw running from below the ear to a chin just right of centre.
   const Wp = (q: Pt): Pt => [W(q[0], q[1]), q[1]]
   const jawSoft = female ? 1.5 : 0
-  const outline: Pt[] = [
+  const rightSide: Pt[] = [[C + tw * 0.74, 41], [C + tw + 3, 60], [C + g.cw, 90], [C + g.cw - 2, 106], [C + g.jw + jawSoft, 121], [C + g.chw, g.cy - 3]]
+  // Front view: one symmetric face. Three-quarter view: see below.
+  const outline: Pt[] = !threeQuarter ? [[C, 38], ...rightSide, [C, g.cy], ...mx(rightSide).reverse()] : [
     Wp([C, 38]), Wp([C + tw * 0.74, 41]), Wp([C + tw + 3, 60]), Wp([C + g.cw, 90]), Wp([C + g.cw - 2, 106]),
     Wp([C + g.jw + jawSoft, 121]), Wp([C + g.chw, g.cy - 3]), Wp([C, g.cy]), Wp([C - g.chw - 2, g.cy - 2.5]),
     [C - g.jw + 2 - jawSoft, 126], [C - g.cw + 5, 118], [C - g.cw, 104], [C - g.cw - 1, 88], [C - tw - 3, 60], [C - tw * 0.74, 41],
@@ -909,16 +911,22 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
   head += path(face, skinInk(skin, LINE))
   // near ear, with its inner shadow
   const ex = C - g.cw + 1
-  head += ellipse(ex, 105, 5.2, 8.8, skinInk(skin))
-  head += path(`M${ex + 1} 99 Q${ex - 2.4} 104 ${ex + 0.6} 110 Q${ex + 2.4} 104 ${ex + 1} 99Z`, { fill: x.skinShadow })
-  head += path(taper([[ex - 2.6, 99], [ex - 3.4, 105], [ex - 1.8, 111]], 0.2, 0.9, 0.2), { fill: x.sl, opacity: 0.8 })
+  let ear = ellipse(ex, 105, 5.2, 8.8, skinInk(skin))
+  ear += path(`M${ex + 1} 99 Q${ex - 2.4} 104 ${ex + 0.6} 110 Q${ex + 2.4} 104 ${ex + 1} 99Z`, { fill: x.skinShadow })
+  ear += path(taper([[ex - 2.6, 99], [ex - 3.4, 105], [ex - 1.8, 111]], 0.2, 0.9, 0.2), { fill: x.sl, opacity: 0.8 })
+  // Ears sit behind the face outline; the front view shows both (the far one in shadow).
+  if (!threeQuarter) head = head.replace(`<clipPath id="${uid}-head">`, `${ear}${flipX(ear.replace(`fill="${skin}"`, `fill="${mix(skin, x.skinShadow, 0.5)}"`))}<clipPath id="${uid}-head">`)
+  else head += ear
   // Cel shading for a key light at the upper left: hard shadow down the far cheek and jaw,
   // cast shadow under the fringe, cool rim light on the far edge.
   head += `<g clip-path="url(#${uid}-head)">`
   head += warp(path(`M${C + g.cw + 4} 66 L${C + g.cw - 2} 84 Q${C + g.cw - 6} 98 ${C + g.cw - 3} 108 Q${C + g.jw + 2} 120 ${C + g.chw + 6} ${g.cy - 1} L${C + g.chw + 8} ${g.cy + 8} L${C + 70} ${g.cy + 8} L${C + 70} 66Z`, { fill: x.skinShadow }))
   // Shadow under the jaw on the near side and in the cheek hollow below the cheekbone.
-  head += path(`M${C - g.cw + 4} 119 Q${C - g.jw} 128 ${W(C - g.chw - 2, g.cy - 2.5)} ${g.cy} L${C - g.cw} ${g.cy + 6}Z`, { fill: x.skinShadow, opacity: 0.8 })
-  if (!female) head += path(taper([[C - g.cw + 6, 108], [C - g.cw + 9, 115], [C - g.jw + 4, 121]], 0.1, 1.3, 0.1), { fill: x.skinShadow })
+  const hollow = path(taper([[C - g.cw + 6, 108], [C - g.cw + 9, 115], [C - g.jw + 4, 121]], 0.1, 1.3, 0.1), { fill: x.skinShadow })
+  if (threeQuarter) {
+    head += path(`M${C - g.cw + 4} 119 Q${C - g.jw} 128 ${W(C - g.chw - 2, g.cy - 2.5)} ${g.cy} L${C - g.cw} ${g.cy + 6}Z`, { fill: x.skinShadow, opacity: 0.8 })
+    if (!female) head += hollow
+  } else if (!female) head += flipX(hollow)
   head += warp(path(`M${C - 3} ${g.cy - 6} Q${C + 6} ${g.cy - 2} ${C + g.chw + 2} ${g.cy - 6}`, stroke(shade(skin, 0.18), 1.4, { opacity: 0.6 })))
   if (hairL.shadow) head += path(warpPath(hairL.shadow, W), { fill: x.skinShadow, transform: 'translate(2.2 4.8)' })
   head += warp(path(`M${C - EYE_DX - 10} ${EYE_Y - 9} Q${C - EYE_DX} ${EYE_Y - 13} ${C - EYE_DX + 10} ${EYE_Y - 9} L${C - EYE_DX + 10} ${EYE_Y - 6} Q${C - EYE_DX} ${EYE_Y - 9} ${C - EYE_DX - 10} ${EYE_Y - 6}Z`, { fill: x.skinShadow, opacity: 0.5 }))
@@ -938,7 +946,7 @@ export function paintHuman(p: Record<string, number>, female: boolean, uid: stri
 
   // --- layer-hair-front: hair over the uncovered side of the skull, then the turned fringe
   let hf = ''
-  if (p.hair !== 0 && p.hair !== 16) {
+  if (threeQuarter && p.hair !== 0 && p.hair !== 16) {
     const rx = x.hrx
     const sideHair = p.hair === 1 ? mix(hair, skin, 0.35) : p.hair === 5 ? mix(hair, skin, 0.55) : hair
     hf += path(smoothOpen([[C - tw + 8, 50], [C - rx - 1, 70], [C - rx + 1, 94], [C - g.cw + 5, 97], [C - tw + 5, 82], [C - tw + 9, 60]], 0.7), { fill: sideHair, stroke: x.hl, 'stroke-width': LINE, 'stroke-linejoin': 'round' })

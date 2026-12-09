@@ -43,7 +43,11 @@ export interface RenderOptions {
   className?: string
   /** Accessible title. */
   title?: string
+  /** 'front' (default) or 'three-quarter' (head turned toward the viewer's right). */
+  view?: PortraitView
 }
+
+export type PortraitView = 'front' | 'three-quarter'
 
 function pickWeighted(rng: Rng, weights: number[]): number {
   const total = weights.reduce((a, b) => a + b, 0)
@@ -85,11 +89,12 @@ let uidCounter = 0
 
 export function renderPortrait(spec: PortraitSpec, opts: RenderOptions = {}): string {
   const uid = `op${(++uidCounter).toString(36)}`
-  const body = spec.kind === 'robot' ? paintRobot(spec.parts, uid) : paintHuman(spec.parts, spec.kind === 'female', uid)
+  const tq = opts.view === 'three-quarter'
+  const body = spec.kind === 'robot' ? paintRobot(spec.parts, uid, tq) : paintHuman(spec.parts, spec.kind === 'female', uid, tq)
   const size = opts.size ? ` width="${opts.size}" height="${opts.size}"` : ''
   const cls = `op-portrait${opts.className ? ' ' + opts.className : ''}`
   const title = opts.title ? `<title>${opts.title.replace(/[<&]/g, '')}</title>` : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"${size} class="${cls}" data-kind="${spec.kind}">${title}${body}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"${size} class="${cls}" data-kind="${spec.kind}" data-view="${tq ? 'three-quarter' : 'front'}">${title}${body}</svg>`
 }
 
 export function portraitSvg(seed: string | number, kind: KindRequest = 'any', opts: RenderOptions = {}): string {

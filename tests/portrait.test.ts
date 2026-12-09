@@ -82,3 +82,16 @@ describe('character profiles', () => {
     }
   })
 })
+
+describe('views', () => {
+  it('renders front and three-quarter views with the same hooks', async () => {
+    const { generatePortrait, renderPortrait } = await import('../src/portrait/index')
+    for (const k of ['male', 'female', 'robot'] as const) for (const view of ['front', 'three-quarter'] as const) {
+      const svg = renderPortrait(generatePortrait(`v-${k}`, k), { view })
+      expect(svg).toContain(`data-view="${view}"`)
+      expect(svg).toContain('class="op-mouth"')
+      expect(svg).toContain('class="op-eyes"')
+      expect(svg).not.toContain('NaN')
+    }
+  })
+})
