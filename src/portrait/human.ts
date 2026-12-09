@@ -1,21 +1,21 @@
-/** Comic-style human portrait painter. Draws on a 200 x 200 canvas, face centred on x = 100. */
+/** Anime-style (cel-shaded, clean line art) human portrait painter. Draws on a 200 x 200 canvas, face centred on x = 100. */
 import { HUMAN_PARTS } from './parts'
 import { INK, LINE, LINE_THIN, Pt, circle, ellipse, f, inked, mirrored, mix, mx, path, poly, rect, shade, smoothClosed, smoothOpen, stroke } from './svg'
 
 const C = 100
-const EYE_Y = 99
-const EYE_DX = 15.5
+const EYE_Y = 104
+const EYE_DX = 15
 const MOUTH_Y = 126
 
 interface FaceGeo { tw: number; cw: number; jw: number; chw: number; cy: number }
 
 const FACES: FaceGeo[] = [
-  { tw: 31, cw: 34, jw: 26, chw: 11, cy: 141 },
-  { tw: 34, cw: 37, jw: 31, chw: 15, cy: 138 },
-  { tw: 33, cw: 35, jw: 33, chw: 19, cy: 139 },
-  { tw: 30, cw: 32, jw: 25, chw: 12, cy: 146 },
-  { tw: 35, cw: 34, jw: 22, chw: 8, cy: 140 },
-  { tw: 29, cw: 37, jw: 28, chw: 9, cy: 143 },
+  { tw: 32, cw: 34, jw: 23, chw: 6, cy: 137 },
+  { tw: 34, cw: 36, jw: 27, chw: 9, cy: 135 },
+  { tw: 33, cw: 35, jw: 28, chw: 11, cy: 137 },
+  { tw: 30, cw: 32, jw: 22, chw: 6, cy: 142 },
+  { tw: 35, cw: 34, jw: 19, chw: 4, cy: 136 },
+  { tw: 30, cw: 36, jw: 25, chw: 5, cy: 139 },
 ]
 
 interface Ctx {
@@ -32,6 +32,10 @@ interface Ctx {
   suit: string
   /** Outer half-width / half-height of the hair cap around the skull. */
   hrx: number
+  /** Line colour for hair outlines and strands. */
+  hl: string
+  /** Line colour for skin outlines. */
+  sl: string
 }
 
 function opt(key: string, i: number) {
@@ -40,10 +44,10 @@ function opt(key: string, i: number) {
 
 function headPoints(g: FaceGeo): Pt[] {
   const right: Pt[] = [
-    [C + g.tw * 0.72, 43], [C + g.tw + 3, 62], [C + g.cw, 92], [C + g.cw - 1, 108],
-    [C + g.jw, 126], [C + g.chw, g.cy - 4],
+    [C + g.tw * 0.74, 41], [C + g.tw + 3, 60], [C + g.cw, 92], [C + g.cw - 2, 107],
+    [C + g.jw, 121], [C + g.chw, g.cy - 3],
   ]
-  return [[C, 40], ...right, [C, g.cy], ...mx(right).reverse()]
+  return [[C, 38], ...right, [C, g.cy], ...mx(right).reverse()]
 }
 
 // ------------------------------------------------------------ background
@@ -69,200 +73,237 @@ interface CapOpts { rxA?: number; ryA?: number; cy?: number; side?: Pt[]; leftSi
 /** A hair cap: arc over the skull, sides down, then the hairline back across (right to left). */
 function cap(x: Ctx, o: CapOpts): string {
   const rx = x.hrx + (o.rxA ?? 0)
-  const ry = 50 + (o.ryA ?? 0)
+  const ry = 52 + (o.ryA ?? 0)
   const cy = o.cy ?? 86
   const arc: Pt[] = []
   for (let i = 0; i <= 12; i++) {
     const a = Math.PI + (Math.PI * i) / 12
-    arc.push([C + rx * Math.cos(a), cy + ry * Math.sin(a)])
+    // Superellipse: squarer shoulders than an ellipse, so the cap covers the skull's corners.
+    const sp = (v: number) => Math.sign(v) * Math.abs(v) ** (2 / 2.6)
+    arc.push([C + rx * sp(Math.cos(a)), cy + ry * sp(Math.sin(a))])
   }
   const side = o.side ?? []
   const left = o.leftSide ?? mx(side).reverse()
   return smoothClosed([...arc, ...side, ...o.hairline, ...left])
 }
 
-function hairHighlight(x: Ctx, ry = 50, cy = 86): string {
-  const hl = shade(x.hair, 0.35)
-  const r = x.hrx - 6
-  return path(`M${f(C - r * 0.75)} ${f(cy - ry * 0.55)} Q${f(C - r * 0.45)} ${f(cy - ry * 0.85)} ${f(C - r * 0.05)} ${f(cy - ry * 0.9)}`, stroke(hl, 3, { opacity: 0.55 }))
-}
-
 function sym(right: Pt[], mid: Pt[] = []): Pt[] {
   return [...right, ...mid, ...mx(right).reverse()]
 }
 
-function hairLayers(x: Ctx): { back: string; front: string } {
+function hairInk(x: Ctx, w = LINE): Record<string, string | number> {
+  return { fill: x.hair, stroke: x.hl, 'stroke-width': w, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }
+}
+
+interface Tip { x: number; y: number; bend?: number }
+
+/**
+ * A fringe of pointed locks hanging from baseY. Each lock is an open sub-path, so the
+ * fill closes it but the ink only runs down the two sides: the overlaps read as strands.
+ */
+function fringe(xL: number, xR: number, baseY: number, tips: Tip[], overlap = 3.5): string {
+  const w = (xR - xL) / tips.length
+  let d = ''
+  tips.forEach((t, i) => {
+    const x0 = xL + i * w - overlap
+    const x1 = xL + (i + 1) * w + overlap
+    const b = t.bend ?? 0
+    // Sides run straight down, then sweep in to a sharp point: a clump of hair.
+    const h = t.y - baseY
+    d += `M${f(x0)} ${f(baseY)} C${f(x0 + b)} ${f(baseY + h * 0.55)} ${f(t.x - (t.x - x0) * 0.4)} ${f(t.y - h * 0.28)} ${f(t.x)} ${f(t.y)} `
+      + `C${f(t.x + (x1 - t.x) * 0.4)} ${f(t.y - h * 0.28)} ${f(x1 + b)} ${f(baseY + h * 0.55)} ${f(x1)} ${f(baseY)} `
+  })
+  return d
+}
+
+/** Evenly spaced tips; ys gives each tip's height, lean pushes tips sideways. */
+function tips(xL: number, xR: number, ys: number[], lean = 0, bend = 0): Tip[] {
+  const w = (xR - xL) / ys.length
+  return ys.map((y, i) => ({ x: xL + (i + 0.5) * w + lean, y, bend }))
+}
+
+/** A lock hanging down the side of the face (sd = 1 right, -1 left). */
+function sideLock(sd: number, top: number, tipY: number, inner: number, outer: number, bend = 0): string {
+  const xi = C + sd * inner
+  const xo = C + sd * outer
+  const tx = C + sd * (inner + (outer - inner) * 0.35 + bend)
+  return `M${f(xi)} ${f(top)} Q${f(xi - sd * 1.5)} ${f((top + tipY) / 2)} ${f(tx)} ${f(tipY)} Q${f(xo + sd * 2)} ${f((top + tipY) / 2)} ${f(xo)} ${f(top - 6)} `
+}
+
+/** The glossy "angel ring" highlight across the crown. */
+function ring(x: Ctx, y = 50, spread = 0.7): string {
+  const r = x.hrx * spread
+  return path(`M${f(C - r)} ${y + 7} Q${C} ${y - 9} ${f(C + r)} ${y + 7}`, stroke(shade(x.hair, 0.42), 2.6, { 'stroke-dasharray': '9 3 5 3', opacity: 0.75 }))
+}
+
+function hairLayers(x: Ctx): { back: string; front: string; shadow: string } {
   const g = x.g
   const H = x.hair
-  const ink = (w = LINE) => inked(H, w)
-  const dark = shade(H, -0.35)
   const tw = g.tw
   const cw = g.cw
   const rx = x.hrx
+  const ink = (w = LINE) => hairInk(x, w)
+  const strand = stroke(x.hl, 0.9, { opacity: 0.7 })
   let back = ''
   let front = ''
-  const style = x.p.hair
+  let fr = ''
+  const L = C - tw - 3
+  const R = C + tw + 3
+  const baseLine = sym([[C + tw + 2, 94], [C + tw, 80], [C + tw - 6, 64]], [[C, 58]])
+  const baseCap = (o: Partial<CapOpts> = {}) => path(cap(x, { side: [[C + rx, 94]], hairline: baseLine, ...o }), ink())
+  const sides = (top: number, tipY: number, bend = 0, inner = cw - 3, outer = rx + 1) =>
+    path(sideLock(1, top, tipY, inner, outer, bend) + sideLock(-1, top, tipY, inner, outer, bend), ink())
 
-  const crewLine = sym([[C + tw + 2, 98], [C + tw - 1, 92], [C + tw - 2, 74], [C + tw - 10, 64]], [[C + 4, 61], [C - 6, 63]])
-
-  switch (style) {
-    case 0: { // bald
-      front += ellipse(C - 12, 50, 9, 4, { fill: '#ffffff', opacity: 0.28, transform: `rotate(-22 ${C - 12} 50)` })
+  switch (x.p.hair) {
+    case 0: // bald
+      front += ellipse(C - 12, 50, 9, 4, { fill: '#ffffff', opacity: 0.22, transform: `rotate(-22 ${C - 12} 50)` })
       break
-    }
     case 1: { // buzz
-      const hl = sym([[C + tw + 1, 96], [C + tw - 2, 88], [C + tw - 3, 72], [C + tw - 12, 62]], [[C, 60]])
-      front += path(cap(x, { rxA: -2, ryA: -1, side: [[C + rx - 2, 96]], hairline: hl }), { fill: mix(H, x.skin, 0.3), stroke: INK, 'stroke-width': LINE_THIN })
-      for (let i = 0; i < 14; i++) front += circle(C - 24 + (i * 37) % 48, 48 + ((i * 13) % 16), 0.7, { fill: shade(H, -0.3), opacity: 0.6 })
+      const hl = sym([[C + tw + 1, 96], [C + tw - 2, 86], [C + tw - 3, 70], [C + tw - 12, 61]], [[C, 59]])
+      front += path(cap(x, { rxA: -3, ryA: -2, side: [[C + rx - 3, 96]], hairline: hl }), { fill: mix(H, x.skin, 0.35), stroke: x.hl, 'stroke-width': LINE_THIN })
+      for (let i = 0; i < 18; i++) front += circle(C - 26 + (i * 37) % 52, 46 + ((i * 13) % 18), 0.6, { fill: shade(H, -0.2), opacity: 0.6 })
       break
     }
-    case 2: { // crew cut
-      front += path(cap(x, { ryA: -1, side: [[C + rx, 98]], hairline: crewLine }), ink())
-      for (const dx of [-14, -4, 8, 18]) front += path(`M${C + dx} ${63 - Math.abs(dx) * 0.1} q${2} -6 ${4} -9`, stroke(dark, 1.3))
-      front += hairHighlight(x, 49)
+    case 2: { // short
+      front += baseCap({ ryA: -1 })
+      fr = fringe(L, R, 50, tips(L, R, [73, 79, 74, 80, 72], 2, 2))
+      front += sides(84, 100, 0, cw - 1, rx)
       break
     }
     case 3: { // side part
-      const hl = sym([[C + tw + 2, 96], [C + tw, 88], [C + tw - 1, 72]], []).slice(0, 3)
-      const line: Pt[] = [...hl, [C + tw - 6, 62], [C + 6, 58], [C - 10, 60], [C - tw + 6, 66], [C - tw + 1, 80], [C - tw, 92], [C - tw - 2, 96]]
-      front += path(cap(x, { rxA: 1, side: [[C + rx + 1, 96]], hairline: line }), ink())
-      front += path(`M${C - 14} 38 Q${C + 18} 40 ${C + tw + 5} 76 Q${C + tw - 6} 70 ${C + tw - 12} 66 Q${C + 6} 54 ${C - 13} 58 Z`, ink(LINE_THIN + 0.4))
-      front += path(`M${C - 14} 38 Q${C - 15} 48 ${C - 13} 57`, stroke(dark, 1.4))
-      front += hairHighlight(x)
+      front += baseCap()
+      fr = fringe(C - 12, R + 3, 46, tips(C - 12, R + 3, [70, 80, 88, 86], 6, 4))
+        + fringe(L, C - 12, 50, tips(L, C - 12, [72], -1))
+      front += sides(86, 104, 1, cw - 1, rx)
+      front += path(`M${C - 12} 40 Q${C - 13} 46 ${C - 12} 54`, strand)
       break
     }
     case 4: { // slicked back
-      const line = sym([[C + tw + 2, 94], [C + tw - 1, 86], [C + tw - 3, 68], [C + tw - 12, 56], [C + 5, 54]], [[C, 58]])
-      front += path(cap(x, { ryA: 4, side: [[C + rx, 94]], hairline: line }), ink())
-      for (const dx of [-16, -6, 6, 16]) front += path(`M${C + dx} ${57} Q${C + dx * 1.3} ${44} ${C + dx * 1.6} ${38}`, stroke(dark, 1.3))
-      front += hairHighlight(x, 54)
+      const line = sym([[C + tw + 2, 94], [C + tw - 1, 84], [C + tw - 4, 66], [C + tw - 12, 56], [C + 5, 53]], [[C, 56]])
+      front += path(cap(x, { ryA: 3, side: [[C + rx, 94]], hairline: line }), ink())
+      for (const dx of [-17, -7, 5, 15]) front += path(`M${C + dx} 56 Q${C + dx * 1.3} 44 ${C + dx * 1.6} 37`, strand)
+      fr = fringe(C + 2, C + 10, 52, [{ x: C + 10, y: 80, bend: 3 }], 0.5)
       break
     }
     case 5: { // undercut
-      const hl = sym([[C + tw + 1, 96], [C + tw - 2, 88], [C + tw - 3, 72], [C + tw - 10, 64]], [[C, 63]])
-      front += path(cap(x, { rxA: -2, ryA: -1, side: [[C + rx - 2, 96]], hairline: hl }), { fill: mix(H, x.skin, 0.5), stroke: INK, 'stroke-width': LINE_THIN })
-      front += path(`M${C - tw + 1} 66 Q${C - tw - 4} 32 ${C + 4} 26 Q${C + tw + 12} 26 ${C + tw + 8} 58 Q${C + tw + 2} 74 ${C + tw - 8} 72 Q${C + tw - 12} 62 ${C + 8} 62 Q${C - 12} 60 ${C - tw + 1} 66 Z`, ink())
-      front += path(`M${C - 10} 34 Q${C + 14} 30 ${C + tw + 4} 50`, stroke(shade(H, 0.35), 3, { opacity: 0.55 }))
+      const hl = sym([[C + tw + 1, 96], [C + tw - 2, 86], [C + tw - 3, 70], [C + tw - 10, 63]], [[C, 62]])
+      front += path(cap(x, { rxA: -3, ryA: -2, side: [[C + rx - 3, 96]], hairline: hl }), { fill: mix(H, x.skin, 0.55), stroke: x.hl, 'stroke-width': LINE_THIN })
+      front += path(`M${C - tw} 66 Q${C - tw - 4} 30 ${C + 4} 26 Q${C + tw + 12} 26 ${C + tw + 8} 58 Q${C + 8} 52 ${C - tw} 66Z`, ink())
+      fr = fringe(C - tw + 2, C + tw + 8, 40, tips(C - tw + 2, C + tw + 8, [66, 72, 78, 74], 8, 5))
       break
     }
-    case 6: case 7: { // curly short / afro
-      const big = style === 7
+    case 6: case 7: { // fluffy curls / afro
+      const big = x.p.hair === 7
       if (big) {
-        const R = 58
+        const Rr = 56
         let cloud = ''
-        for (let i = 0; i < 18; i++) {
-          const a = (i / 18) * Math.PI * 2
-          const r = 13 + (i % 3) * 2
-          cloud += circle(C + Math.cos(a) * R * 0.98, 84 + Math.sin(a) * R * 0.92, r, ink())
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * Math.PI * 2
+          cloud += circle(C + Math.cos(a) * Rr, 84 + Math.sin(a) * Rr * 0.92, 9 + (i % 3), ink(LINE_THIN))
         }
-        back += cloud + ellipse(C, 84, R, R * 0.92, { fill: H })
+        back += cloud + ellipse(C, 84, Rr, Rr * 0.92, { fill: H })
+        for (let i = 0; i < 12; i++) back += path(`M${C - 40 + (i * 29) % 80} ${44 + (i * 17) % 70} q3 -3 6 0`, strand)
       }
-      const ryA = big ? 2 : 0
-      const line = sym([[C + tw + 2, 96], [C + tw - 1, 88], [C + tw - 3, 72], [C + tw - 12, 62]], [[C, 60]])
       let bumps = ''
-      if (!big) {
-        for (let i = 0; i <= 10; i++) {
-          const a = Math.PI + (Math.PI * i) / 10
-          bumps += circle(C + (rx + 1) * Math.cos(a), 86 + (50 + ryA) * Math.sin(a), 8, ink())
-        }
+      if (!big) for (let i = 0; i <= 12; i++) {
+        const a = Math.PI + (Math.PI * i) / 12
+        bumps += circle(C + (rx + 1) * Math.cos(a), 86 + 50 * Math.sin(a), 6, ink(LINE_THIN))
       }
-      for (let i = 0; i < line.length - 1; i++) {
-        const [x0, y0] = line[i]
-        const [x1, y1] = line[i + 1]
-        bumps += circle((x0 + x1) / 2, (y0 + y1) / 2 + 1, 5.2, ink(LINE_THIN + 0.3))
-      }
-      front += bumps + path(cap(x, { ryA, side: [[C + rx, 96]], hairline: line }), { fill: H })
-      for (let i = 0; i < 7; i++) front += path(`M${C - 22 + i * 7} ${48 + (i % 2) * 6} q3 -3 6 0`, stroke(dark, 1.2))
+      front += bumps + path(cap(x, { side: [[C + rx, 94]], hairline: baseLine }), { fill: H })
+      fr = fringe(L, R, 52, tips(L, R, [73, 78, 72, 79, 74, 76]).map((t, i) => ({ ...t, bend: i % 2 ? 4 : -4 })))
+      front += sides(84, 98, 0, cw - 1, rx)
       break
     }
     case 8: { // shaggy medium
-      back += path(poly([[C - rx - 2, 80], [C - rx - 5, 128], [C - rx + 3, 122], [C - rx + 6, 134], [C + rx - 6, 134], [C + rx - 3, 122], [C + rx + 5, 128], [C + rx + 2, 80]]), ink())
-      const fringe: Pt[] = []
-      const n = 7
-      for (let i = 0; i <= n; i++) {
-        const xx = C + tw - 4 - ((2 * tw - 8) * i) / n
-        fringe.push([xx, i % 2 === 0 ? 79 : 68])
-      }
-      const line: Pt[] = [[C + rx - 2, 112], [C + cw - 1, 102], [C + tw + 1, 88], ...fringe, [C - tw - 1, 88], [C - cw + 1, 102], [C - rx + 2, 112]]
-      front += path(cap(x, { rxA: 2, ryA: 2, side: [[C + rx + 3, 104]], hairline: line }), ink())
-      front += hairHighlight(x, 52)
+      back += path(poly([[C - rx - 2, 80], [C - rx - 6, 126], [C - rx + 2, 120], [C - rx + 4, 134], [C + rx - 4, 134], [C + rx - 2, 120], [C + rx + 6, 126], [C + rx + 2, 80]]), ink())
+      front += baseCap({ rxA: 2, ryA: 2 })
+      fr = fringe(L, R, 50, tips(L, R, [84, 76, 90, 80, 88, 82], 1, 2))
+      front += sides(82, 124, 2, cw - 3, rx + 2)
       break
     }
     case 9: { // bob
       back += path(`M${C - rx - 2} 84 C${C - rx - 5} 110 ${C - rx - 3} 132 ${C - rx + 6} 138 L${C + rx - 6} 138 C${C + rx + 3} 132 ${C + rx + 5} 110 ${C + rx + 2} 84 Z`, ink())
-      const line: Pt[] = [[C + cw + 4, 137], [C + cw + 1, 112], [C + tw + 1, 88], [C + tw - 4, 76], [C, 75], [C - tw + 4, 76], [C - tw - 1, 88], [C - cw - 1, 112], [C - cw - 4, 137]]
-      front += path(cap(x, { rxA: 2, side: [[C + rx + 4, 120], [C + rx, 137]], hairline: line }), ink())
-      front += hairHighlight(x)
+      front += baseCap({ rxA: 2 })
+      fr = fringe(L + 1, R - 1, 50, tips(L + 1, R - 1, [83, 84, 83, 84, 83, 84]), 2)
+      front += sides(80, 136, 2, cw - 3, rx + 3)
       break
     }
     case 10: case 11: { // long straight / long wavy
-      const wavy = style === 11
-      const w = (i: number) => (wavy ? Math.sin(i * 1.7) * 4 : 0)
-      const outer: Pt[] = [[C + rx + 3 + w(1), 110], [C + rx + 7 + w(2), 140], [C + rx + 10 + w(3), 168], [C + rx + 4, 184]]
-      back += path(smoothClosed([[C - rx, 84], ...mx(outer).reverse().slice(0, 0), [C - rx - 4 - w(1), 120], [C - rx - 10 - w(3), 168], [C - rx - 4, 186], [C, 190], [C + rx + 4, 186], [C + rx + 10 + w(3), 168], [C + rx + 4 + w(1), 120], [C + rx, 84]]), ink())
-      const inner: Pt[] = [[C + rx - 8, 182], [C + cw + 5 + w(2), 150], [C + cw + 2, 118], [C + cw - 1, 100], [C + tw - 1, 82], [C + tw - 8, 66], [C + 7, 56]]
-      const line = [...inner, [C, 60] as Pt, ...mx(inner).reverse()]
-      front += path(cap(x, { rxA: 2, ryA: 1, side: outer, hairline: line }), ink())
-      front += hairHighlight(x, 51)
-      if (wavy) for (const s of [1, -1]) front += path(`M${C + s * (rx + 2)} 130 q${-s * 4} 10 0 20`, stroke(dark, 1.3))
+      const wavy = x.p.hair === 11
+      const wv = wavy ? 4 : 0
+      back += path(smoothClosed([[C - rx, 84], [C - rx - 5 - wv, 120], [C - rx - 9 + wv, 150], [C - rx - 6 - wv, 186], [C, 190], [C + rx + 6 + wv, 186], [C + rx + 9 - wv, 150], [C + rx + 5 + wv, 120], [C + rx, 84]]), ink())
+      front += baseCap({ rxA: 2, ryA: 1 })
+      const ys = [88, 80, 71, 71, 80, 88]
+      fr = fringe(L, C, 48, tips(L, C, ys.slice(0, 3), -2, -2)) + fringe(C, R, 48, tips(C, R, ys.slice(3), 2, 2))
+      front += sides(82, 172, wavy ? 5 : 1, cw - 3, rx + 4)
+      if (wavy) for (const s of [1, -1]) front += path(`M${C + s * (rx - 2)} 120 q${s * 4} 10 0 20 q${-s * 4} 10 0 20`, strand)
+      front += path(`M${C + cw} 100 L${C + cw + 2} 160 M${C - cw} 100 L${C - cw - 2} 160`, strand)
       break
     }
     case 12: { // ponytail
       back += path(`M${C + rx - 10} 56 Q${C + rx + 22} 76 ${C + rx + 14} 120 Q${C + rx + 10} 150 ${C + rx + 2} 166 Q${C + rx - 2} 140 ${C + rx + 2} 112 Q${C + rx + 2} 86 ${C + rx - 16} 70 Z`, ink())
-      const line = sym([[C + tw + 2, 96], [C + tw - 1, 88], [C + tw - 2, 72], [C + tw - 10, 63]], [[C, 61]])
-      front += path(cap(x, { ryA: -1, side: [[C + rx, 96]], hairline: line }), ink())
-      front += rect(C + rx - 9, 60, 7, 9, { ...inked(x.accent, LINE_THIN), rx: 2, transform: `rotate(35 ${C + rx - 6} 64)` })
-      for (const dx of [-14, -4, 6, 16]) front += path(`M${C + dx} 62 Q${C + dx + 10} 46 ${C + rx - 8} 58`, stroke(dark, 1.1, { opacity: 0.8 }))
+      back += path(`M${C + rx + 4} 90 Q${C + rx + 10} 124 ${C + rx + 4} 150`, strand)
+      front += baseCap({ ryA: -1 })
+      fr = fringe(L, R, 50, tips(L, R, [78, 72, 80, 74, 78], 1))
+      front += sides(84, 112, 1, cw - 2, rx - 1)
+      front += rect(C + rx - 9, 60, 6, 8, { ...inked(x.accent, LINE_THIN), rx: 2, transform: `rotate(35 ${C + rx - 6} 64)` })
       break
     }
     case 13: { // bun
-      front += circle(C, 32, 15, ink())
-      front += path(`M${C - 8} 30 q8 -8 14 2`, stroke(dark, 1.3))
-      const line = sym([[C + tw + 2, 96], [C + tw - 1, 88], [C + tw - 2, 72], [C + tw - 10, 62]], [[C, 60]])
-      front += path(cap(x, { ryA: -2, side: [[C + rx, 96]], hairline: line }), ink())
-      front += rect(C - 11, 41, 22, 5, { ...inked(x.accent, LINE_THIN), rx: 2 })
-      for (const dx of [-14, -4, 6, 16]) front += path(`M${C + dx} 61 Q${C + dx * 0.6} 50 ${C + dx * 0.3} 46`, stroke(dark, 1.1))
+      front += circle(C, 30, 14, ink())
+      front += path(`M${C - 8} 28 q8 -8 14 2 M${C - 6} 36 q6 -4 12 0`, strand)
+      front += baseCap({ ryA: -2 })
+      front += rect(C - 10, 40, 20, 4, { ...inked(x.accent, LINE_THIN), rx: 2 })
+      fr = fringe(L, R, 50, tips(L, R, [78, 72, 78, 72, 78], 0))
+      front += sides(84, 114, 1, cw - 2, rx - 1)
       break
     }
-    case 14: { // pixie
-      const line: Pt[] = [[C + tw + 2, 100], [C + tw, 90], [C + tw - 1, 80], [C + tw - 5, 80], [C + 8, 70], [C - 8, 64], [C - tw + 6, 62], [C - tw + 1, 74], [C - tw, 90], [C - tw - 2, 100]]
-      front += path(cap(x, { side: [[C + rx, 100]], hairline: line }), ink())
-      front += path(`M${C - 12} 44 Q${C + 6} 56 ${C + tw - 4} 80`, stroke(dark, 1.3))
-      front += hairHighlight(x)
+    case 14: { // pixie, long asymmetric fringe
+      front += baseCap()
+      fr = fringe(L, R + 2, 46, tips(L, R + 2, [72, 80, 88, 92, 86], 5, 3))
+      front += sides(84, 102, 0, cw - 1, rx)
       break
     }
     case 15: { // braids
-      const line = sym([[C + tw + 2, 100], [C + tw, 84], [C + tw - 6, 66], [C + 5, 57]], [[C, 60]])
-      front += path(cap(x, { rxA: -1, ryA: -2, side: [[C + rx - 1, 104]], hairline: line }), ink())
-      front += path(`M${C} 38 L${C} 59`, stroke(dark, 1.4))
+      front += baseCap({ rxA: -1, ryA: -2 })
+      fr = fringe(L, C, 48, tips(L, C, [77, 70], -2, -2)) + fringe(C, R, 48, tips(C, R, [70, 77], 2, 2))
+      front += path(`M${C} 38 L${C} 52`, strand)
       break
     }
     case 16: { // headscarf
       const cloth = mix(x.suit, '#ffffff', 0.25)
       back += path(`M${C - rx - 6} 84 Q${C - rx - 16} 150 ${C - rx - 18} 196 L${C + rx + 18} 196 Q${C + rx + 16} 150 ${C + rx + 6} 84 Z`, inked(shade(cloth, -0.15)))
       const outer = `M${C - rx - 5} 86 A${rx + 5} 54 0 0 1 ${C + rx + 5} 86 L${C + rx + 8} 150 Q${C} 174 ${C - rx - 8} 150 Z`
-      const hole = smoothClosed([[C, 58], [C + cw - 2, 76], [C + cw - 1, 104], [C + g.jw - 2, 128], [C, g.cy + 1], [C - g.jw + 2, 128], [C - cw + 1, 104], [C - cw + 2, 76]])
+      const hole = smoothClosed([[C, 60], [C + cw - 2, 78], [C + cw - 1, 104], [C + g.jw - 1, 126], [C, g.cy + 1], [C - g.jw + 1, 126], [C - cw + 1, 104], [C - cw + 2, 78]])
       front += path(`${outer} ${hole}`, { ...inked(cloth), 'fill-rule': 'evenodd' })
-      front += path(`M${C - rx + 2} 120 Q${C - 20} 150 ${C + 10} 160 M${C + rx - 4} 112 Q${C + rx - 10} 140 ${C + 24} 156`, stroke(shade(cloth, -0.3), 1.4))
-      front += path(`M${C - 20} 44 Q${C} 38 ${C + 22} 44`, stroke(shade(cloth, 0.4), 3, { opacity: 0.6 }))
+      front += path(`M${C - rx + 2} 120 Q${C - 20} 150 ${C + 10} 160 M${C + rx - 4} 112 Q${C + rx - 10} 140 ${C + 24} 156`, stroke(shade(cloth, -0.3), 1.1))
+      front += path(`M${C - 20} 44 Q${C} 38 ${C + 22} 44`, stroke(shade(cloth, 0.4), 2.4, { opacity: 0.6 }))
       break
     }
   }
-  return { back, front }
+  if (fr) {
+    // Fill the locks whole, but ink only their lower half so strand lines fade into the crown.
+    const clip = `${x.uid}-fr`
+    front += path(fr, { fill: H })
+    front += `<clipPath id="${clip}">${rect(0, 60, 200, 140)}</clipPath><g clip-path="url(#${clip})">${path(fr, { fill: 'none', stroke: x.hl, 'stroke-width': LINE_THIN + 0.2, 'stroke-linejoin': 'round' })}</g>`
+  }
+  if (x.p.hair >= 2 && x.p.hair !== 16 && x.p.hair !== 7) front += ring(x, x.p.hair === 4 ? 48 : 50)
+  return { back, front, shadow: fr }
 }
 
 function braids(x: Ctx): string {
   if (x.p.hair !== 15) return ''
   let s = ''
   for (const side of [1, -1]) {
-    const bx = C + side * (x.g.cw + 5)
+    const bx = C + side * (x.g.cw + 4)
     for (let i = 0; i < 9; i++) {
-      const y = 108 + i * 9
-      s += ellipse(bx + side * i * 0.6, y, 6.5 - i * 0.2, 6, inked(x.hair, LINE_THIN + 0.4))
+      const y = 106 + i * 9
+      s += ellipse(bx + side * i * 0.6, y, 5.8 - i * 0.2, 5.5, hairInk(x, LINE_THIN))
+      s += path(`M${bx + side * i * 0.6 - 3} ${y - 2} q3 3 6 0`, stroke(x.hl, 0.8, { opacity: 0.6 }))
     }
-    const ty = 108 + 9 * 9 - 2
-    s += rect(bx + side * 5 - 4, ty - 2, 8, 5, { ...inked(x.accent, LINE_THIN), rx: 1.5 })
-    s += path(`M${bx + side * 5 - 4} ${ty + 3} l-2 8 l6 -3 l6 3 l-2 -8 Z`, inked(x.hair, LINE_THIN))
+    const ty = 106 + 9 * 9 - 2
+    s += rect(bx + side * 5 - 4, ty - 2, 8, 4, { ...inked(x.accent, LINE_THIN), rx: 1.5 })
+    s += path(`M${bx + side * 5 - 4} ${ty + 2} l-2 8 l6 -3 l6 3 l-2 -8 Z`, hairInk(x, LINE_THIN))
   }
   return s
 }
@@ -342,160 +383,156 @@ function body(x: Ctx): string {
 
 // ------------------------------------------------------------ face features
 
+
+// ------------------------------------------------------------ face features (anime style)
+
 const EYE_GEO = [
-  { w: 8.5, h: 5.4, tilt: -1, crease: true },
-  { w: 7.6, h: 6.6, tilt: 0, crease: true },
-  { w: 9.6, h: 3.6, tilt: -1.6, crease: false },
-  { w: 8.6, h: 4.8, tilt: 1.6, crease: true },
-  { w: 9, h: 4.2, tilt: -1.4, crease: false },
-  { w: 8.5, h: 4.4, tilt: 0.8, crease: true, bags: true, heavy: true },
-  { w: 9.2, h: 4.2, tilt: -2.6, crease: true, sharp: true },
+  { w: 10, h: 6.6, tilt: -0.6, crease: true },
+  { w: 9.2, h: 7.8, tilt: 0, crease: true },
+  { w: 11, h: 4.8, tilt: -1.6, crease: false },
+  { w: 10, h: 6.2, tilt: 1.8, crease: true },
+  { w: 10.4, h: 5.2, tilt: -1.4, crease: false },
+  { w: 10, h: 5.6, tilt: 0.6, crease: true, heavy: true },
+  { w: 10.6, h: 5, tilt: -2.6, crease: true, sharp: true },
 ]
 
-function eyePaths(i: number) {
-  const e = EYE_GEO[i]
-  const { w, h, tilt } = e
-  const up = e.sharp ? 1.05 : 1.35
-  const top = `M${-w} 0 C${f(-w * 0.4)} ${f(-h * up)} ${f(w * 0.55)} ${f(-h * 1.3 + tilt)} ${w} ${tilt}`
-  const shape = `${top} C${f(w * 0.5)} ${f(h * 0.9 + tilt)} ${f(-w * 0.5)} ${f(h * 0.95)} ${-w} 0Z`
-  return { e, top, shape }
+function eyeGeo(x: Ctx) {
+  const e = EYE_GEO[x.p.eyes]
+  return x.female ? e : { ...e, h: e.h * 0.84, w: e.w * 0.97 }
 }
 
 function eyes(x: Ctx): { open: string; closed: string } {
-  const { e, top, shape } = eyePaths(x.p.eyes)
+  const e = eyeGeo(x)
+  const { w, h, tilt } = e
+  const up = e.sharp ? 1.0 : 1.32
+  const topCurve = `M${f(-w)} 0.6 C${f(-w * 0.45)} ${f(-h * up)} ${f(w * 0.5)} ${f(-h * 1.28 + tilt)} ${f(w)} ${f(tilt)}`
+  const shape = `${topCurve} C${f(w * 0.55)} ${f(h * 0.85 + tilt)} ${f(-w * 0.5)} ${f(h * 0.9)} ${f(-w)} 0.6Z`
   const iris = opt('eyeColor', x.p.eyeColor).c!
   const clip = `${x.uid}-eye`
-  const r = Math.min(e.h * 0.95, 4.8) + 0.4
+  const grad = `${x.uid}-iris`
+  const irx = Math.min(w * 0.5, 5.2)
+  const iry = Math.max(irx * 1.15, h * 0.9)
+  const lash = '#231a1f'
   let one = `<clipPath id="${clip}"><path d="${shape}"/></clipPath>`
-  one += path(shape, { fill: '#fbf7f2' })
+  one += path(shape, { fill: '#fbf8f4' })
   one += `<g clip-path="url(#${clip})">`
-  one += circle(0.4, 0.8, r, { fill: iris, stroke: shade(iris, -0.5), 'stroke-width': 1 })
-  one += circle(0.4, 0.8, r * 0.45, { fill: INK })
-  one += path(`M${-w2(e)} ${-e.h} H${w2(e)} V${-e.h * 0.25} Q0 ${-e.h * 0.55} ${-w2(e)} ${-e.h * 0.25}Z`, { fill: INK, opacity: 0.18 })
+  one += ellipse(0.6, 0.4, irx, iry, { fill: `url(#${grad})`, stroke: shade(iris, -0.6), 'stroke-width': 0.8 })
+  one += ellipse(0.6, 0.9, irx * 0.46, iry * 0.52, { fill: shade(iris, -0.78) })
+  one += path(`M${-w - 2} ${-h * 1.4} H${w + 2} V${-h * 0.3 + tilt * 0.5} Q0 ${-h * 0.55} ${-w - 2} ${-h * 0.3}Z`, { fill: '#2a2030', opacity: e.heavy ? 0.4 : 0.22 })
+  one += ellipse(0.6 - irx * 0.42, 0.4 - iry * 0.38, 1.7, 1.5, { fill: '#ffffff' })
+  one += circle(0.6 + irx * 0.38, 0.4 + iry * 0.42, 0.85, { fill: '#ffffff', opacity: 0.85 })
+  one += path(`M${-irx + 1} ${iry * 0.5} Q0.6 ${iry * 0.95} ${irx} ${iry * 0.4}`, stroke(shade(iris, 0.45), 1, { opacity: 0.7 }))
   one += '</g>'
-  one += circle(-1.4, -1.2, 1.3, { fill: '#ffffff' })
-  one += path(top, stroke(INK, x.female ? 2.9 : 2.4))
-  if (x.female) one += path(`M${e.w - 0.5} ${e.tilt} l3.2 -2.6`, stroke(INK, 1.8))
-  if (e.heavy) one += path(top, stroke(x.skinShadow, 1.4, { transform: 'translate(0 1.4)', opacity: 0.8 }))
-  if (e.crease) one += path(top, stroke(x.line, 1.1, { transform: 'translate(0.6 -3.2) scale(0.92)', opacity: 0.7 }))
-  one += path(`M${-e.w * 0.3} ${e.h * 0.95} Q${e.w * 0.3} ${e.h * 1.05 + e.tilt * 0.5} ${e.w * 0.85} ${e.tilt + e.h * 0.4}`, stroke(x.line, 1, { opacity: 0.6 }))
-  if (e.bags) one += path(`M${-e.w * 0.5} ${e.h * 1.8} Q${e.w * 0.2} ${e.h * 2.3} ${e.w * 0.8} ${e.h * 1.3}`, stroke(x.line, 1, { opacity: 0.55 }))
+  // Upper lash line: heavier toward the outer corner, with a small flick.
+  one += path(topCurve, stroke(lash, x.female ? 2.4 : 2))
+  one += path(`M${f(w * 0.1)} ${f(-h * 1.05 + tilt * 0.4)} C${f(w * 0.5)} ${f(-h * 1.05 + tilt * 0.8)} ${f(w * 0.9)} ${f(tilt - h * 0.4)} ${f(w + 1.8)} ${f(tilt - 0.4)}`, stroke(lash, x.female ? 2.8 : 2.2))
+  if (x.female) one += path(`M${f(w + 0.8)} ${f(tilt - 0.4)} l2.6 -2.2 M${f(w - 1.4)} ${f(tilt - h * 0.55)} l2.4 -2.4`, stroke(lash, 1.1))
+  if (e.heavy) one += path(topCurve, stroke(x.sl, 1, { transform: 'translate(0 1.6)', opacity: 0.6 }))
+  if (e.crease) one += path(`M${f(-w * 0.5)} ${f(-h * 1.3 - 1.4)} Q${f(w * 0.2)} ${f(-h * 1.55 - 1.4)} ${f(w * 0.85)} ${f(tilt - h * 0.9 - 1.2)}`, stroke(x.sl, 0.9, { opacity: 0.6 }))
+  one += path(`M${f(-w * 0.1)} ${f(h * 0.92)} Q${f(w * 0.5)} ${f(h * 0.9 + tilt * 0.5)} ${f(w * 0.9)} ${f(tilt + h * 0.35)}`, stroke(x.sl, 0.9, { opacity: 0.7 }))
 
-  let shut = path(`M${-e.w} 0 Q0 ${f(e.h * 0.9)} ${e.w} ${e.tilt}`, stroke(INK, 2.4))
-  if (x.female) shut += path(`M${e.w - 0.5} ${e.tilt} l3 -1.4`, stroke(INK, 1.6))
+  let shut = path(`M${f(-w)} 0.6 Q0 ${f(h * 0.75)} ${f(w + 1)} ${f(tilt)}`, stroke(lash, 2.1))
+  if (x.female) shut += path(`M${f(w + 0.6)} ${f(tilt)} l2.4 -1 M${f(w * 0.4)} ${f(h * 0.5)} l0.6 2 M${f(-w * 0.2)} ${f(h * 0.62)} l0.2 2`, stroke(lash, 1))
 
-  const place = (s: string) => `<g transform="translate(${C + EYE_DX} ${EYE_Y}) scale(1.15)">${s}</g>`
+  const k = x.female ? 1.12 : 1.04
+  const place = (s: string) => `<g transform="translate(${C + EYE_DX} ${EYE_Y}) scale(${k})">${s}</g>`
   const both = (s: string) => place(s) + mirrored(place(s))
   return { open: both(one), closed: both(shut) }
 }
 
-function w2(e: { w: number }) {
-  return e.w + 2
-}
-
 const BROW_GEO = [
-  { arch: 1, tilt: 0, t0: 3.4, t1: 2.2, peak: 0.5, iy: 0 },
-  { arch: 4, tilt: 1.5, t0: 2.2, t1: 1.1, peak: 0.55, iy: 0 },
-  { arch: 1.5, tilt: 0, t0: 5.2, t1: 3.6, peak: 0.5, iy: 0 },
-  { arch: 1.6, tilt: -4.5, t0: 3.8, t1: 1.6, peak: 0.6, iy: 1.5 },
-  { arch: 1.5, tilt: 3.5, t0: 3, t1: 1.8, peak: 0.3, iy: -2.5 },
-  { arch: 2, tilt: 0.5, t0: 5.8, t1: 4.6, peak: 0.5, iy: 0 },
-  { arch: 5.5, tilt: 1, t0: 2.6, t1: 1.4, peak: 0.7, iy: 0.5 },
+  { arch: 1, tilt: 0, t0: 2.4, t1: 1.2, peak: 0.5, iy: 0 },
+  { arch: 3.4, tilt: 1.5, t0: 1.6, t1: 0.7, peak: 0.55, iy: 0 },
+  { arch: 1.5, tilt: 0, t0: 3.4, t1: 2, peak: 0.5, iy: 0 },
+  { arch: 1.6, tilt: -4.5, t0: 2.6, t1: 1, peak: 0.6, iy: 1.5 },
+  { arch: 1.5, tilt: 3.5, t0: 2.2, t1: 1, peak: 0.3, iy: -2.5 },
+  { arch: 2, tilt: 0.5, t0: 3.8, t1: 2.8, peak: 0.5, iy: 0 },
+  { arch: 4.5, tilt: 1, t0: 1.8, t1: 0.8, peak: 0.7, iy: 0.5 },
 ]
 
 function brows(x: Ctx): string {
   const b = BROW_GEO[x.p.brows]
-  const hairIdx = x.p.hairColor
-  let col = shade(x.hair, -0.25)
-  if (x.p.hair === 16 || hairIdx === 5) col = shade(x.hair, -0.45)
+  let col = shade(x.hair, -0.3)
+  if (x.p.hair === 16 || x.p.hairColor === 5 || x.p.hairColor === 7) col = shade(x.hair, -0.45)
   const x0 = C + 6
-  const x1 = C + 26
-  const y0 = EYE_Y - 12 + b.iy
-  const y1 = EYE_Y - 11 + b.tilt
-  const topPts: Pt[] = []
-  const botPts: Pt[] = []
-  const N = 6
-  for (let i = 0; i <= N; i++) {
-    const s = i / N
-    const xx = x0 + (x1 - x0) * s
+  const x1 = C + 25
+  const y0 = EYE_Y - 15 + b.iy
+  const y1 = EYE_Y - 14 + b.tilt
+  const top: Pt[] = []
+  const bot: Pt[] = []
+  for (let i = 0; i <= 6; i++) {
+    const s = i / 6
     const peakS = s <= b.peak ? s / b.peak : (1 - s) / (1 - b.peak)
     const yy = y0 + (y1 - y0) * s - b.arch * Math.sin((peakS * Math.PI) / 2)
     const th = b.t0 + (b.t1 - b.t0) * s
-    topPts.push([xx, yy - th / 2])
-    botPts.push([xx, yy + th / 2])
+    top.push([x0 + (x1 - x0) * s, yy - th / 2])
+    bot.push([x0 + (x1 - x0) * s, yy + th / 2])
   }
-  const d = smoothClosed([...topPts, ...botPts.reverse()], 0.6)
-  let one = path(d, { fill: col, stroke: shade(col, -0.5), 'stroke-width': 0.8, 'stroke-linejoin': 'round' })
-  if (x.p.brows === 5) for (let i = 1; i < 6; i++) one += path(`M${x0 + i * 3.5} ${y0 + 2} l2 -4`, stroke(shade(col, -0.4), 0.8))
+  const one = path(smoothClosed([...top, ...bot.reverse()], 0.6), { fill: col })
   return one + mirrored(one)
 }
 
 function nose(x: Ctx): string {
-  const nc = x.line
-  const sw = 1.8
-  const st = stroke(nc, sw)
-  const tipY = 114
-  let s = ''
+  const nc = x.sl
+  const tipY = 116
+  const st = stroke(nc, 1.2)
+  const shadow = (d: string) => path(d, { fill: x.skinShadow, opacity: 0.9 })
   switch (x.p.nose) {
-    case 0: s += path(`M${C + 1.5} ${tipY - 3} Q${C + 3.5} ${tipY + 0.5} ${C - 0.5} ${tipY + 1.5}`, st); break
-    case 1: s += path(`M${C + 3} ${EYE_Y + 1} Q${C + 4.8} ${EYE_Y + 9} ${C + 4} ${tipY - 3}`, st) + path(`M${C - 4} ${tipY} Q${C} ${tipY + 3} ${C + 4.5} ${tipY - 1}`, st); break
-    case 2: s += path(`M${C - 8} ${tipY - 3} Q${C - 8} ${tipY + 2} ${C - 3} ${tipY + 1}`, st) + path(`M${C + 8} ${tipY - 3} Q${C + 8} ${tipY + 2} ${C + 3} ${tipY + 1}`, st) + path(`M${C - 2.5} ${tipY + 2} Q${C} ${tipY + 3} ${C + 2.5} ${tipY + 2}`, stroke(nc, 1.3)); break
-    case 3: s += path(`M${C + 2} ${EYE_Y - 2} Q${C + 9} ${EYE_Y + 7} ${C + 5} ${tipY - 2} Q${C + 3} ${tipY + 2} ${C - 1} ${tipY + 1}`, st); break
-    case 4: s += path(`M${C - 5} ${tipY - 1} Q${C} ${tipY + 5} ${C + 5} ${tipY - 1}`, st) + ellipse(C - 0.5, tipY - 3.5, 2.5, 1.6, { fill: '#ffffff', opacity: 0.35 }); break
-    default: s += path(`M${C + 2} ${tipY - 8} Q${C + 6} ${tipY - 2} ${C + 1} ${tipY - 0.5}`, st) + circle(C - 2, tipY - 0.6, 0.9, { fill: nc }); break
+    case 0: return path(`M${C + 1.6} ${tipY - 1.6} L${C + 0.4} ${tipY + 0.6}`, st)
+    case 1: return shadow(`M${C + 1.5} ${EYE_Y + 2} Q${C + 4} ${EYE_Y + 9} ${C + 3.4} ${tipY - 1} L${C + 1.2} ${tipY} Q${C + 2.5} ${EYE_Y + 8} ${C + 1.5} ${EYE_Y + 2}Z`) + path(`M${C - 1.6} ${tipY + 0.4} Q${C} ${tipY + 1.4} ${C + 2.4} ${tipY - 0.4}`, st)
+    case 2: return path(`M${C - 4} ${tipY - 0.4} q1 1.2 2.2 0.6 M${C + 4} ${tipY - 0.4} q-1 1.2 -2.2 0.6`, st) + shadow(`M${C + 3.5} ${tipY - 6} Q${C + 5} ${tipY - 2} ${C + 4} ${tipY - 0.8} L${C + 2.6} ${tipY - 1}Z`)
+    case 3: return path(`M${C + 2} ${EYE_Y + 2} Q${C + 5.5} ${EYE_Y + 8} ${C + 3.6} ${tipY - 1.5} L${C + 1} ${tipY + 0.4}`, st)
+    case 4: return path(`M${C - 2.4} ${tipY + 0.2} Q${C} ${tipY + 2} ${C + 2.4} ${tipY + 0.2}`, st) + ellipse(C, tipY - 2.6, 1.6, 1, { fill: '#ffffff', opacity: 0.4 })
+    default: return path(`M${C + 2.2} ${tipY - 3.4} Q${C + 3} ${tipY - 0.6} ${C + 0.6} ${tipY}`, st) + circle(C - 0.4, tipY - 2.4, 0.8, { fill: '#ffffff', opacity: 0.5 })
   }
-  return s
 }
 
 const MOUTH_GEO = [
-  { mw: 9, curve: 0 }, { mw: 10, curve: -1.8 }, { mw: 8.5, curve: 0 }, { mw: 9.5, curve: 0 },
-  { mw: 9, curve: -1 }, { mw: 9, curve: 1.2 }, { mw: 11, curve: -2 },
+  { mw: 5.5, curve: 0 }, { mw: 6.4, curve: -1 }, { mw: 5, curve: 0 }, { mw: 5.8, curve: 0 },
+  { mw: 5.6, curve: -0.6 }, { mw: 5.4, curve: 0.6 }, { mw: 7, curve: -1 },
 ]
 
 function mouth(x: Ctx): string[] {
   const m = MOUTH_GEO[x.p.mouth]
-  const mw = m.mw * (x.female ? 0.92 : 1)
-  const lip = shade(mix(x.skin, '#c2464f', x.female ? 0.42 : 0.2), -0.05)
-  const lineC = shade(x.skin, -0.7)
+  const mw = m.mw * (x.female ? 0.92 : 1.05)
+  const lineC = shade(x.skin, -0.72)
+  const lip = mix(x.skin, '#d0606a', x.female ? 0.35 : 0.15)
+  const inside = '#5a1d25'
+  const tongue = '#d4707a'
   const at = (s: string) => `<g transform="translate(${C} ${MOUTH_Y})">${s}</g>`
   const frames: string[] = []
   let rest = ''
   switch (x.p.mouth) {
-    case 0: rest = path(`M${-mw} 0 Q0 1.6 ${mw} 0`, stroke(lineC, 2.1)) + path(`M-4 5 Q0 6.4 4 5`, stroke(x.line, 1.3, { opacity: 0.7 })); break
-    case 1: rest = path(`M${-mw} -1.8 Q0 5.5 ${mw} -1.8`, stroke(lineC, 2.1)) + path(`M${-mw - 1.5} -3 q1 1 1.4 1.4 M${mw + 1.5} -3 q-1 1 -1.4 1.4`, stroke(lineC, 1.2)); break
-    case 2: rest = path(`M${-mw} 0.4 Q0 -0.4 ${mw} 0.4`, stroke(lineC, 1.8)); break
-    case 3: rest = path(`M${-mw} 0 Q-5 -4.4 0 -2.2 Q5 -4.4 ${mw} 0 Q0 1 ${-mw} 0Z`, inked(shade(lip, -0.1), 1.3))
-      + path(`M${-mw} 0 Q0 1 ${mw} 0 Q6 6.5 0 6.5 Q-6 6.5 ${-mw} 0Z`, inked(lip, 1.3))
-      + ellipse(1.5, 3.6, 2.8, 1, { fill: '#ffffff', opacity: 0.45 }); break
-    case 4: rest = path(`M${-mw} 1.2 Q2 3.2 ${mw} -3`, stroke(lineC, 2.1)) + path(`M${mw + 0.6} -4.2 q0.6 1.2 0 2.4`, stroke(lineC, 1.1)); break
-    case 5: rest = path(`M${-mw} 1.6 Q0 -1.6 ${mw} 1.6`, stroke(lineC, 2.1)); break
+    case 0: rest = path(`M${-mw} 0 Q0 0.9 ${mw} 0`, stroke(lineC, 1.3)); break
+    case 1: rest = path(`M${-mw} -1 Q0 2.8 ${mw} -1`, stroke(lineC, 1.3)); break
+    case 2: rest = path(`M${-mw} 0.2 L${mw} 0.2`, stroke(lineC, 1.1)); break
+    case 3: rest = path(`M${-mw} 0 Q0 1 ${mw} 0`, stroke(lineC, 1.2)) + path(`M${-mw * 0.6} 3 Q0 4.6 ${mw * 0.6} 3`, stroke(lip, 1.6, { opacity: 0.9 })); break
+    case 4: rest = path(`M${-mw} 0.6 Q1 1.6 ${mw} -1.8`, stroke(lineC, 1.3)); break
+    case 5: rest = path(`M${-mw} 0.8 Q0 -0.6 ${mw} 0.8`, stroke(lineC, 1.3)); break
     default: {
+      const d = `M${-mw} -1 Q0 0 ${mw} -1 Q${mw * 0.6} 5.5 0 6 Q${-mw * 0.6} 5.5 ${-mw} -1Z`
       const clip = `${x.uid}-grin`
-      const d = `M${-mw} -2 Q0 0 ${mw} -2 Q0 10 ${-mw} -2Z`
-      rest = `<clipPath id="${clip}"><path d="${d}"/></clipPath>` + path(d, { fill: '#3a1216' })
-        + `<g clip-path="url(#${clip})">${rect(-mw, -3, mw * 2, 4.4, { fill: '#fbf7f2' })}${ellipse(0, 7, mw * 0.6, 2.6, { fill: '#c4545e' })}</g>`
-        + path(d, stroke(lineC, 1.8))
+      rest = `<clipPath id="${clip}"><path d="${d}"/></clipPath>` + path(d, { fill: inside })
+        + `<g clip-path="url(#${clip})">${rect(-mw, -2, mw * 2, 3.2, { fill: '#fbf8f4' })}${ellipse(0, 6, mw * 0.6, 2.4, { fill: tongue })}</g>` + path(d, stroke(lineC, 1.1))
     }
   }
+  if (x.female && x.p.mouth !== 3 && x.p.mouth !== 6) rest += path(`M${-mw * 0.45} 2.8 Q0 3.8 ${mw * 0.45} 2.8`, stroke(lip, 1.2, { opacity: 0.7 }))
   frames.push(at(rest))
-  const opens = [4.6, 8.4, 6.8]
-  const widths = [0.85, 1, 0.62]
-  for (let k = 0; k < 3; k++) {
-    const o = opens[k] + (x.p.mouth === 6 ? 1 : 0)
-    const a = mw * widths[k]
-    const c = m.curve * (k === 2 ? 0.3 : 1)
-    const d = `M${f(-a)} ${f(c)} Q0 ${f(-o * 0.35)} ${f(a)} ${f(c)} Q0 ${f(o * 1.55)} ${f(-a)} ${f(c)}Z`
+  const shapes = [{ a: 0.85, o: 3.4 }, { a: 1.05, o: 6 }, { a: 0.6, o: 5 }]
+  shapes.forEach(({ a: af, o }, k) => {
+    const a = mw * af
+    const c = m.curve * (k === 2 ? 0.2 : 1)
+    const d = k === 2
+      ? `M${f(-a)} ${f(c + 0.5)} Q0 ${f(-o * 0.25)} ${f(a)} ${f(c + 0.5)} Q${f(a)} ${f(o)} 0 ${f(o)} Q${f(-a)} ${f(o)} ${f(-a)} ${f(c + 0.5)}Z`
+      : `M${f(-a)} ${f(c)} Q0 ${f(-o * 0.12)} ${f(a)} ${f(c)} Q${f(a * 0.55)} ${f(o)} 0 ${f(o)} Q${f(-a * 0.55)} ${f(o)} ${f(-a)} ${f(c)}Z`
     const clip = `${x.uid}-m${k}`
-    let s = `<clipPath id="${clip}"><path d="${d}"/></clipPath>`
-    if (x.p.mouth === 3 || x.female) s += path(d, stroke(lip, x.p.mouth === 3 ? 5 : 3))
-    s += path(d, { fill: '#3a1216' })
+    let s = `<clipPath id="${clip}"><path d="${d}"/></clipPath>` + path(d, { fill: inside })
     s += `<g clip-path="url(#${clip})">`
-    if (k !== 2) s += rect(-a, -o, a * 2, o * 0.95 + (k === 1 ? 1.5 : 0.6), { fill: '#fbf7f2' })
-    s += ellipse(0, o * 1.15, a * 0.62, o * 0.5, { fill: '#c4545e' })
-    s += '</g>'
-    s += path(d, stroke(lineC, 1.8))
+    if (k === 1) s += rect(-a, -2, a * 2, 3, { fill: '#fbf8f4' })
+    s += ellipse(0, o, a * 0.6, o * 0.45, { fill: tongue })
+    s += '</g>' + path(d, stroke(lineC, 1.1))
     frames.push(at(s))
-  }
+  })
   return frames
 }
 
@@ -510,25 +547,22 @@ function facialHair(x: Ctx): string {
     const r: Pt[] = right.map(([a, b], i) => [a, b + (i === 2 ? drop : 0)])
     return smoothClosed([...r, [C, g.cy + 3 + drop * 1.5], ...mx(r).reverse(), ...mx(innerR).reverse(), [C, 118], ...innerR])
   }
-  const mustache = path(`M${C - 13} 124 Q${C - 7} 115 ${C} 119 Q${C + 7} 115 ${C + 13} 124 Q${C + 6} 121 ${C} 122.5 Q${C - 6} 121 ${C - 13} 124Z`, inked(H, LINE_THIN + 0.3))
+  const mustache = path(`M${C - 10} 124.5 Q${C - 6} 119 ${C} 121 Q${C + 6} 119 ${C + 10} 124.5 Q${C + 5} 122.6 ${C} 123.4 Q${C - 5} 122.6 ${C - 10} 124.5Z`, { fill: H, stroke: x.hl, 'stroke-width': 0.8 })
   switch (v) {
     case 1: return `<g clip-path="url(#${x.uid}-head)">${path(beard(0), { fill: H, opacity: 0.3 })}</g>`
     case 2: return mustache
-    case 3: return mustache + path(`M${C - 6} 133 Q${C} 131.5 ${C + 6} 133 L${C + 4.5} ${g.cy + 4} Q${C} ${g.cy + 7} ${C - 4.5} ${g.cy + 4}Z`, inked(H, LINE_THIN + 0.3))
-    case 4: return path(beard(6), inked(H)) + mustache + path(`M${C - 10} ${g.cy - 2} q4 4 8 1 M${C + 4} ${g.cy} q4 3 8 -1`, stroke(shade(H, 0.3), 1.2, { opacity: 0.6 }))
-    default: return path(beard(1), inked(H, LINE_THIN)) + mustache
+    case 3: return mustache + path(`M${C - 4.5} 132.5 Q${C} 131.5 ${C + 4.5} 132.5 L${C + 3} ${g.cy + 3} Q${C} ${g.cy + 5} ${C - 3} ${g.cy + 3}Z`, hairInk(x, LINE_THIN))
+    case 4: return path(beard(6), hairInk(x)) + mustache + path(`M${C - 10} ${g.cy - 2} q4 4 8 1 M${C + 4} ${g.cy} q4 3 8 -1`, stroke(shade(H, 0.3), 1.2, { opacity: 0.6 }))
+    default: return path(beard(1), hairInk(x, LINE_THIN)) + mustache
   }
 }
 
 function ageLines(x: Ctx): string {
   if (x.p.age === 0) return ''
-  const st = stroke(x.line, 1.1, { opacity: x.p.age === 2 ? 0.5 : 0.4 })
-  let one = path(`M${C + 9} 114 Q${C + 13} 120 ${C + 11} 127`, st)
+  const st = stroke(x.line, 0.9, { opacity: x.p.age === 2 ? 0.45 : 0.32 })
+  let one = path(`M${C + 8} 118 Q${C + 11} 122 ${C + 10} 127`, st)
   if (x.p.age === 2) {
     one += path(`M${C + EYE_DX + 11} ${EYE_Y - 2} l4 -2 M${C + EYE_DX + 11} ${EYE_Y + 1} l4.5 0.5 M${C + EYE_DX + 10} ${EYE_Y + 4} l4 2.5`, st)
-    one += path(`M${C + 4} 70 Q${C + 14} 67 ${C + 22} 71 M${C + 4} 76 Q${C + 13} 73 ${C + 20} 77`, st)
-    one += path(`M${C + x.g.jw - 6} 128 q2 5 -2 9`, st)
-    one += path(`M${C + 8} ${EYE_Y + 8} Q${C + 16} ${EYE_Y + 11} ${C + 23} ${EYE_Y + 6}`, st)
   }
   return one + mirrored(one)
 }
@@ -536,22 +570,22 @@ function ageLines(x: Ctx): string {
 function marks(x: Ctx): { under: string; over: string } {
   const scarC = shade(mix(x.skin, '#d86a6a', 0.45), 0.1)
   switch (x.p.mark) {
-    case 1: return { under: path(`M${C + 16} 103 L${C + 26} 119`, stroke(scarC, 2.4)) + path(`M${C + 18} 108 l3 -2 M${C + 21} 112.5 l3 -2 M${C + 23.5} 117 l3 -2`, stroke(INK, 1, { opacity: 0.55 })), over: '' }
+    case 1: return { under: path(`M${C + 17} 109 L${C + 25} 121`, stroke(scarC, 2.4)) + path(`M${C + 19} 112 l3 -2 M${C + 21} 115.5 l3 -2 M${C + 23} 119 l3 -2`, stroke(INK, 1, { opacity: 0.55 })), over: '' }
     case 2: return { under: '', over: path(`M${C + 15} ${EYE_Y - 20} L${C + 19} ${EYE_Y - 4}`, stroke(x.skin, 3)) + path(`M${C + 15} ${EYE_Y - 20} L${C + 19.5} ${EYE_Y - 2}`, stroke(scarC, 1.4)) }
     case 3: {
       let s = ''
-      const pts: Pt[] = [[-21, 108], [-16, 111], [-12, 107], [-18, 104], [-8, 110], [12, 107], [17, 111], [22, 106], [15, 104], [8, 110], [-3, 104], [3, 103]]
+      const pts: Pt[] = [[-21, 115], [-16, 118], [-12, 114], [-18, 112], [-8, 116], [12, 114], [17, 118], [22, 113], [15, 112], [8, 116], [-4, 111], [4, 111]]
       for (const [dx, y] of pts) s += circle(C + dx, y, 0.9, { fill: shade(x.skin, -0.32) })
       return { under: s, over: '' }
     }
     case 4: return { under: circle(C + 14, 122, 1.3, { fill: INK, opacity: 0.85 }), over: '' }
     case 5: {
       let s = ''
-      for (let i = 0; i < 7; i++) s += rect(C - 26 + i * 1.8, 108, i % 3 === 0 ? 1.1 : 0.6, 5, { fill: '#27456a', opacity: 0.8 })
+      for (let i = 0; i < 7; i++) s += rect(C - 26 + i * 1.8, 113, i % 3 === 0 ? 1.1 : 0.6, 5, { fill: '#27456a', opacity: 0.8 })
       return { under: s, over: '' }
     }
     case 6: {
-      const blush = (sx: number) => ellipse(C + sx * 20, 112, 7, 3.6, { fill: '#ff6f7d', opacity: 0.3 }) + path(`M${C + sx * 20 - 4} 113 l2 -3 M${C + sx * 20} 113 l2 -3 M${C + sx * 20 + 4} 113 l2 -3`, stroke('#d4505e', 0.9, { opacity: 0.6 }))
+      const blush = (sx: number) => ellipse(C + sx * 20, 116, 7, 3.6, { fill: '#ff6f7d', opacity: 0.3 }) + path(`M${C + sx * 20 - 4} 117 l2 -3 M${C + sx * 20} 117 l2 -3 M${C + sx * 20 + 4} 117 l2 -3`, stroke('#d4505e', 0.9, { opacity: 0.6 }))
       return { under: blush(1) + blush(-1), over: '' }
     }
     default: return { under: '', over: '' }
@@ -597,8 +631,8 @@ function gear(x: Ctx): string {
       return s + rect(C - 3, 58, 6, 4, { fill: '#5d6670', stroke: INK, 'stroke-width': 1 })
     }
     case 6: {
-      const tube = `M${C - x.g.cw - 1} 104 Q${C - 14} 119 ${C - 3} 116.5 M${C + x.g.cw + 1} 104 Q${C + 14} 119 ${C + 3} 116.5`
-      return path(tube, stroke(INK, 3.6)) + path(tube, stroke('#d6eef6', 2)) + path(`M${C - 3} 116.5 L${C + 3} 116.5`, stroke('#d6eef6', 2.2))
+      const tube = `M${C - x.g.cw - 1} 104 Q${C - 14} 121 ${C - 3} 118 M${C + x.g.cw + 1} 104 Q${C + 14} 121 ${C + 3} 118`
+      return path(tube, stroke(INK, 3.6)) + path(tube, stroke('#d6eef6', 2)) + path(`M${C - 3} 118 L${C + 3} 118`, stroke('#d6eef6', 2.2))
     }
     default: return ''
   }
@@ -606,62 +640,68 @@ function gear(x: Ctx): string {
 
 // ------------------------------------------------------------ assemble
 
+
+// ------------------------------------------------------------ assemble
+
 export function paintHuman(p: Record<string, number>, female: boolean, uid: string): string {
   const g0 = FACES[p.face]
-  const g: FaceGeo = female ? { ...g0, jw: g0.jw * 0.93, chw: g0.chw * 0.85, cy: g0.cy - 2 } : { ...g0, cw: g0.cw + 1 }
+  const g: FaceGeo = female
+    ? { ...g0, jw: g0.jw - 1.5, chw: Math.max(4, g0.chw - 1), cy: g0.cy - 1 }
+    : { ...g0, cw: g0.cw + 1, jw: g0.jw + 2.5, chw: g0.chw + 2.5 }
   const skin = opt('skin', p.skin).c!
-  const bg = BACKDROPS_OF(p.bg)
+  const hair = opt('hairColor', p.hairColor).c!
+  const bg = opt('bg', p.bg)
   const x: Ctx = {
-    p, female, uid, g, skin,
-    skinShadow: shade(skin, -0.14),
-    line: shade(skin, -0.45),
-    hair: opt('hairColor', p.hairColor).c!,
+    p, female, uid, g, skin, hair,
+    skinShadow: mix(shade(skin, -0.17), '#b0507a', 0.07),
+    line: shade(skin, -0.4),
     accent: bg.c2!,
     bg: bg.c!,
     suit: opt('suitColor', p.suitColor).c!,
-    hrx: g.tw + 9,
+    hrx: g.tw + 8,
+    hl: mix(shade(hair, -0.6), INK, 0.45),
+    sl: shade(skin, -0.62),
   }
+  const iris = opt('eyeColor', p.eyeColor).c!
   const head = smoothClosed(headPoints(g))
-  const hair = hairLayers(x)
+  const hairL = hairLayers(x)
   const eye = eyes(x)
   const mk = marks(x)
-  const nw = female ? 11 : 13.5
+  const nw = female ? 9 : 11.5
+  const skinInk = (fill: string, w = LINE) => ({ fill, stroke: x.sl, 'stroke-width': w, 'stroke-linejoin': 'round' })
 
   let s = backdrop(x) + ZOOM
+  s += `<defs><linearGradient id="${uid}-iris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(iris, -0.5)}"/><stop offset="0.55" stop-color="${iris}"/><stop offset="1" stop-color="${shade(iris, 0.35)}"/></linearGradient></defs>`
   s += `<clipPath id="${uid}-head"><path d="${head}"/></clipPath>`
-  s += hair.back
-  // neck
-  s += path(`M${C - nw} 118 L${C - nw} 168 L${C + nw} 168 L${C + nw} 118Z`, inked(shade(skin, -0.06)))
-  s += path(`M${C - nw} 130 Q${C} ${g.cy + 12} ${C + nw} 130 L${C + nw} 118 L${C - nw} 118Z`, { fill: shade(skin, -0.24) })
+  s += hairL.back
+  // neck with the chin's cast shadow
+  s += path(`M${C - nw} 118 L${C - nw} 168 L${C + nw} 168 L${C + nw} 118Z`, skinInk(skin))
+  s += path(`M${C - nw} 122 L${C - nw} 136 Q${C} ${g.cy + 9} ${C + nw} 132 L${C + nw} 122Z`, { fill: x.skinShadow })
   s += body(x)
-  // ears
   for (const sd of [1, -1]) {
-    const ex = C + sd * (g.cw + 1)
-    s += ellipse(ex, 103, 6.5, 10.5, inked(skin))
-    s += path(`M${ex + sd * 2.5} 97 Q${ex - sd * 1} 103 ${ex + sd * 1.5} 109`, stroke(x.line, 1.3))
+    const ex = C + sd * (g.cw + 0.5)
+    s += ellipse(ex, 104, 5, 8.5, skinInk(skin))
+    s += path(`M${ex + sd * 2} 99 Q${ex - sd * 1} 104 ${ex + sd * 1.2} 109`, stroke(x.sl, 0.9, { opacity: 0.8 }))
   }
-  s += path(head, inked(skin, LINE + 0.2))
-  // cel shading, clipped to the head
+  s += path(head, { fill: skin })
+  // cel shading inside the head: shaded cheek edge, fringe shadow, faint blush
   s += `<g clip-path="url(#${uid}-head)">`
-  s += path(`M${C + g.cw + 4} 70 Q${C + g.cw - 8} 104 ${C + g.jw - 6} 128 Q${C + g.chw} ${g.cy} ${C + 2} ${g.cy + 4} L${C + 60} ${g.cy + 4} L${C + 60} 70Z`, { fill: x.skinShadow })
-  s += ellipse(C - 14, 60, 12, 6, { fill: '#ffffff', opacity: 0.12 })
+  s += path(`M${C + g.cw + 3} 70 Q${C + g.cw - 3} 104 ${C + g.jw - 2} 125 Q${C + g.chw + 2} ${g.cy - 2} ${C + 2} ${g.cy + 3} L${C + 60} ${g.cy + 4} L${C + 60} 70Z`, { fill: x.skinShadow })
+  if (hairL.shadow) s += path(hairL.shadow, { fill: x.skinShadow, transform: 'translate(1.5 4.5)' })
+  if (female) s += ellipse(C + 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.14 }) + ellipse(C - 20, 117, 6, 3, { fill: '#ff8090', opacity: 0.14 })
   s += mk.under + ageLines(x)
   s += '</g>'
-  s += path(head, stroke(INK, LINE + 0.2))
+  s += path(head, stroke(x.sl, LINE + 0.1))
   s += nose(x)
   s += `<g class="op-eyes"><g data-f="open">${eye.open}</g><g data-f="closed" display="none">${eye.closed}</g></g>`
   s += brows(x) + mk.over
   s += facialHair(x)
   const mf = mouth(x)
   s += `<g class="op-mouth">${mf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
-  s += hair.front + braids(x)
+  s += hairL.front + braids(x)
   s += gear(x)
   return s + '</g>'
 }
 
 /** Pull the figure a little closer than the 200 x 200 drawing grid. */
 export const ZOOM = '<g transform="translate(100 106) scale(1.1) translate(-100 -100)">'
-
-function BACKDROPS_OF(i: number) {
-  return HUMAN_PARTS[0].options[i]
-}

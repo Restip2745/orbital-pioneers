@@ -1,5 +1,5 @@
 /**
- * Orbital Dawn portrait generator: seeded, part-based, comic-style SVG faces
+ * Orbital Dawn portrait generator: seeded, part-based, anime-style (cel-shaded) SVG faces
  * for human (male / female) and robot characters.
  *
  * Integration surface (pure, no DOM):

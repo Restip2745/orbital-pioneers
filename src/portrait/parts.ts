@@ -233,8 +233,8 @@ export const ROBOT_PARTS: PartDef[] = [
   },
   {
     key: 'shellColor', label: '塗裝', options: [
-      { name: '潔白', c: '#dfe3e8', w: 2 }, { name: '安全橘', c: '#e2782f', w: 2 }, { name: '槍灰', c: '#5d6773', w: 2.5 },
-      { name: '工業黃', c: '#dcb33b', w: 2 }, { name: '軍綠', c: '#6c7752', w: 1.5 }, { name: '鋼藍', c: '#4f7096', w: 2 },
+      { name: '潔白', c: '#d5dae0', w: 2 }, { name: '安全橘', c: '#c9743a', w: 2 }, { name: '槍灰', c: '#5d6773', w: 2.5 },
+      { name: '工業黃', c: '#c4a145', w: 2 }, { name: '軍綠', c: '#6c7752', w: 1.5 }, { name: '鋼藍', c: '#4f7096', w: 2 },
       { name: '鏽紅', c: '#8e4b36', w: 1 }, { name: '霧黑', c: '#2d3238', w: 1 },
     ],
   },

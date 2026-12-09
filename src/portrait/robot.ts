@@ -1,4 +1,4 @@
-/** Comic-style robot portrait painter, same 200 x 200 canvas as the humans. */
+/** Hard-surface robot portrait painter (gradient metal, panel seams, lens optics), same 200 x 200 canvas as the humans. */
 import { ZOOM } from './human'
 import { ROBOT_PARTS } from './parts'
 import { INK, LINE, LINE_THIN, Pt, circle, ellipse, f, inked, mirrored, path, poly, rect, shade, stroke } from './svg'
@@ -25,9 +25,31 @@ const SHELLS: Shell[] = [
 
 interface Ctx { p: Record<string, number>; uid: string; shell: Shell; col: string; glow: string; accent: string; bg: string }
 
+/** A sensor lens: dark glass, lit core, concentric optics and a glass reflection. */
 function lit(x: Ctx, cx: number, cy: number, r: number, on: boolean): string {
-  if (!on) return circle(cx, cy, r, { fill: shade(x.glow, -0.75) })
-  return circle(cx, cy, r * 1.6, { fill: x.glow, opacity: 0.22 }) + circle(cx, cy, r, { fill: x.glow }) + circle(cx - r * 0.35, cy - r * 0.35, r * 0.35, { fill: '#ffffff', opacity: 0.85 })
+  let s = circle(cx, cy, r, { fill: '#0b1016' })
+  if (on) s += circle(cx, cy, r * 1.7, { fill: x.glow, opacity: 0.16 }) + circle(cx, cy, r * 0.72, { fill: x.glow }) + circle(cx, cy, r * 0.32, { fill: shade(x.glow, 0.7) })
+  else s += circle(cx, cy, r * 0.72, { fill: shade(x.glow, -0.78) })
+  s += circle(cx, cy, r * 0.9, stroke('#5b6672', 0.6, { opacity: 0.8 }))
+  s += path(`M${f(cx - r * 0.75)} ${f(cy - r * 0.15)} A${f(r * 0.78)} ${f(r * 0.78)} 0 0 1 ${f(cx + r * 0.1)} ${f(cy - r * 0.76)}`, stroke('#ffffff', Math.max(0.8, r * 0.16), { opacity: 0.55 }))
+  return s
+}
+
+/** Panel seams with a bevel highlight, rivets and a small hazard label: hard-surface detail. */
+function seams(x: Ctx): string {
+  const sh = x.shell
+  const dark = shade(x.col, -0.55)
+  const lite = shade(x.col, 0.45)
+  const seam = (d: string) => path(d, stroke(dark, 0.9, { opacity: 0.8 })) + path(d, stroke(lite, 0.6, { opacity: 0.45, transform: 'translate(0.7 0.9)' }))
+  const L = C - sh.side
+  const R = C + sh.side
+  let s = seam(`M${L} 68 H${C - 26} L${C - 22} 64 H${C + 22} L${C + 26} 68 H${R}`)
+  s += seam(`M${L} 108 H${C - 30} L${C - 26} 112 H${C + 26} L${C + 30} 108 H${R}`)
+  s += seam(`M${R - 12} 68 V108 M${L + 12} 68 V108`)
+  for (const [rx, ry] of [[L + 6, 72], [L + 6, 104], [R - 6, 72], [R - 6, 104]]) s += circle(rx, ry, 1, { fill: dark }) + circle(rx - 0.3, ry - 0.3, 0.4, { fill: lite })
+  s += rect(R - 11, 114, 7, 3.4, { fill: '#d8b23e', stroke: INK, 'stroke-width': 0.5 }) + path(`M${R - 9.5} 117.4 l2 -3.4 M${R - 6.5} 117.4 l2 -3.4`, stroke(INK, 0.7))
+  s += rect(L + 5, 114, 12, 1.2, { fill: dark, opacity: 0.7 }) + rect(L + 5, 116.4, 8, 1.2, { fill: dark, opacity: 0.7 })
+  return s
 }
 
 function backdrop(x: Ctx): string {
@@ -326,13 +348,14 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
   s += bodyAndNeck(x)
   s += ears(x)
   s += `<clipPath id="${uid}-shell"><path d="${sh.d}"/></clipPath>`
-  s += path(sh.d, inked(x.col, LINE + 0.4))
+  s += `<defs><linearGradient id="${uid}-sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${shade(x.col, 0.22)}"/><stop offset="0.5" stop-color="${x.col}"/><stop offset="1" stop-color="${shade(x.col, -0.22)}"/></linearGradient></defs>`
+  s += path(sh.d, { fill: `url(#${uid}-sg)` })
   s += `<g clip-path="url(#${uid}-shell)">`
   s += path(`M${C + sh.side - 14} ${sh.top - 10} Q${C + sh.side - 22} ${EY + 10} ${C + 16} ${sh.bottom + 4} L${C + 80} ${sh.bottom + 10} L${C + 80} ${sh.top - 10}Z`, { fill: shade(x.col, -0.2) })
   s += path(`M${C - sh.side + 8} ${sh.top + 30} Q${C - sh.side + 10} ${sh.top + 8} ${C - 12} ${sh.top + 6}`, stroke('#ffffff', 3, { opacity: 0.4 }))
   if (p.shell === 5) s += path(`M52 96 Q100 108 148 96`, stroke(INK, 1.4, { opacity: 0.7 }))
   if (p.shell === 6) s += path(`M56 72 Q100 60 144 72 L144 80 Q100 68 56 80Z`, { fill: shade(x.col, -0.25) })
-  s += path(`M${C - sh.side + 6} 106 H${C + sh.side - 6}`, stroke(INK, 1, { opacity: 0.35 }))
+  s += seams(x)
   s += wear(x)
   s += '</g>'
   s += path(sh.d, stroke(INK, LINE + 0.4))
@@ -340,6 +363,6 @@ export function paintRobot(p: Record<string, number>, uid: string): string {
   s += panel(x)
   s += `<g class="op-eyes"><g data-f="open">${sensors(x, true)}</g><g data-f="closed" display="none">${sensors(x, false)}</g></g>`
   const vf = voice(x)
-  s += `<g class="op-mouth">${vf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
+  s += `<g class="op-mouth" transform="translate(${C} ${VY}) scale(0.82) translate(${-C} ${-VY})">${vf.map((m, i) => `<g data-f="${i}"${i ? ' display="none"' : ''}>${m}</g>`).join('')}</g>`
   return s + '</g>'
 }

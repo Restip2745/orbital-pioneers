@@ -2,10 +2,10 @@
 
 export type Pt = [number, number]
 
-/** Comic outline colour and widths, shared so every layer reads as one ink pass. */
-export const INK = '#16110e'
-export const LINE = 2.4
-export const LINE_THIN = 1.5
+/** Line-art colour and widths (clean anime-style line weights), shared by every layer. */
+export const INK = '#1d1a24'
+export const LINE = 1.7
+export const LINE_THIN = 1.1
 
 export function f(n: number): string {
   return (Math.round(n * 10) / 10).toString()
