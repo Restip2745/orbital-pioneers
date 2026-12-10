@@ -91,6 +91,8 @@ export class SceneView {
   private focus: Focus = { kind: 'planet' }
   private focusBlend = 1
   private lastFocusPoint = new THREE.Vector3()
+  /** The ark's orbital frame last frame (prograde forward, radial up), for the ship camera. */
+  private lastShipQuat: THREE.Quaternion | null = null
   private lastRot = 0
   private flyFrom: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null
   selected: { col: number; row: number } | null = null
@@ -320,6 +322,14 @@ export class SceneView {
     const camAlt = this.camera.position.length() - 1
     ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
     this.controls.update()
+    // Ship view: "up" is away from the planet, so the horizon doesn't roll as the ark goes round.
+    if (this.focus.kind === 'ship') {
+      this.camera.up.copy(this.ship.group.position).normalize()
+      this.camera.lookAt(this.controls.target)
+    } else if (this.camera.up.y !== 1) {
+      this.camera.up.set(0, 1, 0)
+      this.camera.lookAt(this.controls.target)
+    }
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -366,6 +376,14 @@ export class SceneView {
         const dRot = rot - this.lastRot
         controls.target.set(0, 0, 0)
         this.camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), dRot)
+      } else if (f.kind === 'ship') {
+        // Ride along in the ark's orbital frame: the view turns with it, so the
+        // ark holds still on screen and the planet stays below at any time speed.
+        const offset = this.camera.position.clone().sub(controls.target)
+        const q = this.ship.group.quaternion
+        if (this.lastShipQuat) offset.applyQuaternion(q.clone().multiply(this.lastShipQuat.clone().invert()))
+        controls.target.copy(point)
+        this.camera.position.copy(point).add(offset)
       } else {
         const delta = point.clone().sub(this.lastFocusPoint)
         controls.target.add(delta)
@@ -374,6 +392,7 @@ export class SceneView {
       this.lastFocusPoint.copy(point)
     }
     this.lastRot = rot
+    this.lastShipQuat = f.kind === 'ship' ? this.ship.group.quaternion.clone() : null
 
     // Never let the camera sink below the local surface.
     const camR = this.camera.position.length()
