@@ -246,6 +246,8 @@ export interface MissionProfile {
   }
   /** Ark modules in the slots (see data/modules.ts). */
   modules: string[]
+  /** Satellites stowed in hangar bays, deployed on arrival (orbital facility ids). */
+  sats?: string[]
   crew: number
   stasis: number
   embryos: number

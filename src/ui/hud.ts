@@ -416,6 +416,7 @@ export class Hud {
         break
       }
       case 'fab': { const [k, id] = arg.split(':'); this.run(g.queueFab(k as 'product' | 'facility', id), '已加入製造佇列'); break }
+      case 'focusunit': this.view.setFocus({ kind: 'unit', key: arg }); this.render(true); break
       case 'modadd': this.run(g.queueModule(arg), '已加入組裝佇列'); break
       case 'modrm': this.run(g.removeModule(arg), '模組已拆除'); break
       case 'uplift': {
@@ -1134,7 +1135,7 @@ export class Hud {
         ${capRow('hydrogen', '液氫', sh.hydrogen, caps.hydrogenT)}
         ${caps.stasisCap || sh.stasis ? capRow('stasis', '休眠艙', sh.stasis, caps.stasisCap) : ''}
         ${caps.embryoCap || sh.embryos ? capRow('embryo', '胚胎庫', sh.embryos, caps.embryoCap) : ''}
-        ${capRow('lander', '機庫', sh.landers, caps.bays)}
+        ${capRow('lander', '機庫（登陸艇＋組裝中衛星）', sh.landers + q.filter(j => j.kind === 'facility' || j.id === 'lander').length, caps.bays)}
       </div>
       <h3>生產佇列 <span class="muted">列印線 ×${caps.print} · 組裝線 ×${caps.assembly}</span></h3>
       ${q.length ? q.map(j => {
@@ -1145,10 +1146,10 @@ export class Hud {
       ${g.tier.products.map(p => { const line = fabLine('product', p.id); return `<div class="card"><div class="title"><b>${p.name}</b>${lineBtn('product', p.id, line, '生產')}</div><div class="meta">${cost(p.cost)} · ${p.buildSols} sol · ${LINE_NAMES[line]}</div></div>` }).join('')}
       <h3>加裝方舟模組（組裝線）</h3>
       ${MODULES.filter(d => d.cost).map(d => `<div class="card"><div class="title"><b>${icon(d.icon)} ${d.name}</b>${caps.assembly < 1 ? '<span class="muted">缺機械組裝</span>' : `<button data-action="modadd" data-arg="${d.id}">加裝</button>`}</div><div class="desc">${d.description}</div><div class="meta">${d.slots} 格 · ${cost(d.cost!, d.electronics)} · ${d.buildSols} sol · ${d.massT} t</div></div>`).join('')}
-      <h3>軌道設施（組裝線）</h3>
+      <h3>衛星與軌道設施（組裝線，在機庫裡組裝）</h3>
       ${g.tier.orbital.map(f => {
         const have = sh.facilities.includes(f.id)
-        return `<div class="card"><div class="title"><b>${f.name}</b>${have ? '<span class="badge good">運作中</span>' : lineBtn('facility', f.id, 'assembly', '建造')}</div><div class="desc">${f.description}</div><div class="meta">${cost(f.cost)} · ${f.buildSols} sol · 耗電 ${f.shipPower} kW</div></div>`
+        return `<div class="card"><div class="title"><b>${have ? `<a class="unitlink" data-action="focusunit" data-arg="sat:${f.id}" title="鏡頭跟隨">${icon('orbit')} ${f.name}</a>` : f.name}</b>${have ? '<span class="badge good">運作中</span>' : lineBtn('facility', f.id, 'assembly', '建造')}</div><div class="desc">${f.description}</div><div class="meta">${cost(f.cost)} · ${f.buildSols} sol · 耗電 ${f.shipPower} kW</div></div>`
       }).join('')}`
   }
 
@@ -1634,7 +1635,7 @@ export class Hud {
     const convoys = (s.convoys ?? []).map(c => {
       const left = Math.max(0, c.km - c.done) / c.speedKm
       const what = c.kind === 'pioneer' ? `拓荒隊 → ${esc(c.name ?? '')}` : `遷移 → ${esc(s.bases.find(b => b.id === c.to)?.name ?? '')}`
-      return `<div class="mission"><span>${icon('person')} ${what} · ${c.adults} 人</span><span class="muted">${c.held ? '<span class="warn">沙塵暴中等待</span>' : `約 ${f1(left)} sol`}</span></div>`
+      return `<div class="mission"><span><a class="unitlink" data-action="focusunit" data-arg="c:${c.id}" title="鏡頭跟隨">${icon('person')} ${what}</a> · ${c.adults} 人</span><span class="muted">${c.held ? '<span class="warn">沙塵暴中等待</span>' : `約 ${f1(left)} sol`}</span></div>`
     }).join('')
     const stranded = (s.stranded ?? []).map(st => {
       const n = st.crew + st.colonists
@@ -1654,7 +1655,8 @@ export class Hud {
       const held = m.stormHold ? '<span class="warn">沙塵暴中等待</span>' : `${phases[m.phase]} · ${lt}`
       const recall = m.kind === 'recon' && m.phase === 'surface' && !m.stormHold ? ` <button data-action="recall" data-arg="${m.id}" title="提前撤退回方舟">撤退</button>` : ''
       const prog = m.kind === 'recon' && m.phase === 'surface' ? ` · 已調查 ${m.surveyedN ?? 0} 格${m.injured ? ` · ${m.injured} 傷` : ''}${m.robotsDown ? ` · ${m.robotsDown} 台故障` : ''}` : ''
-      return `<div class="mission"><span>${kinds[m.kind]} · ${g.tileName(m.col, m.row)}${prog}</span><span class="muted">${held}${recall}</span></div>`
+      const name = `${kinds[m.kind]} · ${g.tileName(m.col, m.row)}`
+      return `<div class="mission"><span>${m.phase === 'scheduled' ? name : `<a class="unitlink" data-action="focusunit" data-arg="m:${m.id}" title="鏡頭跟隨">${name}</a>`}${prog}</span><span class="muted">${held}${recall}</span></div>`
     }).join(''))
   }
 }

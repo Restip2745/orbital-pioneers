@@ -526,3 +526,6 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   .ae-slots { grid-template-columns: repeat(4, 1fr); }
 }
 .slotbar { grid-auto-rows: 22px; }
+a.unitlink { color: inherit; cursor: pointer; text-decoration: underline dotted rgba(127, 227, 255, 0.5); text-underline-offset: 3px; }
+a.unitlink:hover { color: var(--accent); }
+a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }

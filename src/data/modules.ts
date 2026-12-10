@@ -41,8 +41,6 @@ export interface ModuleDef {
   scanMul?: number
   /** Crew dose multiplier. */
   doseMul?: number
-  /** Deployed at arrival as this orbital facility; the slot is then empty. */
-  satellite?: string
   /** Built in orbit by the assembly line. */
   cost?: ResourceBag
   electronics?: number
@@ -59,6 +57,8 @@ export const SPINE = {
   landers: 3,
   reactorYears: 30,
   crewCap: 16,
+  /** A satellite loaded in a hangar bay at departure, t. */
+  satMassT: 30,
   /** Departure mass limit (the cruise engine and the capture burn were sized for it), t. */
   massCapT: 12000,
 }
@@ -109,8 +109,8 @@ export const MODULES: ModuleDef[] = [
     cost: { metals: 15, polymers: 3 }, buildSols: 8,
   },
   {
-    id: 'hangar', name: '機庫擴充', short: '+1 艙位，附 1 艘登陸艇', icon: 'lander', slots: 2, massT: 150, kw: 30,
-    description: '多一個登陸艇艙位，出發時附一艘登陸艇，可以同時多跑一趟。', bays: 1, landers: 1,
+    id: 'hangar', name: '機庫擴充', short: '+2 艙位，附 1 艘登陸艇', icon: 'lander', slots: 2, massT: 150, kw: 30,
+    description: '多兩個艙位，出發時附一艘登陸艇。艙位可以停登陸艇，也可以放出發時帶的衛星或在軌道上組裝衛星。', bays: 2, landers: 1,
     cost: { metals: 30, polymers: 8, parts: 10 }, buildSols: 30,
   },
   {
@@ -127,14 +127,6 @@ export const MODULES: ModuleDef[] = [
     id: 'shield', name: '屏蔽艙', short: '船員劑量 −60%', icon: 'shield', slots: 1, massT: 200, kw: 5,
     description: '水牆與聚乙烯包覆的生活艙，船員在軌道上的輻射劑量減少六成。', doseMul: 0.4,
     cost: { metals: 20, polymers: 40 }, buildSols: 20,
-  },
-  {
-    id: 'satRelay', name: '中繼衛星酬載', short: '抵達即部署通訊中繼', icon: 'orbit', slots: 1, massT: 30, kw: 0,
-    description: '已組好的通訊中繼衛星，抵達軌道就部署，不必等製造廠。', satellite: 'relay',
-  },
-  {
-    id: 'satWeather', name: '氣象衛星酬載', short: '抵達即部署氣象衛星', icon: 'orbit', slots: 1, massT: 30, kw: 0,
-    description: '已組好的氣象衛星，一抵達就能全球追蹤沙塵暴。', satellite: 'weathersat',
   },
 ]
 
