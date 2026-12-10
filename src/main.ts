@@ -523,14 +523,8 @@ async function startGame(g: Game): Promise<void> {
     if (tile && kind === 'click') h.showDrawer('right')
     h.render(true)
   }
-  v.onPickUnit = key => {
-    v.setFocus({ kind: 'unit', key })
-    h.render(true)
-  }
-  v.onPickShip = () => {
-    v.setFocus({ kind: 'ship' })
-    h.render(true)
-  }
+  v.onPickUnit = key => h.focusUnit(key)
+  v.onPickShip = () => h.focusUnit('ship')
   // Handle for debugging and automated play-testing from the console.
   ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net }
   let outcomeShown = !!g.state.outcome

@@ -225,7 +225,7 @@ export class Hud {
       case 'layers': this.navOpen = !this.navOpen; this.renderMapbar(); break
       case 'focus':
         if (arg === 'planet') this.view.setFocus({ kind: 'planet' })
-        else if (arg === 'ship') this.view.setFocus({ kind: 'ship' })
+        else if (arg === 'ship') { this.focusUnit('ship'); break }
         else if (sel) this.view.setFocus({ kind: 'tile', ...sel })
         this.renderMapbar()
         break
@@ -416,7 +416,8 @@ export class Hud {
         break
       }
       case 'fab': { const [k, id] = arg.split(':'); this.run(g.queueFab(k as 'product' | 'facility', id), '已加入製造佇列'); break }
-      case 'focusunit': this.view.setFocus({ kind: 'unit', key: arg }); this.render(true); break
+      case 'focusunit': this.focusUnit(arg); break
+      case 'unitsite': { const [c, r] = arg.split(',').map(Number); this.view.select({ col: c, row: r }); this.view.setFocus({ kind: 'tile', col: c, row: r }); this.render(true); break }
       case 'modadd': this.run(g.queueModule(arg), '已加入組裝佇列'); break
       case 'modrm': this.run(g.removeModule(arg), '模組已拆除'); break
       case 'uplift': {
@@ -1162,6 +1163,11 @@ export class Hud {
     const key = sel ? `${sel.col},${sel.row},${g.baseAt(sel.col, sel.row) ? this.baseTab : ''}` : ''
     const scroll = key === this.rightKey ? scrollEl?.scrollTop ?? 0 : 0
     this.rightKey = key
+    const f = this.view.currentFocus
+    if (!sel && (f.kind === 'ship' || f.kind === 'unit')) {
+      const panel = this.unitPanel(f.kind === 'ship' ? 'ship' : f.key)
+      if (panel) { this.set(this.right, panel); return }
+    }
     if (!sel) {
       this.set(this.right, `<div class="panel-head"><h2>地表</h2></div><div class="panel-body">
         <div class="empty">點選星球表面的一格來查看資料、投放探測器、派遣偵查隊或建立前哨。<br><br>
@@ -1184,6 +1190,133 @@ export class Hud {
       body = this.siteSection(sel.col, sel.row) + this.tileInfo(sel.col, sel.row) + this.tileActions(sel.col, sel.row)
     }
     if (this.set(this.right, `${head}<div class="panel-body">${body}</div>`)) this.right.querySelector('.panel-body')!.scrollTop = scroll
+  }
+
+  /** Follow a unit with the camera and show its panel ('ship', 'sat:x', 'm:id', 'c:id'). */
+  focusUnit(key: string): void {
+    this.view.select(null)
+    this.view.setFocus(key === 'ship' ? { kind: 'ship' } : { kind: 'unit', key })
+    this.showDrawer('right')
+    this.render(true)
+  }
+
+  /** Someone on the unit speaking up: who, and what they say. */
+  private report(p: { name: string; role: string } | undefined, text: string): string {
+    const who = p ?? { name: '自動遙測', role: '無人系統' }
+    const initial = p ? [...p.name][0] : '⌁'
+    return `<div class="report"><div class="avatar">${esc(initial)}</div><div><div class="who"><b>${esc(who.name)}</b> <span class="muted">${esc(who.role)}</span></div><div class="say">${text}</div></div></div>`
+  }
+
+  private unitPanel(key: string): string | null {
+    const g = this.game
+    const s = g.state
+    const sh = s.ship
+    const crew = g.peopleAt('ship')
+    const byRole = (re: RegExp) => crew.find(p => re.test(p.role)) ?? crew[0]
+    const back = `<button data-action="focus" data-arg="ship">${icon('ship')} 回到方舟</button>`
+    const head = (title: string, sub: string) => `<div class="panel-head"><h2>${title}</h2><div class="muted" style="margin-top:4px">${sub}</div></div>`
+    const hrs = (sec: number) => sec > 2 * 3600 ? `${f1(sec / g.solSeconds)} sol` : sec > 3600 ? `${f1(sec / 3600)} 小時` : `${f0(sec / 60)} 分鐘`
+    if (key === 'ship') {
+      const caps = g.caps()
+      const load = sh.powerUse / Math.max(1, sh.powerGen)
+      const job = sh.fabQueue[0]
+      const jobName = job ? (job.kind === 'product' ? g.tier.products.find(x => x.id === job.id)?.name : job.kind === 'facility' ? g.tier.orbital.find(x => x.id === job.id)?.name : MODULE_MAP.get(job.id)?.name) : ''
+      const foodSols = sh.crew ? sh.stock.food / (sh.crew * PERSON.food) : Infinity
+      const warn = [sh.powerGen < sh.powerUse ? '電力不足，休眠艙有危險' : '', foodSols < 30 ? `船員食物只剩 ${f0(foodSols)} sol` : '', sh.reactorYears < 5 ? '反應爐燃料快用完了' : ''].filter(Boolean)
+      const say = `反應爐負載 ${pct(load)}，燃料還能撐 ${f1(sh.reactorYears / Math.max(0.2, load))} 年。${g.landersFree()} / ${sh.landers} 艘登陸艇待命${job ? `，生產線正在做${jobName}（${pct(job.progress)}）` : '，生產線閒置'}。${warn.length ? `<span class="warn">注意：${warn.join('；')}。</span>` : '全船狀況正常。'}`
+      return `${head(`${g.tier.ship.name}`, `軌道 ${f0(s.orbit.altKm)} km · 傾角 ${f0(s.orbit.inc / DEG)}°`)}<div class="panel-body">
+        ${this.report(byRole(/船長/), say)}
+        ${grid([
+          st('reactor', '反應爐負載', `${f0(sh.powerUse)} / ${f0(sh.powerGen)} kW`, { wide: true, cls: load > 1 ? 'bad' : '' }),
+          st('dv', '剩餘 Δv', `${f0(g.shipDeltaV())} m/s`),
+          st('lander', '登陸艇', `${g.landersFree()} / ${sh.landers}`, { sub: `艙位 ${caps.bays}` }),
+          st('person', '清醒船員', `${sh.crew}`, { sub: `劑量 ${f0(sh.crewDose)} mSv` }),
+          st('stasis', '休眠人類', f0(sh.stasis)),
+          st('mass', '模組槽', `${caps.slotsUsed} / ${caps.slots}`),
+          st('orbit', '衛星', `${sh.facilities.length}`),
+        ])}
+        <div class="acts" style="margin-top:8px">
+          <button class="act" data-action="lefttab" data-arg="fab">${icon('parts')}<span><b>模組與製造</b><small>加裝模組、生產、衛星</small></span></button>
+          <button class="act" data-action="lefttab" data-arg="orbit">${icon('orbit')}<span><b>軌道</b><small>調整高度與傾角</small></span></button>
+        </div>
+        ${sh.facilities.length ? `<h3>運作中的衛星</h3>${sh.facilities.map(id => `<div class="card compact"><div class="title"><a class="unitlink" data-action="focusunit" data-arg="sat:${id}">${icon('orbit')} ${g.tier.orbital.find(o => o.id === id)?.name ?? id}</a></div></div>`).join('')}` : ''}
+      </div>`
+    }
+    const [k, id] = key.split(':')
+    if (k === 'sat') {
+      const def = g.tier.orbital.find(o => o.id === id)
+      if (!def || !sh.facilities.includes(id)) return null
+      const obs = s.stormObs?.length ?? 0
+      const linked = s.bases.length
+      const say = id === 'relay' ? `中繼鏈路正常，${linked ? `${linked} 座哨站全部在線，` : ''}地面機器人遙控延遲大幅降低。`
+        : id === 'weathersat' ? `全球雲圖更新中，${obs ? `目前追蹤 ${obs} 場沙塵暴` : '目前沒有看到沙塵暴'}，預報可提前 3 sol。`
+        : id === 'powersat' ? `微波輸電運作中，總功率 ${f0(def.beamedPowerKw ?? 0)} kW，分給有整流天線的哨站。`
+        : `${def.name}運作正常。`
+      return `${head(def.name, '運作中的軌道設施')}<div class="panel-body">
+        ${this.report(byRole(id === 'relay' ? /通訊/ : /系統|領航/), say)}
+        <div class="card"><div class="desc">${def.description}</div><div class="meta">耗電 ${def.shipPower} kW（由方舟供應）</div></div>
+        <div class="uacts">${back}</div>
+      </div>`
+    }
+    if (k === 'c') {
+      const c = s.convoys?.find(x => x.id === Number(id))
+      if (!c) return null
+      const to = s.bases.find(b => b.id === c.to)
+      const from = s.bases.find(b => b.id === c.from)
+      const left = Math.max(0, c.km - c.done) / c.speedKm
+      const dest = c.kind === 'pioneer' ? `新據點「${esc(c.name ?? '')}」` : `「${esc(to?.name ?? '?')}」`
+      const say = c.held ? `沙塵暴擋住了去路，我們停車等待。已走 ${f0(c.done)} / ${f0(c.km)} km。` : `往${dest}前進中，已走 ${f0(c.done)} / ${f0(c.km)} km，大約 ${f1(left)} sol 後抵達。`
+      return `${head(c.kind === 'pioneer' ? '拓荒隊' : '遷移車隊', `從「${esc(from?.name ?? '?')}」出發`)}<div class="panel-body">
+        ${this.report(g.peopleAt(`c${c.id}`)[0], say)}
+        <div class="bar" style="margin:6px 0"><i style="width:${Math.min(100, (c.done / Math.max(1, c.km)) * 100)}%"></i></div>
+        ${grid([st('person', '人員', `${c.adults}`), st('robot', '機器人', `${c.robots}`), st('target', '剩餘', `${f0(c.km - c.done)} km`)])}
+        <div class="uacts">${c.kind !== 'pioneer' && to ? `<button data-action="gotobase" data-arg="${to.id}">${icon('house')} 查看目的地</button>` : ''}${back}</div>
+      </div>`
+    }
+    if (k === 'm') {
+      const m = s.missions.find(x => x.id === Number(id))
+      if (!m) return null
+      const kinds: Record<string, string> = { probe: '探測器', recon: '偵查隊', outpost: '建站隊', transport: '運輸登陸艇', rescue: '救援登陸艇', airlift: '空運登陸艇' }
+      const where = g.tileName(m.col, m.row)
+      const left = Math.max(0, m.phaseEnd - s.t)
+      const team = g.peopleAt(`m${m.id}`)
+      const speaker = team[0] ?? (m.kind === 'probe' ? undefined : byRole(/駕駛|領航/))
+      const p = m.payload
+      let say = ''
+      let extra = ''
+      if (m.phase === 'scheduled') say = `我們在船上待命，方舟約 ${hrs(left)}後經過 ${where} 上空就出發。`
+      else if (m.phase === 'descent') say = m.stormHold ? `${where} 被沙塵暴籠罩，我們在軌道上盤旋等待。` : `下降中，約 ${hrs(left)}後在 ${where} 著陸。`
+      else if (m.phase === 'ascent') say = `任務完成，正在返回${g.tier.ship.name}，約 ${hrs(left)}後對接。`
+      else if (m.phase === 'hop') say = `跳躍飛行中，約 ${hrs(left)}後抵達。`
+      if (m.kind === 'recon' && m.phase === 'surface') {
+        const n = m.surveyedN ?? 0
+        const finds = (s.finds ?? []).filter(x => x.t >= (m.landT ?? 0) && Math.abs(x.row - m.row) <= 2)
+        const supply = m.supplyUntil ? (m.supplyUntil - s.t) / g.solSeconds : 0
+        const stay = m.stormHold ? '' : `預定還要停留 ${hrs(left)}。`
+        say = `${m.stormHold ? '沙塵暴中無法起飛，大家待在登陸艇裡。' : ''}目前調查了 ${n} 格${finds.length ? `，找到${finds.map(x => FIND_INFO[x.kind].name).join('、')}` : '，還沒有特別的發現'}。${stay}補給還能撐 ${f1(Math.max(0, supply))} sol。${m.injured ? `有 ${m.injured} 人受傷。` : ''}${m.robotsDown ? `${m.robotsDown} 台機器人故障。` : ''}`
+        extra = `
+          <div class="title" style="margin-top:6px;justify-content:space-between;display:flex"><span>調查進度</span><span class="num">${n} / 25 格</span></div>
+          <div class="bar"><i style="width:${(n / 25) * 100}%"></i></div>
+          ${grid([
+            st('person', '隊員', `${p.crew}`, { sub: m.injured ? `${m.injured} 傷` : '' }),
+            st('robot', '機器人', `${p.robots}`, { sub: m.robotsDown ? `${m.robotsDown} 故障` : '' }),
+            st('food', '補給', `${f1(Math.max(0, supply))} sol`, { cls: supply < 2 ? 'bad' : supply < 4 ? 'warn' : '' }),
+            st('dose', '地表劑量', `${f0(m.dose ?? 0)} mSv`),
+          ])}
+          ${team.length ? `<div class="chips">${team.map(x => { const r = reconRole(x.role); return `<span class="chip human" data-tip="${esc(x.name)}|${esc(x.role)}${r ? ' · ' + esc(ROLE_INFO[r].effect) : ''}">${icon('person')}${esc(x.name)}${r ? `<i style="font-style:normal;color:#ffd36b;margin-left:3px">${ROLE_INFO[r].label}</i>` : ''}</span>` }).join('')}</div>` : ''}
+          ${finds.length ? finds.map(x => `<div class="card find">${icon(FIND_INFO[x.kind].icon)}<div><b>${FIND_INFO[x.kind].name} · ${g.tileName(x.col, x.row)}</b><small>${FIND_INFO[x.kind].effect}</small></div></div>`).join('') : ''}`
+      } else if (m.phase === 'surface') {
+        say = `已在 ${where} 著陸，地面作業中，約 ${hrs(left)}後起飛。`
+      }
+      if (m.kind !== 'recon' && (p.colonists || p.crew || p.robots)) extra += grid([st('person', '乘員', `${p.colonists + p.crew}`), st('robot', '機器人', `${p.robots}`)])
+      const recall = m.kind === 'recon' && m.phase === 'surface' && !m.stormHold ? `<button class="primary" data-action="recall" data-arg="${m.id}">${icon('lander')} 撤退回方舟</button>` : ''
+      return `${head(kinds[m.kind] ?? '任務', where)}<div class="panel-body">
+        ${this.report(speaker, say || `${kinds[m.kind]}任務進行中。`)}
+        ${extra}
+        <div class="uacts">${recall}<button data-action="unitsite" data-arg="${m.col},${m.row}">${icon('target')} 查看目標地區</button>${back}</div>
+      </div>`
+    }
+    return null
   }
 
   private tileHeader(col: number, row: number, isBase: boolean): string {
