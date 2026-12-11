@@ -1,0 +1,1330 @@
+import { assessSite, topSites, type SiteAssessment } from '../sim/advisor'
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import type { Game } from '../sim/game'
+import { FIND_INFO } from '../sim/recon'
+import { MODULE_MAP } from '../data/modules'
+import { Terrain, TILE_COLS, TILE_ROWS } from '../sim/terrain'
+import { inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint, type Orbit } from '../sim/orbit'
+import { DEG, dirFromLatLon, latLonFromDir, type Vec3 } from '../sim/geo'
+import type { BaseState, Mission } from '../sim/state'
+import {
+  OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
+  atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
+} from './planetMesh'
+import { buildBuilding, buildFlame, buildLander, buildSatellite, buildScaffold, buildShip, buildModules } from './models'
+import { buildNebula, buildStars, buildSun } from './sky'
+import { icon } from '../ui/icons'
+import { along, convoyPos } from '../sim/network'
+
+export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey'
+export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
+  /** A unit: 'sat:<facility>', 'm:<mission id>' or 'c:<convoy id>'. */
+  | { kind: 'unit'; key: string }
+
+/** Where each kind of satellite flies (planet radii are added in orbitPosition). */
+const SAT_ORBITS: Record<string, { altKm: number; incDeg: number; raanDeg: number; u0: number; color: string }> = {
+  relay: { altKm: 2600, incDeg: 2, raanDeg: 0, u0: 0, color: '#9fe3ff' },
+  weathersat: { altKm: 6500, incDeg: 8, raanDeg: 120, u0: 2, color: '#c6b6ff' },
+  powersat: { altKm: 1400, incDeg: 35, raanDeg: 240, u0: 4, color: '#ffd36b' },
+  mirror: { altKm: 4200, incDeg: 85, raanDeg: 60, u0: 1, color: '#ffe9a8' },
+}
+const SAT_KM = 0.03
+
+/** Sun direction in the inertial frame. */
+const SUN_DIR = new THREE.Vector3(1, 0.12, 0.35).normalize()
+/**
+ * True sizes, km per model unit. Everything is drawn at real scale (the world
+ * unit is one planet radius); when a unit is too small to see, a screen-space
+ * icon marks it instead.
+ */
+const SHIP_KM = 0.36 // ship model ≈ 1.1 units → ≈ 400 m
+const BUILDING_KM = 0.06 // one module ≈ 60 m
+const LANDER_KM = 0.021 // lander ≈ 25 m tall
+const PROBE_KM = 0.003
+/** Below this on-screen size (px) a unit is marked by its icon. */
+const ICON_BELOW_PX = 14
+
+interface BaseVisual {
+  group: THREE.Group
+  buildings: Map<number, { obj: THREE.Group; scaffold?: THREE.LineSegments; def: string }>
+  beacon: THREE.Sprite
+  label: THREE.Sprite
+}
+
+interface MissionVisual {
+  obj: THREE.Group
+  flame: THREE.Mesh
+  marker: THREE.Sprite
+  sizeKm: number
+}
+
+/**
+ * Three.js view of the game. Reads Game state every frame; never mutates it.
+ * The camera handling follows the argus-situational-awareness globe: orbit
+ * controls with distance-sensitive rotation, a floor above the surface, and
+ * smooth re-focusing on a clicked target.
+ */
+export class SceneView {
+  readonly renderer: THREE.WebGLRenderer
+  readonly scene = new THREE.Scene()
+  readonly camera: THREE.PerspectiveCamera
+  readonly controls: OrbitControls
+  private planetGroup = new THREE.Group()
+  private planetMesh!: THREE.Mesh
+  private overlay!: { mesh: THREE.Mesh; canvas: HTMLCanvasElement; texture: THREE.CanvasTexture }
+  private atmo!: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
+  private dust!: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
+  private heights!: Float32Array
+  private sunLight = new THREE.DirectionalLight(0xfff4e6, 2.6)
+  private ship!: ReturnType<typeof buildShip>
+  private shipMarker!: THREE.Sprite
+  private orbitLine!: THREE.LineLoop
+  private trackLine!: THREE.Line
+  private beam!: THREE.Mesh
+  private bases = new Map<number, BaseVisual>()
+  private missions = new Map<number, MissionVisual>()
+  private strandedMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
+  private routeLines = new Map<number, { line: THREE.Line; key: string }>()
+  private convoyMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
+  private findMarks = new Map<string, THREE.Sprite>()
+  private shipMods: { key: string; group: THREE.Group } | null = null
+  private sats = new Map<string, { group: THREE.Group; marker: THREE.Sprite; line: THREE.Line; orbit: Orbit }>()
+  /** Last frame's pose of the followed unit (orbital frame), for the follow camera. */
+  private lastUnitQuat: THREE.Quaternion | null = null
+  private focusPoint: THREE.Vector3 | null = null
+  private selection = new THREE.Group()
+  private outlines = new Map<string, THREE.Line>()
+  private nearGrid: { key: string; obj: THREE.LineSegments } | null = null
+  /** Best landing sites from the advisor, refreshed with the overlay. */
+  recommended: SiteAssessment[] = []
+  private mapMode: MapMode = 'terrain'
+  private overlayDirty = true
+  private lastOverlay = 0
+  private lastTrack = -1
+  private orbitKey = ''
+  private focus: Focus = { kind: 'planet' }
+  private focusBlend = 1
+  private lastFocusPoint = new THREE.Vector3()
+  private lastRot = 0
+  private flyFrom: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null
+  selected: { col: number; row: number } | null = null
+  onPick: (tile: { col: number; row: number } | null, button: 'click' | 'dbl') => void = () => {}
+  onPickShip: () => void = () => {}
+  onPickUnit: (key: string) => void = () => {}
+
+  /** 'low' is the phone/battery mode: lower resolution, no MSAA, 30 fps (see main loop). */
+  quality: Quality
+
+  constructor(private canvas: HTMLCanvasElement, private game: Game, quality: Quality = 'high') {
+    this.quality = quality
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', logarithmicDepthBuffer: true, powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
+    this.renderer.setPixelRatio(pixelRatioFor(quality))
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.05
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.camera = new THREE.PerspectiveCamera(45, 1, 1e-6, 5000)
+    this.camera.position.set(0.6, 1.4, 3.6)
+    this.controls = new OrbitControls(this.camera, canvas)
+    this.controls.enableDamping = true
+    this.controls.dampingFactor = 0.08
+    this.controls.enablePan = false
+    this.controls.zoomSpeed = 1.1
+    this.controls.minDistance = 1.15
+    this.controls.maxDistance = 30
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+    // Touch: one finger turns the view, two fingers pinch to zoom (and twist).
+    this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }
+    this.scene.add(this.planetGroup)
+    this.scene.add(new THREE.AmbientLight(0x404858, 0.35))
+    this.sunLight.position.copy(SUN_DIR).multiplyScalar(50)
+    this.scene.add(this.sunLight)
+    this.scene.add(buildStars())
+    this.scene.add(buildNebula())
+    this.scene.add(buildSun(SUN_DIR))
+    this.installPicking()
+  }
+
+  /** Heavy setup: terrain sampling and textures. */
+  async init(onProgress?: (f: number, text: string) => void): Promise<void> {
+    const g = this.game
+    onProgress?.(0, '測繪地形高度場…')
+    this.heights = await sampleHeights(g.terrain, f => onProgress?.(f * 0.7, '測繪地形高度場…'))
+    onProgress?.(0.75, '生成地表材質…')
+    await tick()
+    const geo = buildPlanetGeometry(this.heights, g.planet.radiusKm)
+    const { color, bump } = buildPlanetTextures(g.terrain, this.heights)
+    onProgress?.(0.92, '組裝場景…')
+    await tick()
+    const planetMat = new THREE.MeshStandardMaterial({
+      map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0,
+    })
+    addSurfaceDetail(planetMat)
+    this.planetMesh = new THREE.Mesh(geo, planetMat)
+    this.planetGroup.add(this.planetMesh)
+    this.overlay = buildOverlay(geo)
+    this.planetGroup.add(this.overlay.mesh)
+    this.planetGroup.add(this.selection)
+    this.dust = buildDustLayer(1 + 22 / g.planet.radiusKm)
+    this.planetGroup.add(this.dust)
+    this.atmo = buildAtmosphere(g.planet.palette.atmosphere, g.state.climate.pressureKPa)
+    this.scene.add(this.atmo)
+
+    this.ship = buildShip()
+    this.syncShipModules()
+    this.ship.group.scale.setScalar(this.km(SHIP_KM))
+    this.scene.add(this.ship.group)
+    this.shipMarker = makeMarker('ship', g.tier.ship.name, '#7fe3ff')
+    this.scene.add(this.shipMarker)
+    this.orbitLine = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x55c8ff, transparent: true, opacity: 0.45 }))
+    this.scene.add(this.orbitLine)
+    this.trackLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0x7fe3ff, dashSize: 0.01, gapSize: 0.008, transparent: true, opacity: 0.55 }))
+    this.planetGroup.add(this.trackLine)
+    this.beam = new THREE.Mesh(
+      new THREE.ConeGeometry(1, 1, 24, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x55c8ff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+    )
+    this.scene.add(this.beam)
+    onProgress?.(1, '就緒')
+  }
+
+  setQuality(q: Quality): void {
+    this.quality = q
+    this.renderer.setPixelRatio(pixelRatioFor(q))
+  }
+
+  resize(w: number, h: number): void {
+    this.renderer.setSize(w, h, false)
+    this.camera.aspect = w / h
+    // Portrait screens: widen the vertical field so the planet still fits across.
+    const aspect = w / h
+    this.camera.fov = aspect >= 1 ? 45 : Math.min(80, (2 * Math.atan(Math.tan((45 * Math.PI) / 360) / aspect) * 180) / Math.PI * 0.8)
+    this.camera.updateProjectionMatrix()
+  }
+
+  setMapMode(m: MapMode): void {
+    this.mapMode = m
+    this.overlayDirty = true
+  }
+
+  get currentMapMode(): MapMode {
+    return this.mapMode
+  }
+
+  markOverlayDirty(): void {
+    this.overlayDirty = true
+  }
+
+  setFocus(f: Focus): void {
+    this.focus = f
+    this.focusBlend = 0
+    if (f.kind === 'planet') {
+      this.controls.minDistance = 1.15
+    } else if (f.kind === 'ship') {
+      this.controls.minDistance = this.km(0.8)
+    } else if (f.kind === 'unit') {
+      this.controls.minDistance = this.km(unitSizeKm(f.key) * 1.5)
+    } else {
+      // Orbit around the planet's centre, so the floor is the surface.
+      // Distance is from the planet's centre; the ground clamp in updateCamera keeps it above the surface.
+      this.controls.minDistance = 0.99
+    }
+  }
+
+  get currentFocus(): Focus {
+    return this.focus
+  }
+
+  select(tile: { col: number; row: number } | null): void {
+    this.selected = tile
+    this.overlayDirty = true
+  }
+
+  // ── Frame ──────────────────────────────────────────────────────────────
+
+  update(realDt: number): void {
+    const g = this.game
+    const s = g.state
+    const rot = planetRotation(g.planet, s.t) % (Math.PI * 2)
+    this.planetGroup.rotation.y = rot
+
+    // Ship.
+    const p = orbitPosition(g.planet, s.orbit, s.t)
+    const p2 = orbitPosition(g.planet, s.orbit, s.t + 20)
+    const shipPos = new THREE.Vector3(...p)
+    const ahead = new THREE.Vector3(...p2)
+    this.ship.group.position.copy(shipPos)
+    this.ship.group.up.copy(shipPos).normalize()
+    this.ship.group.lookAt(ahead)
+    this.ship.ring.rotation.z += realDt * 0.4
+    this.syncShipModules()
+    this.syncSatellites()
+    const docked = Math.max(0, g.landersFree())
+    this.ship.landers.forEach((l, i) => (l.visible = i < docked))
+    this.shipMarker.position.copy(shipPos)
+    const camDistShip = this.camera.position.distanceTo(shipPos)
+    this.shipMarker.visible = this.pixels(this.km(SHIP_KM * 1.1), camDistShip) < ICON_BELOW_PX * 2 && !this.occluded(shipPos)
+    // Scan beam: a cone from the ship to the ground track.
+    const alt = shipPos.length() - 1
+    const half = Math.tan((g.tier.ship.scanSwathDeg / 2) * DEG * Math.max(0.5, Math.min(3, s.orbit.altKm / 400))) * 1
+    this.beam.scale.set(half, alt, half)
+    this.beam.position.copy(shipPos).multiplyScalar(1 - alt / 2 / shipPos.length())
+    this.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shipPos.clone().normalize())
+
+    // Orbit line (inertial) when the orbit changes.
+    const key = `${s.orbit.altKm.toFixed(2)}:${s.orbit.inc.toFixed(4)}:${s.orbit.raan.toFixed(4)}`
+    if (key !== this.orbitKey) {
+      this.orbitKey = key
+      const pts: THREE.Vector3[] = []
+      for (let i = 0; i < 256; i++) pts.push(new THREE.Vector3(...orbitPositionAtU(g.planet, s.orbit, (i / 256) * Math.PI * 2)))
+      this.orbitLine.geometry.dispose()
+      this.orbitLine.geometry = new THREE.BufferGeometry().setFromPoints(pts)
+      this.lastTrack = -1
+    }
+
+    // Ground track for the next 1.5 orbits (planet-fixed frame).
+    if (Math.abs(s.t - this.lastTrack) > g.orbitPeriod / 60 || this.lastTrack < 0) {
+      this.lastTrack = s.t
+      const pts: THREE.Vector3[] = []
+      const T = g.orbitPeriod
+      for (let i = 0; i <= 240; i++) {
+        const t = s.t + (i / 240) * T * 1.5
+        const { lat, lon } = subSatellitePoint(g.planet, s.orbit, t)
+        const r = surfaceRadius(heightAt(this.heights, lat, lon), g.planet.radiusKm) + 0.004
+        pts.push(new THREE.Vector3(...dirFromLatLon(lat, lon)).multiplyScalar(r))
+      }
+      this.trackLine.geometry.dispose()
+      this.trackLine.geometry = new THREE.BufferGeometry().setFromPoints(pts)
+      this.trackLine.computeLineDistances()
+    }
+
+    // Atmosphere responds to sun and terraforming.
+    const sunLocal = SUN_DIR.clone()
+    this.atmo.material.uniforms.uSunDir.value.copy(sunLocal)
+    this.atmo.material.uniforms.uIntensity.value = atmosphereIntensity(s.climate.pressureKPa)
+
+    // Dust storms as the colony last saw them, carried forward along their drift.
+    const du = this.dust.material.uniforms
+    const list = (s.stormObs ?? []).slice(0, 8)
+    list.forEach((o, i) => {
+      const p = g.predictStorm(o, s.t)
+      const d = dirFromLatLon(p.lat, p.lon)
+      const age = (s.t - o.t) / g.solSeconds
+      // Old sightings fade: the map shows where it probably is, not where it surely is.
+      ;(du.uStorms.value as THREE.Vector4[])[i].set(d[0], d[1], d[2], p.radius)
+      ;(du.uConf.value as number[])[i] = Math.max(0.35, 1 - age * 0.15)
+    })
+    du.uCount.value = list.length
+    du.uTime.value = performance.now() / 1000
+    du.uSun.value.copy(SUN_DIR)
+    du.uMapDim.value = this.mapMode === 'terrain' ? 1 : 0.45
+    this.dust.visible = list.length > 0
+
+    this.syncBases(realDt)
+    this.syncMissions(s.missions, rot)
+    this.syncStranded()
+    this.syncNetwork()
+    this.syncFinds()
+    this.syncOutlines()
+
+    const now = performance.now()
+    if (this.overlayDirty || now - this.lastOverlay > 700) {
+      this.drawOverlay()
+      this.lastOverlay = now
+      this.overlayDirty = false
+    }
+
+    this.updateCamera(shipPos, rot, realDt)
+    // Fade the map overlay when close to the ground so the terrain reads.
+    const camAlt = this.camera.position.length() - 1
+    ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
+    this.controls.update()
+    // Unit views: "up" is away from the planet, so the horizon doesn't roll as the unit goes round.
+    if (this.focusPoint) {
+      this.camera.up.copy(this.focusPoint).normalize()
+      this.camera.lookAt(this.controls.target)
+    } else if (this.camera.up.y !== 1) {
+      this.camera.up.set(0, 1, 0)
+      this.camera.lookAt(this.controls.target)
+    }
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  /** Where a followed unit is (world), how it is turned if it flies in orbit, and how big it is. */
+  private focusPose(f: Focus, shipPos: THREE.Vector3): { point: THREE.Vector3; quat: THREE.Quaternion | null; planetFrame: boolean; sizeKm: number } | null {
+    if (f.kind === 'ship') return { point: shipPos.clone(), quat: this.ship.group.quaternion, planetFrame: false, sizeKm: SHIP_KM }
+    if (f.kind !== 'unit') return null
+    const [k, id] = f.key.split(':')
+    if (k === 'sat') {
+      const v = this.sats.get(id)
+      return v ? { point: v.group.position.clone(), quat: v.group.quaternion, planetFrame: false, sizeKm: SAT_KM * 4 } : null
+    }
+    if (k === 'm') {
+      const v = this.missions.get(Number(id))
+      return v ? { point: this.planetGroup.localToWorld(v.obj.position.clone()), quat: null, planetFrame: true, sizeKm: LANDER_KM * 3 } : null
+    }
+    if (k === 'c') {
+      const v = this.convoyMarks.get(Number(id))
+      return v ? { point: this.planetGroup.localToWorld(v.sprite.position.clone()), quat: null, planetFrame: true, sizeKm: 0.08 } : null
+    }
+    return null
+  }
+
+  private updateCamera(shipPos: THREE.Vector3, rot: number, realDt: number): void {
+    let f = this.focus
+    const controls = this.controls
+    let pose = this.focusPose(f, shipPos)
+    // The unit is gone (landed and packed up, convoy arrived): back to the ark.
+    if (f.kind === 'unit' && !pose) {
+      this.setFocus({ kind: 'ship' })
+      f = this.focus
+      pose = this.focusPose(f, shipPos)
+    }
+    let point: THREE.Vector3
+    if (pose) point = pose.point
+    else if (f.kind === 'tile') point = this.tileWorld(f.col, f.row)
+    else point = new THREE.Vector3()
+    this.focusPoint = pose ? point.clone() : null
+
+    if (this.focusBlend < 1) {
+      // Fly to a framing of the new focus.
+      if (this.focusBlend === 0) {
+        this.flyFrom = { pos: this.camera.position.clone(), target: controls.target.clone() }
+      }
+      this.focusBlend = Math.min(1, this.focusBlend + realDt / 1.4)
+      const k = easeInOut(this.focusBlend)
+      const up = point.clone().normalize()
+      let want: THREE.Vector3
+      if (f.kind === 'tile') {
+        // Straight above the site: eye, site and planet centre on one line.
+        want = up.clone().multiplyScalar(point.length() + (f.height ?? 0.18))
+      } else if (pose) {
+        // Behind and a little above, in the unit's own frame.
+        const back = pose.quat ? new THREE.Vector3(0, 0, -1).applyQuaternion(pose.quat) : new THREE.Vector3(0, 1, 0).cross(up).normalize()
+        const dist = this.km(pose.sizeKm * 3.3)
+        // High satellites: look down past them so the planet fills the background.
+        const high = f.kind === 'unit' && f.key.startsWith('sat:')
+        want = point.clone().add(up.multiplyScalar(dist * (high ? 1.3 : 0.42))).add(back.multiplyScalar(dist * (high ? 0.5 : 1)))
+      } else {
+        const dir = this.camera.position.clone().normalize()
+        want = dir.multiplyScalar(3.4)
+      }
+      const from = this.flyFrom!
+      // Route via a point above the planet so the path never cuts through it.
+      const mid = from.pos.clone().lerp(want, 0.5)
+      const lift = Math.max(mid.length(), Math.max(from.pos.length(), want.length()) * 0.6 + 0.4)
+      mid.setLength(lift)
+      const a = from.pos.clone().lerp(mid, k), b = mid.clone().lerp(want, k)
+      this.camera.position.copy(a.lerp(b, k))
+      controls.target.copy(from.target.clone().lerp(f.kind === 'tile' ? new THREE.Vector3() : point, k))
+      if (this.focusBlend >= 1) this.lastFocusPoint.copy(point)
+    } else {
+      // Follow the focus as it moves; rotate with the planet when on the ground.
+      if (f.kind === 'tile') {
+        // The view turns with the planet; rotation stays about its centre.
+        const dRot = rot - this.lastRot
+        controls.target.set(0, 0, 0)
+        this.camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), dRot)
+      } else if (pose) {
+        // Ride along in the unit's frame: its orbital frame in space (the view turns
+        // with it, so it holds still and the planet stays below at any time speed),
+        // the turning planet for anything on or over the ground.
+        const offset = this.camera.position.clone().sub(controls.target)
+        if (pose.quat && this.lastUnitQuat) offset.applyQuaternion(pose.quat.clone().multiply(this.lastUnitQuat.clone().invert()))
+        else if (pose.planetFrame) offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), rot - this.lastRot)
+        controls.target.copy(point)
+        this.camera.position.copy(point).add(offset)
+      } else {
+        const delta = point.clone().sub(this.lastFocusPoint)
+        controls.target.add(delta)
+        this.camera.position.add(delta)
+      }
+      this.lastFocusPoint.copy(point)
+    }
+    this.lastRot = rot
+    this.lastUnitQuat = pose?.quat ? pose.quat.clone() : null
+
+    // Never let the camera sink below the local surface.
+    const camR = this.camera.position.length()
+    const c = this.camera.position
+    const { lat, lon } = latLonFromDir(c.x, c.y, c.z)
+    const ground = surfaceRadius(heightAt(this.heights, lat, lon - rot), this.game.planet.radiusKm)
+    const minR = f.kind === 'planet' ? 1.12 : ground + this.km(0.15)
+    if (camR < minR) this.camera.position.setLength(minR)
+    const d = this.camera.position.distanceTo(controls.target)
+    if (f.kind === 'ship' || f.kind === 'unit') {
+      controls.rotateSpeed = 0.6
+      controls.zoomSpeed = 0.8
+    } else {
+      // Rotation and zoom follow the height above ground, so you can come down
+      // from orbit to a few hundred metres and still steer finely.
+      const alt = Math.max(this.km(0.05), this.camera.position.length() - ground)
+      controls.rotateSpeed = Math.min(1, Math.max(0.00005, alt / 2.5))
+      const step = 1 - Math.min(0.5, (0.16 * alt) / d) // each wheel notch: ~16 % of the altitude
+      controls.zoomSpeed = Math.log(step) / Math.log(0.95)
+    }
+    controls.enabled = this.focusBlend >= 1
+  }
+
+  /** Is a world point hidden behind the planet from the camera? */
+  private occluded(p: THREE.Vector3): boolean {
+    const c = this.camera.position
+    const d = p.clone().sub(c)
+    const len = d.length()
+    d.divideScalar(len)
+    const tc = -c.dot(d)
+    if (tc < 0 || tc > len) return false
+    const closest = c.clone().add(d.multiplyScalar(tc))
+    return closest.length() < 0.995
+  }
+
+  tileWorld(col: number, row: number): THREE.Vector3 {
+    return this.planetGroup.localToWorld(this.tileSurface(col, row))
+  }
+
+  /** World units for a length in km (one unit = one planet radius). */
+  km(v: number): number {
+    return v / this.game.planet.radiusKm
+  }
+
+  /** On-screen size in px of something `size` units across at `dist`. */
+  private pixels(size: number, dist: number): number {
+    const h = this.canvas.clientHeight || 800
+    return (size / Math.max(1e-9, dist)) * (h / (2 * Math.tan((this.camera.fov * DEG) / 2)))
+  }
+
+  private surfacePoint(dir: Vec3): THREE.Vector3 {
+    const { lat, lon } = latLonFromDir(...dir)
+    const r = surfaceRadius(heightAt(this.heights, lat, lon), this.game.planet.radiusKm)
+    return new THREE.Vector3(...dir).normalize().multiplyScalar(r)
+  }
+
+  // ── Bases ──────────────────────────────────────────────────────────────
+
+  private syncBases(realDt: number): void {
+    const g = this.game
+    for (const b of g.state.bases) {
+      let v = this.bases.get(b.id)
+      if (!v) v = this.createBaseVisual(b)
+      for (const x of b.buildings) {
+        let bv = v.buildings.get(x.uid)
+        if (!bv) {
+          const obj = buildBuilding(x.def)
+          // Each building gives off a little warm light of its own (windows, work lamps): no floodlight over the whole site.
+          const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffc890, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }))
+          glow.scale.setScalar(0.9)
+          glow.position.y = 0.25
+          glow.userData.glow = true
+          obj.add(glow)
+          const idx = v.buildings.size
+          const [ox, oz] = slot(idx)
+          obj.position.set(ox, 0, oz)
+          v.group.add(obj)
+          bv = { obj, def: x.def }
+          v.buildings.set(x.uid, bv)
+        }
+        if (!x.done) {
+          if (!bv.scaffold) {
+            bv.scaffold = buildScaffold()
+            bv.obj.add(bv.scaffold)
+          }
+          const p = Math.max(0.05, x.progress)
+          bv.obj.children.forEach(c => { if (c !== bv!.scaffold && !c.userData.glow) c.scale.y = p })
+        } else if (bv.scaffold) {
+          bv.obj.remove(bv.scaffold)
+          bv.scaffold = undefined
+          bv.obj.children.forEach(c => { if (!c.userData.glow) c.scale.y = 1 })
+        }
+        bv.obj.traverse(o => {
+          if (o.userData.plume) {
+            o.position.y = 1.3 + ((performance.now() / 1000) % 1.5) * 0.3
+            ;(o as THREE.Mesh).scale.setScalar(1 + ((performance.now() / 1000) % 1.5))
+          }
+        })
+      }
+      // Remove cancelled buildings.
+      for (const [uid, bv] of v.buildings) {
+        if (!b.buildings.some(x => x.uid === uid)) {
+          v.group.remove(bv.obj)
+          v.buildings.delete(uid)
+        }
+      }
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300)
+      const broken = b.buildings.some(x => x.broken)
+      ;(v.beacon.material as THREE.SpriteMaterial).color.set(broken ? 0xff5050 : 0x66ffcc)
+      v.beacon.material.opacity = 0.4 + 0.6 * pulse
+      const camD = this.camera.position.distanceTo(this.tileWorld(b.col, b.row))
+      const wpos = this.tileWorld(b.col, b.row)
+      // The whole base is a few hundred metres across: icon + name until it is big enough to see.
+      const span = this.km(BUILDING_KM * 1.25 * (Math.ceil(Math.sqrt(v.buildings.size)) + 1))
+      const small = this.pixels(span, camD) < ICON_BELOW_PX * 4
+      const hidden = this.occluded(wpos.clone().multiplyScalar(1 + this.km(0.1)))
+      v.label.visible = small && !hidden
+      v.beacon.visible = small && !hidden
+      void realDt
+    }
+  }
+
+  private createBaseVisual(b: BaseState): BaseVisual {
+    const group = new THREE.Group()
+    const p = this.tileSurface(b.col, b.row)
+    group.position.copy(p)
+    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize())
+    group.scale.setScalar(this.km(BUILDING_KM))
+    this.planetGroup.add(group)
+    const beacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x66ffcc, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false }))
+    beacon.scale.setScalar(0.035)
+    beacon.position.copy(p).multiplyScalar(1 + this.km(0.05))
+    this.planetGroup.add(beacon)
+    const label = makeMarker('house', b.name, '#9dffd9')
+    label.position.copy(p).multiplyScalar(1 + this.km(0.05))
+    this.planetGroup.add(label)
+    const v: BaseVisual = { group, buildings: new Map(), beacon, label }
+    this.bases.set(b.id, v)
+    return v
+  }
+
+  private surfaceCache = new Map<number, THREE.Vector3>()
+  private surfaceRay = new THREE.Raycaster()
+
+  /**
+   * A tile's centre on the rendered terrain mesh (planet-local). At true scale a
+   * 25 m lander would float or sink on the analytic height, so hit the mesh itself.
+   */
+  private tileSurface(col: number, row: number): THREE.Vector3 {
+    const key = row * TILE_COLS + col
+    const hit = this.surfaceCache.get(key)
+    if (hit) return hit.clone()
+    const { lat, lon } = Terrain.center(col, row)
+    const dir = new THREE.Vector3(...dirFromLatLon(lat, lon)).normalize()
+    let p = this.surfacePoint(dir.toArray() as Vec3)
+    if (this.planetMesh) {
+      const geo = this.planetMesh.geometry
+      // Ray in the mesh's own frame: the mesh has no transform of its own inside planetGroup.
+      this.surfaceRay.set(dir.clone().multiplyScalar(1.2), dir.clone().negate())
+      const tmp = new THREE.Mesh(geo, this.planetMesh.material)
+      const hits = this.surfaceRay.intersectObject(tmp)
+      if (hits.length) p = hits[0].point.clone()
+    }
+    this.surfaceCache.set(key, p)
+    return p.clone()
+  }
+
+  // ── Missions (landers and probes) ──────────────────────────────────────
+
+  private syncMissions(missions: Mission[], rot: number): void {
+    const g = this.game
+    const live = new Set<number>()
+    for (const m of missions) {
+      // Still aboard the ship, waiting for a pass over the site.
+      if (m.phase === 'scheduled') continue
+      live.add(m.id)
+      let v = this.missions.get(m.id)
+      if (!v) {
+        const obj = new THREE.Group()
+        const body = m.kind === 'probe' ? buildProbe() : buildLander()
+        obj.add(body)
+        const flame = buildFlame()
+        obj.add(flame)
+        const sizeKm = m.kind === 'probe' ? PROBE_KM : LANDER_KM
+        obj.scale.setScalar(this.km(sizeKm))
+        this.planetGroup.add(obj)
+        const [ic, text, color] = MISSION_MARK[m.kind] ?? MISSION_MARK.transport
+        const marker = makeMarker(ic, text, color)
+        this.planetGroup.add(marker)
+        v = { obj, flame, marker, sizeKm }
+        this.missions.set(m.id, v)
+      }
+      const s = g.state
+      const site = this.tileSurface(m.col, m.row)
+      const span = Math.max(1, m.phaseEnd - m.phaseStart)
+      const k = Math.min(1, Math.max(0, (s.t - m.phaseStart) / span))
+      let pos: THREE.Vector3
+      let burning = false
+      if (m.phase === 'descent') {
+        const from = new THREE.Vector3(...m.from)
+        pos = arc(from, site, easeInOut(k), 0.15)
+        burning = k < 0.08 || k > 0.82
+      } else if (m.phase === 'hop' && m.hopFrom) {
+        // Airlift hop: a low ballistic arc from one base to the other.
+        pos = arc(this.tileSurface(m.hopFrom.col, m.hopFrom.row), site, easeInOut(k), 0.04)
+        burning = k < 0.2 || k > 0.8
+      } else if (m.phase === 'surface') {
+        pos = site.clone()
+      } else {
+        const shipFixed = new THREE.Vector3(...inertialToFixed(g.planet, orbitPosition(g.planet, s.orbit, s.t), s.t))
+        pos = arc(site, shipFixed, easeInOut(k), 0.1)
+        burning = k < 0.5
+      }
+      v.obj.position.copy(pos)
+      v.obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize())
+      v.flame.visible = burning
+      if (burning) v.flame.scale.set(1, 0.8 + Math.random() * 0.5, 1)
+      // Lander sits at the base pad, just off the buildings.
+      if (m.phase === 'surface' && m.kind !== 'probe') v.obj.position.add(pos.clone().normalize().cross(new THREE.Vector3(0, 1, 0)).setLength(this.km(0.15)))
+      // Icon marker while the craft is too small to see.
+      v.marker.position.copy(v.obj.position)
+      const wp = this.planetGroup.localToWorld(v.obj.position.clone())
+      const dist = this.camera.position.distanceTo(wp)
+      v.marker.visible = this.pixels(this.km(v.sizeKm * 1.2), dist) < ICON_BELOW_PX && !this.occluded(wp.multiplyScalar(1 + this.km(0.02)))
+    }
+    for (const [id, v] of this.missions) {
+      if (!live.has(id)) {
+        this.planetGroup.remove(v.obj)
+        this.planetGroup.remove(v.marker)
+        this.missions.delete(id)
+      }
+    }
+    void rot
+  }
+
+  /** SOS markers where crash survivors are waiting. */
+  private syncStranded(): void {
+    const list = this.game.state.stranded ?? []
+    const live = new Set<number>()
+    for (const st of list) {
+      live.add(st.id)
+      const n = st.crew + st.colonists
+      const key = `${n}/${st.robots}`
+      let v = this.strandedMarks.get(st.id)
+      if (!v || v.key !== key) {
+        if (v) this.planetGroup.remove(v.sprite)
+        const sprite = makeMarker('risk', n ? `受困 ${n} 人` : `受困機器人 ${st.robots}`, '#ff7a6a')
+        sprite.position.copy(this.tileSurface(st.col, st.row))
+        this.planetGroup.add(sprite)
+        v = { sprite, key }
+        this.strandedMarks.set(st.id, v)
+      }
+      const wp = this.planetGroup.localToWorld(v.sprite.position.clone())
+      v.sprite.visible = !this.occluded(wp.multiplyScalar(1 + this.km(0.05)))
+    }
+    for (const [id, v] of this.strandedMarks) if (!live.has(id)) { this.planetGroup.remove(v.sprite); this.strandedMarks.delete(id) }
+  }
+
+  /** Ground routes (lines along the surface) and convoys on the move (markers). */
+  private syncNetwork(): void {
+    const s = this.game.state
+    const live = new Set<number>()
+    for (const r of s.routes ?? []) {
+      const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
+      if (!a || !b) continue
+      live.add(r.id)
+      const key = `${r.done ? 1 : 0}${r.cut ? 1 : 0}${Math.round(r.progress * 20)}`
+      let v = this.routeLines.get(r.id)
+      if (v && v.key === key) continue
+      if (v) { this.planetGroup.remove(v.line); v.line.geometry.dispose() }
+      // Built part solid, the rest faint; amber when a storm has cut it.
+      const n = 64
+      const pts: THREE.Vector3[] = []
+      const upto = r.done ? n : Math.round(n * r.progress)
+      for (let i = 0; i <= n; i++) {
+        const p = along(a.col, a.row, b.col, b.row, i / n)
+        const r0 = surfaceRadius(heightAt(this.heights, p.lat, p.lon), this.game.planet.radiusKm) + 0.003
+        pts.push(new THREE.Vector3(...dirFromLatLon(p.lat, p.lon)).multiplyScalar(r0))
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts)
+      const colors: number[] = []
+      const col = new THREE.Color(r.cut ? 0xffb060 : 0x9dffd9)
+      for (let i = 0; i <= n; i++) {
+        const f = i <= upto ? 1 : 0.25
+        colors.push(col.r * f, col.g * f, col.b * f)
+      }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 }))
+      line.renderOrder = 3
+      this.planetGroup.add(line)
+      this.routeLines.set(r.id, { line, key })
+    }
+    for (const [id, v] of this.routeLines) if (!live.has(id)) { this.planetGroup.remove(v.line); v.line.geometry.dispose(); this.routeLines.delete(id) }
+
+    const liveC = new Set<number>()
+    for (const c of s.convoys ?? []) {
+      liveC.add(c.id)
+      const key = `${c.adults}/${c.held ? 1 : 0}`
+      let v = this.convoyMarks.get(c.id)
+      if (!v || v.key !== key) {
+        if (v) this.planetGroup.remove(v.sprite)
+        const label = c.kind === 'pioneer' ? `拓荒隊 ${c.adults} 人` : `車隊 ${c.adults} 人`
+        const sprite = makeMarker(c.kind === 'pioneer' ? 'person' : 'staff', label, c.held ? '#ffb060' : '#9dffd9')
+        this.planetGroup.add(sprite)
+        v = { sprite, key }
+        this.convoyMarks.set(c.id, v)
+      }
+      const p = convoyPos(c)
+      v.sprite.position.copy(this.surfacePoint(dirFromLatLon(p.lat, p.lon))).multiplyScalar(1 + this.km(0.3))
+      const wp = this.planetGroup.localToWorld(v.sprite.position.clone())
+      v.sprite.visible = !this.occluded(wp)
+    }
+    for (const [id, v] of this.convoyMarks) if (!liveC.has(id)) { this.planetGroup.remove(v.sprite); this.convoyMarks.delete(id) }
+  }
+
+  /** Satellites in their own orbits, each with a model, an icon label and a faint orbit line. */
+  private syncSatellites(): void {
+    const g = this.game
+    const s = g.state
+    const live = new Set(s.ship.facilities)
+    for (const id of live) {
+      let v = this.sats.get(id)
+      if (!v) {
+        const o = SAT_ORBITS[id] ?? { altKm: 3000, incDeg: 20, raanDeg: 30 * this.sats.size, u0: this.sats.size, color: '#9fe3ff' }
+        const orbit: Orbit = { altKm: o.altKm, inc: o.incDeg * DEG, raan: o.raanDeg * DEG, u0: o.u0 }
+        const group = buildSatellite(id)
+        group.scale.setScalar(this.km(SAT_KM))
+        this.scene.add(group)
+        const name = g.tier.orbital.find(x => x.id === id)?.name ?? id
+        const marker = makeMarker('orbit', name, o.color)
+        this.scene.add(marker)
+        const pts: THREE.Vector3[] = []
+        for (let i = 0; i <= 192; i++) pts.push(new THREE.Vector3(...orbitPositionAtU(g.planet, orbit, (i / 192) * Math.PI * 2)))
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: o.color, transparent: true, opacity: 0.18, depthWrite: false }))
+        this.scene.add(line)
+        v = { group, marker, line, orbit }
+        this.sats.set(id, v)
+      }
+      const p = new THREE.Vector3(...orbitPosition(g.planet, v.orbit, s.t))
+      const ahead = new THREE.Vector3(...orbitPosition(g.planet, v.orbit, s.t + 60))
+      v.group.position.copy(p)
+      v.group.up.copy(p).normalize()
+      v.group.lookAt(ahead)
+      v.marker.position.copy(p)
+      const dist = this.camera.position.distanceTo(p)
+      const followed = this.focus.kind === 'unit' && this.focus.key === `sat:${id}`
+      v.marker.visible = !followed && this.pixels(this.km(SAT_KM * 3), dist) < ICON_BELOW_PX * 2 && !this.occluded(p)
+    }
+    for (const [id, v] of this.sats) {
+      if (live.has(id)) continue
+      this.scene.remove(v.group, v.marker, v.line)
+      this.sats.delete(id)
+    }
+  }
+
+  /** Rebuild the ark's module sections when a refit changes them. */
+  private syncShipModules(): void {
+    const ids = this.game.state.ship.modules ?? []
+    const key = ids.join(',')
+    if (this.shipMods?.key === key) return
+    if (this.shipMods) this.ship.group.remove(this.shipMods.group)
+    const group = buildModules(ids, id => MODULE_MAP.get(id)?.slots ?? 1)
+    this.ship.group.add(group)
+    this.shipMods = { key, group }
+  }
+
+  /** Field finds from recon teams (hidden once a base sits on top). */
+  private syncFinds(): void {
+    const s = this.game.state
+    const live = new Set<string>()
+    for (const f of s.finds ?? []) {
+      if (this.game.baseAt(f.col, f.row)) continue
+      const k = `${f.col},${f.row}`
+      live.add(k)
+      let sp = this.findMarks.get(k)
+      if (!sp) {
+        const info = FIND_INFO[f.kind]
+        sp = makeMarker(info.icon, info.name, info.color)
+        sp.scale.multiplyScalar(0.8)
+        const { lat, lon } = Terrain.center(f.col, f.row)
+        sp.position.copy(this.surfacePoint(dirFromLatLon(lat, lon))).multiplyScalar(1 + this.km(0.3))
+        this.planetGroup.add(sp)
+        this.findMarks.set(k, sp)
+      }
+      sp.visible = !this.occluded(this.planetGroup.localToWorld(sp.position.clone()))
+    }
+    for (const [k, sp] of this.findMarks) if (!live.has(k)) { this.planetGroup.remove(sp); this.findMarks.delete(k) }
+  }
+
+  // ── Tile outlines (crisp at any zoom, unlike the overlay texture) ──────
+
+  private syncOutlines(): void {
+    const s = this.game.state
+    const want = new Map<string, number>()
+    // Terrain view: only the selected tile is outlined.
+    if (this.mapMode !== 'terrain') {
+    for (const b of s.bases) want.set(`${b.col},${b.row}`, 0x64ffc8)
+    for (const m of s.missions) if (!want.has(`${m.col},${m.row}`)) want.set(`${m.col},${m.row}`, 0xffd25a)
+    for (const st of s.stranded ?? []) want.set(`${st.col},${st.row}`, 0xff5a4a)
+    if (this.mapMode === 'site') for (const r of this.recommended) if (!want.has(`${r.col},${r.row}`)) want.set(`${r.col},${r.row}`, 0xffb43c)
+    }
+    if (this.selected) want.set(`${this.selected.col},${this.selected.row}`, 0xffffff)
+    this.syncNearGrid()
+    for (const [k, line] of this.outlines) {
+      const c = want.get(k)
+      if (c === undefined) {
+        this.selection.remove(line)
+        line.geometry.dispose()
+        this.outlines.delete(k)
+      } else (line.material as THREE.LineBasicMaterial).color.setHex(c)
+    }
+    for (const [k, c] of want) {
+      if (this.outlines.has(k)) continue
+      const [col, row] = k.split(',').map(Number)
+      const line = this.tileOutline(col, row, c)
+      this.selection.add(line)
+      this.outlines.set(k, line)
+    }
+  }
+
+  /** Terrain view: grid lines around the selected tile that fade out with distance. */
+  private syncNearGrid(): void {
+    const sel = this.mapMode === 'terrain' ? this.selected : null
+    const key = sel ? `${sel.col},${sel.row}` : ''
+    if (this.nearGrid?.key === key) return
+    if (this.nearGrid) {
+      this.selection.remove(this.nearGrid.obj)
+      this.nearGrid.obj.geometry.dispose()
+      ;(this.nearGrid.obj.material as THREE.Material).dispose()
+      this.nearGrid = null
+    }
+    if (!sel) return
+    const R = 3.2 // fade radius in tiles
+    const N = 4 // lines on each side
+    const step = 5 * DEG
+    const cc = sel.col + 0.5, cr = sel.row + 0.5
+    const pos: number[] = [], col: number[] = []
+    const point = (c: number, r: number) => {
+      const la = (90 - r * 5) * DEG, lo = c * step
+      const rad = surfaceRadius(heightAt(this.heights, la, lo), this.game.planet.radiusKm) + 0.002
+      return new THREE.Vector3(...dirFromLatLon(la, lo)).multiplyScalar(rad)
+    }
+    const alpha = (c: number, r: number) => {
+      const d = Math.hypot((c - cc) * Math.max(0.3, Math.cos((90 - r * 5) * DEG)), r - cr)
+      const t = Math.max(0, 1 - d / R)
+      return 0.55 * t * t
+    }
+    const seg = (c0: number, r0: number, c1: number, r1: number) => {
+      const n = 8
+      for (let i = 0; i < n; i++) {
+        const a = [c0 + (c1 - c0) * (i / n), r0 + (r1 - r0) * (i / n)]
+        const b = [c0 + (c1 - c0) * ((i + 1) / n), r0 + (r1 - r0) * ((i + 1) / n)]
+        const aa = alpha(a[0], a[1]), ab = alpha(b[0], b[1])
+        if (aa <= 0 && ab <= 0) continue
+        if (a[1] < 0 || b[1] > TILE_ROWS || a[1] > TILE_ROWS || b[1] < 0) continue
+        pos.push(...point(a[0], a[1]).toArray(), ...point(b[0], b[1]).toArray())
+        col.push(1, 1, 1, aa, 1, 1, 1, ab)
+      }
+    }
+    const rLo = Math.max(0, sel.row - N), rHi = Math.min(TILE_ROWS, sel.row + 1 + N)
+    for (let c = sel.col - N; c <= sel.col + 1 + N; c++) seg(c, rLo, c, rHi)
+    for (let r = rLo; r <= rHi; r++) if (r > 0 && r < TILE_ROWS) seg(sel.col - N, r, sel.col + 1 + N, r)
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4))
+    const obj = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }))
+    obj.renderOrder = 2
+    this.selection.add(obj)
+    this.nearGrid = { key, obj }
+  }
+
+  private tileOutline(col: number, row: number, color: number): THREE.Line {
+    const step = (5 * Math.PI) / 180
+    const lat0 = (90 - row * 5) * DEG, lat1 = lat0 - step
+    const lon0 = col * step, lon1 = lon0 + step
+    const pts: THREE.Vector3[] = []
+    const edge = (la0: number, lo0: number, la1: number, lo1: number) => {
+      for (let i = 0; i < 12; i++) {
+        const t = i / 12
+        const la = la0 + (la1 - la0) * t, lo = lo0 + (lo1 - lo0) * t
+        const r = surfaceRadius(heightAt(this.heights, la, lo), this.game.planet.radiusKm) + 0.0025
+        pts.push(new THREE.Vector3(...dirFromLatLon(la, lo)).multiplyScalar(r))
+      }
+    }
+    edge(lat0, lon0, lat0, lon1)
+    edge(lat0, lon1, lat1, lon1)
+    edge(lat1, lon1, lat1, lon0)
+    edge(lat1, lon0, lat0, lon0)
+    const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }))
+    line.renderOrder = 3
+    return line
+  }
+
+  // ── Overlay ─────────────────────────────────────────────────────────────
+
+  private drawOverlay(): void {
+    const g = this.game
+    const s = g.state
+    const ctx = this.overlay.canvas.getContext('2d')!
+    const cw = OVERLAY_W / TILE_COLS, ch = OVERLAY_H / TILE_ROWS
+    ctx.clearRect(0, 0, OVERLAY_W, OVERLAY_H)
+    this.recommended = topSites(g, 5)
+    for (let row = 0; row < TILE_ROWS; row++) {
+      for (let col = 0; col < TILE_COLS; col++) {
+        const i = row * TILE_COLS + col
+        const scan = s.scan[i]
+        const x = col * cw, y = row * ch
+        if (scan <= 0) {
+          ctx.fillStyle = 'rgba(4,8,16,0.72)'
+          ctx.fillRect(x, y, cw, ch)
+          continue
+        }
+        if (this.mapMode !== 'terrain') {
+          const v = g.tileView(col, row)
+          let c = ''
+          if (this.mapMode === 'site') {
+            const a = assessSite(g, col, row)
+            if (!a || a.blockers.length) { ctx.fillStyle = 'rgba(120,30,40,0.45)'; ctx.fillRect(x, y, cw, ch); continue }
+            c = a.grade === 'A' ? 'rgb(255,214,90)' : a.grade === 'B' ? 'rgb(150,210,120)' : a.grade === 'C' ? 'rgb(70,110,120)' : 'rgb(30,40,60)'
+          } else if (this.mapMode === 'ice') c = ramp(v.ice ?? 0, [20, 40, 80], [120, 220, 255])
+          else if (this.mapMode === 'metal') c = ramp(v.metal ?? 0, [40, 30, 20], [255, 190, 60])
+          else if (this.mapMode === 'temperature') c = ramp(((v.temperatureK ?? 200) - 150) / 150, [60, 80, 255], [255, 80, 40])
+          else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
+          ctx.fillStyle = c.replace('rgb', 'rgba').replace(')', `,${this.mapMode === 'survey' ? (v.surveyed ? 0.55 : 0.25) : 0.6})`)
+          ctx.fillRect(x, y, cw, ch)
+        } else if (scan < 0.5) {
+          ctx.fillStyle = `rgba(4,8,16,${0.35 * (1 - scan * 2)})`
+          ctx.fillRect(x, y, cw, ch)
+        }
+      }
+    }
+    // Recommended sites: numbered markers.
+    if (this.mapMode === 'site') {
+      ctx.font = `bold ${Math.round(ch * 0.5)}px sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      this.recommended.forEach((r, i) => {
+        const x = (r.col + 0.5) * cw, y = (r.row + 0.5) * ch
+        ctx.fillStyle = 'rgba(20,12,0,0.75)'
+        ctx.beginPath(); ctx.arc(x, y, ch * 0.33, 0, Math.PI * 2); ctx.fill()
+        ctx.fillStyle = '#ffd26a'
+        ctx.fillText(String(i + 1), x, y + 1)
+      })
+    }
+    // Grid every tile, faint (data layers only: the plain terrain view stays clean).
+    if (this.mapMode !== 'terrain') {
+    ctx.strokeStyle = 'rgba(140,200,255,0.10)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    for (let c = 0; c <= TILE_COLS; c++) { ctx.moveTo(c * cw, 0); ctx.lineTo(c * cw, OVERLAY_H) }
+    for (let r = 0; r <= TILE_ROWS; r++) { ctx.moveTo(0, r * ch); ctx.lineTo(OVERLAY_W, r * ch) }
+    ctx.stroke()
+    }
+    // Dust storms (as observed) and where they are forecast to be.
+    const ahead = g.hasWeatherSat ? 3 : 1
+    const ell = (lat: number, lon: number, r: number) => {
+      const cx = (lon / (Math.PI * 2)) * OVERLAY_W
+      const cy = ((Math.PI / 2 - lat) / Math.PI) * OVERLAY_H
+      const rx = (r / (Math.PI * 2)) * OVERLAY_W / Math.max(0.3, Math.cos(lat))
+      const ry = (r / Math.PI) * OVERLAY_H
+      return { cx, cy, rx: Math.min(OVERLAY_W, rx), ry }
+    }
+    for (const o of s.stormObs ?? []) {
+      if (o.global) continue
+      const now = g.predictStorm(o, s.t)
+      const fut = g.predictStorm(o, s.t + ahead * g.solSeconds)
+      const a = ell(now.lat, now.lon, now.radius)
+      const b = ell(fut.lat, fut.lon, fut.radius)
+      for (const dx of [-OVERLAY_W, 0, OVERLAY_W]) {
+        ctx.fillStyle = 'rgba(210,150,90,0.12)'
+        ctx.strokeStyle = 'rgba(255,190,120,0.75)'
+        ctx.lineWidth = 3
+        ctx.setLineDash([])
+        ctx.beginPath(); ctx.ellipse(a.cx + dx, a.cy, a.rx, a.ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+        ctx.strokeStyle = 'rgba(255,190,120,0.45)'
+        ctx.lineWidth = 2
+        ctx.setLineDash([10, 8])
+        ctx.beginPath(); ctx.ellipse(b.cx + dx, b.cy, b.rx, b.ry, 0, 0, Math.PI * 2); ctx.stroke()
+        // Drift arrow.
+        ctx.setLineDash([])
+        ctx.beginPath(); ctx.moveTo(a.cx + dx, a.cy); ctx.lineTo(b.cx + dx, b.cy); ctx.stroke()
+        const ang = Math.atan2(b.cy - a.cy, b.cx - a.cx)
+        ctx.beginPath()
+        ctx.moveTo(b.cx + dx, b.cy)
+        ctx.lineTo(b.cx + dx - 10 * Math.cos(ang - 0.5), b.cy - 10 * Math.sin(ang - 0.5))
+        ctx.moveTo(b.cx + dx, b.cy)
+        ctx.lineTo(b.cx + dx - 10 * Math.cos(ang + 0.5), b.cy - 10 * Math.sin(ang + 0.5))
+        ctx.stroke()
+      }
+    }
+    ctx.setLineDash([])
+    this.overlay.texture.needsUpdate = true
+  }
+
+  // ── Picking ─────────────────────────────────────────────────────────────
+
+  private installPicking(): void {
+    const ray = new THREE.Raycaster()
+    let down: { x: number; y: number } | null = null
+    const pick = (e: MouseEvent): { col: number; row: number } | null | 'ship' | { unit: string } => {
+      const rect = this.canvas.getBoundingClientRect()
+      const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
+      ray.setFromCamera(ndc, this.camera)
+      if (this.ship) {
+        const shipHit = ray.intersectObjects([this.shipMarker, this.ship.group], true)
+        const planetHit = this.planetMesh ? ray.intersectObject(this.planetMesh) : []
+        if (shipHit.length && (!planetHit.length || shipHit[0].distance < planetHit[0].distance)) return 'ship'
+        // Unit icons: satellites, landers, convoys.
+        const marks: [THREE.Object3D, string][] = [
+          ...[...this.sats].map(([id, v]) => [v.marker, `sat:${id}`] as [THREE.Object3D, string]),
+          ...[...this.missions].map(([id, v]) => [v.marker, `m:${id}`] as [THREE.Object3D, string]),
+          ...[...this.convoyMarks].map(([id, v]) => [v.sprite, `c:${id}`] as [THREE.Object3D, string]),
+        ].filter(([o]) => o.visible)
+        const uh = ray.intersectObjects(marks.map(m => m[0]), false)
+        if (uh.length && (!planetHit.length || uh[0].distance < planetHit[0].distance)) {
+          const key = marks.find(m => m[0] === uh[0].object)?.[1]
+          if (key) return { unit: key }
+        }
+      }
+      if (!this.planetMesh) return null
+      const hit = ray.intersectObject(this.planetMesh)
+      if (!hit.length) return null
+      const local = this.planetGroup.worldToLocal(hit[0].point.clone())
+      const { lat, lon } = latLonFromDir(local.x, local.y, local.z)
+      return Terrain.tileAt(lat, lon)
+    }
+    // Touch has no dblclick: a second tap close in time and place counts as one.
+    let lastTap = { t: 0, x: 0, y: 0 }
+    let fingers = 0
+    this.canvas.addEventListener('pointerdown', e => {
+      fingers++
+      down = fingers === 1 ? { x: e.clientX, y: e.clientY } : null
+    })
+    const lift = () => { fingers = Math.max(0, fingers - 1) }
+    this.canvas.addEventListener('pointercancel', () => { lift(); down = null })
+    this.canvas.addEventListener('pointerup', e => {
+      lift()
+      if (!down || e.button !== 0) return
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y)
+      down = null
+      if (moved > (e.pointerType === 'touch' ? 12 : 5)) return
+      const r = pick(e)
+      if (e.pointerType === 'touch') {
+        const now = performance.now()
+        const dbl = now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30
+        lastTap = dbl ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY }
+        if (dbl) {
+          if (r === 'ship') this.setFocus({ kind: 'ship' })
+          else if (r && 'unit' in r) this.onPickUnit(r.unit)
+          else if (r) this.onPick(r, 'dbl')
+          return
+        }
+      }
+      if (r === 'ship') this.onPickShip()
+      else if (r && 'unit' in r) this.onPickUnit(r.unit)
+      else this.onPick(r, 'click')
+    })
+    this.canvas.addEventListener('dblclick', e => {
+      const r = pick(e)
+      if (r === 'ship') this.setFocus({ kind: 'ship' })
+      else if (r && 'unit' in r) this.onPickUnit(r.unit)
+      else if (r) this.onPick(r, 'dbl')
+    })
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+
+function unitSizeKm(key: string): number {
+  return key.startsWith('sat:') ? SAT_KM * 4 : key.startsWith('m:') ? LANDER_KM * 3 : 0.08
+}
+
+/**
+ * A shell of dust above the ground: billowing, slowly churning clouds inside
+ * each storm's radius, lit by the sun so they vanish into the night side.
+ */
+function buildDustLayer(radius: number): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uStorms: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+      uConf: { value: new Array(8).fill(1) },
+      uCount: { value: 0 },
+      uTime: { value: 0 },
+      uSun: { value: new THREE.Vector3(1, 0, 0) },
+      uMapDim: { value: 1 },
+    },
+    // The renderer uses a logarithmic depth buffer; custom shaders must write it too.
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec3 vPos; varying vec3 vWN;
+      void main() {
+        vPos = normalize(position);
+        vWN = normalize(mat3(modelMatrix) * position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
+      uniform vec4 uStorms[8]; uniform float uConf[8]; uniform int uCount; uniform float uTime; uniform vec3 uSun; uniform float uMapDim;
+      varying vec3 vPos; varying vec3 vWN;
+      float h(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float n3(vec3 p) {
+        vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h(i), h(i + vec3(1,0,0)), f.x), mix(h(i + vec3(0,1,0)), h(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n3(p); p *= 2.1; a *= 0.5; } return s; }
+      void main() {
+        #include <logdepthbuf_fragment>
+        float dens = 0.0;
+        for (int i = 0; i < 8; i++) {
+          if (i >= uCount) break;
+          vec4 st = uStorms[i];
+          float d = acos(clamp(dot(vPos, st.xyz), -1.0, 1.0));
+          float edge = st.w >= 3.1 ? 1.0 : 1.0 - smoothstep(st.w * 0.45, st.w * 1.05, d);
+          // Swirl: rotate the noise lookup around the storm centre over time.
+          vec3 q = vPos * 7.0 + st.xyz * uTime * 0.05;
+          float cloud = fbm(q + vec3(0.0, uTime * 0.02, 0.0)) * 0.7 + fbm(vPos * 22.0 - uTime * 0.03) * 0.3;
+          dens = max(dens, edge * smoothstep(0.25, 0.75, cloud + edge * 0.25) * uConf[i]);
+        }
+        if (dens <= 0.002) discard;
+        float light = clamp(dot(normalize(vWN), normalize(uSun)) * 1.2 + 0.15, 0.05, 1.0);
+        vec3 col = mix(vec3(0.55, 0.36, 0.22), vec3(0.86, 0.64, 0.42), dens) * light;
+        gl_FragColor = vec4(col, dens * 0.82 * uMapDim);
+      }`,
+  })
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 128, 64), mat)
+  mesh.renderOrder = 2
+  return mesh
+}
+
+export type Quality = 'high' | 'low'
+
+function pixelRatioFor(q: Quality): number {
+  const dpr = window.devicePixelRatio || 1
+  return q === 'high' ? Math.min(2, dpr) : Math.min(1.25, dpr)
+}
+
+/**
+ * Procedural close-up detail: the colour map is ~24 km per texel, so add
+ * object-space noise (rocks, dunes, mottling) that only shows up close.
+ */
+function addSurfaceDetail(mat: THREE.MeshStandardMaterial): void {
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vObjPos;
+        float dh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float dn(vec3 p) {
+          vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(dh(i), dh(i + vec3(1,0,0)), f.x), mix(dh(i + vec3(0,1,0)), dh(i + vec3(1,1,0)), f.x), f.y),
+                     mix(mix(dh(i + vec3(0,0,1)), dh(i + vec3(1,0,1)), f.x), mix(dh(i + vec3(0,1,1)), dh(i + vec3(1,1,1)), f.x), f.y), f.z);
+        }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          float d1 = dn(vObjPos * 90.0), d2 = dn(vObjPos * 260.0), d3 = dn(vObjPos * 800.0), d4 = dn(vObjPos * 2400.0);
+          // Two finer octaves (≈ 400 m and 130 m) for the true-scale close-ups around bases.
+          float d5 = dn(vObjPos * 9000.0), d6 = dn(vObjPos * 30000.0);
+          float d = d1 * 0.3 + d2 * 0.25 + d3 * 0.17 + d4 * 0.12 + d5 * 0.09 + d6 * 0.07;
+          float rocks = smoothstep(0.72, 0.8, d3) * 0.2 + smoothstep(0.75, 0.82, d6) * 0.15;
+          diffuseColor.rgb *= (0.55 + 0.9 * d) * (1.0 - rocks);
+        }`)
+  }
+}
+
+/** Spiral layout for buildings around the base centre, in footprint units. */
+function slot(i: number): [number, number] {
+  if (i === 0) return [0, 0]
+  const ring = Math.ceil((Math.sqrt(i + 1) - 1) / 2)
+  const side = ring * 2
+  const start = (2 * ring - 1) ** 2
+  const k = i - start
+  const sp = 1.25
+  if (k < side) return [ring * sp, (-ring + 1 + k) * sp]
+  if (k < 2 * side) return [(ring - 1 - (k - side)) * sp, ring * sp]
+  if (k < 3 * side) return [-ring * sp, (ring - 1 - (k - 2 * side)) * sp]
+  return [(-ring + 1 + (k - 3 * side)) * sp, -ring * sp]
+}
+
+function arc(a: THREE.Vector3, b: THREE.Vector3, t: number, lift: number): THREE.Vector3 {
+  const ra = a.length(), rb = b.length()
+  const da = a.clone().normalize(), db = b.clone().normalize()
+  const q = new THREE.Quaternion().setFromUnitVectors(da, db)
+  const qt = new THREE.Quaternion().slerp(q, t)
+  const dir = da.clone().applyQuaternion(qt)
+  const r = ra + (rb - ra) * t + Math.sin(Math.PI * t) * lift * Math.abs(rb - ra)
+  return dir.multiplyScalar(r)
+}
+
+function easeInOut(t: number): number {
+  return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
+}
+
+function ramp(v: number, a: [number, number, number], b: [number, number, number]): string {
+  v = Math.max(0, Math.min(1, v))
+  return `rgb(${Math.round(a[0] + (b[0] - a[0]) * v)},${Math.round(a[1] + (b[1] - a[1]) * v)},${Math.round(a[2] + (b[2] - a[2]) * v)})`
+}
+
+function tick(): Promise<void> {
+  return new Promise(r => setTimeout(r, 0))
+}
+
+let _glow: THREE.Texture | null = null
+export function glowTexture(): THREE.Texture {
+  if (_glow) return _glow
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const x = c.getContext('2d')!
+  const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32)
+  gr.addColorStop(0, 'rgba(255,255,255,1)')
+  gr.addColorStop(0.25, 'rgba(255,255,255,0.6)')
+  gr.addColorStop(1, 'rgba(255,255,255,0)')
+  x.fillStyle = gr
+  x.fillRect(0, 0, 64, 64)
+  _glow = new THREE.CanvasTexture(c)
+  return _glow
+}
+
+const MISSION_MARK: Record<string, [string, string, string]> = {
+  probe: ['probe', '探測器', '#ffd25a'],
+  recon: ['staff', '偵查隊', '#ffd25a'],
+  outpost: ['kit', '建站', '#9dffd9'],
+  transport: ['lander', '登陸艇', '#7fe3ff'],
+  rescue: ['lander', '救援艇', '#ff9a8a'],
+  airlift: ['lander', '空運', '#7fe3ff'],
+}
+
+/**
+ * Screen-space unit marker: a round icon badge with a name, drawn from the
+ * same SVG icons as the HUD. Fixed pixel size at any distance.
+ */
+function makeMarker(iconName: string, text: string, color: string): THREE.Sprite {
+  const c = document.createElement('canvas')
+  c.width = 320
+  c.height = 64
+  const x = c.getContext('2d')!
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  const draw = (img?: HTMLImageElement) => {
+    x.clearRect(0, 0, c.width, c.height)
+    x.beginPath()
+    x.arc(32, 32, 24, 0, Math.PI * 2)
+    x.fillStyle = 'rgba(6, 12, 22, 0.85)'
+    x.fill()
+    x.lineWidth = 3
+    x.strokeStyle = color
+    x.stroke()
+    if (img) x.drawImage(img, 17, 17, 30, 30)
+    x.font = '600 26px "Noto Sans TC", "Microsoft JhengHei", sans-serif'
+    x.fillStyle = color
+    x.shadowColor = 'rgba(0,0,0,0.9)'
+    x.shadowBlur = 6
+    x.fillText(text, 66, 41)
+    x.shadowBlur = 0
+    tex.needsUpdate = true
+  }
+  draw()
+  if (typeof Image !== 'undefined') {
+    const img = new Image()
+    const svg = icon(iconName).replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" style="color:${color}" `).replace(/currentColor/g, color)
+    img.onload = () => draw(img)
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, sizeAttenuation: false }))
+  s.center.set(32 / 320, 0.5)
+  s.scale.set(0.2, 0.04, 1)
+  s.renderOrder = 10
+  return s
+}
+
+
+function buildProbe(): THREE.Group {
+  const g = new THREE.Group()
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.25, 1, 10), new THREE.MeshStandardMaterial({ color: 0xd0d4da, metalness: 0.7, roughness: 0.3 }))
+  body.rotation.x = Math.PI
+  body.position.y = 0.5
+  g.add(body)
+  return g
+}

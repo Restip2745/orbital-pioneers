@@ -1,0 +1,258 @@
+/**
+ * Content definitions. Everything the player can meet in a game (planets,
+ * buildings, ship cargo, orbital facilities, mission loadouts) is described
+ * here as plain data. The simulation reads these shapes and never names a
+ * specific planet or tech, so a new planet type or tech tier is a new data
+ * file, not a code change.
+ */
+
+/** Surface tags a building can require or forbid (see Envelope). */
+export type SurfaceTag = 'solid' | 'ocean' | 'ice' | 'gas'
+
+/** The environmental range a building or unit can operate in. */
+export interface Envelope {
+  /** Max local surface radiation, mSv per day. */
+  maxRadiation?: number
+  /** Allowed surface tags; the tile must have at least one. */
+  surfaces?: SurfaceTag[]
+  /** Max terrain slope in degrees at the site. */
+  maxSlope?: number
+}
+
+export interface TerrainParams {
+  /** Peak-to-trough relief in km (real, not exaggerated). */
+  reliefKm: number
+  /** Base noise frequency; higher = more, smaller features. */
+  frequency: number
+  octaves: number
+  /** Number of impact craters stamped on the height field. */
+  craters: number
+  /** Latitude (deg) above which polar ice caps start. */
+  polarCapLat: number
+}
+
+export interface PlanetPalette {
+  low: string
+  mid: string
+  high: string
+  ice: string
+  atmosphere: [number, number, number]
+}
+
+/** A kind of planet. A game picks one archetype + a seed. */
+export interface PlanetArchetype {
+  id: string
+  name: string
+  description: string
+  radiusKm: number
+  /** Surface gravity, m/s². μ = g·R². */
+  gravity: number
+  /** Sidereal day, hours. */
+  dayHours: number
+  /** Surface pressure, kPa. */
+  pressureKPa: number
+  /** Mean surface temperature, K. */
+  temperatureK: number
+  /** Atmospheric composition, fractions summing to ~1. */
+  atmosphere: { co2: number; n2: number; o2: number; ar: number }
+  /** Unshielded surface dose, mSv/day. */
+  surfaceRadiation: number
+  /** Solar constant at the planet as fraction of Earth's (1361 W/m²). */
+  insolation: number
+  /** Atmospheric drag starts to matter below this altitude, km. */
+  minOrbitKm: number
+  /** CO2 frozen in polar caps that warming can release, kPa equivalent. */
+  capReserveKPa: number
+  surface: SurfaceTag[]
+  terrain: TerrainParams
+  palette: PlanetPalette
+  /** Probability per day of a regional dust storm starting. */
+  dustStormChance: number
+}
+
+export interface ResourceBag {
+  metals?: number
+  polymers?: number
+  parts?: number
+  water?: number
+  food?: number
+  oxygen?: number
+  methalox?: number
+}
+
+export type ResourceKey = keyof ResourceBag
+
+/** A ground building. Rates are per sol unless noted. */
+export interface BuildingDef {
+  id: string
+  name: string
+  description: string
+  cost: ResourceBag
+  /** Labour to build, worker-sols. */
+  labor: number
+  /** Electrical power, kW. Positive = produces. */
+  power: number
+  /** Staff needed to run it. Robots count as staff unless humanOnly. */
+  staff: number
+  humanOnly?: boolean
+  produces?: ResourceBag
+  consumes?: ResourceBag
+  /** People housed. */
+  housing?: number
+  /** People protected by radiation shielding. */
+  shielding?: number
+  /** Embryos gestated in parallel. */
+  gestation?: number
+  /** Global greenhouse forcing added, K per year. */
+  terraformKPerYear?: number
+  /** Peak solar output, kW; scaled by latitude, dust and insolation. */
+  solarPeakKw?: number
+  /** Output scales with the tile's ice (water) or metal richness. */
+  scalesWith?: 'ice' | 'metal'
+  /** Receives beamed power from orbit. */
+  rectenna?: boolean
+  /** Allows ground refuelling of landers and removes landing risk. */
+  landingPad?: boolean
+  /** Not offered in the build menu (e.g. the outpost core landed by a kit). */
+  hidden?: boolean
+  /** Requires one unit of a special ship item (e.g. reactor core). */
+  requiresItem?: string
+  envelope?: Envelope
+}
+
+/** A facility the ship fabricates and places in orbit. */
+export interface OrbitalFacilityDef {
+  id: string
+  name: string
+  description: string
+  cost: ResourceBag
+  /** Ship fabricator time, sols. */
+  buildSols: number
+  /** Ship power draw while operating, kW. */
+  shipPower: number
+  /** Power delivered to bases with a rectenna, kW total. */
+  beamedPowerKw?: number
+  /** Extra sunlight at the surface, fraction. */
+  solarBoost?: number
+  /** Global warming forcing, K per year. */
+  terraformKPerYear?: number
+  /** Robot work efficiency multiplier. */
+  robotEfficiency?: number
+  /** Weather satellite: whole-planet storm tracking and forecasts. */
+  weather?: boolean
+}
+
+/** Something the ship fabricator can make that goes into ship stock. */
+export interface ShipProductDef {
+  id: string
+  name: string
+  cost: ResourceBag
+  buildSols: number
+  /** What the product adds to ship stock. */
+  yields: { probes?: number; robots?: number; outpostKits?: number; landers?: number; items?: Record<string, number>; stock?: Partial<Record<'metals' | 'polymers' | 'parts', number>> }
+}
+
+/** How colonists travel. */
+export interface CargoTypeDef {
+  id: 'stasis' | 'embryo' | 'robot'
+  name: string
+  description: string
+  /** Tonnes per unit. */
+  massT: number
+  /** Standby power per unit aboard ship, kW. */
+  standbyKw: number
+}
+
+export interface LanderDef {
+  name: string
+  dryMassT: number
+  payloadT: number
+  passengers: number
+  /** Specific impulse, s. */
+  isp: number
+  /** Fraction of orbital speed that must come from engines on descent. */
+  descentDvFactor: number
+  /** Ascent Δv as multiple of orbital speed (gravity + drag losses). */
+  ascentDvFactor: number
+  /** Hours: descent, surface ops, ascent + rendezvous. */
+  descentHours: number
+  surfaceHours: number
+  ascentHours: number
+}
+
+export interface ShipDef {
+  name: string
+  /** Hull + modules, without consumables or cargo, tonnes. */
+  dryMassT: number
+  /** Main engine specific impulse, s (nuclear thermal). */
+  isp: number
+  /** Reactor electric output, kW. */
+  reactorKw: number
+  /** Base hotel load (life support, computers, thermal), kW. */
+  baseLoadKw: number
+  /** Dose rate for awake crew aboard, mSv/day. */
+  crewDose: number
+  scanSwathDeg: number
+  landers: number
+}
+
+/** A tech tier bundles everything available to one generation of ship. */
+export interface TechTier {
+  id: string
+  name: string
+  description: string
+  ship: ShipDef
+  lander: LanderDef
+  cargo: CargoTypeDef[]
+  buildings: BuildingDef[]
+  orbital: OrbitalFacilityDef[]
+  products: ShipProductDef[]
+  /** Kit landed to found a new outpost. */
+  outpostKit: { massT: number; housing: number; solarPeakKw: number; cost: ResourceBag }
+  /** What makes a good landing site for this generation of ship (used by the site advisor). */
+  siting: SitingCriteria
+}
+
+/**
+ * Site-selection weights for a tech tier. Each weight says how much that
+ * property matters; the hard limits rule a site out entirely. A future tier
+ * (say, shielded habitats or floating platforms) changes these numbers, and
+ * the advisor's recommendations follow.
+ */
+export interface SitingCriteria {
+  /** Steepest slope the landers can set down on, degrees. */
+  maxSlopeDeg: number
+  /** Weakest ground the base can be built on, 0–1. */
+  minBearing: number
+  /** Highest surface dose the habitats tolerate, mSv/sol. */
+  maxRadiation: number
+  weights: {
+    water: number
+    solar: number
+    metal: number
+    flat: number
+    warmth: number
+  }
+}
+
+/** Starting loadout chosen on the title screen. */
+export interface MissionProfile {
+  id: string
+  name: string
+  description: string
+  tier: string
+  stock: Required<Pick<ResourceBag, 'metals' | 'polymers' | 'parts' | 'water' | 'food' | 'oxygen' | 'methalox'>> & {
+    hydrogen: number
+  }
+  /** Ark modules in the slots (see data/modules.ts). */
+  modules: string[]
+  /** Satellites stowed in hangar bays, deployed on arrival (orbital facility ids). */
+  sats?: string[]
+  crew: number
+  stasis: number
+  embryos: number
+  robots: number
+  probes: number
+  outpostKits: number
+  items: Record<string, number>
+}
