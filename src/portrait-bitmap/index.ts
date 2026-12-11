@@ -10,6 +10,10 @@ import { BACKDROPS, CharacterProfile, generateCharacter, PortraitKind } from '..
 import { fxLayer } from '../portrait/fx'
 import { ZOOM } from '../portrait/human'
 import manifest from './art/manifest.json'
+import roster from '../../scripts/portrait-roster.json'
+
+/** Stencil numbers painted on the robots (from the prompt roster), so names match the art. */
+const CODES: Record<string, string> = Object.fromEntries((roster.characters as { id: string; code?: string }[]).filter((c) => c.code).map((c) => [c.id, c.code!]))
 
 export interface ArtEntry {
   id: string
@@ -51,7 +55,13 @@ export interface BitmapCharacter extends CharacterProfile { art: string }
 export function characterFor(seed: string, art: ArtEntry): BitmapCharacter {
   const locks: Record<string, number> = { dept: art.dept }
   if (art.sex !== 'r') locks.culture = art.culture
-  return { ...generateCharacter(seed, kindOf(art), locks), art: art.stem }
+  const who: BitmapCharacter = { ...generateCharacter(seed, kindOf(art), locks), art: art.stem }
+  const code = CODES[art.id]
+  if (art.sex === 'r' && code) {
+    who.name = code + who.name.slice(who.shortName.length)
+    who.shortName = code
+  }
+  return who
 }
 
 let uid = 0
@@ -93,7 +103,7 @@ export function renderBitmapPortrait(who: BitmapCharacter, art: ArtEntry, opts: 
   }
   s += '</g>'
   // Status overlays from the procedural generator, sized for a head centred on the template.
-  s += layer('fx', ZOOM + fxLayer(id, bd.accent, 100, 96, who.deptColor) + '</g>')
+  s += layer('fx', ZOOM + fxLayer(id, bd.accent, 100, 96, who.deptColor, who.kind !== 'robot') + '</g>')
   const size = opts.size ? ` width="${opts.size}" height="${opts.size}"` : ''
   const title = opts.title ? `<title>${opts.title.replace(/[<&]/g, '')}</title>` : ''
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"${size} class="op-portrait op-bitmap${opts.className ? ' ' + opts.className : ''}" data-kind="${who.kind}" data-art="${art.stem}">${title}${s}</svg>`

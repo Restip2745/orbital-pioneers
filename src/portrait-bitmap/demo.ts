@@ -131,7 +131,7 @@ function renderEditor() {
     </div>
     <div><div class="muted" style="font-size:12px;margin-bottom:4px">狀態特效（layer-fx）</div><div class="row fx" id="fx"></div></div>
     <div><div class="muted" style="font-size:12px;margin-bottom:4px">影格（基本、閉眼、說話 1～3）</div><div class="frames" id="frames"></div></div>
-    <div class="report ${issues.length ? 'bad' : 'ok'}">${issues.length ? '<b>需要注意</b><ul>' + issues.map((i) => `<li>${i}</li>`).join('') + '</ul>' : '自動檢查通過：閉眼和說話圖只改到眼睛和嘴巴，已自動對齊到模板。'}<div class="muted" style="font-size:11px;margin-top:4px">原圖頭部大小約為模板的 ${(1 / art.scale).toFixed(2)} 倍，已縮放對齊。</div></div>
+    <div class="report ${issues.length ? 'bad' : 'ok'}">${issues.length ? '<b>需要注意</b><ul>' + issues.map((i) => `<li>${i}</li>`).join('') + '</ul>' : '自動檢查通過：閉眼和說話圖只改到眼睛和嘴巴。'}<div class="muted" style="font-size:11px;margin-top:4px">${art.sex === 'r' ? '機器人保留原圖構圖，只縮小尺寸。' : `原圖頭部大小約為模板的 ${(1 / art.scale).toFixed(2)} 倍，已縮放對齊。`}</div></div>
     <details class="json"><summary>CharacterProfile JSON <button id="copyjson">複製</button></summary><pre id="json"></pre></details>`
   const pic = ed.querySelector('.pic')!
   const face = ed.querySelector('.dialog .face')!

@@ -117,9 +117,13 @@ def process(stem: str, files: dict, out_dir: Path) -> dict:
     s = EYE_DIST / dist
     ex, ey = (eyes[0] + eyes[2]) / 2, eyes[1]
     tx, ty = (EYE_L[0] + EYE_R[0]) / 2 - ex * s, EYE_L[1] - ey * s
+    if sex == 'r':
+        # Robot 'eyes' are kaomoji glyphs, so their spacing says nothing about head size:
+        # keep the artist's framing and only scale the canvas down.
+        s, tx, ty = OUT / 1024, 0.0, 0.0
     rep['measured'] = {'eyeL': [round(eyes[0]), round(eyes[1])], 'eyeR': [round(eyes[2]), round(eyes[1])], 'mouth': [round(mouth[0]), round(mouth[1])]}
     rep['scale'] = round(s * 1024 / OUT, 3)        # relative to the 1024 template
-    if not 0.6 < rep['scale'] < 1.6:
+    if sex != 'r' and not 0.6 < rep['scale'] < 1.6:
         rep['issues'].append(f'頭的大小跟模板差很多（縮放 {rep["scale"]}）')
     tilt = abs(rep['measured']['eyeL'][1] - rep['measured']['eyeR'][1])
     mx = mouth[0] - ex
