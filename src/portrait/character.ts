@@ -5,7 +5,7 @@
  */
 import { hashSeed } from '../sim/rng'
 import { generatePortrait, KindRequest, PortraitSpec } from './index'
-import { NAME_POOLS } from './names'
+import { personName } from './names'
 import { CULTURES, DEPARTMENTS, PortraitKind, ROBOT_MODELS } from './parts'
 
 export interface CharacterProfile {
@@ -40,16 +40,6 @@ function pick<T>(h: number, list: T[]): T {
   return list[h % list.length]
 }
 
-function personName(seed: string, culture: number, female: boolean): { name: string; shortName: string } {
-  const pool = NAME_POOLS[culture] ?? NAME_POOLS[0]
-  const h = hashSeed(`${seed}:name`)
-  const h2 = hashSeed(`${seed}:family`)
-  const given = h % 100 < 14 ? pick(h >>> 7, pool.neutral) : pick(h >>> 7, female ? pool.female : pool.male)
-  const fam = pick(h2, pool.family)
-  const family = Array.isArray(fam) ? fam[female ? 1 : 0] : fam
-  if (pool.order === 'east') return { name: family + given, shortName: family + given }
-  return { name: `${given}·${family}`, shortName: `${given}·${family[0]}.` }
-}
 
 export function profileFromSpec(seed: string, spec: PortraitSpec): CharacterProfile {
   const p = spec.parts

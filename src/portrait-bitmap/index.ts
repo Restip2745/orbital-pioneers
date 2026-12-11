@@ -9,28 +9,16 @@ import { hashSeed } from '../sim/rng'
 import { BACKDROPS, CharacterProfile, generateCharacter, PortraitKind } from '../portrait/index'
 import { fxLayer } from '../portrait/fx'
 import { ZOOM } from '../portrait/human'
-import manifest from './art/manifest.json'
-import roster from '../../scripts/portrait-roster.json'
+import { ArtEntry, ART_POOL as POOL_META, ART_CODES } from './pool'
 
-/** Stencil numbers painted on the robots (from the prompt roster), so names match the art. */
-const CODES: Record<string, string> = Object.fromEntries((roster.characters as { id: string; code?: string }[]).filter((c) => c.code).map((c) => [c.id, c.code!]))
-
-export interface ArtEntry {
-  id: string
-  stem: string
-  sex: 'm' | 'f' | 'r'
-  culture: number
-  dept: number
-  scale: number
-  /** Patch boxes on the 512 px canvas: [x0, y0, x1, y1]. */
-  patches: Partial<Record<'blink' | 'talk1' | 'talk2' | 'talk3', [number, number, number, number]>>
-}
+export type { ArtEntry } from './pool'
 
 const files = import.meta.glob('./art/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>
-const url = (stem: string, frame: string) => files[`./art/${stem}_${frame}.webp`]
+/** Data URL of one frame ('base', 'blink', 'talk1'...). */
+export const artUrl = (stem: string, frame: string): string => files[`./art/${stem}_${frame}.webp`]
 
 /** Every processed character, in id order. */
-export const ART_POOL: ArtEntry[] = (manifest as ArtEntry[]).filter((e) => url(e.stem, 'base'))
+export const ART_POOL: ArtEntry[] = POOL_META.filter((e) => artUrl(e.stem, 'base'))
 
 const KIND: Record<ArtEntry['sex'], PortraitKind> = { m: 'male', f: 'female', r: 'robot' }
 export const kindOf = (e: ArtEntry): PortraitKind => KIND[e.sex]
@@ -56,7 +44,7 @@ export function characterFor(seed: string, art: ArtEntry): BitmapCharacter {
   const locks: Record<string, number> = { dept: art.dept }
   if (art.sex !== 'r') locks.culture = art.culture
   const who: BitmapCharacter = { ...generateCharacter(seed, kindOf(art), locks), art: art.stem }
-  const code = CODES[art.id]
+  const code = ART_CODES[art.id]
   if (art.sex === 'r' && code) {
     who.name = code + who.name.slice(who.shortName.length)
     who.shortName = code
@@ -69,7 +57,7 @@ const PX = 200 / 512
 
 function patch(stem: string, frame: string, box: number[]): string {
   const [x0, y0, x1, y1] = box
-  return `<image href="${url(stem, frame)}" x="${(x0 * PX).toFixed(2)}" y="${(y0 * PX).toFixed(2)}" width="${((x1 - x0) * PX).toFixed(2)}" height="${((y1 - y0) * PX).toFixed(2)}" preserveAspectRatio="none"/>`
+  return `<image href="${artUrl(stem, frame)}" x="${(x0 * PX).toFixed(2)}" y="${(y0 * PX).toFixed(2)}" width="${((x1 - x0) * PX).toFixed(2)}" height="${((y1 - y0) * PX).toFixed(2)}" preserveAspectRatio="none"/>`
 }
 
 function backdrop(seed: string, deptColor: string): { s: string; accent: string } {
@@ -88,13 +76,13 @@ function backdrop(seed: string, deptColor: string): { s: string; accent: string 
 
 export interface BitmapRenderOptions { size?: number; title?: string; className?: string }
 
-export function renderBitmapPortrait(who: BitmapCharacter, art: ArtEntry, opts: BitmapRenderOptions = {}): string {
+export function renderBitmapPortrait(who: Pick<BitmapCharacter, 'seed' | 'deptColor' | 'kind'>, art: ArtEntry, opts: BitmapRenderOptions = {}): string {
   const id = `ob${(++uid).toString(36)}`
   const layer = (name: string, inner: string) => `<g class="layer-${name}" data-layer="${name}">${inner}</g>`
   const bd = backdrop(who.seed, who.deptColor)
   const p = art.patches
   let s = layer('bg', bd.s)
-  s += layer('body', `<image href="${url(art.stem, 'base')}" x="0" y="0" width="200" height="200"/>`)
+  s += layer('body', `<image href="${artUrl(art.stem, 'base')}" x="0" y="0" width="200" height="200"/>`)
   s += `<g class="op-eyes"><g data-f="open"></g><g data-f="closed" display="none">${p.blink ? patch(art.stem, 'blink', p.blink) : ''}</g></g>`
   s += `<g class="op-mouth"><g data-f="0"></g>`
   for (const i of [1, 2, 3] as const) {

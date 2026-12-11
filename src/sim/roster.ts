@@ -1,4 +1,6 @@
 import { hashSeed } from './rng'
+import { artForPerson } from '../portrait-bitmap/pool'
+import { personName } from '../portrait/names'
 
 /** A named colonist, crew member or robot. Stasis sleepers and embryos stay anonymous. */
 export interface Person {
@@ -10,6 +12,8 @@ export interface Person {
   loc: string
   since: number
   origin: 'crew' | 'awoken' | 'born' | 'built'
+  /** Pre-drawn portrait (art stem); older saves have none and get one picked on display. */
+  art?: string
 }
 
 export interface Fallen {
@@ -34,18 +38,27 @@ function pick<T>(h: number, list: T[]): T {
 }
 
 /** Deterministic name and role for a new person, from the game seed and their id. */
-export function makePerson(seed: string, id: number, kind: 'human' | 'robot', origin: Person['origin'], crewIndex: number, salt = 0): Pick<Person, 'name' | 'role'> {
+export function makePerson(seed: string, id: number, kind: 'human' | 'robot', origin: Person['origin'], crewIndex: number, salt = 0, used?: Set<string>): Pick<Person, 'name' | 'role' | 'art'> {
   const h = hashSeed(`${seed}:person:${id}:${salt}`)
   const h2 = hashSeed(`${seed}:role:${id}`)
   if (kind === 'robot') {
     const [type, prefix] = pick(h, ROBOT_TYPES)
     const nick = (h2 % 3 === 0) ? `「${pick(h2 >>> 3, ROBOT_NICK)}」` : ''
-    return { name: `${prefix}-${String(100 + (id % 900)).padStart(3, '0')}${nick}`, role: type }
+    const name = `${prefix}-${String(100 + (id % 900)).padStart(3, '0')}${nick}`
+    return { name, role: type, art: artForPerson(`${seed}:${id}`, 'robot', type, name, used)?.stem }
   }
+  let role: string
+  if (origin === 'crew') role = CREW_ROLES[Math.min(crewIndex, CREW_ROLES.length - 1)]
+  else {
+    let w = h2 % ROLES.reduce((a, r) => a + r[1], 0)
+    role = ROLES[0][0]
+    for (const [r, n] of ROLES) { if (w < n) { role = r; break } w -= n }
+    if (origin === 'born') role = `${role}（本地出生）`
+  }
+  // The face comes first (it fits the role's department), then a name that fits the face's
+  // sex and cultural background.
+  const art = artForPerson(`${seed}:${id}:${salt}`, 'human', role, '', used)
+  if (art) return { name: personName(`${seed}:person:${id}:${salt}`, art.culture, art.sex === 'f').name, role, art: art.stem }
   const name = h % 10 < 7 ? pick(h >>> 4, SURNAMES) + pick(h >>> 9, GIVEN) : pick(h >>> 4, FOREIGN)
-  if (origin === 'crew') return { name, role: CREW_ROLES[Math.min(crewIndex, CREW_ROLES.length - 1)] }
-  let w = h2 % ROLES.reduce((a, r) => a + r[1], 0)
-  let role = ROLES[0][0]
-  for (const [r, n] of ROLES) { if (w < n) { role = r; break } w -= n }
-  return { name, role: origin === 'born' ? `${role}（本地出生）` : role }
+  return { name, role }
 }

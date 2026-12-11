@@ -7,6 +7,7 @@ import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terra
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
+import { ART_POOL } from '../portrait-bitmap/pool'
 import { maybeStartEvent, proposeBuilding } from './events'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
 import { LAND_ELEV, OFFLINE_ROBOT_EFF, contactFractions, inContact, landingWindowBlock, nextPass } from './comms'
@@ -1298,6 +1299,7 @@ export class Game {
     }
     const taken = new Set<Person>()
     const names = new Set(s.roster.map(p => p.name))
+    const arts = { human: ART_POOL.filter(e => e.sex !== 'r').length, robot: ART_POOL.filter(e => e.sex === 'r').length }
     for (const loc of locs) for (const kind of ['human', 'robot'] as const) {
       const have = (at.get(`${loc}|${kind}`) ?? []).length
       const need = want.get(loc)?.[kind] ?? 0
@@ -1309,8 +1311,11 @@ export class Game {
         const id = s.nextId++
         const crewIndex = s.roster.filter(p => p.origin === 'crew').length
         // Names stay unique among the living (after many tries, accept a repeat).
-        let made = makePerson(s.seed, id, kind, origin, crewIndex)
-        for (let salt = 1; salt < 40 && names.has(made.name); salt++) made = makePerson(s.seed, id, kind, origin, crewIndex, salt)
+        // Faces: spread the picture pool across the living before anyone repeats.
+        const used = new Set(s.roster.filter(p => p.kind === kind && p.art).map(p => p.art!))
+        if (used.size >= arts[kind]) used.clear()
+        let made = makePerson(s.seed, id, kind, origin, crewIndex, 0, used)
+        for (let salt = 1; salt < 40 && names.has(made.name); salt++) made = makePerson(s.seed, id, kind, origin, crewIndex, salt, used)
         names.add(made.name)
         s.roster.push({ id, kind, loc, since: s.t, origin, ...made })
       }

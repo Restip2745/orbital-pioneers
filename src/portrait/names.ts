@@ -4,6 +4,8 @@
  * names in Traditional Chinese. Slavic surnames have male/female forms.
  */
 
+import { hashSeed } from '../sim/rng'
+
 export interface NamePool {
   /** 'east' = family name first, no separator; 'west' = given·family. */
   order: 'east' | 'west'
@@ -78,3 +80,19 @@ export const NAME_POOLS: NamePool[] = [
     neutral: ['羅賓', '艾利克斯', '喬丹', '諾亞'],
   },
 ]
+
+function pick<T>(h: number, list: T[]): T {
+  return list[h % list.length]
+}
+
+/** A name that fits a cultural background and sex, stable for a seed. */
+export function personName(seed: string, culture: number, female: boolean): { name: string; shortName: string } {
+  const pool = NAME_POOLS[culture] ?? NAME_POOLS[0]
+  const h = hashSeed(`${seed}:name`)
+  const h2 = hashSeed(`${seed}:family`)
+  const given = h % 100 < 14 ? pick(h >>> 7, pool.neutral) : pick(h >>> 7, female ? pool.female : pool.male)
+  const fam = pick(h2, pool.family)
+  const family = Array.isArray(fam) ? fam[female ? 1 : 0] : fam
+  if (pool.order === 'east') return { name: family + given, shortName: family + given }
+  return { name: `${given}·${family}`, shortName: `${given}·${family[0]}.` }
+}

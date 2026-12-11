@@ -539,3 +539,16 @@ a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }
 .uacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .uacts button { display: inline-flex; align-items: center; gap: 5px; }
 .uacts button svg { width: 14px; height: 14px; }
+
+/* Pre-drawn faces: small avatars are CSS backgrounds (see ui/faces.ts). */
+.pf { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; background-color: #16243a; background-repeat: no-repeat; background-size: 230%; background-position: 50% 44%; border: 1px solid rgba(160, 200, 255, 0.35); vertical-align: -3px; }
+.pf.r { background-size: 170%; background-position: 50% 46%; }
+.chip .pf { width: 15px; height: 15px; margin-right: 1px; }
+.pf.mgr { width: 20px; height: 20px; vertical-align: -5px; }
+.report .pf.face { width: 48px; height: 48px; flex: 0 0 48px; }
+.sayrow { display: flex; gap: 12px; align-items: flex-start; margin: 6px 0 10px; }
+.sayrow .hint { margin: 2px 0 0; }
+.sayface { flex: none; width: 96px; height: 96px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.sayface svg { display: block; width: 100%; height: 100%; }
+.saywho { font-size: 12px; }
+@media (max-width: 640px) { .sayface { width: 76px; height: 76px; } }
