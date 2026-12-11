@@ -383,7 +383,7 @@ function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint)
         ${meter('待機耗電', st.standbyKw, st.reactorKw, 'kW')}
         ${meter('散裝貨物', st.bulkT, st.caps.cargoT, 't')}
       </div>
-      <div class="ae-facts">Δv <b class="num">${n(st.deltaV)} m/s</b> · 反應爐 <b class="num">${st.reactorYears} 年</b> · 登陸艇 <b class="num">${st.landers}</b>（艙位 ${st.caps.bays}）· 列印線 ×${st.caps.print} · 組裝線 ×${st.caps.assembly}</div>
+      <div class="ae-facts">Δv <b class="num">${n(st.deltaV)} m/s</b> · 反應爐 <b class="num">${st.reactorYears} 年</b> · 機庫 <b class="num">${st.landers}</b> 艘登陸艇＋<b class="num">${bp.sats?.length ?? 0}</b> 顆衛星 / ${st.caps.bays} 艙位· 列印線 ×${st.caps.print} · 組裝線 ×${st.caps.assembly}</div>
       ${st.errors.length ? `<div class="card warnlist">${st.errors.map(e => `<div>${icon('risk')}${e}</div>`).join('')}</div>` : '<div class="hint good">這艘方舟可以出發。</div>'}`
   }
   const render = () => {
@@ -401,6 +401,8 @@ function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint)
           <div class="ae-pal">${MODULES.map(d => `<button class="ae-mod" data-add="${d.id}" title="${d.description}">${icon(d.icon)}<span><b>${d.name}</b><small>${d.short}</small><small class="num">${d.slots} 格 · ${d.massT} t · ${d.kw} kW</small></span></button>`).join('')}</div>
         </div>
         <div>
+          <h3 style="margin-top:0">機庫衛星 <span class="muted">（佔艙位，抵達即部署，每顆 30 t）</span></h3>
+          <div class="chips pick">${tier.orbital.map(o => `<button class="chip ${bp.sats?.includes(o.id) ? 'on' : ''}" data-sat="${o.id}" title="${o.description}">${icon('orbit')}${o.name}</button>`).join('')}</div>
           <h3>運載</h3>
           <div class="ae-load">${fields.map(([ic, label, key, get]) => `<label><span>${icon(ic)} ${label}</span><input type="number" min="0" value="${get()}" data-k="${key}"><small data-cap="${key}"></small></label>`).join('')}</div>
         </div>
@@ -420,6 +422,7 @@ function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint)
     const t = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null
     if (!t) return
     if (t.dataset.add) { bp.modules.push(t.dataset.add); render() }
+    else if (t.dataset.sat) { const l = (bp.sats ??= []); const i = l.indexOf(t.dataset.sat); if (i >= 0) l.splice(i, 1); else l.push(t.dataset.sat); render() }
     else if (t.dataset.rm !== undefined) { bp.modules.splice(Number(t.dataset.rm), 1); render() }
     else if (t.hasAttribute('data-reset')) { bp = blueprintOf(preset); render() }
     else if (t.hasAttribute('data-cancel')) el.remove()
@@ -520,10 +523,8 @@ async function startGame(g: Game): Promise<void> {
     if (tile && kind === 'click') h.showDrawer('right')
     h.render(true)
   }
-  v.onPickShip = () => {
-    v.setFocus({ kind: 'ship' })
-    h.render(true)
-  }
+  v.onPickUnit = key => h.focusUnit(key)
+  v.onPickShip = () => h.focusUnit('ship')
   // Handle for debugging and automated play-testing from the console.
   ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net }
   let outcomeShown = !!g.state.outcome

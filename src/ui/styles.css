@@ -526,3 +526,16 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   .ae-slots { grid-template-columns: repeat(4, 1fr); }
 }
 .slotbar { grid-auto-rows: 22px; }
+a.unitlink { color: inherit; cursor: pointer; text-decoration: underline dotted rgba(127, 227, 255, 0.5); text-underline-offset: 3px; }
+a.unitlink:hover { color: var(--accent); }
+a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }
+
+/* unit report: crew member speaking about their unit */
+.report { display: flex; gap: 10px; align-items: flex-start; padding: 10px; margin: 4px 0 10px; border-radius: 10px; background: rgba(120, 170, 255, 0.07); border: 1px solid rgba(120, 170, 255, 0.18); }
+.report .avatar { flex: 0 0 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 600; color: #cfe2ff; background: radial-gradient(circle at 35% 30%, #3a5683, #18243a); border: 1px solid rgba(160, 200, 255, 0.35); }
+.report .who { font-size: 12px; margin-bottom: 3px; }
+.report .say { font-size: 13px; line-height: 1.55; }
+.report .say .warn { color: #ffb26b; }
+.uacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.uacts button { display: inline-flex; align-items: center; gap: 5px; }
+.uacts button svg { width: 14px; height: 14px; }

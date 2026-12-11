@@ -111,7 +111,8 @@ export class Game {
     }
     const s = this.state
     // Saves from before modular arks: fit the preset's modules.
-    if (!s.ship.modules) s.ship.modules = (MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]).modules.filter(id => !MODULE_MAP.get(id)?.satellite)
+    if (!s.ship.modules) s.ship.modules = (MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]).modules
+    s.ship.modules = s.ship.modules.filter(id => MODULE_MAP.has(id))
     this.planet = sizedPlanet(getPlanet(s.planetId), s.planetScale ?? 1)
     this.tier = getTier(s.tierId)
     this.profile = MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]
@@ -169,9 +170,9 @@ export class Game {
         items: { ...bp.items },
         landers: stats.landers,
         fabQueue: [],
-        // Satellite payloads deploy on arrival and free their slots.
-        facilities: bp.modules.map(id => MODULE_MAP.get(id)?.satellite).filter((x): x is string => !!x),
-        modules: bp.modules.filter(id => !MODULE_MAP.get(id)?.satellite),
+        // Satellites stowed in the hangar deploy on arrival.
+        facilities: [...new Set(bp.sats ?? [])],
+        modules: [...bp.modules],
         powerGen: 0,
         powerUse: 0,
       },
@@ -191,6 +192,7 @@ export class Game {
     }
     s.log.push({ t: 0, level: 'info', text: `${p.name}：半徑 ${p.radiusKm.toLocaleString()} km、表面重力 ${(p.gravity / 9.81).toFixed(2)} g。` })
     s.log.push({ t: 0, level: 'info', text: `${tier.ship.name}已進入 ${p.name} 的 450 km 停泊軌道，傾角 ${arrivalIncDeg}°。開始軌道測繪。` })
+    if (bp.sats?.length) s.log.push({ t: 0, level: 'good', text: `機庫裡的${bp.sats.map(id => tier.orbital.find(o => o.id === id)?.name ?? id).join('、')}已釋放部署。` })
     return s
   }
 
@@ -1754,7 +1756,9 @@ export class Game {
     if (!def) return fail('未知項目。')
     if (kind === 'facility' && (sh.facilities.includes(id) || sh.fabQueue.some(j => j.id === id))) return fail('這項軌道設施已經有了。')
     const caps = this.caps()
-    if (id === 'lander' && sh.landers + sh.fabQueue.filter(j => j.id === 'lander').length >= caps.bays) return fail(`機庫只有 ${caps.bays} 個艙位。加裝「機庫擴充」模組可以多停。`)
+    // Landers park in the hangar, and satellites are put together there before release.
+    const inHangar = sh.landers + sh.fabQueue.filter(j => j.id === 'lander' || j.kind === 'facility').length
+    if ((id === 'lander' || kind === 'facility') && inHangar >= caps.bays) return fail(`機庫 ${caps.bays} 個艙位都滿了（登陸艇與組裝中的衛星）。加裝「機庫擴充」可以多兩格。`)
     const line = fabLine(kind, id)
     if (caps[line] < 1) return fail(`方舟上沒有${LINE_NAMES[line]}模組。`)
     for (const k of Object.keys(def.cost) as (keyof Stock)[]) {

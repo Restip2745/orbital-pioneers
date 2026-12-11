@@ -25,7 +25,7 @@ describe('modular ark', () => {
     const g = new Game({ seed: 'm1', missionId: 'science', arrivalIncDeg: 50 })
     expect(g.state.ship.facilities).toContain('relay')
     expect(g.state.ship.facilities).toContain('weathersat')
-    expect(g.state.ship.modules).not.toContain('satRelay')
+    expect(g.state.ship.modules).toContain('hangar')
     const bp = blueprintOf(MISSION_PROFILES[0])
     bp.modules = [...bp.modules.slice(0, -1), 'medbay']
     bp.robots = 10

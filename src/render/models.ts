@@ -188,6 +188,38 @@ function moduleMesh(id: string, len: number): THREE.Object3D {
   return o
 }
 
+/** A satellite: bus, solar wings and whatever its job needs. About 1 unit across. */
+export function buildSatellite(id: string): THREE.Group {
+  const g = new THREE.Group()
+  const bus = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.4), gold)
+  g.add(bus)
+  for (const side of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.22), panelMat)
+    w.position.x = side * 0.52
+    w.rotation.x = Math.PI / 2
+    g.add(w)
+  }
+  if (id === 'relay' || id === 'weathersat') {
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.4), radiatorMat)
+    dish.position.y = -0.2
+    dish.rotation.x = Math.PI
+    g.add(dish)
+  }
+  if (id === 'mirror') {
+    const sail = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32), new THREE.MeshStandardMaterial({ color: 0xdfe6ee, metalness: 1, roughness: 0.1, side: THREE.DoubleSide }))
+    sail.position.y = 0.3
+    sail.rotation.x = Math.PI / 2
+    g.add(sail)
+  }
+  if (id === 'powersat') {
+    const arr = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.5), panelMat)
+    arr.position.y = 0.25
+    arr.rotation.x = Math.PI / 2
+    g.add(arr)
+  }
+  return g
+}
+
 /** Lander: capsule + legs. Base at y = 0, up along +Y. Height ≈ 1. */
 export function buildLander(): THREE.Group {
   const g = new THREE.Group()
