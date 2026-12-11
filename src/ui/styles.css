@@ -545,9 +545,6 @@ a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }
 .pf.r { background-size: 170%; background-position: 50% 46%; }
 .chip .pf { width: 15px; height: 15px; margin-right: 1px; }
 .pf.mgr { width: 20px; height: 20px; vertical-align: -5px; }
-.report .facebtn { flex: none; padding: 0; min-height: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
-.report .pf.face { width: 34px; height: 34px; display: block; }
-.report .facebtn:hover .pf { border-color: var(--accent); }
 /* Floating comm card over the main view (unit reports). */
 .comm {
   position: absolute; left: 50%; bottom: 222px; transform: translateX(-50%); z-index: 6; width: min(560px, calc(100vw - 740px));

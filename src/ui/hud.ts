@@ -431,7 +431,6 @@ export class Hud {
       }
       case 'fab': { const [k, id] = arg.split(':'); this.run(g.queueFab(k as 'product' | 'facility', id), '已加入製造佇列'); break }
       case 'focusunit': this.focusUnit(arg); break
-      case 'comm': if (this.lastReport) this.showComm(this.lastReport.p, this.lastReport.text); break
       case 'unitsite': { const [c, r] = arg.split(',').map(Number); this.view.select({ col: c, row: r }); this.view.setFocus({ kind: 'tile', col: c, row: r }); this.render(true); break }
       case 'modadd': this.run(g.queueModule(arg), '已加入組裝佇列'); break
       case 'modrm': this.run(g.removeModule(arg), '模組已拆除'); break
@@ -1244,8 +1243,9 @@ export class Hud {
     const who = p ?? { name: '自動遙測', role: '無人系統' }
     const initial = p ? [...p.name][0] : '⌁'
     const pic = p?.kind ? face(p as Person, 'face') : ''
-    if (pic) this.lastReport = { p: p as Person, text }
-    const avatar = pic ? `<button class="facebtn" data-action="comm" title="再聽一次報告">${pic}</button>` : `<div class="avatar">${esc(initial)}</div>`
+    // A crew member with a face reports only on the floating card over the main view.
+    if (pic) { this.lastReport = { p: p as Person, text }; return '' }
+    const avatar = `<div class="avatar">${esc(initial)}</div>`
     return `<div class="report">${avatar}<div><div class="who"><b>${esc(who.name)}</b> <span class="muted">${esc(who.role)}</span></div><div class="say">${text}</div></div></div>`
   }
 
