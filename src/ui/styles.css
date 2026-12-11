@@ -539,3 +539,38 @@ a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }
 .uacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .uacts button { display: inline-flex; align-items: center; gap: 5px; }
 .uacts button svg { width: 14px; height: 14px; }
+
+/* Pre-drawn faces: small avatars are CSS backgrounds (see ui/faces.ts). */
+.pf { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; background-color: #16243a; background-repeat: no-repeat; background-size: 230%; background-position: 50% 44%; border: 1px solid rgba(160, 200, 255, 0.35); vertical-align: -3px; }
+.pf.r { background-size: 170%; background-position: 50% 46%; }
+.chip .pf { width: 15px; height: 15px; margin-right: 1px; }
+.pf.mgr { width: 20px; height: 20px; vertical-align: -5px; }
+/* Floating comm card over the main view (unit reports). */
+.comm {
+  position: absolute; left: 50%; bottom: 222px; transform: translateX(-50%); z-index: 6; width: min(560px, calc(100vw - 740px));
+  display: flex; gap: 14px; align-items: flex-end; padding: 12px 14px; cursor: pointer;
+  background: rgba(8, 14, 24, 0.9); border: 1px solid rgba(120, 170, 255, 0.3); border-radius: 14px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.55);
+  animation: comm-in .25s ease-out; transition: opacity .4s, transform .4s;
+}
+.comm[hidden] { display: none; }
+.comm.out { opacity: 0; transform: translateX(-50%) translateY(10px); }
+.comm-face { flex: none; width: 200px; height: 200px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.comm-face svg { display: block; width: 100%; height: 100%; }
+.comm-body { min-width: 0; align-self: stretch; display: flex; flex-direction: column; }
+.comm-who { font-size: 13px; margin-bottom: 6px; }
+.comm-say { font-size: 14px; line-height: 1.6; flex: 1; }
+.comm-say .warn { color: #ffb26b; }
+.comm-hint { font-size: 11px; text-align: right; margin-top: 6px; }
+@keyframes comm-in { from { opacity: 0; transform: translateX(-50%) translateY(14px); } }
+@media (min-width: 821px) and (max-width: 1200px) and (min-height: 501px) { .comm { width: min(520px, calc(100vw - 660px)); } .comm-face { width: 140px; height: 140px; } }
+@media (max-width: 820px), (max-height: 500px) {
+  .comm { top: calc(60px + env(safe-area-inset-top)); bottom: auto; width: calc(100vw - 12px); padding: 10px; gap: 10px; z-index: 5; }
+  .comm-face { width: 112px; height: 112px; }
+  .comm-say { font-size: 13px; }
+}
+.sayrow { display: flex; gap: 12px; align-items: flex-start; margin: 6px 0 10px; }
+.sayrow .hint { margin: 2px 0 0; }
+.sayface { flex: none; width: 96px; height: 96px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.sayface svg { display: block; width: 100%; height: 100%; }
+.saywho { font-size: 12px; }
+@media (max-width: 640px) { .sayface { width: 76px; height: 76px; } }

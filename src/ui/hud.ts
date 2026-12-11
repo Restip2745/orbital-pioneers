@@ -13,6 +13,8 @@ import { Tutorial } from './tutorial'
 import { eventDef, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
+import { face, talkingFace } from './faces'
+import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
 import {
   OVERLAND, ROUTE, baseSpecialty, buildRoute, canBuildRoute, fmtBag, launchPioneers, migrate, pioneerOrigins, pioneerPlan,
@@ -82,6 +84,13 @@ export class Hud {
   private upForm: Record<string, number> = {}
   private lastLogLen = -1
   private rightKey = ''
+  private dlgFace: PortraitAnimator | null = null
+  private dlgSaid = ''
+  /** Floating "comm" card over the main view: the reporting crew member, big, talking. */
+  private commEl!: HTMLElement
+  private commFace: PortraitAnimator | null = null
+  private commTimer = 0
+  private lastReport: { p: Person; text: string } | null = null
   private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number; defId?: string; reqId?: number; evId?: number; outcome?: string } | null = null
   private dlgEl!: HTMLElement
   /** Pointer held down inside the HUD: hold re-renders so the click lands. */
@@ -132,6 +141,11 @@ export class Hud {
     this.dlgEl.hidden = true
     root.appendChild(this.dlgEl)
     this.dlgEl.addEventListener('click', e => { if (e.target === this.dlgEl) this.closeDialog() })
+    this.commEl = document.createElement('div')
+    this.commEl.className = 'comm'
+    this.commEl.hidden = true
+    root.appendChild(this.commEl)
+    this.commEl.addEventListener('click', e => { e.stopPropagation(); this.hideComm() })
     this.installTooltip(root)
     root.hidden = false
     this.render()
@@ -536,6 +550,9 @@ export class Hud {
     if (this.dialog.kind === 'request' && this.dialog.reqId !== undefined) this.game.resolveRequest(this.dialog.reqId, 'later')
     const prev = this.dialog.prevSpeed
     this.dialog = null
+    this.dlgFace?.destroy()
+    this.dlgFace = null
+    this.dlgSaid = ''
     document.getElementById('tip')!.hidden = true
     this.dlgEl.hidden = true
     this.dlgEl.innerHTML = ''
@@ -552,6 +569,7 @@ export class Hud {
     const base = g.baseAt(d.col, d.row)
     const place = base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `地區 ${g.tileName(d.col, d.row)}`
     let title = '', desc = '', body = '', confirm = '', disabled = false, buttons = ''
+    let speaker: Person | undefined
     if (d.kind === 'probe') {
       title = '投放穿透式探測器'
       desc = '探測器從軌道直接撞入地表，貫穿風化層取得冰層深度、地基承載力與土壤毒性。一次性使用，約 10% 失效。'
@@ -755,6 +773,7 @@ export class Hud {
       const r = g.state.requests?.find(x => x.id === d.reqId)
       title = `「${esc(base.name)}」的請求`
       const mgr = g.manager(base)
+      speaker = mgr
       desc = r ? `${mgr ? `${esc(mgr.name)}（${esc(mgr.role)}）回報：` : ''}<b>${esc(r.title)}</b>：${esc(r.why)}` : ''
       const names = r ? g.coverable(base, r.forBuildings).map(id => g.buildingDef(id).name) : []
       if (r?.kind === 'fuel') {
@@ -777,6 +796,7 @@ export class Hud {
     } else if (d.kind === 'event' && base) {
       const ev = g.state.events?.find(x => x.id === d.evId)
       const def = ev && eventDef(ev.defId)
+      speaker = g.manager(base)
       if (d.outcome !== undefined || !ev || !def) {
         title = '結果'
         desc = esc(d.outcome ?? '')
@@ -786,6 +806,7 @@ export class Hud {
         desc = esc(def.text(g, ev, base))
         const people = ev.people.map(id => g.person(id)).filter((p): p is Person => !!p)
         const mgr = g.manager(base)
+        speaker = mgr ?? people[0]
         body = `${people.length ? `<div class="chips">${people.map(p => chip(p, p.id === mgr?.id ? '管理者' : '')).join('')}</div>` : ''}
           ${this.baseSnapshot(base)}
           <div class="evopts">${def.options(g, ev, base).map((o, i) => `<button class="act ${i === 0 ? 'primary' : ''}" data-action="evopt" data-arg="${i}" ${o.blocked ? `disabled title="${esc(o.blocked)}"` : ''}>
@@ -822,7 +843,7 @@ export class Hud {
       <div class="dlg-art">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind === 'stormnew' ? 'storm' : d.kind)}</div>
       <div class="dlg-main">
         <div class="dlg-head"><h2>${title}</h2><span class="muted">${place}</span></div>
-        <p class="hint">${desc}</p>
+        ${speaker ? `<div class="sayrow"><div class="sayface">${talkingFace(speaker)}</div><div><div class="saywho"><b>${esc(speaker.name)}</b> <span class="muted">${esc(speaker.role)}</span></div><p class="hint">${desc}</p></div></div>` : `<p class="hint">${desc}</p>`}
         ${body}
         <div class="dlg-foot">
           <span class="muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 甲烷液氧 ${f0(sh.stock.methalox)} t · 時間已暫停</span>
@@ -831,6 +852,19 @@ export class Hud {
         </div>
       </div></div>`
     this.dlgEl.hidden = false
+    // The speaker blinks, and talks while their report would take to read (once per new line).
+    this.dlgFace?.destroy()
+    this.dlgFace = null
+    const faceEl = this.dlgEl.querySelector('.sayface')
+    if (faceEl && speaker) {
+      this.dlgFace = animatePortrait(faceEl)
+      const key = `${speaker.id}|${desc}`
+      if (key !== this.dlgSaid) {
+        this.dlgSaid = key
+        const chars = desc.replace(/<[^>]*>/g, '').length
+        this.dlgFace.speakFor(Math.min(5000, 600 + chars * 45))
+      }
+    }
   }
 
   private fuelRow(b: BaseState): string {
@@ -1197,14 +1231,48 @@ export class Hud {
     this.view.select(null)
     this.view.setFocus(key === 'ship' ? { kind: 'ship' } : { kind: 'unit', key })
     this.showDrawer('right')
+    this.lastReport = null
     this.render(true)
+    const said = this.lastReport as { p: Person; text: string } | null
+    if (said) this.showComm(said.p, said.text)
+    else this.hideComm()
   }
 
-  /** Someone on the unit speaking up: who, and what they say. */
-  private report(p: { name: string; role: string } | undefined, text: string): string {
+  /** Someone on the unit speaking up: who, and what they say. The big face floats over the map. */
+  private report(p: { name: string; role: string; kind?: Person['kind']; id?: number; art?: string } | undefined, text: string): string {
     const who = p ?? { name: '自動遙測', role: '無人系統' }
     const initial = p ? [...p.name][0] : '⌁'
-    return `<div class="report"><div class="avatar">${esc(initial)}</div><div><div class="who"><b>${esc(who.name)}</b> <span class="muted">${esc(who.role)}</span></div><div class="say">${text}</div></div></div>`
+    const pic = p?.kind ? face(p as Person, 'face') : ''
+    // A crew member with a face reports only on the floating card over the main view.
+    if (pic) { this.lastReport = { p: p as Person, text }; return '' }
+    const avatar = `<div class="avatar">${esc(initial)}</div>`
+    return `<div class="report">${avatar}<div><div class="who"><b>${esc(who.name)}</b> <span class="muted">${esc(who.role)}</span></div><div class="say">${text}</div></div></div>`
+  }
+
+  /** Show the floating comm card; it goes away on click, or a while after they stop talking. */
+  private showComm(p: Person, text: string): void {
+    this.hideComm()
+    const art = talkingFace(p)
+    if (!art) return
+    this.commEl.innerHTML = `<div class="comm-face">${art}</div><div class="comm-body"><div class="comm-who"><b>${esc(p.name)}</b> <span class="muted">${esc(p.role)}</span></div><div class="comm-say">${text}</div><div class="comm-hint muted">點一下關閉</div></div>`
+    this.commEl.hidden = false
+    this.commEl.classList.remove('out')
+    this.commFace = animatePortrait(this.commEl.querySelector('.comm-face')!)
+    const talk = Math.min(6000, 600 + text.replace(/<[^>]*>/g, '').length * 45)
+    this.commFace.speakFor(talk)
+    this.commTimer = window.setTimeout(() => {
+      this.commEl.classList.add('out')
+      this.commTimer = window.setTimeout(() => this.hideComm(), 400)
+    }, talk + 4000)
+  }
+
+  private hideComm(): void {
+    clearTimeout(this.commTimer)
+    this.commFace?.destroy()
+    this.commFace = null
+    this.commEl.hidden = true
+    this.commEl.classList.remove('out')
+    this.commEl.innerHTML = ''
   }
 
   private unitPanel(key: string): string | null {
@@ -1609,7 +1677,7 @@ export class Hud {
         <button data-action="auto">${g.isAuto(b) ? '改為手動' : '開啟自治'}</button>
       </div>
       ${g.isAuto(b) ? `<div class="autorow ${b.askBuild !== false ? 'on' : ''}" data-tip="建設提案|開啟時，管理者每次要開工都會先跳出提案讓你核准或改選；關閉則由管理者自行決定。">
-        <span>${icon('person')} 管理者：<b>${esc(g.manager(b)?.name ?? '—')}</b> · ${b.askBuild !== false ? '開工前先提案' : '自行決定'}</span>
+        <span>${face(g.manager(b), 'mgr') || icon('person')} 管理者：<b>${esc(g.manager(b)?.name ?? '—')}</b> · ${b.askBuild !== false ? '開工前先提案' : '自行決定'}</span>
         <button data-action="askbuild">${b.askBuild !== false ? '交給管理者' : '改回提案'}</button>
       </div>` : ''}
       ${b.plan?.length ? `<div class="card compact"><div class="hint">等材料到齊自動開工：</div>${b.plan.map(id => `<div class="title"><span>${g.buildingDef(id).name}</span><button data-action="unplan" data-arg="${id}">取消</button></div>`).join('')}</div>` : ''}
@@ -1902,7 +1970,7 @@ function buildingEffects(d: import('../data/types').BuildingDef): string {
 }
 
 function chip(p: Person, badge = ''): string {
-  return `<span class="chip ${p.kind}${badge ? ' lead' : ''}" data-tip="${esc(p.name)}|${esc(p.role)}${badge ? ' · ' + badge : ''}">${icon(p.kind === 'robot' ? 'robot' : 'person')}${esc(p.name)}${badge ? `<i>${badge}</i>` : ''}</span>`
+  return `<span class="chip ${p.kind}${badge ? ' lead' : ''}" data-tip="${esc(p.name)}|${esc(p.role)}${badge ? ' · ' + badge : ''}">${face(p) || icon(p.kind === 'robot' ? 'robot' : 'person')}${esc(p.name)}${badge ? `<i>${badge}</i>` : ''}</span>`
 }
 
 /** Compact roster: everyone as a chip, capped so a big base doesn't flood the panel. */
