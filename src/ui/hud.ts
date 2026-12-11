@@ -86,6 +86,11 @@ export class Hud {
   private rightKey = ''
   private dlgFace: PortraitAnimator | null = null
   private dlgSaid = ''
+  /** Floating "comm" card over the main view: the reporting crew member, big, talking. */
+  private commEl!: HTMLElement
+  private commFace: PortraitAnimator | null = null
+  private commTimer = 0
+  private lastReport: { p: Person; text: string } | null = null
   private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number; defId?: string; reqId?: number; evId?: number; outcome?: string } | null = null
   private dlgEl!: HTMLElement
   /** Pointer held down inside the HUD: hold re-renders so the click lands. */
@@ -136,6 +141,11 @@ export class Hud {
     this.dlgEl.hidden = true
     root.appendChild(this.dlgEl)
     this.dlgEl.addEventListener('click', e => { if (e.target === this.dlgEl) this.closeDialog() })
+    this.commEl = document.createElement('div')
+    this.commEl.className = 'comm'
+    this.commEl.hidden = true
+    root.appendChild(this.commEl)
+    this.commEl.addEventListener('click', e => { e.stopPropagation(); this.hideComm() })
     this.installTooltip(root)
     root.hidden = false
     this.render()
@@ -421,6 +431,7 @@ export class Hud {
       }
       case 'fab': { const [k, id] = arg.split(':'); this.run(g.queueFab(k as 'product' | 'facility', id), '已加入製造佇列'); break }
       case 'focusunit': this.focusUnit(arg); break
+      case 'comm': if (this.lastReport) this.showComm(this.lastReport.p, this.lastReport.text); break
       case 'unitsite': { const [c, r] = arg.split(',').map(Number); this.view.select({ col: c, row: r }); this.view.setFocus({ kind: 'tile', col: c, row: r }); this.render(true); break }
       case 'modadd': this.run(g.queueModule(arg), '已加入組裝佇列'); break
       case 'modrm': this.run(g.removeModule(arg), '模組已拆除'); break
@@ -1221,15 +1232,47 @@ export class Hud {
     this.view.select(null)
     this.view.setFocus(key === 'ship' ? { kind: 'ship' } : { kind: 'unit', key })
     this.showDrawer('right')
+    this.lastReport = null
     this.render(true)
+    const said = this.lastReport as { p: Person; text: string } | null
+    if (said) this.showComm(said.p, said.text)
+    else this.hideComm()
   }
 
-  /** Someone on the unit speaking up: who, and what they say. */
+  /** Someone on the unit speaking up: who, and what they say. The big face floats over the map. */
   private report(p: { name: string; role: string; kind?: Person['kind']; id?: number; art?: string } | undefined, text: string): string {
     const who = p ?? { name: '自動遙測', role: '無人系統' }
     const initial = p ? [...p.name][0] : '⌁'
     const pic = p?.kind ? face(p as Person, 'face') : ''
-    return `<div class="report">${pic || `<div class="avatar">${esc(initial)}</div>`}<div><div class="who"><b>${esc(who.name)}</b> <span class="muted">${esc(who.role)}</span></div><div class="say">${text}</div></div></div>`
+    if (pic) this.lastReport = { p: p as Person, text }
+    const avatar = pic ? `<button class="facebtn" data-action="comm" title="再聽一次報告">${pic}</button>` : `<div class="avatar">${esc(initial)}</div>`
+    return `<div class="report">${avatar}<div><div class="who"><b>${esc(who.name)}</b> <span class="muted">${esc(who.role)}</span></div><div class="say">${text}</div></div></div>`
+  }
+
+  /** Show the floating comm card; it goes away on click, or a while after they stop talking. */
+  private showComm(p: Person, text: string): void {
+    this.hideComm()
+    const art = talkingFace(p)
+    if (!art) return
+    this.commEl.innerHTML = `<div class="comm-face">${art}</div><div class="comm-body"><div class="comm-who"><b>${esc(p.name)}</b> <span class="muted">${esc(p.role)}</span></div><div class="comm-say">${text}</div><div class="comm-hint muted">點一下關閉</div></div>`
+    this.commEl.hidden = false
+    this.commEl.classList.remove('out')
+    this.commFace = animatePortrait(this.commEl.querySelector('.comm-face')!)
+    const talk = Math.min(6000, 600 + text.replace(/<[^>]*>/g, '').length * 45)
+    this.commFace.speakFor(talk)
+    this.commTimer = window.setTimeout(() => {
+      this.commEl.classList.add('out')
+      this.commTimer = window.setTimeout(() => this.hideComm(), 400)
+    }, talk + 4000)
+  }
+
+  private hideComm(): void {
+    clearTimeout(this.commTimer)
+    this.commFace?.destroy()
+    this.commFace = null
+    this.commEl.hidden = true
+    this.commEl.classList.remove('out')
+    this.commEl.innerHTML = ''
   }
 
   private unitPanel(key: string): string | null {
