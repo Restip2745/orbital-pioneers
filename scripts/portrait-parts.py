@@ -39,6 +39,31 @@ def changed(a, m, thr=55, open_it=2, min_px=150):
     return d
 
 
+def body_region(m, cx, ey1, ty0):
+    """Clothes may cover everything below the chin, and beside the jaw / neck from mouth height
+    down: the face itself is found row by row as the skin run around the centre line."""
+    cx = int(cx)
+    r, g, b = m[..., 0], m[..., 1], m[..., 2]
+    skin = (r > 75) & (r >= g) & (g >= b - 5) & (r - b > 22) & (r - b < 120)
+    luma = m.mean(2)
+    chin = ty0 + 20
+    while chin < N - 1 and luma[chin, cx] > 110:       # walk down the centre line to the chin outline
+        chin += 1
+    region = np.zeros((N, N), bool)
+    region[chin + 2:] = True
+    for y in range(int(ty0), chin + 2):
+        row = skin[y]
+        l = cx
+        while l > 0 and (row[l] or luma[y, l] > 110):
+            l -= 1
+        rr = cx
+        while rr < N - 1 and (row[rr] or luma[y, rr] > 110):
+            rr += 1
+        region[y, :max(0, l - 4)] = True
+        region[y, rr + 5:] = True
+    return region
+
+
 def box_of(mask):
     ys, xs = np.where(mask)
     return (xs.min(), ys.min(), xs.max(), ys.max()) if len(xs) else None
@@ -73,12 +98,12 @@ def main(src, dst):
             'eyes': (yy > ey0 - 70) & (yy < ey1 + 25) & (abs(xx - cx) < half + 40),
             'mouth': (yy > ty0 - 10) & (yy < ty1 + 30) & (abs(xx - cx) < (tx1 - tx0) / 2 + 30),
             'face': (yy > ey0 - 90) & (yy < ty1 + 60) & (abs(xx - cx) < half + 70),
-            'body': yy > ty1 + 70,
+            'body': body_region(m, cx, ey1, ty0),
         }
         inner = (yy > ey0 - 25) & (yy < ty1 + 40) & (abs(xx - cx) < half + 25)   # hair never paints over the features
         R['hair'] = ~inner
         R['shape'] = (yy > ey0 - 40) & (yy < ty1 + 130) & (abs(xx - cx) < half + 130) & ~((yy > ey0 - 30) & (yy < ty1 + 15) & (abs(xx - cx) < half - 10))
-        R['build'] = yy > ty1 + 30
+        R['build'] = R['body']
         eye_tight = (yy > ey0 - 8) & (yy < ey1 + 8) & (abs(xx - cx) < half + 10)
         R['beard'] = (yy > ey1 + 15) & (yy < ty1 + 120) & (abs(xx - cx) < half + 95)
         R['acc'] = np.ones((N, N), bool)
