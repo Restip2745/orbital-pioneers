@@ -1,0 +1,43 @@
+{
+  "_comment": "Phase 2 part layers (test batch). Every part is an EDIT of the master image of its sex, so all parts share one framing; the pipeline keeps only what changed. Run: node scripts/portrait-parts-prompts.mjs",
+  "sexes": {
+    "f": { "who": "woman", "age": "around 30", "build": "slender shoulders" },
+    "m": { "who": "man", "age": "around 30", "build": "broad shoulders" }
+  },
+  "hair": {
+    "f": {
+      "bob": "a sharp chin-length bob with soft side-swept bangs",
+      "ponytail": "long hair pulled back into a high ponytail, with loose strands framing the face",
+      "pixie": "a short layered pixie cut with a textured fringe",
+      "bun": "hair gathered in a neat low bun, with a centre part and smooth sides"
+    },
+    "m": {
+      "crop": "short cropped hair with a slightly messy textured top",
+      "sidepart": "neat short hair with a clean side part",
+      "undercut": "an undercut with the top swept back",
+      "shaggy": "medium-length shaggy layered hair covering the ears, with a loose fringe"
+    }
+  },
+  "eyes": {
+    "f": {
+      "soft": "large gentle eyes with slightly drooping outer corners and soft arched eyebrows",
+      "sharp": "narrower sharp eyes with upturned outer corners and straight defined eyebrows"
+    },
+    "m": {
+      "calm": "calm almond-shaped eyes with straight thick eyebrows",
+      "stern": "deep-set narrow eyes with a heavy brow ridge and angled thick eyebrows"
+    }
+  },
+  "face": {
+    "f": { "lines": "subtle age lines: faint crow's feet at the outer eye corners and light smile lines beside the nose and mouth" },
+    "m": { "lines": "subtle age lines: crow's feet at the outer eye corners, smile lines beside the nose and mouth and a faint forehead line" }
+  },
+  "outfit": {
+    "cmd": "a dark navy formal high-collar command uniform with stiff shoulder boards and a gold #E8C35A department stripe on the shoulders",
+    "eng": "a sturdy grey work jumpsuit with a padded collar, tool harness straps over the shoulders and an orange #FF9A3C department stripe on the shoulders"
+  },
+  "acc": {
+    "glasses": "thin rectangular glasses with dark metal frames",
+    "headset": "a compact comm headset over one ear with a small boom mic"
+  }
+}

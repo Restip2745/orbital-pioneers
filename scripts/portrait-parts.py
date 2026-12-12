@@ -1,0 +1,124 @@
+"""
+Phase 2 part layers: every part image is an edit of its sex's master (p_{s}_master_base),
+so a part layer = the pixels that changed, inside the area that part may touch.
+Usage: python3 scripts/portrait-parts.py <inDir> <outDir>
+Writes <outDir>/<stem>.webp (RGBA, 512 px) + parts.json.
+"""
+import json, sys, glob, re
+from pathlib import Path
+import numpy as np
+from PIL import Image
+from scipy import ndimage as ndi
+
+N, OUT = 1024, 512
+
+
+def load(p):
+    return np.asarray(Image.open(p).convert('RGB').resize((N, N), Image.LANCZOS)).astype(float)
+
+
+def key(rgb):
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    k = np.minimum(r, b) - g
+    a = np.clip((170 - k) / 100, 0, 1)
+    out = rgb.copy()
+    spill = np.clip(np.minimum(r, b) - g, 0, None) * (1 - a)
+    out[..., 0] -= spill * 0.5
+    out[..., 2] -= spill * 0.5
+    return np.dstack([np.clip(out, 0, 255), a * 255])
+
+
+def changed(a, m, thr=55, open_it=2, min_px=150):
+    d = np.abs(a - m).sum(2) > thr
+    if open_it:
+        d = ndi.binary_opening(d, iterations=open_it)          # drop 1-2 px outline jitter
+    lab, n = ndi.label(d)
+    if n:
+        sizes = ndi.sum(d, lab, range(1, n + 1))
+        d = np.isin(lab, 1 + np.flatnonzero(sizes >= min_px))
+    return d
+
+
+def box_of(mask):
+    ys, xs = np.where(mask)
+    return (xs.min(), ys.min(), xs.max(), ys.max()) if len(xs) else None
+
+
+def main(src, dst):
+    src, dst = Path(src), Path(dst)
+    dst.mkdir(parents=True, exist_ok=True)
+    meta = {}
+    for s in ('f', 'm'):
+        mp = next(iter(sorted(src.glob(f'p_{s}_master_base.*'), key=lambda p: p.stat().st_mtime, reverse=True)), None)
+        if not mp:
+            continue
+        m = load(mp)
+        # same stem twice (e.g. a redone .jpg next to a bad .jpeg): the newest file wins
+        found = sorted((p for p in glob.glob(str(src / f'p_{s}_*')) if re.search(r'\.(jpe?g|png)$', p)), key=lambda p: Path(p).stat().st_mtime)
+        files = {re.sub(r'\.(jpe?g|png)$', '', Path(p).name): p for p in found}
+        # anchors from the master's own blink / talk edits
+        eyes = changed(load(files[f'p_{s}_master_blink']), m) if f'p_{s}_master_blink' in files else None
+        talk = np.zeros((N, N), bool)
+        for t in ('talk1', 'talk2', 'talk3'):
+            k = f'p_{s}_master_{t}'
+            if k in files:
+                talk |= changed(load(files[k]), m)
+        eb, tb = box_of(eyes), box_of(talk)
+        ex0, ey0, ex1, ey1 = eb
+        tx0, ty0, tx1, ty1 = tb
+        cx = (ex0 + ex1) / 2
+        half = (ex1 - ex0) / 2
+        yy, xx = np.mgrid[0:N, 0:N]
+        R = {
+            'eyes': (yy > ey0 - 70) & (yy < ey1 + 25) & (abs(xx - cx) < half + 40),
+            'mouth': (yy > ty0 - 10) & (yy < ty1 + 30) & (abs(xx - cx) < (tx1 - tx0) / 2 + 30),
+            'face': (yy > ey0 - 90) & (yy < ty1 + 60) & (abs(xx - cx) < half + 70),
+            'body': yy > ty1 + 70,
+        }
+        inner = (yy > ey0 - 25) & (yy < ty1 + 40) & (abs(xx - cx) < half + 25)   # hair never paints over the features
+        R['hair'] = ~inner
+        R['acc'] = np.ones((N, N), bool)
+        R['skin'] = np.ones((N, N), bool)
+        region_of = {'master': None, 'hair': 'hair', 'eyes': 'eyes', 'face': 'face', 'outfit': 'body', 'acc': 'acc'}
+        base = key(m)
+        Image.fromarray(base.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS).save(dst / f'p_{s}_master_base.webp', quality=90)
+        meta[f'p_{s}_master_base'] = {'sex': s, 'kind': 'master', 'box': [0, 0, OUT, OUT]}
+        # skin mask: warm, fairly bright pixels of the master (grey suit, eye whites and line art drop out)
+        r, g, b = m[..., 0], m[..., 1], m[..., 2]
+        skin = (r > 75) & (r >= g) & (g >= b - 5) & (r - b > 22) & (r - b < 120) & (base[..., 3] > 200)
+        skin = ndi.binary_opening(skin, iterations=1)
+        skin = ndi.binary_closing(skin, iterations=4)        # keep line art inside the face
+        sm = ndi.gaussian_filter(skin.astype(float), 1.5)
+        Image.fromarray((sm * 255).astype(np.uint8), 'L').resize((OUT, OUT), Image.LANCZOS).save(dst / f'p_{s}_skin.webp', quality=85)
+        for stem, p in sorted(files.items()):
+            kind = stem.split('_')[2]
+            if stem == f'p_{s}_master_base':
+                continue
+            reg = 'eyes' if stem.endswith('blink') or kind == 'eyes' else ('mouth' if 'talk' in stem else region_of.get(kind, 'acc'))
+            a = load(p)
+            if kind == 'face':                      # thin age lines: low threshold, no opening
+                mask = changed(a, m, thr=30, open_it=0, min_px=12) & R[reg]
+            else:
+                mask = changed(a, m) & R[reg]
+            if kind == 'hair':                      # hair also covers background: key decides
+                mask |= changed(a, m, thr=40) & R['hair']
+            mask = ndi.binary_closing(mask, iterations=3)
+            mask = ndi.binary_fill_holes(mask)
+            mask = ndi.binary_dilation(mask, iterations=3)
+            soft = ndi.gaussian_filter(mask.astype(float), 2.0)
+            rgba = key(a)
+            rgba[..., 3] = rgba[..., 3] * np.clip(soft * 1.3, 0, 1)
+            bb = box_of(soft > 0.02)
+            if not bb:
+                continue
+            im = Image.fromarray(rgba.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS)
+            x0, y0, x1, y1 = [v // 2 for v in bb]
+            x1, y1 = min(OUT, x1 + 1), min(OUT, y1 + 1)
+            im.crop((x0, y0, x1, y1)).save(dst / f'{stem}.webp', quality=90)
+            meta[stem] = {'sex': s, 'kind': kind, 'region': reg, 'box': [int(x0), int(y0), int(x1), int(y1)]}
+            print(stem, reg, meta[stem]['box'])
+    (dst / 'parts.json').write_text(json.dumps(meta, indent=1))
+
+
+if __name__ == '__main__':
+    main(*sys.argv[1:3])
