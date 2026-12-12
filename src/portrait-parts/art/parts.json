@@ -1,0 +1,842 @@
+{
+ "p_f_master_base": {
+  "sex": "f",
+  "kind": "master",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
+ "p_f_acc_glasses": {
+  "sex": "f",
+  "kind": "acc",
+  "region": "acc",
+  "box": [
+   163,
+   179,
+   349,
+   235
+  ]
+ },
+ "p_f_acc_goggles": {
+  "sex": "f",
+  "kind": "acc",
+  "region": "acc",
+  "box": [
+   154,
+   80,
+   358,
+   175
+  ]
+ },
+ "p_f_acc_headset": {
+  "sex": "f",
+  "kind": "acc",
+  "region": "acc",
+  "box": [
+   139,
+   45,
+   270,
+   307
+  ]
+ },
+ "p_f_acc_hud": {
+  "sex": "f",
+  "kind": "acc",
+  "region": "acc",
+  "box": [
+   164,
+   169,
+   250,
+   238
+  ]
+ },
+ "p_f_eyes_round_blink": {
+  "sex": "f",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   178,
+   161,
+   333,
+   217
+  ]
+ },
+ "p_f_eyes_round_open": {
+  "sex": "f",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   178,
+   161,
+   333,
+   214
+  ]
+ },
+ "p_f_eyes_sharp_blink": {
+  "sex": "f",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   181,
+   165,
+   331,
+   218
+  ]
+ },
+ "p_f_eyes_sharp_open": {
+  "sex": "f",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   177,
+   165,
+   335,
+   204
+  ]
+ },
+ "p_f_eyes_soft_blink": {
+  "sex": "f",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   177,
+   164,
+   334,
+   218
+  ]
+ },
+ "p_f_eyes_soft_open": {
+  "sex": "f",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   177,
+   164,
+   334,
+   217
+  ]
+ },
+ "p_f_face_freckles": {
+  "sex": "f",
+  "kind": "face",
+  "region": "face",
+  "box": [
+   148,
+   141,
+   364,
+   381
+  ]
+ },
+ "p_f_face_lines": {
+  "sex": "f",
+  "kind": "face",
+  "region": "face",
+  "box": [
+   148,
+   141,
+   364,
+   381
+  ]
+ },
+ "p_f_face_scar": {
+  "sex": "f",
+  "kind": "face",
+  "region": "face",
+  "box": [
+   148,
+   141,
+   364,
+   381
+  ]
+ },
+ "p_f_hair_bob": {
+  "sex": "f",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   117,
+   31,
+   393,
+   338
+  ]
+ },
+ "p_f_hair_braid": {
+  "sex": "f",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   113,
+   31,
+   378,
+   512
+  ]
+ },
+ "p_f_hair_bun": {
+  "sex": "f",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   149,
+   45,
+   363,
+   306
+  ]
+ },
+ "p_f_hair_long": {
+  "sex": "f",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   102,
+   34,
+   408,
+   493
+  ]
+ },
+ "p_f_hair_pixie": {
+  "sex": "f",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   119,
+   29,
+   390,
+   291
+  ]
+ },
+ "p_f_hair_ponytail": {
+  "sex": "f",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   135,
+   10,
+   410,
+   402
+  ]
+ },
+ "p_f_hair_short": {
+  "sex": "f",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   136,
+   30,
+   372,
+   220
+  ]
+ },
+ "p_f_hair_wavy": {
+  "sex": "f",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   87,
+   29,
+   421,
+   420
+  ]
+ },
+ "p_f_helmet_suit": {
+  "sex": "f",
+  "kind": "helmet",
+  "region": "acc",
+  "box": [
+   17,
+   33,
+   495,
+   512
+  ]
+ },
+ "p_f_master_blink": {
+  "sex": "f",
+  "kind": "master",
+  "region": "eyes",
+  "box": [
+   181,
+   184,
+   331,
+   217
+  ]
+ },
+ "p_f_master_talk1": {
+  "sex": "f",
+  "kind": "master",
+  "region": "mouth",
+  "box": [
+   230,
+   278,
+   283,
+   313
+  ]
+ },
+ "p_f_master_talk2": {
+  "sex": "f",
+  "kind": "master",
+  "region": "mouth",
+  "box": [
+   187,
+   269,
+   326,
+   353
+  ]
+ },
+ "p_f_master_talk3": {
+  "sex": "f",
+  "kind": "master",
+  "region": "mouth",
+  "box": [
+   224,
+   276,
+   288,
+   314
+  ]
+ },
+ "p_f_outfit_cmd": {
+  "sex": "f",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   43,
+   319,
+   469,
+   512
+  ]
+ },
+ "p_f_outfit_eng": {
+  "sex": "f",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   36,
+   316,
+   476,
+   512
+  ]
+ },
+ "p_f_outfit_geo": {
+  "sex": "f",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   37,
+   317,
+   475,
+   512
+  ]
+ },
+ "p_f_outfit_log": {
+  "sex": "f",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   36,
+   308,
+   476,
+   512
+  ]
+ },
+ "p_f_outfit_med": {
+  "sex": "f",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   41,
+   319,
+   470,
+   512
+  ]
+ },
+ "p_f_shape_angular": {
+  "sex": "f",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
+ "p_f_shape_round": {
+  "sex": "f",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
+ "p_m_master_base": {
+  "sex": "m",
+  "kind": "master",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
+ "p_m_acc_glasses": {
+  "sex": "m",
+  "kind": "acc",
+  "region": "acc",
+  "box": [
+   162,
+   179,
+   349,
+   236
+  ]
+ },
+ "p_m_acc_goggles": {
+  "sex": "m",
+  "kind": "acc",
+  "region": "acc",
+  "box": [
+   154,
+   75,
+   358,
+   172
+  ]
+ },
+ "p_m_acc_headset": {
+  "sex": "m",
+  "kind": "acc",
+  "region": "acc",
+  "box": [
+   136,
+   38,
+   361,
+   306
+  ]
+ },
+ "p_m_acc_hud": {
+  "sex": "m",
+  "kind": "acc",
+  "region": "acc",
+  "box": [
+   164,
+   169,
+   246,
+   237
+  ]
+ },
+ "p_m_beard_beard": {
+  "sex": "m",
+  "kind": "beard",
+  "region": "beard",
+  "box": [
+   138,
+   218,
+   374,
+   395
+  ]
+ },
+ "p_m_beard_stubble": {
+  "sex": "m",
+  "kind": "beard",
+  "region": "beard",
+  "box": [
+   138,
+   218,
+   374,
+   395
+  ]
+ },
+ "p_m_build_broad": {
+  "sex": "m",
+  "kind": "build",
+  "region": "build",
+  "box": [
+   0,
+   271,
+   512,
+   512
+  ]
+ },
+ "p_m_eyes_calm_blink": {
+  "sex": "m",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   181,
+   166,
+   331,
+   216
+  ]
+ },
+ "p_m_eyes_calm_open": {
+  "sex": "m",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   181,
+   166,
+   331,
+   216
+  ]
+ },
+ "p_m_eyes_hooded_blink": {
+  "sex": "m",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   177,
+   166,
+   334,
+   218
+  ]
+ },
+ "p_m_eyes_hooded_open": {
+  "sex": "m",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   177,
+   166,
+   334,
+   216
+  ]
+ },
+ "p_m_eyes_stern_blink": {
+  "sex": "m",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   177,
+   166,
+   333,
+   228
+  ]
+ },
+ "p_m_eyes_stern_open": {
+  "sex": "m",
+  "kind": "eyes",
+  "region": "eyes",
+  "box": [
+   177,
+   166,
+   333,
+   228
+  ]
+ },
+ "p_m_face_lines": {
+  "sex": "m",
+  "kind": "face",
+  "region": "face",
+  "box": [
+   150,
+   143,
+   362,
+   371
+  ]
+ },
+ "p_m_face_scar": {
+  "sex": "m",
+  "kind": "face",
+  "region": "face",
+  "box": [
+   150,
+   143,
+   362,
+   371
+  ]
+ },
+ "p_m_hair_buzz": {
+  "sex": "m",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   154,
+   45,
+   358,
+   226
+  ]
+ },
+ "p_m_hair_crop": {
+  "sex": "m",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   130,
+   25,
+   380,
+   223
+  ]
+ },
+ "p_m_hair_curly": {
+  "sex": "m",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   127,
+   19,
+   383,
+   220
+  ]
+ },
+ "p_m_hair_shaggy": {
+  "sex": "m",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   112,
+   29,
+   399,
+   339
+  ]
+ },
+ "p_m_hair_sidepart": {
+  "sex": "m",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   135,
+   34,
+   379,
+   224
+  ]
+ },
+ "p_m_hair_slick": {
+  "sex": "m",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   149,
+   37,
+   363,
+   225
+  ]
+ },
+ "p_m_hair_tied": {
+  "sex": "m",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   145,
+   34,
+   366,
+   386
+  ]
+ },
+ "p_m_hair_undercut": {
+  "sex": "m",
+  "kind": "hair",
+  "region": "hair",
+  "box": [
+   142,
+   21,
+   380,
+   223
+  ]
+ },
+ "p_m_helmet_suit": {
+  "sex": "m",
+  "kind": "helmet",
+  "region": "acc",
+  "box": [
+   16,
+   34,
+   496,
+   512
+  ]
+ },
+ "p_m_helmetb_suit": {
+  "sex": "m",
+  "kind": "helmetb",
+  "region": "acc",
+  "box": [
+   1,
+   34,
+   511,
+   512
+  ]
+ },
+ "p_m_master_blink": {
+  "sex": "m",
+  "kind": "master",
+  "region": "eyes",
+  "box": [
+   183,
+   186,
+   329,
+   216
+  ]
+ },
+ "p_m_master_talk1": {
+  "sex": "m",
+  "kind": "master",
+  "region": "mouth",
+  "box": [
+   224,
+   272,
+   287,
+   315
+  ]
+ },
+ "p_m_master_talk2": {
+  "sex": "m",
+  "kind": "master",
+  "region": "mouth",
+  "box": [
+   210,
+   270,
+   305,
+   343
+  ]
+ },
+ "p_m_master_talk3": {
+  "sex": "m",
+  "kind": "master",
+  "region": "mouth",
+  "box": [
+   221,
+   272,
+   290,
+   316
+  ]
+ },
+ "p_m_outfit_cmd": {
+  "sex": "m",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   42,
+   319,
+   470,
+   512
+  ]
+ },
+ "p_m_outfit_eng": {
+  "sex": "m",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   33,
+   312,
+   479,
+   512
+  ]
+ },
+ "p_m_outfit_geo": {
+  "sex": "m",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   33,
+   314,
+   479,
+   512
+  ]
+ },
+ "p_m_outfit_log": {
+  "sex": "m",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   39,
+   316,
+   473,
+   512
+  ]
+ },
+ "p_m_outfit_med": {
+  "sex": "m",
+  "kind": "outfit",
+  "region": "body",
+  "box": [
+   40,
+   317,
+   472,
+   512
+  ]
+ },
+ "p_m_outfitb_cmd": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   295,
+   512,
+   512
+  ]
+ },
+ "p_m_outfitb_eng": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   286,
+   512,
+   512
+  ]
+ },
+ "p_m_outfitb_geo": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   288,
+   512,
+   512
+  ]
+ },
+ "p_m_outfitb_log": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   295,
+   512,
+   512
+  ]
+ },
+ "p_m_outfitb_med": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   295,
+   512,
+   512
+  ]
+ },
+ "p_m_shape_lean": {
+  "sex": "m",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
+ "p_m_shape_round": {
+  "sex": "m",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
+ "p_m_shape_square": {
+  "sex": "m",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ }
+}
