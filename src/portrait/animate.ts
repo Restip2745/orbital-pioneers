@@ -97,4 +97,9 @@ export function setPortraitFx(root: Element, name: string, on: boolean): void {
   if (!g) return
   if (on) g.removeAttribute('display')
   else g.setAttribute('display', 'none')
+  // layers that the effect replaces (e.g. hair under a helmet)
+  for (const h of Array.from(root.querySelectorAll(`[data-fx-hide~="${name}"]`))) {
+    if (on) h.setAttribute('display', 'none')
+    else h.removeAttribute('display')
+  }
 }

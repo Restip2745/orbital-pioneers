@@ -240,6 +240,17 @@
    420
   ]
  },
+ "p_f_helmet_eva": {
+  "sex": "f",
+  "kind": "helmet",
+  "region": "acc",
+  "box": [
+   105,
+   35,
+   407,
+   394
+  ]
+ },
  "p_f_master_blink": {
   "sex": "f",
   "kind": "master",
@@ -620,6 +631,17 @@
    21,
    380,
    223
+  ]
+ },
+ "p_m_helmet_eva": {
+  "sex": "m",
+  "kind": "helmet",
+  "region": "acc",
+  "box": [
+   105,
+   25,
+   407,
+   384
   ]
  },
  "p_m_master_blink": {

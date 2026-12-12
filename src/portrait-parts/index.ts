@@ -206,9 +206,12 @@ export function renderPartsPortrait(who: Pick<PartsCharacter, 'seed' | 'deptColo
   if (L.beard) body += layer(`${s0}_beard_${L.beard}`, ` filter="url(#${id}-hair)"`)
   if (L.outfit) body += layer(build ? `${s0}_outfitb_${L.outfit}` : `${s0}_outfit_${L.outfit}`)
   let s = `<defs>${defs}</defs>` + g('bg', bd.s) + g('body', body)
-  if (L.hair) s += g('hair', layer(`${s0}_hair_${L.hair}`, ` filter="url(#${id}-hair)"`))
-  if (L.acc) s += g('acc', layer(`${s0}_acc_${L.acc}`))
-  s += g('fx', ZOOM + fxLayer(id, bd.accent, 100, 96, who.deptColor, true) + '</g>')
+  const hide = (name: string, inner: string) => `<g class="layer-${name}" data-layer="${name}" data-fx-hide="helmet">${inner}</g>`
+  if (L.hair) s += hide('hair', layer(`${s0}_hair_${L.hair}`, ` filter="url(#${id}-hair)"`))
+  if (L.acc) s += hide('acc', layer(`${s0}_acc_${L.acc}`))
+  // painted EVA helmet (hides hair and accessories), then the shared overlays without their vector helmet
+  s += `<g class="layer-fx" data-layer="fx-helmet"><g data-fx="helmet" display="none">${layer(`${s0}_helmet_eva`)}</g></g>`
+  s += g('fx', ZOOM + fxLayer(id, bd.accent, 100, 96, who.deptColor, false) + '</g>')
   const size = opts.size ? ` width="${opts.size}" height="${opts.size}"` : ''
   const title = opts.title ? `<title>${opts.title.replace(/[<&]/g, '')}</title>` : ''
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"${size} class="op-portrait op-parts${opts.className ? ' ' + opts.className : ''}" data-kind="${who.kind}">${title}${s}</svg>`

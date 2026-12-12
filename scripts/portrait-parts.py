@@ -109,7 +109,7 @@ def main(src, dst):
         R['beard'] = (yy > ey1 + 15) & (yy < ty1 + 120) & (abs(xx - cx) < half + 95)
         R['acc'] = np.ones((N, N), bool)
         R['skin'] = np.ones((N, N), bool)
-        region_of = {'master': None, 'hair': 'hair', 'eyes': 'eyes', 'face': 'face', 'beard': 'beard', 'outfit': 'body', 'outfitb': 'body', 'build': 'build', 'shape': 'shape', 'acc': 'acc'}
+        region_of = {'master': None, 'hair': 'hair', 'eyes': 'eyes', 'face': 'face', 'beard': 'beard', 'outfit': 'body', 'outfitb': 'body', 'build': 'build', 'shape': 'shape', 'acc': 'acc', 'helmet': 'acc'}
         base = key(m)
         Image.fromarray(base.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS).save(dst / f'p_{s}_master_base.webp', quality=90)
         meta[f'p_{s}_master_base'] = {'sex': s, 'kind': 'master', 'box': [0, 0, OUT, OUT]}
@@ -152,6 +152,18 @@ def main(src, dst):
                 mask = (np.abs(a - m).sum(2) > 20) & (sat(a) < sat(m) - 6) & R[reg]
                 mask = ndi.binary_closing(mask, iterations=2)
                 mask = ndi.binary_dilation(mask, iterations=1)
+            elif kind == 'helmet':                  # shell, visor rim, dark interior, neck ring; the face stays see-through
+                mask = changed(a, m, thr=25, open_it=1, min_px=200)
+                mask = ndi.binary_fill_holes(ndi.binary_closing(mask, iterations=4))
+                same = np.abs(a - m).sum(2) < 40
+                visor = ((xx - cx) / (half + 75)) ** 2 + ((yy - (ey0 + ty1) / 2) / ((ty1 - ey0) / 2 + 150)) ** 2 < 1
+                mask &= ~(visor & ndi.binary_opening(same, iterations=2))
+                mask &= ~((yy > ey0 - 10) & (yy < ty1 + 5) & (abs(xx - cx) < half + 5))
+                ar, ag, ab = a[..., 0], a[..., 1], a[..., 2]
+                skin_px = (ar > 75) & (ar >= ag) & (ag >= ab - 5) & (ar - ab > 22) & (ar - ab < 120)
+                mask &= ~(visor & ndi.binary_dilation(skin_px, iterations=1))   # skin seen through the glass comes from the base
+                mask &= yy < ty1 + 85                 # nothing below the neck ring
+                mask = ndi.binary_opening(mask, iterations=1)
             elif kind == 'face':                    # lines, scars, freckles: skip the master's own line art and eyes
                 mask = changed(a, m, thr=30, open_it=0, min_px=6) & R[reg] & ~eye_tight
                 mask = ndi.binary_dilation(ndi.binary_closing(mask, iterations=1), iterations=1)
