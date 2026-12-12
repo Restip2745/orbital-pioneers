@@ -28,6 +28,10 @@ def key(rgb):
     return np.dstack([np.clip(out, 0, 255), a * 255])
 
 
+def lum0(x):
+    return x @ np.array([0.3, 0.59, 0.11])
+
+
 def changed(a, m, thr=55, open_it=2, min_px=150):
     d = np.abs(a - m).sum(2) > thr
     if open_it:
@@ -286,6 +290,23 @@ def main(src, dst):
                 rgba[..., 3] = np.maximum(rgba[..., 3], hole * 235)
                 soft = np.maximum(soft, hole)
             rgba[..., 3] = rgba[..., 3] * np.clip(soft * 1.3, 0, 1)
+            if kind == 'acc':                       # skin seen through lenses / visors comes from the (re-tinted) base instead
+                d = np.abs(a - m).sum(2)
+                ar, ag, ab = a[..., 0], a[..., 1], a[..., 2]
+                skin_px = (ar > 75) & (ar >= ag) & (ag >= ab - 5) & (ar - ab > 22) & (ar - ab < 120)
+                see = (d < 28) | (skin_px & (d < 70))
+                # around the eyes only line art (frames, lashes) is dark: anything lighter is face seen through a lens
+                eye_band = (yy > ey0 - 25) & (yy < ey1 + 25)
+                see |= (lum0(a) > 150) & (ar >= ag) & (ag >= ab - 5) & (ar - ab > 8) & (d < 110)   # pale skin next to the gear
+                see |= eye_band & (lum0(a) > 115) & ((a.max(2) - a.min(2)) < 90)
+                see = ndi.binary_opening(see, iterations=1)
+                # lens glare (brighter than the face under it): keep only the brightening, as a translucent highlight
+                lum = lambda x: x @ np.array([0.3, 0.59, 0.11])
+                bright = (lum(a) > lum(m) + 4) & (rgba[..., 3] > 0)
+                al = np.clip(((a - m) / (255.0 - m + 1e-3)).max(2), 0, 1)
+                col = np.clip((a - (1 - al[..., None]) * m) / np.maximum(al, 1e-3)[..., None], 0, 255)
+                rgba[..., :3] = np.where(bright[..., None], col, rgba[..., :3])
+                rgba[..., 3] = np.where(bright, rgba[..., 3] * np.clip((al - 0.15) / 0.85, 0, 1), rgba[..., 3] * (1 - ndi.gaussian_filter(see.astype(float), 0.8)))
             if kind in ('hair', 'beard'):           # hair is drawn grey: drop skin and brows that came along (they'd be recoloured)
                 satu = a.max(2) - a.min(2)
                 keep = np.clip((34 - satu) / 12, 0, 1)
