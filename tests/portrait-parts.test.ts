@@ -27,4 +27,17 @@ describe('part-layer portraits', () => {
     expect(svg).toContain('class="op-mouth"')
     expect(svg).toContain('-skin')
   })
+  it('builds robots from their own layers', () => {
+    const o = partOptions('r')
+    expect(o.shell.length).toBeGreaterThanOrEqual(4)
+    expect(o.chassis.length).toBeGreaterThanOrEqual(2)
+    const r = partsCharacter('bot', { sex: 'r', shell: 'dome', hair: 'bun' })
+    expect(r.kind).toBe('robot')
+    expect(r.look.shell).toBe('dome')
+    expect(r.look.hair).toBe('')
+    const svg = renderPartsPortrait(r)
+    expect(svg).toContain('class="op-eyes"')
+    expect(svg).toContain('class="op-mouth"')
+    expect(svg).not.toContain('data-fx-hide')   // no EVA suit for robots
+  })
 })

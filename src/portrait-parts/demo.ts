@@ -3,7 +3,8 @@ import '../portrait/demo.css'
 import './demo.css'
 import { animatePortrait, PortraitAnimator, setPortraitFx } from '../portrait/animate'
 import { CULTURES, DEPARTMENTS, FX } from '../portrait/index'
-import { HAIR_COLORS, LookLocks, partOptions, PartsCharacter, partsCharacter, PartsLook, renderPartsPortrait, Sex, SKIN_TONES } from './index'
+import { EMOTES } from '../portrait/robot'
+import { HAIR_COLORS, LookLocks, partOptions, PartsCharacter, partsCharacter, PartsLook, renderPartsPortrait, ROBOT_GLOWS, ROBOT_PAINTS, Sex, SKIN_TONES } from './index'
 
 const COUNT = 24
 const LABEL: Record<string, string> = {
@@ -11,6 +12,8 @@ const LABEL: Record<string, string> = {
   soft: '柔和', sharp: '銳利', calm: '沉穩', stern: '嚴肅', cmd: '指揮制服', eng: '工程服', glasses: '眼鏡', headset: '通訊耳機', '': '—',
   long: '黑長直', braid: '側編辮', wavy: '中長捲髮', short: '極短削邊', slick: '油頭後梳', tied: '長髮低馬尾', buzz: '寸頭', curly: '短捲髮',
   round: '圓眼', hooded: '慵懶', med: '醫療外套', geo: '野外夾克', log: '飛行夾克', goggles: '護目鏡', hud: 'HUD 單眼鏡',
+  boxy: '方盒裝甲', trapezoid: '梯形工業', hex: '六角', cab: '寬扁駕駛艙', dome: '圓頂頭盔', pod: '蛋形', heavy: '重裝甲', worker: '工作骨架', sleek: '流線外殼',
+  headlamp: '頭燈', antenna: '通訊天線', toolarm: '肩載工具臂', beacon: '警示燈',
   square: '方下巴', lean: '瘦削', angular: '瘦尖臉', broad: '寬肩', scar: '疤痕', freckles: '雀斑', stubble: '鬍渣', beard: '絡腮鬍',
 }
 const HUMAN_LINES = [
@@ -19,6 +22,12 @@ const HUMAN_LINES = [
   '偵察隊回報：東邊峽谷底下可能有熔岩管，溫度穩定，很適合蓋基地。',
   '醫療艙報告，三號冷凍艙的甦醒程序順利完成，他問我們到了沒。',
   '通訊窗口還有十二分鐘，要上傳的補給清單我已經排好優先順序了。',
+]
+const ROBOT_LINES = [
+  '報告：二號輸送帶已修復，產能回到百分之九十七。',
+  '偵測到地表震動，規模輕微，建議暫停鑽探十五分鐘。',
+  '貨艙盤點完成。聚合物庫存低於警戒線，已列入補給請求。',
+  '電池剩餘百分之十二，請求返回充電座。我會想念大家的。',
 ]
 
 interface Card { who: PartsCharacter; el: HTMLElement; anim: PortraitAnimator }
@@ -60,7 +69,7 @@ function makeCharacter(i: number): PartsCharacter {
 
 const app = $('app')
 app.innerHTML = `
-<header><h1>ORBITAL DAWN · 隨機人物（部件分層）</h1><span class="muted">每張臉由 Gemini 畫的母版和部件圖層疊出來：臉型、體型、髮型、髮色、眼型、皺紋、疤痕雀斑、鬍子、膚色、制服、配件都可以換</span></header>
+<header><h1>ORBITAL DAWN · 隨機人物（部件分層）</h1><span class="muted">每張臉由 Gemini 畫的母版和部件圖層疊出來：人類可換臉型、體型、髮型、髮色、眼型、皺紋、疤痕雀斑、鬍子、膚色、制服、配件；機器人可換頭殼、機身、塗裝、螢幕光色、表情、配件</span></header>
 <div class="toolbar panel">
   <div class="seg" id="sex"></div>
   <label>文化 <select id="culture"><option value="">隨機</option>${CULTURES.map((c, i) => `<option value="${i}">${c.name}</option>`).join('')}</select></label>
@@ -76,7 +85,7 @@ app.innerHTML = `
 </main>`
 
 const sexBox = $('sex')
-for (const [k, label] of [['', '隨機'], ['f', '女性'], ['m', '男性']] as [string, string][]) {
+for (const [k, label] of [['', '隨機'], ['f', '女性'], ['m', '男性'], ['r', '機器人']] as [string, string][]) {
   const b = el('button', { 'data-k': k }, label)
   b.onclick = () => { state.sex = (k || undefined) as Sex | undefined; state.edits = {}; renderSex(); buildGrid() }
   sexBox.append(b)
@@ -94,7 +103,7 @@ $('dice').onclick = () => { state.base = randomSeed(); baseInput.value = state.b
 $('alltalk').onclick = () => { state.allTalk = !state.allTalk; $('alltalk').classList.toggle('on', state.allTalk); for (const c of cards) c.anim.talk(state.allTalk) }
 
 function cardHtml(who: PartsCharacter): string {
-  return renderPartsPortrait(who, { title: who.name }) + `<div class="meta"><span class="name">${who.name}</span><div class="tags">${tags(who)}</div><div class="role">${who.role} · ${who.culture}</div></div>`
+  return renderPartsPortrait(who, { title: who.name }) + `<div class="meta"><span class="name">${who.name}</span><div class="tags">${tags(who)}</div><div class="role">${who.role}${who.culture ? ` · ${who.culture}` : ''}</div></div>`
 }
 
 function buildGrid() {
@@ -133,6 +142,17 @@ type Row = { key: keyof PartsLook; label: string; list: (string | number | boole
 
 function rows(look: PartsLook): Row[] {
   const o = partOptions(look.sex)
+  const name = (none: string) => (v: string | number | boolean) => (v === '' ? none : LABEL[v as string] ?? String(v))
+  if (look.sex === 'r') {
+    return [
+      { key: 'shell', label: '頭殼', list: ['', ...o.shell], show: name('標準') },
+      { key: 'chassis', label: '機身', list: ['', ...o.chassis], show: name('標準骨架') },
+      { key: 'paint', label: '塗裝', list: ROBOT_PAINTS.map((_, i) => i), show: (v) => `<i class="sw" style="background:${ROBOT_PAINTS[v as number].c || '#9aa0a6'}"></i>${ROBOT_PAINTS[v as number].name}` },
+      { key: 'glow', label: '螢幕光色', list: ROBOT_GLOWS.map((_, i) => i), show: (v) => `<i class="sw" style="background:${ROBOT_GLOWS[v as number].c}"></i>${ROBOT_GLOWS[v as number].name}` },
+      { key: 'emote', label: '表情', list: EMOTES.map((_, i) => i), show: (v) => { const e = EMOTES[v as number]; return `${e.b[0]}${e.e[0]}${e.m[0]}${e.e[1]}${e.b[1]}` } },
+      { key: 'acc', label: '配件', list: ['', ...o.acc], show: name('無') },
+    ]
+  }
   return [
     { key: 'shape', label: '臉型', list: ['', ...o.shape], show: (v) => (v === '' ? '標準' : v === 'round' ? '圓臉' : LABEL[v as string] ?? String(v)) },
     ...(o.build.length ? [{ key: 'build' as const, label: '體型', list: ['', ...o.build], show: (v: string | number | boolean) => (v === '' ? '修長' : LABEL[v as string] ?? String(v)) }] : []),
@@ -164,7 +184,7 @@ function renderEditor() {
       <div class="side">
         <div class="who"><span class="name">${who.name}</span></div>
         <div class="tags">${tags(who)}</div>
-        <div class="muted">${who.role} · ${who.culture}背景</div>
+        <div class="muted">${who.role}${who.culture ? ` · ${who.culture}背景` : ''}</div>
         <div class="muted mono" style="font-size:12px">種子 ${who.seed}</div>
         <div class="row"><button id="talk">說話</button><button id="blink">眨眼</button><button id="reroll" title="只換這一張臉（鎖住的部件不變）">🎲 換臉</button></div>
       </div>
@@ -234,7 +254,13 @@ function renderEditor() {
   for (const r of [pic, face]) for (const [key] of FX) setPortraitFx(r, key, !!state.fx[key])
 
   // layer breakdown: master alone, then each layer added in order
-  const steps: [string, Partial<PartsLook>][] = [
+  const steps: [string, Partial<PartsLook>][] = L.sex === 'r' ? [
+    ['母版', { shell: '', chassis: '', acc: '', paint: 0 }],
+    ['+機身', { shell: '', acc: '', paint: 0 }],
+    ['+頭殼', { acc: '', paint: 0 }],
+    ['+塗裝', { acc: '' }],
+    ['完成', {}],
+  ] : [
     ['母版', { shape: '', build: '', hair: '', eyes: '', lines: false, mark: '', beard: '', outfit: '', acc: '', skin: 0 }],
     ['+膚色臉部', { hair: '', outfit: '', acc: '' }],
     ['+服裝', { hair: '', acc: '' }],
@@ -253,13 +279,13 @@ function renderEditor() {
 
 function playLine(who: PartsCharacter) {
   window.clearTimeout(typeTimer)
-  const text = HUMAN_LINES[Math.floor(Math.random() * HUMAN_LINES.length)]
+  const pool = who.look.sex === 'r' ? ROBOT_LINES : HUMAN_LINES
+  const text = pool[Math.floor(Math.random() * pool.length)]
   const out = $('dlgline')
   const dlg = $('dlg')
   dlg.classList.remove('done')
   out.textContent = ''
   let i = 0
-  void who
   const tick = () => {
     if (i >= text.length) { dlgAnim?.talk(false); dlg.classList.add('done'); return }
     const ch = text[i++]

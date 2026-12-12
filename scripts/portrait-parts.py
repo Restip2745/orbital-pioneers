@@ -69,6 +69,89 @@ def box_of(mask):
     return (xs.min(), ys.min(), xs.max(), ys.max()) if len(xs) else None
 
 
+def robot_parts(src, dst, meta):
+    """Robots: one bare grey chassis master; head shells, chassis armour and accessories are edits of it.
+    The code tints the grey metal (paint) and draws the face as a kaomoji on the black screen,
+    so each head records its screen box and the top of its head (head-mounted accessories follow it)."""
+    found = sorted((p for p in glob.glob(str(src / 'p_r_*')) if re.search(r'\.(jpe?g|png)$', p)), key=lambda p: Path(p).stat().st_mtime)
+    files = {re.sub(r'\.(jpe?g|png)$', '', Path(p).name): p for p in found}
+    if 'p_r_master_base' not in files:
+        return
+    m = load(files['p_r_master_base'])
+    yy, xx = np.mgrid[0:N, 0:N]
+    fg_of = lambda img: key(img)[..., 3] > 128
+
+    def screen_of(img, near=None):
+        dark = (img.mean(2) < 32) & fg_of(img)
+        dark = ndi.binary_opening(dark, iterations=2)
+        lab, n = ndi.label(dark)
+        if not n:
+            return None
+        best, score = None, -1
+        for i in range(1, n + 1):
+            c = lab == i
+            if near is not None:
+                sc = (c & near).sum()
+            else:
+                ys = np.where(c)[0]
+                sc = c.sum() if ys.mean() < N * 0.55 else 0
+            if sc > score:
+                best, score = c, sc
+        return ndi.binary_fill_holes(best)
+
+    scr_m = screen_of(m)
+    sx0, sy0, sx1, sy1 = box_of(scr_m)
+    cx = (sx0 + sx1) / 2
+    fg = fg_of(m)
+    # shoulders start where the silhouette gets much wider than the screen
+    shoulder = next(y for y in range(sy1, N) if fg[y].sum() > 2.2 * (sx1 - sx0))
+
+    def top_of(img):
+        col = fg_of(img)[:, int(cx) - 8:int(cx) + 8].any(1)
+        return int(np.argmax(col))
+
+    def ob(b):
+        return [int(v // 2) for v in b]
+
+    base = key(m)
+    Image.fromarray(base.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS).save(dst / 'p_r_master_base.webp', quality=90)
+    meta['p_r_master_base'] = {'sex': 'r', 'kind': 'master', 'box': [0, 0, OUT, OUT], 'screen': ob((sx0, sy0, sx1, sy1)), 'top': top_of(m) // 2}
+    print('p_r_master_base', meta['p_r_master_base'])
+    for stem, p in sorted(files.items()):
+        if stem == 'p_r_master_base':
+            continue
+        kind = stem.split('_')[2]
+        a = load(p)
+        extra = {}
+        if kind == 'shell':
+            mask = changed(a, m) & (yy < shoulder + 10)
+            sc = screen_of(a, near=scr_m)
+            if sc is not None:
+                extra['screen'] = ob(box_of(sc))
+            extra['top'] = top_of(a) // 2
+        elif kind == 'chassis':
+            mask = changed(a, m) & (yy > sy1 + 10)
+        else:
+            mask = changed(a, m)
+        mask = ndi.binary_closing(mask, iterations=3)
+        mask = ndi.binary_fill_holes(mask)
+        mask = ndi.binary_dilation(mask, iterations=3)
+        soft = ndi.gaussian_filter(mask.astype(float), 2.0)
+        rgba = key(a)
+        rgba[..., 3] = rgba[..., 3] * np.clip(soft * 1.3, 0, 1)
+        bb = box_of(soft > 0.02)
+        if not bb:
+            continue
+        if kind == 'acc':
+            extra['head'] = bool(bb[3] < shoulder)
+        im = Image.fromarray(rgba.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS)
+        x0, y0, x1, y1 = [v // 2 for v in bb]
+        x1, y1 = min(OUT, x1 + 1), min(OUT, y1 + 1)
+        im.crop((x0, y0, x1, y1)).save(dst / f'{stem}.webp', quality=90)
+        meta[stem] = {'sex': 'r', 'kind': kind, 'box': [int(x0), int(y0), int(x1), int(y1)], **extra}
+        print(stem, meta[stem])
+
+
 def main(src, dst):
     src, dst = Path(src), Path(dst)
     dst.mkdir(parents=True, exist_ok=True)
@@ -203,6 +286,7 @@ def main(src, dst):
             im.crop((x0, y0, x1, y1)).save(dst / f'{stem}.webp', quality=90)
             meta[stem] = {'sex': s, 'kind': kind, 'region': reg, 'box': [int(x0), int(y0), int(x1), int(y1)]}
             print(stem, reg, meta[stem]['box'])
+    robot_parts(src, dst, meta)
     (dst / 'parts.json').write_text(json.dumps(meta, indent=1))
 
 

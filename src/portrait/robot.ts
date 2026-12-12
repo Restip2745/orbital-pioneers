@@ -268,7 +268,7 @@ function screenShape(kind: number): Screen {
  * Kaomoji faces for the display: brackets, open eyes, closed eyes and the mouth for
  * each talk frame (0 = rest). Glyphs are placed in fixed slots so any font lines up.
  */
-const EMOTES: { b: [string, string]; e: [string, string]; shut: [string, string]; m: string[] }[] = [
+export const EMOTES: { b: [string, string]; e: [string, string]; shut: [string, string]; m: string[] }[] = [
   { b: ['(', ')'], e: ['^', '^'], shut: ['－', '－'], m: ['‿', 'o', 'O', '▽'] },
   { b: ['(', ')'], e: ['•', '•'], shut: ['－', '－'], m: ['_', 'o', '○', 'o'] },
   { b: ['(', ')'], e: ['≧', '≦'], shut: ['＞', '＜'], m: ['▽', 'o', 'O', '▽'] },
@@ -281,7 +281,7 @@ const EMOTES: { b: [string, string]; e: [string, string]; shut: [string, string]
   { b: ['(', ')'], e: ['・', '・'], shut: ['－', '－'], m: ['へ', 'o', 'O', 'へ'] },
 ]
 
-const GLYPH_FONT = `'Noto Sans TC','Noto Sans JP','Segoe UI Symbol','Apple Symbols',sans-serif`
+export const GLYPH_FONT = `'Noto Sans TC','Noto Sans JP','Segoe UI Symbol','Apple Symbols',sans-serif`
 
 /** Glowing glyph: a soft bloom copy under a crisp one. */
 function glyph(x: Ctx, ch: string, cx: number, size: number, dy = 0): string {

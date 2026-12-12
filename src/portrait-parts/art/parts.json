@@ -838,5 +838,198 @@
    512,
    512
   ]
+ },
+ "p_r_master_base": {
+  "sex": "r",
+  "kind": "master",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ],
+  "screen": [
+   181,
+   113,
+   330,
+   307
+  ],
+  "top": 70
+ },
+ "p_r_acc_antenna": {
+  "sex": "r",
+  "kind": "acc",
+  "box": [
+   343,
+   45,
+   376,
+   231
+  ],
+  "head": true
+ },
+ "p_r_acc_beacon": {
+  "sex": "r",
+  "kind": "acc",
+  "box": [
+   223,
+   21,
+   295,
+   91
+  ],
+  "head": true
+ },
+ "p_r_acc_headlamp": {
+  "sex": "r",
+  "kind": "acc",
+  "box": [
+   206,
+   36,
+   306,
+   122
+  ],
+  "head": true
+ },
+ "p_r_acc_toolarm": {
+  "sex": "r",
+  "kind": "acc",
+  "box": [
+   31,
+   245,
+   180,
+   392
+  ],
+  "head": false
+ },
+ "p_r_chassis_heavy": {
+  "sex": "r",
+  "kind": "chassis",
+  "box": [
+   3,
+   309,
+   509,
+   512
+  ]
+ },
+ "p_r_chassis_sleek": {
+  "sex": "r",
+  "kind": "chassis",
+  "box": [
+   23,
+   309,
+   489,
+   512
+  ]
+ },
+ "p_r_chassis_worker": {
+  "sex": "r",
+  "kind": "chassis",
+  "box": [
+   17,
+   334,
+   495,
+   512
+  ]
+ },
+ "p_r_shell_boxy": {
+  "sex": "r",
+  "kind": "shell",
+  "box": [
+   147,
+   67,
+   365,
+   342
+  ],
+  "screen": [
+   180,
+   159,
+   331,
+   300
+  ],
+  "top": 70
+ },
+ "p_r_shell_cab": {
+  "sex": "r",
+  "kind": "shell",
+  "box": [
+   75,
+   55,
+   437,
+   339
+  ],
+  "screen": [
+   180,
+   142,
+   331,
+   309
+  ],
+  "top": 59
+ },
+ "p_r_shell_dome": {
+  "sex": "r",
+  "kind": "shell",
+  "box": [
+   115,
+   80,
+   380,
+   338
+  ],
+  "screen": [
+   174,
+   133,
+   337,
+   282
+  ],
+  "top": 70
+ },
+ "p_r_shell_hex": {
+  "sex": "r",
+  "kind": "shell",
+  "box": [
+   147,
+   67,
+   393,
+   339
+  ],
+  "screen": [
+   190,
+   150,
+   320,
+   303
+  ],
+  "top": 72
+ },
+ "p_r_shell_pod": {
+  "sex": "r",
+  "kind": "shell",
+  "box": [
+   145,
+   78,
+   367,
+   339
+  ],
+  "screen": [
+   181,
+   114,
+   330,
+   308
+  ],
+  "top": 70
+ },
+ "p_r_shell_trapezoid": {
+  "sex": "r",
+  "kind": "shell",
+  "box": [
+   113,
+   67,
+   399,
+   343
+  ],
+  "screen": [
+   178,
+   119,
+   332,
+   296
+  ],
+  "top": 73
  }
 }
