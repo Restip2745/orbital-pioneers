@@ -16,7 +16,7 @@ import meta from './art/parts.json'
 const files = import.meta.glob('./art/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>
 const url = (stem: string): string => files[`./art/${stem}.webp`]
 
-interface PartMeta { sex: string; kind: string; region?: string; box: number[]; screen?: number[]; top?: number; head?: boolean }
+interface PartMeta { sex: string; kind: string; region?: string; box: number[]; screen?: number[]; face?: number[]; top?: number; head?: boolean }
 const META = meta as Record<string, PartMeta>
 
 /** f / m humans, r robots. */
@@ -280,9 +280,11 @@ function renderRobot(id: string, who: Pick<PartsCharacter, 'seed' | 'deptColor' 
   if (shellStem) metal += layer(shellStem)
   let s = g('bg', bd.s) + g('body', `<g${paint.c ? ` filter="url(#${id}-paint)"` : ''}>${metal}</g>`)
   // face: a kaomoji on the head's black screen; eyes blink and the mouth glyph changes while talking
+  // glyphs go in the widest band of the head's screen (each shell's screen has its own shape), with a margin
   const [x0, y0, x1, y1] = (head?.screen ?? master?.screen ?? [181, 113, 330, 307]).map((v) => v * PX)
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0
-  const k = Math.min(w / 4.3, (y1 - y0) / 2.4)
+  const [fx0, fy0, fx1, fy1] = (head?.face ?? master?.face ?? [x0 / PX, y0 / PX, x1 / PX, y1 / PX]).map((v) => v * PX)
+  const cx = (fx0 + fx1) / 2, cy = (fy0 + fy1) / 2, w = fx1 - fx0
+  const k = Math.min(w / 4.9, (fy1 - fy0) / 1.25)
   const slot = (n: number) => cx + n * k * 0.82
   const esc = (ch: string) => ch.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const glyph = (ch: string, x: number, size: number, dy = 0) => {

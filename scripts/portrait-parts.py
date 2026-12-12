@@ -106,6 +106,20 @@ def robot_parts(src, dst, meta):
     # shoulders start where the silhouette gets much wider than the screen
     shoulder = next(y for y in range(sy1, N) if fg[y].sum() > 2.2 * (sx1 - sx0))
 
+    def face_of(sc):
+        # where the kaomoji fits: the band of rows (about a third of the screen) whose narrowest row is widest
+        ys = np.where(sc.any(1))[0]
+        h = ys[-1] - ys[0]
+        band = max(8, int(h * 0.34))
+        best, bx = None, -1
+        for y in range(ys[0], ys[-1] - band, 4):
+            rows = sc[y:y + band]
+            lo = max(np.argmax(r) for r in rows)
+            hi = min(N - np.argmax(r[::-1]) for r in rows)
+            if hi - lo > bx:
+                best, bx = (lo, y, hi, y + band), hi - lo
+        return best
+
     def top_of(img):
         col = fg_of(img)[:, int(cx) - 8:int(cx) + 8].any(1)
         return int(np.argmax(col))
@@ -115,7 +129,7 @@ def robot_parts(src, dst, meta):
 
     base = key(m)
     Image.fromarray(base.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS).save(dst / 'p_r_master_base.webp', quality=90)
-    meta['p_r_master_base'] = {'sex': 'r', 'kind': 'master', 'box': [0, 0, OUT, OUT], 'screen': ob((sx0, sy0, sx1, sy1)), 'top': top_of(m) // 2}
+    meta['p_r_master_base'] = {'sex': 'r', 'kind': 'master', 'box': [0, 0, OUT, OUT], 'screen': ob((sx0, sy0, sx1, sy1)), 'face': ob(face_of(scr_m)), 'top': top_of(m) // 2}
     print('p_r_master_base', meta['p_r_master_base'])
     for stem, p in sorted(files.items()):
         if stem == 'p_r_master_base':
@@ -128,6 +142,7 @@ def robot_parts(src, dst, meta):
             sc = screen_of(a, near=scr_m)
             if sc is not None:
                 extra['screen'] = ob(box_of(sc))
+                extra['face'] = ob(face_of(sc))
             extra['top'] = top_of(a) // 2
         elif kind == 'chassis':
             mask = changed(a, m) & (yy > sy1 + 10)
