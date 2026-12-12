@@ -23,6 +23,10 @@ export type Sex = 'f' | 'm'
 /** One face: which layer of each kind, plus colours. '' means "none" (or the master's own). */
 export interface PartsLook {
   sex: Sex
+  /** Face shape: '' (the master's) or one of the shape bases. */
+  shape: string
+  /** Body build: '' (the master's) or broad (men). */
+  build: string
   hair: string
   hairColor: number
   eyes: string
@@ -67,9 +71,11 @@ const HAIR_BIAS = [
 const DEPT_OUTFIT = ['cmd', 'eng', 'med', 'geo', 'cmd', 'log']
 
 /** The layers available for a sex, by kind (names without the p_{s}_{kind}_ prefix). */
-export function partOptions(sex: Sex): { hair: string[]; eyes: string[]; outfit: string[]; acc: string[]; marks: string[]; beard: string[]; lines: boolean } {
+export function partOptions(sex: Sex): { shape: string[]; build: string[]; hair: string[]; eyes: string[]; outfit: string[]; acc: string[]; marks: string[]; beard: string[]; lines: boolean } {
   const names = (kind: string) => Object.keys(META).filter((k) => k.startsWith(`p_${sex}_${kind}_`)).map((k) => k.slice(`p_${sex}_${kind}_`.length))
   return {
+    shape: names('shape'),
+    build: names('build'),
     hair: names('hair'),
     eyes: [...new Set(names('eyes').map((n) => n.replace(/_(open|blink)$/, '')))],
     outfit: names('outfit'),
@@ -97,13 +103,16 @@ export function rollLook(seed: string, culture: number, dept: number, locks: Par
   const pick = (k: string, list: string[]) => list[h(k) % list.length]
   // a pinned part drawn for the other sex does not exist here: roll it instead
   const fit = (v: string | undefined, list: string[]) => (v === '' || (v !== undefined && list.includes(v)) ? v : undefined)
-  locks = { ...locks, hair: fit(locks.hair, sex === 'm' ? [...o.hair, ''] : o.hair), eyes: fit(locks.eyes, o.eyes), outfit: fit(locks.outfit, o.outfit), acc: fit(locks.acc, o.acc), mark: fit(locks.mark, o.marks), beard: fit(locks.beard, o.beard) }
+  locks = { ...locks, hair: fit(locks.hair, sex === 'm' ? [...o.hair, ''] : o.hair), eyes: fit(locks.eyes, o.eyes), outfit: fit(locks.outfit, o.outfit), acc: fit(locks.acc, o.acc), mark: fit(locks.mark, o.marks), beard: fit(locks.beard, o.beard), shape: fit(locks.shape, o.shape), build: fit(locks.build, o.build) }
   const lines = locks.lines ?? h('lines') % 100 < 22
   const grey = lines && h('grey') % 100 < 45
   const outfit = DEPT_OUTFIT[dept] ?? ''
   const hairList = sex === 'm' ? [...o.hair, ...(h('bald') % 100 < 6 ? [''] : [])] : o.hair
   return {
     sex,
+    shape: locks.shape ?? pick('shape', ['', ...o.shape]),
+    // most men get the broad build; the slim master stays for some
+    build: locks.build ?? (o.build.length && h('build') % 100 < 70 ? o.build[0] : ''),
     hair: locks.hair ?? pick('hair', hairList),
     hairColor: locks.hairColor ?? (grey ? 5 : weighted(h('hc'), HAIR_BIAS[culture] ?? HAIR_BIAS[0])),
     eyes: locks.eyes ?? pick('eyes', ['', ...o.eyes]),
@@ -175,23 +184,27 @@ export function renderPartsPortrait(who: Pick<PartsCharacter, 'seed' | 'deptColo
   // face: master, age lines, eyes (open / closed) and mouth frames
   const eyeOpen = L.eyes ? layer(`${s0}_eyes_${L.eyes}_open`) : ''
   const eyeShut = L.eyes ? layer(`${s0}_eyes_${L.eyes}_blink`) : layer(`${s0}_master_blink`)
-  let face = `<image href="${url(`${s0}_master_base`)}" x="0" y="0" width="200" height="200"/>`
+  const baseStem = L.shape && url(`${s0}_shape_${L.shape}`) ? `${s0}_shape_${L.shape}` : `${s0}_master_base`
+  let face = `<image href="${url(baseStem)}" x="0" y="0" width="200" height="200"/>`
+  const build = L.build && META[`${s0}_build_${L.build}`] ? L.build : ''
   if (L.lines) face += layer(`${s0}_face_lines`)
   if (L.mark) face += layer(`${s0}_face_${L.mark}`)
   face += `<g class="op-eyes"><g data-f="open">${eyeOpen}</g><g data-f="closed" display="none">${eyeShut}</g></g>`
   face += `<g class="op-mouth"><g data-f="0"></g>`
   for (const i of [1, 2, 3]) face += `<g data-f="${i}" display="none">${layer(`${s0}_master_talk${i}`)}</g>`
   face += '</g>'
+  if (build) face += layer(`${s0}_build_${build}`)
   let body = `<g id="${id}-face">${face}</g>`
   const k = (SKIN_TONES[L.skin] ?? SKIN_TONES[0]).k
   if (L.skin > 0) {
     defs += `<filter id="${id}-skin" color-interpolation-filters="sRGB"><feComponentTransfer>`
       + ['R', 'G', 'B'].map((c, i) => `<feFunc${c} type="linear" slope="${k[i]}"/>`).join('') + '</feComponentTransfer></filter>'
-      + `<mask id="${id}-sm" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><image href="${url(`${s0}_skin`)}" x="0" y="0" width="200" height="200"/></mask>`
+      + `<mask id="${id}-sm" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><image href="${url(baseStem === `${s0}_master_base` ? `${s0}_skin` : `${baseStem}_skin`)}" x="0" y="0" width="200" height="200"/>`
+      + (build ? `<image href="${url(`${s0}_build_${build}_skin`)}" x="0" y="0" width="200" height="200"/>` : '') + '</mask>'
     body += `<g mask="url(#${id}-sm)"><use href="#${id}-face" filter="url(#${id}-skin)"/></g>`
   }
   if (L.beard) body += layer(`${s0}_beard_${L.beard}`, ` filter="url(#${id}-hair)"`)
-  if (L.outfit) body += layer(`${s0}_outfit_${L.outfit}`)
+  if (L.outfit) body += layer(build ? `${s0}_outfitb_${L.outfit}` : `${s0}_outfit_${L.outfit}`)
   let s = `<defs>${defs}</defs>` + g('bg', bd.s) + g('body', body)
   if (L.hair) s += g('hair', layer(`${s0}_hair_${L.hair}`, ` filter="url(#${id}-hair)"`))
   if (L.acc) s += g('acc', layer(`${s0}_acc_${L.acc}`))

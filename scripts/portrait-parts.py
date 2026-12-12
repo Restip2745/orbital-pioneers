@@ -77,27 +77,50 @@ def main(src, dst):
         }
         inner = (yy > ey0 - 25) & (yy < ty1 + 40) & (abs(xx - cx) < half + 25)   # hair never paints over the features
         R['hair'] = ~inner
+        R['shape'] = (yy > ey0 - 40) & (yy < ty1 + 130) & (abs(xx - cx) < half + 130) & ~((yy > ey0 - 30) & (yy < ty1 + 15) & (abs(xx - cx) < half - 10))
+        R['build'] = yy > ty1 + 30
         eye_tight = (yy > ey0 - 8) & (yy < ey1 + 8) & (abs(xx - cx) < half + 10)
         R['beard'] = (yy > ey1 + 15) & (yy < ty1 + 120) & (abs(xx - cx) < half + 95)
         R['acc'] = np.ones((N, N), bool)
         R['skin'] = np.ones((N, N), bool)
-        region_of = {'master': None, 'hair': 'hair', 'eyes': 'eyes', 'face': 'face', 'beard': 'beard', 'outfit': 'body', 'acc': 'acc'}
+        region_of = {'master': None, 'hair': 'hair', 'eyes': 'eyes', 'face': 'face', 'beard': 'beard', 'outfit': 'body', 'outfitb': 'body', 'build': 'build', 'shape': 'shape', 'acc': 'acc'}
         base = key(m)
         Image.fromarray(base.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS).save(dst / f'p_{s}_master_base.webp', quality=90)
         meta[f'p_{s}_master_base'] = {'sex': s, 'kind': 'master', 'box': [0, 0, OUT, OUT]}
-        # skin mask: warm, fairly bright pixels of the master (grey suit, eye whites and line art drop out)
-        r, g, b = m[..., 0], m[..., 1], m[..., 2]
-        skin = (r > 75) & (r >= g) & (g >= b - 5) & (r - b > 22) & (r - b < 120) & (base[..., 3] > 200)
-        skin = ndi.binary_opening(skin, iterations=1)
-        skin = ndi.binary_closing(skin, iterations=4)        # keep line art inside the face
-        sm = ndi.gaussian_filter(skin.astype(float), 1.5)
-        Image.fromarray((sm * 255).astype(np.uint8), 'L').resize((OUT, OUT), Image.LANCZOS).save(dst / f'p_{s}_skin.webp', quality=85)
+        def save_base(img, stem, only=None):
+            b = key(img)
+            if only is None:
+                Image.fromarray(b.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS).save(dst / f'{stem}.webp', quality=90)
+            # skin mask: warm, fairly bright pixels (grey suit, eye whites and line art drop out)
+            r, g, bl = img[..., 0], img[..., 1], img[..., 2]
+            skin = (r > 75) & (r >= g) & (g >= bl - 5) & (r - bl > 22) & (r - bl < 120) & (b[..., 3] > 200)
+            skin = ndi.binary_opening(skin, iterations=1)
+            skin = ndi.binary_closing(skin, iterations=4)        # keep line art inside the face
+            if only is not None:
+                skin &= only
+            sm = ndi.gaussian_filter(skin.astype(float), 1.5)
+            # white with the mask in alpha, so several masks can be stacked in one SVG <mask>
+            rgba = np.dstack([np.full((N, N, 3), 255.0), sm * 255]).astype(np.uint8)
+            Image.fromarray(rgba, 'RGBA').resize((OUT, OUT), Image.LANCZOS).save(dst / f'{stem}_skin.webp', quality=85)
+        save_base(m, f'p_{s}_master_base')
+        # the master's skin mask keeps its old name
+        (dst / f'p_{s}_master_base_skin.webp').replace(dst / f'p_{s}_skin.webp')
         for stem, p in sorted(files.items()):
             kind = stem.split('_')[2]
             if stem == f'p_{s}_master_base':
                 continue
             reg = 'eyes' if stem.endswith('blink') or kind == 'eyes' else ('mouth' if 'talk' in stem else region_of.get(kind, 'acc'))
             a = load(p)
+            ref = m
+            if kind == 'build':
+                save_base(a, stem, only=R['build'])
+            if kind == 'shape':                     # face shapes replace the whole base (layers can't erase the old outline)
+                save_base(a, stem)
+                meta[stem] = {'sex': s, 'kind': kind, 'box': [0, 0, OUT, OUT]}
+                print(stem, 'base')
+                continue
+            if kind == 'outfitb':                   # outfits for the broad build are edits of that build
+                ref = load(files[f'p_{s}_build_broad'])
             if kind == 'beard':                     # facial hair: pixels that turned greyer (lips and skin stay out)
                 sat = lambda x: x.max(2) - x.min(2)
                 mask = (np.abs(a - m).sum(2) > 20) & (sat(a) < sat(m) - 6) & R[reg]
@@ -107,7 +130,7 @@ def main(src, dst):
                 mask = changed(a, m, thr=30, open_it=0, min_px=6) & R[reg] & ~eye_tight
                 mask = ndi.binary_dilation(ndi.binary_closing(mask, iterations=1), iterations=1)
             else:
-                mask = changed(a, m) & R[reg]
+                mask = (changed(a, ref, thr=40, open_it=0, min_px=30) if kind == 'shape' else changed(a, ref)) & R[reg]
                 if kind == 'hair':                  # hair also covers background: key decides
                     mask |= changed(a, m, thr=40) & R['hair']
                 mask = ndi.binary_closing(mask, iterations=3)

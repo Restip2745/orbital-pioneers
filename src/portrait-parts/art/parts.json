@@ -339,6 +339,26 @@
    512
   ]
  },
+ "p_f_shape_angular": {
+  "sex": "f",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
+ "p_f_shape_round": {
+  "sex": "f",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
  "p_m_master_base": {
   "sex": "m",
   "kind": "master",
@@ -413,6 +433,17 @@
    218,
    374,
    395
+  ]
+ },
+ "p_m_build_broad": {
+  "sex": "m",
+  "kind": "build",
+  "region": "build",
+  "box": [
+   0,
+   351,
+   512,
+   512
   ]
  },
  "p_m_eyes_calm_blink": {
@@ -687,6 +718,91 @@
    40,
    371,
    472,
+   512
+  ]
+ },
+ "p_m_outfitb_cmd": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   371,
+   512,
+   512
+  ]
+ },
+ "p_m_outfitb_eng": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   371,
+   512,
+   512
+  ]
+ },
+ "p_m_outfitb_geo": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   371,
+   512,
+   512
+  ]
+ },
+ "p_m_outfitb_log": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   371,
+   512,
+   512
+  ]
+ },
+ "p_m_outfitb_med": {
+  "sex": "m",
+  "kind": "outfitb",
+  "region": "body",
+  "box": [
+   0,
+   371,
+   512,
+   512
+  ]
+ },
+ "p_m_shape_lean": {
+  "sex": "m",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
+ "p_m_shape_round": {
+  "sex": "m",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
+   512
+  ]
+ },
+ "p_m_shape_square": {
+  "sex": "m",
+  "kind": "shape",
+  "box": [
+   0,
+   0,
+   512,
    512
   ]
  }

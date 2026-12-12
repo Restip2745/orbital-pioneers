@@ -11,7 +11,7 @@ const LABEL: Record<string, string> = {
   soft: '柔和', sharp: '銳利', calm: '沉穩', stern: '嚴肅', cmd: '指揮制服', eng: '工程服', glasses: '眼鏡', headset: '通訊耳機', '': '—',
   long: '黑長直', braid: '側編辮', wavy: '中長捲髮', short: '極短削邊', slick: '油頭後梳', tied: '長髮低馬尾', buzz: '寸頭', curly: '短捲髮',
   round: '圓眼', hooded: '慵懶', med: '醫療外套', geo: '野外夾克', log: '飛行夾克', goggles: '護目鏡', hud: 'HUD 單眼鏡',
-  scar: '疤痕', freckles: '雀斑', stubble: '鬍渣', beard: '絡腮鬍',
+  square: '方下巴', lean: '瘦削', angular: '瘦尖臉', broad: '寬肩', scar: '疤痕', freckles: '雀斑', stubble: '鬍渣', beard: '絡腮鬍',
 }
 const HUMAN_LINES = [
   '指揮官，北脊前哨的濾水器又堵了，再撐兩天沒問題，但我需要一批新的濾芯。',
@@ -60,7 +60,7 @@ function makeCharacter(i: number): PartsCharacter {
 
 const app = $('app')
 app.innerHTML = `
-<header><h1>ORBITAL DAWN · 隨機人物（部件分層）</h1><span class="muted">每張臉由 Gemini 畫的母版和部件圖層疊出來：髮型、髮色、眼型、皺紋、疤痕雀斑、鬍子、膚色、制服、配件都可以換</span></header>
+<header><h1>ORBITAL DAWN · 隨機人物（部件分層）</h1><span class="muted">每張臉由 Gemini 畫的母版和部件圖層疊出來：臉型、體型、髮型、髮色、眼型、皺紋、疤痕雀斑、鬍子、膚色、制服、配件都可以換</span></header>
 <div class="toolbar panel">
   <div class="seg" id="sex"></div>
   <label>文化 <select id="culture"><option value="">隨機</option>${CULTURES.map((c, i) => `<option value="${i}">${c.name}</option>`).join('')}</select></label>
@@ -134,6 +134,8 @@ type Row = { key: keyof PartsLook; label: string; list: (string | number | boole
 function rows(look: PartsLook): Row[] {
   const o = partOptions(look.sex)
   return [
+    { key: 'shape', label: '臉型', list: ['', ...o.shape], show: (v) => (v === '' ? '標準' : v === 'round' ? '圓臉' : LABEL[v as string] ?? String(v)) },
+    ...(o.build.length ? [{ key: 'build' as const, label: '體型', list: ['', ...o.build], show: (v: string | number | boolean) => (v === '' ? '修長' : LABEL[v as string] ?? String(v)) }] : []),
     { key: 'hair', label: '髮型', list: look.sex === 'm' ? [...o.hair, ''] : o.hair, show: (v) => (v === '' ? '光頭' : LABEL[v as string] ?? String(v)) },
     { key: 'hairColor', label: '髮色', list: HAIR_COLORS.map((_, i) => i), show: (v) => `<i class="sw" style="background:linear-gradient(90deg,${HAIR_COLORS[v as number].lo},${HAIR_COLORS[v as number].hi})"></i>${HAIR_COLORS[v as number].name}` },
     { key: 'eyes', label: '眼型', list: ['', ...o.eyes], show: (v) => (v === '' ? '標準' : LABEL[v as string] ?? String(v)) },
@@ -233,7 +235,7 @@ function renderEditor() {
 
   // layer breakdown: master alone, then each layer added in order
   const steps: [string, Partial<PartsLook>][] = [
-    ['母版', { hair: '', eyes: '', lines: false, mark: '', beard: '', outfit: '', acc: '', skin: 0 }],
+    ['母版', { shape: '', build: '', hair: '', eyes: '', lines: false, mark: '', beard: '', outfit: '', acc: '', skin: 0 }],
     ['+膚色臉部', { hair: '', outfit: '', acc: '' }],
     ['+服裝', { hair: '', acc: '' }],
     ['+頭髮', { acc: '' }],
