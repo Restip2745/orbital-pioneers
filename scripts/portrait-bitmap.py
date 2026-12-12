@@ -98,7 +98,12 @@ def process(stem: str, files: dict, out_dir: Path) -> dict:
     mc = centroid(blocks(talk, n, 0.5), n)
     mouth = (mc[0], mc[1]) if mc else (512, 656)
     if mc:
-        rep['talkBox'] = mc[2]
+        tb = list(mc[2])
+        # Talk frames sometimes redraw the eyes too; the mouth patch starts below the eyes so
+        # the blink still shows while talking (robots keep their narrow mouth column).
+        if sex != 'r' and rep.get('blinkBox') and tb[1] < rep['blinkBox'][3]:
+            tb[1] = min(rep['blinkBox'][3], tb[3] - n)
+        rep['talkBox'] = tb
     # change outside the eye and mouth areas = the edit touched hair, clothes or moved the figure
     for fr in ('blink', 'talk1', 'talk2', 'talk3'):
         if fr not in imgs:
@@ -153,6 +158,8 @@ def process(stem: str, files: dict, out_dir: Path) -> dict:
         pad = 6
         x0, y0 = max(0, int(x0) - pad), max(0, int(y0) - pad)
         x1, y1 = min(OUT, int(x1) + pad), min(OUT, int(y1) + pad + (10 if fr == 'talk2' else 4))
+        if fr != 'blink' and sex != 'r' and 'blink' in rep['patches']:
+            y0 = max(y0, rep['patches']['blink'][3])
         # grow the box to cover every changed pixel inside a generous face window
         ys, xs = np.where(d[y0:y1, x0:x1])
         placed[fr].crop((x0, y0, x1, y1)).save(out_dir / f'{stem}_{fr}.webp', 'WEBP', quality=88, method=6)
