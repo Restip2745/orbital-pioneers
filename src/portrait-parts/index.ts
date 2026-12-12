@@ -193,7 +193,7 @@ export function renderPartsPortrait(who: Pick<PartsCharacter, 'seed' | 'deptColo
   face += `<g class="op-mouth"><g data-f="0"></g>`
   for (const i of [1, 2, 3]) face += `<g data-f="${i}" display="none">${layer(`${s0}_master_talk${i}`)}</g>`
   face += '</g>'
-  if (build) face += layer(`${s0}_build_${build}`)
+  if (build) face += `<g data-fx-hide="helmet">${layer(`${s0}_build_${build}`)}</g>`   // the EVA suit covers the broad build
   let body = `<g id="${id}-face">${face}</g>`
   const k = (SKIN_TONES[L.skin] ?? SKIN_TONES[0]).k
   if (L.skin > 0) {
@@ -204,13 +204,13 @@ export function renderPartsPortrait(who: Pick<PartsCharacter, 'seed' | 'deptColo
     body += `<g mask="url(#${id}-sm)"><use href="#${id}-face" filter="url(#${id}-skin)"/></g>`
   }
   if (L.beard) body += layer(`${s0}_beard_${L.beard}`, ` filter="url(#${id}-hair)"`)
-  if (L.outfit) body += layer(build ? `${s0}_outfitb_${L.outfit}` : `${s0}_outfit_${L.outfit}`)
+  if (L.outfit) body += `<g data-fx-hide="helmet">${layer(build ? `${s0}_outfitb_${L.outfit}` : `${s0}_outfit_${L.outfit}`)}</g>`
   let s = `<defs>${defs}</defs>` + g('bg', bd.s) + g('body', body)
   const hide = (name: string, inner: string) => `<g class="layer-${name}" data-layer="${name}" data-fx-hide="helmet">${inner}</g>`
   if (L.hair) s += hide('hair', layer(`${s0}_hair_${L.hair}`, ` filter="url(#${id}-hair)"`))
   if (L.acc) s += hide('acc', layer(`${s0}_acc_${L.acc}`))
-  // painted EVA helmet (hides hair and accessories), then the shared overlays without their vector helmet
-  s += `<g class="layer-fx" data-layer="fx-helmet"><g data-fx="helmet" display="none">${layer(`${s0}_helmet_eva`)}</g></g>`
+  // painted EVA helmet + suit (hides hair, accessories, outfit and build), then the shared overlays without their vector helmet
+  s += `<g class="layer-fx" data-layer="fx-helmet"><g data-fx="helmet" display="none">${layer(`${s0}_helmet_suit`)}</g></g>`
   s += g('fx', ZOOM + fxLayer(id, bd.accent, 100, 96, who.deptColor, false) + '</g>')
   const size = opts.size ? ` width="${opts.size}" height="${opts.size}"` : ''
   const title = opts.title ? `<title>${opts.title.replace(/[<&]/g, '')}</title>` : ''

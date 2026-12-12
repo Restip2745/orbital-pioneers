@@ -133,8 +133,8 @@ def main(src, dst):
         (dst / f'p_{s}_master_base_skin.webp').replace(dst / f'p_{s}_skin.webp')
         for stem, p in sorted(files.items()):
             kind = stem.split('_')[2]
-            if stem == f'p_{s}_master_base':
-                continue
+            if stem == f'p_{s}_master_base' or (stem.endswith('_helmet_eva') and f'p_{s}_helmet_suit' in files):
+                continue                            # the full EVA suit replaces the helmet-only edit
             reg = 'eyes' if stem.endswith('blink') or kind == 'eyes' else ('mouth' if 'talk' in stem else region_of.get(kind, 'acc'))
             a = load(p)
             ref = m
@@ -163,6 +163,9 @@ def main(src, dst):
                 skin_px = (ar > 75) & (ar >= ag) & (ag >= ab - 5) & (ar - ab > 22) & (ar - ab < 120)
                 mask &= ~(visor & ndi.binary_dilation(skin_px, iterations=1))   # skin seen through the glass comes from the base
                 mask &= yy < ty1 + 85                 # nothing below the neck ring
+                mask |= (key(m)[..., 3] < 128) & (key(a)[..., 3] > 128) & (yy < ty1 + 85)   # anything drawn over the old background (dark helmet interior)
+                if stem.endswith('_suit'):            # full EVA suit: everything below the neck ring that isn't background
+                    mask |= (yy >= ty1 + 85) & (key(a)[..., 3] > 128)
                 mask = ndi.binary_opening(mask, iterations=1)
             elif kind == 'face':                    # lines, scars, freckles: skip the master's own line art and eyes
                 mask = changed(a, m, thr=30, open_it=0, min_px=6) & R[reg] & ~eye_tight
@@ -178,6 +181,12 @@ def main(src, dst):
                 mask = ndi.binary_dilation(mask, iterations=3)
             soft = ndi.gaussian_filter(mask.astype(float), 1.2 if kind in ('face', 'beard') else 2.0)
             rgba = key(a)
+            if kind == 'helmet':                    # background seen through the glass: dark helmet interior
+                fg = rgba[..., 3] > 128
+                hole = ndi.gaussian_filter((ndi.binary_fill_holes(fg) & ~fg & (yy < ty1 + 120)).astype(float), 1.5)
+                rgba[..., :3] = rgba[..., :3] * (1 - hole[..., None]) + np.array([46, 52, 62]) * hole[..., None]
+                rgba[..., 3] = np.maximum(rgba[..., 3], hole * 235)
+                soft = np.maximum(soft, hole)
             rgba[..., 3] = rgba[..., 3] * np.clip(soft * 1.3, 0, 1)
             if kind in ('hair', 'beard'):           # hair is drawn grey: drop skin and brows that came along (they'd be recoloured)
                 satu = a.max(2) - a.min(2)
