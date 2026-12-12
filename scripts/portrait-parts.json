@@ -1,43 +1,79 @@
 {
   "_comment": "Phase 2 part layers (test batch). Every part is an EDIT of the master image of its sex, so all parts share one framing; the pipeline keeps only what changed. Run: node scripts/portrait-parts-prompts.mjs",
   "sexes": {
-    "f": { "who": "woman", "age": "around 30", "build": "slender shoulders" },
-    "m": { "who": "man", "age": "around 30", "build": "broad shoulders" }
+    "f": {
+      "who": "woman",
+      "age": "around 30",
+      "build": "slender shoulders"
+    },
+    "m": {
+      "who": "man",
+      "age": "around 30",
+      "build": "broad shoulders"
+    }
   },
   "hair": {
     "f": {
       "bob": "a sharp chin-length bob with soft side-swept bangs",
       "ponytail": "long hair pulled back into a high ponytail, with loose strands framing the face",
       "pixie": "a short layered pixie cut with a textured fringe",
-      "bun": "hair gathered in a neat low bun, with a centre part and smooth sides"
+      "bun": "hair gathered in a neat low bun, with a centre part and smooth sides",
+      "long": "long straight hair falling past the shoulders with blunt straight bangs",
+      "braid": "hair swept to one side into a thick loose braid over the shoulder, with a side part",
+      "wavy": "shoulder-length loose wavy hair with a side part",
+      "short": "a very short tomboyish crop with shaved sides and a short textured top"
     },
     "m": {
       "crop": "short cropped hair with a slightly messy textured top",
       "sidepart": "neat short hair with a clean side part",
       "undercut": "an undercut with the top swept back",
-      "shaggy": "medium-length shaggy layered hair covering the ears, with a loose fringe"
+      "shaggy": "medium-length shaggy layered hair covering the ears, with a loose fringe",
+      "slick": "hair slicked straight back, short at the sides",
+      "tied": "long hair tied back in a low ponytail, with a few loose strands at the temples",
+      "buzz": "a very short buzz cut that follows the scalp",
+      "curly": "short dense tightly curled hair"
     }
   },
   "eyes": {
     "f": {
       "soft": "large gentle eyes with slightly drooping outer corners and soft arched eyebrows",
-      "sharp": "narrower sharp eyes with upturned outer corners and straight defined eyebrows"
+      "sharp": "narrower sharp eyes with upturned outer corners and straight defined eyebrows",
+      "round": "wide round eyes with thin high eyebrows"
     },
     "m": {
       "calm": "calm almond-shaped eyes with straight thick eyebrows",
-      "stern": "deep-set narrow eyes with a heavy brow ridge and angled thick eyebrows"
+      "stern": "deep-set narrow eyes with a heavy brow ridge and angled thick eyebrows",
+      "hooded": "relaxed hooded eyes with slightly lowered upper lids and thick straight eyebrows"
     }
   },
   "face": {
-    "f": { "lines": "subtle age lines: faint crow's feet at the outer eye corners and light smile lines beside the nose and mouth" },
-    "m": { "lines": "subtle age lines: crow's feet at the outer eye corners, smile lines beside the nose and mouth and a faint forehead line" }
+    "f": {
+      "lines": "subtle age lines: faint crow's feet at the outer eye corners and light smile lines beside the nose and mouth",
+      "freckles": "light freckles across the nose and cheeks",
+      "scar": "a thin pale healed scar crossing the left eyebrow and cheek"
+    },
+    "m": {
+      "lines": "subtle age lines: crow's feet at the outer eye corners, smile lines beside the nose and mouth and a faint forehead line",
+      "scar": "a thin pale healed scar crossing the left eyebrow and cheek"
+    }
   },
   "outfit": {
     "cmd": "a dark navy formal high-collar command uniform with stiff shoulder boards and a gold #E8C35A department stripe on the shoulders",
-    "eng": "a sturdy grey work jumpsuit with a padded collar, tool harness straps over the shoulders and an orange #FF9A3C department stripe on the shoulders"
+    "eng": "a sturdy grey work jumpsuit with a padded collar, tool harness straps over the shoulders and an orange #FF9A3C department stripe on the shoulders",
+    "med": "a white and teal medical officer's jacket with a high mandarin collar, a teal #5EE8C8 department stripe on the shoulders and a small cross emblem",
+    "geo": "a rugged sand-tan field jacket with a high collar, padded shoulder patches, sample pouches and a tan #C9A274 department stripe on the shoulders",
+    "log": "a blue flight jacket with a high ribbed collar, patch pockets and a light blue #6FB6FF department stripe on the shoulders"
   },
   "acc": {
     "glasses": "thin rectangular glasses with dark metal frames",
-    "headset": "a compact comm headset over one ear with a small boom mic"
+    "headset": "a compact comm headset over one ear with a small boom mic",
+    "goggles": "a pair of tinted dust goggles pushed up on the forehead with an elastic strap",
+    "hud": "a small transparent HUD monocle clipped over the right eye with a thin earpiece"
+  },
+  "beard": {
+    "m": {
+      "stubble": "short even stubble on the jaw, chin and upper lip",
+      "beard": "a short neatly trimmed full beard with a moustache"
+    }
   }
 }

@@ -77,9 +77,11 @@ def main(src, dst):
         }
         inner = (yy > ey0 - 25) & (yy < ty1 + 40) & (abs(xx - cx) < half + 25)   # hair never paints over the features
         R['hair'] = ~inner
+        eye_tight = (yy > ey0 - 8) & (yy < ey1 + 8) & (abs(xx - cx) < half + 10)
+        R['beard'] = (yy > ey1 + 15) & (yy < ty1 + 120) & (abs(xx - cx) < half + 95)
         R['acc'] = np.ones((N, N), bool)
         R['skin'] = np.ones((N, N), bool)
-        region_of = {'master': None, 'hair': 'hair', 'eyes': 'eyes', 'face': 'face', 'outfit': 'body', 'acc': 'acc'}
+        region_of = {'master': None, 'hair': 'hair', 'eyes': 'eyes', 'face': 'face', 'beard': 'beard', 'outfit': 'body', 'acc': 'acc'}
         base = key(m)
         Image.fromarray(base.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS).save(dst / f'p_{s}_master_base.webp', quality=90)
         meta[f'p_{s}_master_base'] = {'sex': s, 'kind': 'master', 'box': [0, 0, OUT, OUT]}
@@ -96,16 +98,22 @@ def main(src, dst):
                 continue
             reg = 'eyes' if stem.endswith('blink') or kind == 'eyes' else ('mouth' if 'talk' in stem else region_of.get(kind, 'acc'))
             a = load(p)
-            if kind == 'face':                      # thin age lines: low threshold, no opening
-                mask = changed(a, m, thr=30, open_it=0, min_px=12) & R[reg]
+            if kind == 'beard':                     # facial hair: pixels that turned greyer (lips and skin stay out)
+                sat = lambda x: x.max(2) - x.min(2)
+                mask = (np.abs(a - m).sum(2) > 20) & (sat(a) < sat(m) - 6) & R[reg]
+                mask = ndi.binary_closing(mask, iterations=2)
+                mask = ndi.binary_dilation(mask, iterations=1)
+            elif kind == 'face':                    # lines, scars, freckles: skip the master's own line art and eyes
+                mask = changed(a, m, thr=30, open_it=0, min_px=6) & R[reg] & ~eye_tight
+                mask = ndi.binary_dilation(ndi.binary_closing(mask, iterations=1), iterations=1)
             else:
                 mask = changed(a, m) & R[reg]
-            if kind == 'hair':                      # hair also covers background: key decides
-                mask |= changed(a, m, thr=40) & R['hair']
-            mask = ndi.binary_closing(mask, iterations=3)
-            mask = ndi.binary_fill_holes(mask)
-            mask = ndi.binary_dilation(mask, iterations=3)
-            soft = ndi.gaussian_filter(mask.astype(float), 2.0)
+                if kind == 'hair':                  # hair also covers background: key decides
+                    mask |= changed(a, m, thr=40) & R['hair']
+                mask = ndi.binary_closing(mask, iterations=3)
+                mask = ndi.binary_fill_holes(mask)
+                mask = ndi.binary_dilation(mask, iterations=3)
+            soft = ndi.gaussian_filter(mask.astype(float), 1.2 if kind in ('face', 'beard') else 2.0)
             rgba = key(a)
             rgba[..., 3] = rgba[..., 3] * np.clip(soft * 1.3, 0, 1)
             bb = box_of(soft > 0.02)

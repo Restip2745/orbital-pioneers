@@ -54,6 +54,9 @@ ${BG}
   for (const [k, d] of Object.entries(P.face[s] ?? {}))
     files[`p_${s}_face_${k}`] = edit(master(s), `Only add ${d}. Same skin colour. ${KEEP} Do not change the eyes, eyebrows, nose shape or mouth.`)
 
+  for (const [k, d] of Object.entries(P.beard?.[s] ?? {}))
+    files[`p_${s}_beard_${k}`] = edit(master(s), `Only add facial hair: ${d}. Draw it in plain neutral grey with no colour tint (it will be recoloured to match the hair). ${KEEP} Do not change the eyes, eyebrows, nose, mouth shape, head or bodysuit.`)
+
   for (const [k, d] of Object.entries(P.outfit ?? {}))
     files[`p_${s}_outfit_${k}`] = edit(master(s), `Only replace the plain grey bodysuit with ${d}, zipper and panel seams, chest ID plate. The collar stays at the same height on the neck. ${KEEP} Do not change the head, face or neck above the collar.`)
 
