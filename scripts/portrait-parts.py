@@ -100,8 +100,9 @@ def main(src, dst):
             'face': (yy > ey0 - 90) & (yy < ty1 + 60) & (abs(xx - cx) < half + 70),
             'body': body_region(m, cx, ey1, ty0),
         }
-        inner = (yy > ey0 - 25) & (yy < ty1 + 40) & (abs(xx - cx) < half + 25)   # hair never paints over the features
+        inner = (yy > ey0 - 6) & (yy < ty1 + 30) & (abs(xx - cx) < half + 8)   # hair never paints over the eyes, nose or mouth
         R['hair'] = ~inner
+        brows = (yy > ey0 - 50) & (yy < ey1 + 10) & (abs(xx - cx) < half + 15)
         R['shape'] = (yy > ey0 - 40) & (yy < ty1 + 130) & (abs(xx - cx) < half + 130) & ~((yy > ey0 - 30) & (yy < ty1 + 15) & (abs(xx - cx) < half - 10))
         R['build'] = R['body']
         eye_tight = (yy > ey0 - 8) & (yy < ey1 + 8) & (abs(xx - cx) < half + 10)
@@ -156,14 +157,22 @@ def main(src, dst):
                 mask = ndi.binary_dilation(ndi.binary_closing(mask, iterations=1), iterations=1)
             else:
                 mask = (changed(a, ref, thr=40, open_it=0, min_px=30) if kind == 'shape' else changed(a, ref)) & R[reg]
-                if kind == 'hair':                  # hair also covers background: key decides
+                if kind == 'hair':                  # grey hair over the grey suit: a lower threshold finds it
                     mask |= changed(a, m, thr=40) & R['hair']
+                    mask |= changed(a, m, thr=22, open_it=3, min_px=400) & R['hair'] & ~brows
+                    mask = ndi.binary_closing(mask, iterations=4)
                 mask = ndi.binary_closing(mask, iterations=3)
                 mask = ndi.binary_fill_holes(mask)
                 mask = ndi.binary_dilation(mask, iterations=3)
             soft = ndi.gaussian_filter(mask.astype(float), 1.2 if kind in ('face', 'beard') else 2.0)
             rgba = key(a)
             rgba[..., 3] = rgba[..., 3] * np.clip(soft * 1.3, 0, 1)
+            if kind in ('hair', 'beard'):           # hair is drawn grey: drop skin and brows that came along (they'd be recoloured)
+                satu = a.max(2) - a.min(2)
+                keep = np.clip((34 - satu) / 12, 0, 1)
+                keep = np.maximum(keep, ((a.mean(2) < 45) & ~brows).astype(float))
+                keep[brows & (a.mean(2) < 110)] = 0  # the master's own eyebrows
+                rgba[..., 3] *= ndi.gaussian_filter(keep, 0.8)
             bb = box_of(soft > 0.02)
             if not bb:
                 continue
