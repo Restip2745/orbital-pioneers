@@ -210,7 +210,7 @@ export function renderPartsPortrait(who: Pick<PartsCharacter, 'seed' | 'deptColo
   if (L.hair) s += hide('hair', layer(`${s0}_hair_${L.hair}`, ` filter="url(#${id}-hair)"`))
   if (L.acc) s += hide('acc', layer(`${s0}_acc_${L.acc}`))
   // painted EVA helmet + suit (hides hair, accessories, outfit and build), then the shared overlays without their vector helmet
-  s += `<g class="layer-fx" data-layer="fx-helmet"><g data-fx="helmet" display="none">${layer(`${s0}_helmet_suit`)}</g></g>`
+  s += `<g class="layer-fx" data-layer="fx-helmet"><g data-fx="helmet" display="none">${layer(build && META[`${s0}_helmetb_suit`] ? `${s0}_helmetb_suit` : `${s0}_helmet_suit`)}</g></g>`
   s += g('fx', ZOOM + fxLayer(id, bd.accent, 100, 96, who.deptColor, false) + '</g>')
   const size = opts.size ? ` width="${opts.size}" height="${opts.size}"` : ''
   const title = opts.title ? `<title>${opts.title.replace(/[<&]/g, '')}</title>` : ''

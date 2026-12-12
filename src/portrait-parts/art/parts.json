@@ -644,6 +644,17 @@
    512
   ]
  },
+ "p_m_helmetb_suit": {
+  "sex": "m",
+  "kind": "helmetb",
+  "region": "acc",
+  "box": [
+   1,
+   34,
+   511,
+   512
+  ]
+ },
  "p_m_master_blink": {
   "sex": "m",
   "kind": "master",

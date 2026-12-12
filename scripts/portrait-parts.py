@@ -109,7 +109,7 @@ def main(src, dst):
         R['beard'] = (yy > ey1 + 15) & (yy < ty1 + 120) & (abs(xx - cx) < half + 95)
         R['acc'] = np.ones((N, N), bool)
         R['skin'] = np.ones((N, N), bool)
-        region_of = {'master': None, 'hair': 'hair', 'eyes': 'eyes', 'face': 'face', 'beard': 'beard', 'outfit': 'body', 'outfitb': 'body', 'build': 'build', 'shape': 'shape', 'acc': 'acc', 'helmet': 'acc'}
+        region_of = {'master': None, 'hair': 'hair', 'eyes': 'eyes', 'face': 'face', 'beard': 'beard', 'outfit': 'body', 'outfitb': 'body', 'build': 'build', 'shape': 'shape', 'acc': 'acc', 'helmet': 'acc', 'helmetb': 'acc'}
         base = key(m)
         Image.fromarray(base.astype(np.uint8), 'RGBA').resize((OUT, OUT), Image.LANCZOS).save(dst / f'p_{s}_master_base.webp', quality=90)
         meta[f'p_{s}_master_base'] = {'sex': s, 'kind': 'master', 'box': [0, 0, OUT, OUT]}
@@ -152,7 +152,7 @@ def main(src, dst):
                 mask = (np.abs(a - m).sum(2) > 20) & (sat(a) < sat(m) - 6) & R[reg]
                 mask = ndi.binary_closing(mask, iterations=2)
                 mask = ndi.binary_dilation(mask, iterations=1)
-            elif kind == 'helmet':                  # shell, visor rim, dark interior, neck ring; the face stays see-through
+            elif kind in ('helmet', 'helmetb'):                  # shell, visor rim, dark interior, neck ring; the face stays see-through
                 mask = changed(a, m, thr=25, open_it=1, min_px=200)
                 mask = ndi.binary_fill_holes(ndi.binary_closing(mask, iterations=4))
                 same = np.abs(a - m).sum(2) < 40
@@ -181,7 +181,7 @@ def main(src, dst):
                 mask = ndi.binary_dilation(mask, iterations=3)
             soft = ndi.gaussian_filter(mask.astype(float), 1.2 if kind in ('face', 'beard') else 2.0)
             rgba = key(a)
-            if kind == 'helmet':                    # background seen through the glass: dark helmet interior
+            if kind in ('helmet', 'helmetb'):       # background seen through the glass: dark helmet interior
                 fg = rgba[..., 3] > 128
                 hole = ndi.gaussian_filter((ndi.binary_fill_holes(fg) & ~fg & (yy < ty1 + 120)).astype(float), 1.5)
                 rgba[..., :3] = rgba[..., :3] * (1 - hole[..., None]) + np.array([46, 52, 62]) * hole[..., None]
