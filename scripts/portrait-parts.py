@@ -281,6 +281,16 @@ def main(src, dst):
                 mask = ndi.binary_closing(mask, iterations=3)
                 mask = ndi.binary_fill_holes(mask)
                 mask = ndi.binary_dilation(mask, iterations=3)
+                if kind == 'hair':                  # over the suit: only neutral-grey strands that really changed (no filled-in suit between them)
+                    suit = R['body'] & (key(m)[..., 3] > 128) & (yy > ty1)
+                    hb = (ndi.gaussian_filter(a[..., 2] - a[..., 0], 2) < 3.5) & (np.abs(a - m).sum(2) > 10)
+                    hb = ndi.binary_opening(hb, iterations=1)
+                    lab, n = ndi.label(hb)
+                    if n:
+                        sizes = ndi.sum(hb, lab, range(1, n + 1))
+                        hb = np.isin(lab, 1 + np.flatnonzero(sizes >= 250))
+                    hb = ndi.binary_dilation(ndi.binary_closing(hb, iterations=2), iterations=1)
+                    mask = (mask & ~suit) | (hb & suit & ndi.binary_dilation(mask, iterations=12))
             soft = ndi.gaussian_filter(mask.astype(float), 1.2 if kind in ('face', 'beard') else 2.0)
             rgba = key(a)
             if kind in ('helmet', 'helmetb'):       # background seen through the glass: dark helmet interior
@@ -312,6 +322,9 @@ def main(src, dst):
                 keep = np.clip((34 - satu) / 12, 0, 1)
                 keep = np.maximum(keep, ((a.mean(2) < 45) & ~brows).astype(float))
                 keep[brows & (a.mean(2) < 110)] = 0  # the master's own eyebrows
+                if kind == 'hair':                  # the undersuit is bluish grey, hair neutral grey: suit bits Gemini redrew stay out
+                    blue = a[..., 2] - a[..., 0]
+                    keep *= np.where(R['body'], np.clip((9 - ndi.gaussian_filter(blue, 1.5)) / 5, 0, 1), 1)
                 rgba[..., 3] *= ndi.gaussian_filter(keep, 0.8)
             bb = box_of(soft > 0.02)
             if not bb:
