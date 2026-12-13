@@ -543,6 +543,7 @@ a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }
 /* Pre-drawn faces: small avatars are CSS backgrounds (see ui/faces.ts). */
 .pf { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; background-color: #16243a; background-repeat: no-repeat; background-size: 230%; background-position: 50% 44%; border: 1px solid rgba(160, 200, 255, 0.35); vertical-align: -3px; }
 .pf.r { background-size: 170%; background-position: 50% 46%; }
+.pf.pp, .pf.pp.r { background-size: cover; background-position: center; }
 .chip .pf { width: 15px; height: 15px; margin-right: 1px; }
 .pf.mgr { width: 20px; height: 20px; vertical-align: -5px; }
 /* Floating comm card over the main view (unit reports). */

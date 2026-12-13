@@ -1,48 +1,75 @@
 /**
- * Faces for named people in the HUD: small static avatars (CSS backgrounds, so the images
- * load once however often the panels re-render) and the animated portrait for dialogs.
+ * Faces for named people in the HUD, from the part-layer portrait generator: a small static
+ * avatar (each face drawn once into a bitmap and used as a CSS background, so panels can
+ * re-render cheaply) and the full animated portrait for dialogs and the comm card.
  */
-import { ART_BY_STEM, artForPerson, type ArtEntry } from '../portrait-bitmap/pool'
-import { artUrl, renderBitmapPortrait } from '../portrait-bitmap/index'
-import { DEPARTMENTS } from '../portrait/parts'
+import { partsCharacter, renderPartsPortrait, type PartsCharacter, type Sex } from '../portrait-parts/index'
+import { ART_BY_STEM, deptForRole } from '../portrait-bitmap/pool'
+import { hashSeed } from '../sim/rng'
 import type { Person } from '../sim/roster'
 
-type Who = Pick<Person, 'name' | 'role' | 'kind'> & Partial<Pick<Person, 'id' | 'art'>>
+type Who = Pick<Person, 'name' | 'role' | 'kind'> & Partial<Pick<Person, 'id' | 'art' | 'face'>>
 
-/** The picture for a person: the one they were given, or (older saves) one picked from their id. */
-export function artOf(p: Who): ArtEntry | undefined {
-  return (p.art && ART_BY_STEM.get(p.art)) || artForPerson(`p${p.id ?? p.name}`, p.kind, p.role, p.name)
+const chars = new Map<string, PartsCharacter>()
+
+/** Face key `sex|seed`; older saves (no key) keep the sex and background of their old picture. */
+function keyOf(p: Who): string {
+  if (p.face) return p.face
+  const old = p.art ? ART_BY_STEM.get(p.art) : undefined
+  const sex: Sex = p.kind === 'robot' ? 'r' : old ? (old.sex === 'f' ? 'f' : 'm') : hashSeed(`p${p.id ?? p.name}:sex`) % 2 ? 'm' : 'f'
+  return `${sex}|p${p.id ?? p.name}${old ? `|${old.culture}` : ''}`
 }
 
-let installed = false
-/** One stylesheet with every face as a class, added the first time a face is drawn. */
-function install(): void {
-  if (installed) return
-  installed = true
-  let css = ''
-  for (const e of ART_BY_STEM.values()) {
-    const u = artUrl(e.stem, 'base')
-    if (u) css += `.pf-${e.stem}{background-image:url("${u}")}`
+/** The generated character behind a person's face (department follows their role). */
+export function characterOf(p: Who): PartsCharacter {
+  const key = keyOf(p)
+  let c = chars.get(`${key}#${p.role}`)
+  if (!c) {
+    const [sex, seed, culture] = key.split('|')
+    c = partsCharacter(seed, { sex: sex as Sex, dept: deptForRole(p.role), ...(culture ? { culture: Number(culture) } : {}) })
+    chars.set(`${key}#${p.role}`, c)
   }
-  const el = document.createElement('style')
-  el.id = 'face-art'
-  el.textContent = css
-  document.head.append(el)
+  return c
 }
 
-/** Small round avatar, or '' when there is no picture. */
+let sheet: CSSStyleSheet | null = null
+const drawn = new Set<string>()
+
+/** Draw the portrait once into a small bitmap (face area only) and add it as a CSS class. */
+function paint(cls: string, c: PartsCharacter): void {
+  if (drawn.has(cls) || typeof document === 'undefined') return
+  drawn.add(cls)
+  if (!sheet) {
+    const el = document.createElement('style')
+    el.id = 'face-art'
+    document.head.append(el)
+    sheet = el.sheet
+  }
+  const svg = renderPartsPortrait(c, { size: 400 })
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+  const img = new Image()
+  img.onload = () => {
+    const cv = document.createElement('canvas')
+    cv.width = cv.height = 96
+    // face region of the 200-unit portrait: x 48..152, y 34..138
+    cv.getContext('2d')!.drawImage(img, 96, 68, 208, 208, 0, 0, 96, 96)
+    URL.revokeObjectURL(url)
+    try { sheet?.insertRule(`.${cls}{background-image:url("${cv.toDataURL('image/png')}")}`, sheet.cssRules.length) } catch { /* ignore */ }
+  }
+  img.onerror = () => URL.revokeObjectURL(url)
+  img.src = url
+}
+
+/** Small round avatar (empty until its bitmap is ready, a moment after first use). */
 export function face(p: Who | undefined, cls = ''): string {
   if (!p) return ''
-  const a = artOf(p)
-  if (!a || !artUrl(a.stem, 'base')) return ''
-  install()
-  return `<span class="pf pf-${a.stem}${a.sex === 'r' ? ' r' : ''}${cls ? ' ' + cls : ''}" aria-hidden="true"></span>`
+  const c = characterOf(p)
+  const k = `pf-${hashSeed(`${keyOf(p)}#${p.role}`).toString(36)}`
+  paint(k, c)
+  return `<span class="pf pp ${k}${c.look.sex === 'r' ? ' r' : ''}${cls ? ' ' + cls : ''}" aria-hidden="true"></span>`
 }
 
 /** Full animated portrait (blinks, talks) for a dialog. */
 export function talkingFace(p: Who): string {
-  const a = artOf(p)
-  if (!a) return ''
-  const dept = DEPARTMENTS[a.dept]
-  return renderBitmapPortrait({ seed: `p${p.id ?? p.name}`, deptColor: dept.c!, kind: a.sex === 'r' ? 'robot' : a.sex === 'f' ? 'female' : 'male' }, a, { title: p.name })
+  return renderPartsPortrait(characterOf(p), { title: p.name })
 }
