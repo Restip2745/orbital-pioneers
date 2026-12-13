@@ -367,6 +367,8 @@ export interface GameState {
   nextId: number
   /** Optional guided tutorial progress (absent in older saves). */
   tutorial?: { step: number; enabled: boolean }
+  /** Page of the captain's opening briefing while it is still to be shown (absent once done, and in older saves). */
+  briefing?: number
   /** Named people and robots (awake crew, colonists on the ground, robots). */
   roster?: import('./roster').Person[]
   /** The dead, most recent last. */
