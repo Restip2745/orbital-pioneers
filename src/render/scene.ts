@@ -88,6 +88,8 @@ export class SceneView {
   private routeLines = new Map<number, { line: THREE.Line; key: string }>()
   private convoyMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private findMarks = new Map<string, THREE.Sprite>()
+  /** Best-landing-site badges (landing-site layer only), keyed by "col,row" and rank. */
+  private rankMarks = new Map<string, THREE.Sprite>()
   private shipMods: { key: string; group: THREE.Group } | null = null
   private sats = new Map<string, { group: THREE.Group; marker: THREE.Sprite; line: THREE.Line; orbit: Orbit }>()
   /** Last frame's pose of the followed unit (orbital frame), for the follow camera. */
@@ -325,7 +327,9 @@ export class SceneView {
     this.syncStranded()
     this.syncNetwork()
     this.syncFinds()
+    this.syncRanks()
     this.syncOutlines()
+    this.stackPins()
 
     const now = performance.now()
     if (this.overlayDirty || now - this.lastOverlay > 700) {
@@ -832,6 +836,63 @@ export class SceneView {
     for (const [k, sp] of this.findMarks) if (!live.has(k)) { this.planetGroup.remove(sp); this.findMarks.delete(k) }
   }
 
+  /** Landing-site layer: the advisor's best sites as numbered landing badges. */
+  private syncRanks(): void {
+    const live = new Set<string>()
+    if (this.mapMode === 'site') {
+      this.recommended.forEach((r, i) => {
+        const k = `${r.col},${r.row}|${i + 1}|${r.grade}`
+        live.add(k)
+        let sp = this.rankMarks.get(k)
+        if (!sp) {
+          sp = makeMarker('target', `${r.grade} 級降落點`, '#ffd26a', String(i + 1))
+          sp.scale.multiplyScalar(0.85)
+          sp.position.copy(this.tileSurface(r.col, r.row)).multiplyScalar(1 + this.km(0.05))
+          this.planetGroup.add(sp)
+          this.rankMarks.set(k, sp)
+        }
+        sp.visible = !this.occluded(this.planetGroup.localToWorld(sp.position.clone()))
+      })
+    }
+    for (const [k, sp] of this.rankMarks) if (!live.has(k)) { this.planetGroup.remove(sp); this.rankMarks.delete(k) }
+  }
+
+  /**
+   * Several markers on one 區域 (a base, a find, a landing badge, a lander…)
+   * would draw on top of each other: stack them upward into a short column,
+   * icons aligned, each keeping its own label.
+   */
+  private stackPins(): void {
+    const s = this.game.state
+    const groups = new Map<string, THREE.Sprite[]>()
+    const add = (col: number, row: number, sp: THREE.Sprite | undefined) => {
+      if (!sp) return
+      sp.center.y = 0.5
+      if (!sp.visible) return
+      const k = `${col},${row}`
+      const list = groups.get(k)
+      if (list) list.push(sp)
+      else groups.set(k, [sp])
+    }
+    // Bottom to top: what is there now first, then what could be.
+    for (const b of s.bases) add(b.col, b.row, this.bases.get(b.id)?.label)
+    for (const st of s.stranded ?? []) add(st.col, st.row, this.strandedMarks.get(st.id)?.sprite)
+    for (const m of s.missions) if (m.phase === 'surface') add(m.col, m.row, this.missions.get(m.id)?.marker)
+    for (const [k, sp] of this.findMarks) { const [c, r] = k.split(',').map(Number); add(c, r, sp) }
+    for (const [k, sp] of this.rankMarks) { const [c, r] = k.split('|')[0].split(',').map(Number); add(c, r, sp) }
+    for (const list of groups.values()) {
+      if (list.length < 2) continue
+      // Sprite heights differ (finds and badges are drawn smaller), so stack in screen units.
+      const h0 = list[0].scale.y
+      let below = 0
+      for (const sp of list) {
+        const h = sp.scale.y
+        sp.center.y = (h0 / 2 - below) / h
+        below += h * 1.08
+      }
+    }
+  }
+
   // ── Tile outlines (crisp at any zoom, unlike the overlay texture) ──────
 
   private syncOutlines(): void {
@@ -973,19 +1034,6 @@ export class SceneView {
           ctx.fillRect(x, y, cw, ch)
         }
       }
-    }
-    // Recommended sites: numbered markers.
-    if (this.mapMode === 'site') {
-      ctx.font = `bold ${Math.round(ch * 0.5)}px sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      this.recommended.forEach((r, i) => {
-        const x = (r.col + 0.5) * cw, y = (r.row + 0.5) * ch
-        ctx.fillStyle = 'rgba(20,12,0,0.75)'
-        ctx.beginPath(); ctx.arc(x, y, ch * 0.33, 0, Math.PI * 2); ctx.fill()
-        ctx.fillStyle = '#ffd26a'
-        ctx.fillText(String(i + 1), x, y + 1)
-      })
     }
     // Grid every tile, faint (data layers only: the plain terrain view stays clean).
     if (this.mapMode !== 'terrain') {
@@ -1280,7 +1328,7 @@ const MISSION_MARK: Record<string, [string, string, string]> = {
  * Screen-space unit marker: a round icon badge with a name, drawn from the
  * same SVG icons as the HUD. Fixed pixel size at any distance.
  */
-function makeMarker(iconName: string, text: string, color: string): THREE.Sprite {
+function makeMarker(iconName: string, text: string, color: string, badge?: string): THREE.Sprite {
   const c = document.createElement('canvas')
   c.width = 320
   c.height = 64
@@ -1297,6 +1345,23 @@ function makeMarker(iconName: string, text: string, color: string): THREE.Sprite
     x.strokeStyle = color
     x.stroke()
     if (img) x.drawImage(img, 17, 17, 30, 30)
+    if (badge) {
+      // Small numbered disc on the badge's upper right, like a notification count.
+      x.beginPath()
+      x.arc(50, 15, 13, 0, Math.PI * 2)
+      x.fillStyle = color
+      x.fill()
+      x.lineWidth = 2.5
+      x.strokeStyle = 'rgba(6, 12, 22, 0.95)'
+      x.stroke()
+      x.font = 'bold 18px sans-serif'
+      x.textAlign = 'center'
+      x.textBaseline = 'middle'
+      x.fillStyle = '#1a1206'
+      x.fillText(badge, 50, 16)
+      x.textAlign = 'start'
+      x.textBaseline = 'alphabetic'
+    }
     x.font = '600 26px "Noto Sans TC", "Microsoft JhengHei", sans-serif'
     x.fillStyle = color
     x.shadowColor = 'rgba(0,0,0,0.9)'
