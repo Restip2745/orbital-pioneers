@@ -15,7 +15,7 @@ const anyBase = (g: Game, ids: string[]) => g.state.bases.some(b => ids.every(id
 export const STEPS: Step[] = [
   {
     title: '歡迎，指揮官',
-    body: () => `方舟號已經停在軌道上。你的目標是在船上資源耗盡前，讓地面殖民地<b>自給自足</b>：
+    body: () => `艦長已經報告完現況。你的目標是在船上資源耗盡前，讓地面殖民地<b>自給自足</b>：
       地面人口 500 人，並連續一個地球年自產食物、水、氧氣與電力。<br><br>
       大致流程是：<b>從軌道掃描 → 找好地點 → 派探測器確認 → 建立前哨 → 運物資下去擴建</b>。
       這份引導會一步步帶你做，完成條件達成時會自動進到下一步。隨時可以按「關閉」，之後從上方「引導」再打開。`,
@@ -163,7 +163,9 @@ export class Tutorial {
     // Auto-advance past every step that is already done.
     while (t.enabled && t.step < STEPS.length - 1 && STEPS[t.step].done?.(this.game, this.view)) t.step++
     let html = ''
-    if (t.enabled) {
+    // The captain's briefing comes first; the guide waits until it is over.
+    const show = t.enabled && this.game.state.briefing === undefined
+    if (show) {
       const st = STEPS[t.step]
       const auto = !!st.done
       html = `<div class="tut-head"><b>新手引導</b><span class="muted num">${t.step + 1} / ${STEPS.length}</span></div>
@@ -176,7 +178,7 @@ export class Tutorial {
           ${auto ? '<span class="muted" style="margin-left:auto">完成後自動繼續</span>' : ''}
         </div>`
     }
-    this.el.hidden = !t.enabled
+    this.el.hidden = !show
     if (html === this.last) return
     this.last = html
     this.el.innerHTML = html
