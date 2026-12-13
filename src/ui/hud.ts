@@ -1,7 +1,7 @@
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
 import { ROLE_INFO, FIND_INFO, reconRole, reconPreview, findAt } from '../sim/recon'
-import type { Game } from '../sim/game'
+import type { Game, UnitReport } from '../sim/game'
 import { ITEMS, RESEARCH, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
 import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
@@ -27,8 +27,14 @@ export interface Controller {
   save(): void
   openMenu(): void
   openHelp(): void
+  /** Drop to 1 min/s while a crew report is on screen (restored when it closes). */
   autoSlow: boolean
 }
+
+/** Speed used while a crew report is showing. */
+const REPORT_SPEED = 1
+/** A queued report waiting for the comm card. */
+interface QueuedReport { p: Person; lines: string[]; level: UnitReport['level']; merge?: string }
 
 export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] = [
   { label: '暫停', secPerSec: () => 0 },
@@ -91,6 +97,13 @@ export class Hud {
   private commFace: PortraitAnimator | null = null
   private commTimer = 0
   private lastReport: { p: Person; text: string } | null = null
+  /** Crew reports from the focused unit waiting their turn on the comm card. */
+  private reportQueue: QueuedReport[] = []
+  /** Speed to go back to when the reports are over (null: we didn't slow time). */
+  private slowPrev: number | null = null
+  private reportFocus = ''
+  /** The card on screen is the status line shown on focus: a fresh report replaces it. */
+  private commIsStatus = false
   private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number; defId?: string; reqId?: number; evId?: number; outcome?: string } | null = null
   private dlgEl!: HTMLElement
   /** Pointer held down inside the HUD: hold re-renders so the click lands. */
@@ -145,7 +158,7 @@ export class Hud {
     this.commEl.className = 'comm'
     this.commEl.hidden = true
     root.appendChild(this.commEl)
-    this.commEl.addEventListener('click', e => { e.stopPropagation(); this.hideComm() })
+    this.commEl.addEventListener('click', e => { e.stopPropagation(); this.hideComm(); this.pumpReports() })
     this.installTooltip(root)
     root.hidden = false
     this.render()
@@ -226,7 +239,7 @@ export class Hud {
     const sel = this.view.selected
     if (this.topMenu && a !== 'topmenu' && a !== 'speed') { this.topMenu = false; this.renderTop() }
     switch (a) {
-      case 'speed': this.ctl.setSpeed(Number(arg)); break
+      case 'speed': this.cancelReportSlow(); this.ctl.setSpeed(Number(arg)); break
       case 'drawer': this.showDrawer(this.drawer === arg ? null : (arg as Drawer)); break
       case 'topmenu': this.topMenu = !this.topMenu; this.renderTop(); break
       case 'save': this.ctl.save(); break
@@ -679,7 +692,7 @@ export class Hud {
             st('person', '隊員', `${m.payload.crew} 人`),
             st('robot', '機器人', `${m.payload.robots}`),
           ])}
-          <div class="hint">現在撤退只會完成著陸點這一格的調查（停留超過一半則照常完成 9 格）；留下來則要賭沙塵暴在補給耗盡前過去。</div>`
+          <div class="hint">現在撤退只會完成著陸點這個區域的調查（停留超過一半則照常完成 9 個區域）；留下來則要賭沙塵暴在補給耗盡前過去。</div>`
         buttons = `<button data-action="dlgclose">繼續調查</button>
           <button class="primary" data-action="recall">立即撤退回方舟</button>`
       }
@@ -715,7 +728,7 @@ export class Hud {
       const aboard = this.shipCrew()
       rf.ids = rf.ids.filter(id => aboard.some(p => p.id === id))
       title = '派遣偵查隊'
-      desc = '偵查隊從著陸點開始，由近而遠調查：先是這一格，再擴到周圍 8 格，人手夠、停得夠久還能擴到 5×5 共 25 格。隊員的專業會影響速度與風險，也可能找到值得建站的地點。'
+      desc = '偵查隊從著陸點開始，由近而遠調查：先是著陸點這個區域，再擴到周圍 8 個區域，人手夠、停得夠久還能擴到 5×5 共 25 個區域。隊員的專業會影響速度與風險，也可能找到值得建站的地點。'
       body = `
         <div class="frm">
           <label><span>${icon('robot')} 機器人 <span class="muted">（船上 ${sh.robots}）</span></span><input type="number" min="0" max="${sh.robots}" value="${rf.robots}" data-field="recon.robots"></label>
@@ -743,7 +756,7 @@ export class Hud {
           <label><span>${icon('robot')} 機器人 <span class="muted">（船上 ${sh.robots}）</span></span><input type="number" min="0" max="4" value="${of.robots}" data-field="outpost.robots"></label>
         </div>
         <div class="estimate" data-est="outpost">${this.estText(g.landerEstimate(d.col, d.row, mass), mass)}</div>
-        ${!v.surveyed ? '<div class="hint warn">這一格的地面狀況還沒確認，登陸風險包含未知的軟土與陡坡。</div>' : ''}`
+        ${!v.surveyed ? '<div class="hint warn">這個區域的地面狀況還沒確認，登陸風險包含未知的軟土與陡坡。</div>' : ''}`
       confirm = `建立前哨（套件 ${sh.outpostKits}）`
       disabled = sh.outpostKits < 1 || g.landersFree() < 1 || !!v.polarCap
     } else if (d.kind === 'build' && base && d.defId) {
@@ -952,6 +965,7 @@ export class Hud {
 
   render(force = false): void {
     if (this.pressing && !force) return
+    this.pumpReports()
     this.renderTop()
     if (force || !this.left.contains(document.activeElement)) this.renderLeft()
     this.renderRight(force)
@@ -976,7 +990,7 @@ export class Hud {
       <div class="brand">ORBITAL DAWN<small data-tip="${esc(g.planet.name)}|半徑 ${g.planet.radiusKm.toLocaleString()} km · 表面重力 ${(g.planet.gravity / 9.81).toFixed(2)} g">${esc(g.planet.name)}</small></div>
       <div class="clock">Sol ${Math.floor(sol)} · ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor((hours % 1) * 60)).padStart(2, '0')}
         <span class="muted">（地球 ${years.toFixed(2)} 年）</span></div>
-      <div class="speeds">${SPEEDS.map((sp, i) => `<button data-action="speed" data-arg="${i}" class="${i === this.ctl.speedIndex ? 'active' : ''}">${sp.label}</button>`).join('')}</div>
+      <div class="speeds">${SPEEDS.map((sp, i) => `<button data-action="speed" data-arg="${i}" class="${i === this.ctl.speedIndex ? 'active' : ''}${this.slowPrev !== null && i === this.slowPrev ? ' resume' : ''}"${this.slowPrev !== null && i === this.ctl.speedIndex ? ' data-tip="報告中|有人在報告，暫時放慢到 1 分/秒；報告結束後回到原本的速度。"' : ''}>${sp.label}</button>`).join('')}</div>
       <button class="topmore ${this.topMenu ? 'active' : ''}" data-action="topmenu" aria-label="更多">☰</button>
       <div class="tmenu ${this.topMenu ? 'open' : ''}">
       <div class="stats">
@@ -1204,8 +1218,8 @@ export class Hud {
     }
     if (!sel) {
       this.set(this.right, `<div class="panel-head"><h2>地表</h2></div><div class="panel-body">
-        <div class="empty">點選星球表面的一格來查看資料、投放探測器、派遣偵查隊或建立前哨。<br><br>
-        雙擊可以把鏡頭拉近到那一格。</div>
+        <div class="empty">點選星球表面的一個區域來查看資料、投放探測器、派遣偵查隊或建立前哨。<br><br>
+        雙擊可以把鏡頭拉近到那個區域。</div>
         ${this.recommendedList()}
         ${g.state.bases.length ? '<h3>基地</h3>' + g.state.bases.map(b => `<div class="card"><div class="title"><b>${esc(b.name)}</b><button data-action="gotobase" data-arg="${b.id}">前往</button></div><div class="meta">${baseSpecialty(g, b).name} · ${g.basePopulation(b)} 人 · ${b.robots} 機器人 · ${b.buildings.filter(x => x.done).length} 建築 · ${routesOf(g, b.id).filter(r => r.done).length} 條路線</div></div>`).join('') : ''}
       </div>`)
@@ -1231,10 +1245,11 @@ export class Hud {
     this.view.select(null)
     this.view.setFocus(key === 'ship' ? { kind: 'ship' } : { kind: 'unit', key })
     this.showDrawer('right')
+    this.reportQueue = []
     this.lastReport = null
     this.render(true)
     const said = this.lastReport as { p: Person; text: string } | null
-    if (said) this.showComm(said.p, said.text)
+    if (said) { this.showComm(said.p, said.text); this.commIsStatus = !this.commEl.hidden }
     else this.hideComm()
   }
 
@@ -1249,12 +1264,107 @@ export class Hud {
     return `<div class="report">${avatar}<div><div class="who"><b>${esc(who.name)}</b> <span class="muted">${esc(who.role)}</span></div><div class="say">${text}</div></div></div>`
   }
 
+  /** The unit the camera is on, as report keys use it ('ship', 'm:3', 'c:2', 'b:7'), or ''. */
+  private focusKey(): string {
+    const f = this.view.currentFocus
+    if (f.kind === 'ship') return 'ship'
+    if (f.kind === 'unit') return f.key
+    const sel = this.view.selected ?? (f.kind === 'tile' ? f : null)
+    const b = sel && this.game.baseAt(sel.col, sel.row)
+    return b ? `b:${b.id}` : ''
+  }
+
+  /** Who on this unit speaks for it (a role pattern picks among them). */
+  private reporter(unit: string, who?: string): Person | undefined {
+    const g = this.game
+    const re = who ? new RegExp(who) : null
+    const pick = (ppl: Person[]) => (re && ppl.find(p => re.test(p.role))) || ppl[0]
+    const [k, id] = unit.split(':')
+    if (k === 'ship') return pick(g.peopleAt('ship')) ?? pick(g.peopleAt('ship', 'robot'))
+    if (k === 'm') {
+      const m = g.state.missions.find(x => x.id === Number(id))
+      return pick(g.peopleAt(`m${id}`)) ?? pick(g.peopleAt(`m${id}`, 'robot'))
+        ?? (m?.baseId !== undefined && m.kind === 'transport' ? undefined : pick(g.peopleAt('ship').filter(p => /駕駛|領航|通訊/.test(p.role))) ?? g.peopleAt('ship')[0])
+    }
+    if (k === 'b') {
+      const b = g.state.bases.find(x => x.id === Number(id))
+      return b ? g.manager(b) ?? g.peopleAt(b.id, 'robot')[0] : undefined
+    }
+    if (k === 'c') {
+      const c = g.state.convoys?.find(x => x.id === Number(id))
+      const from = c && g.state.bases.find(x => x.id === c.from)
+      return g.peopleAt(`c${id}`)[0] ?? g.peopleAt(`c${id}`, 'robot')[0] ?? (from ? g.manager(from) : undefined)
+    }
+    return undefined
+  }
+
+  /** A unit reported something: if the camera is on it, queue it for the comm card. */
+  onReport(r: UnitReport): void {
+    const key = this.focusKey()
+    if (!key || !r.units.includes(key)) return
+    if (key !== this.reportFocus) { this.reportQueue = []; this.reportFocus = key }
+    const p = this.reporter(key, r.who)
+    if (!p || !talkingFace(p)) return
+    const q = this.reportQueue
+    // The same running count (survey steps...) replaces its older line instead of piling up.
+    const same = r.merge ? q.find(x => x.merge === r.merge && x.lines.length === 1) : undefined
+    if (same) { same.lines = [r.text]; same.p = p; if (r.level !== 'info') same.level = r.level; return }
+    // A burst: fold into the last waiting card from the same person (a few lines at most).
+    const last = q[q.length - 1]
+    if (q.length >= 2 && last && last.p.id === p.id && last.lines.length < 3 && !r.merge && !last.merge) {
+      last.lines.push(r.text)
+      if (r.level === 'bad' || (r.level === 'warn' && last.level !== 'bad')) last.level = r.level
+      return
+    }
+    q.push({ p, lines: [r.text], level: r.level, merge: r.merge })
+    if (q.length > 6) q.splice(0, q.length - 6)
+    this.pumpReports()
+  }
+
+  /** Show the next queued report if the card is free; put the speed back once they are all done. */
+  pumpReports(): void {
+    const key = this.focusKey()
+    if (key !== this.reportFocus) { this.reportQueue = []; this.reportFocus = key }
+    if (this.commIsStatus && this.reportQueue.length && !this.commEl.hidden) this.hideComm()
+    const busy = !this.commEl.hidden
+    if (!busy && this.reportQueue.length && !this.dialogOpen) {
+      const r = this.reportQueue.shift()!
+      const text = r.lines.length > 1 ? r.lines.map(l => `<div class="comm-line">${l}</div>`).join('') : r.lines[0]
+      this.showComm(r.p, text, this.reportQueue.length ? 1500 : 3500, r.level)
+      if (!this.commEl.hidden) {
+        if (this.ctl.autoSlow && this.ctl.speedIndex > REPORT_SPEED) {
+          this.slowPrev ??= this.ctl.speedIndex
+          this.ctl.setSpeed(REPORT_SPEED)
+        }
+      }
+      return
+    }
+    if (!busy && !this.reportQueue.length && this.slowPrev !== null && !this.dialogOpen) {
+      // Only undo our own slow-down: the player may have picked a speed meanwhile.
+      if (this.ctl.speedIndex === REPORT_SPEED) this.ctl.setSpeed(this.slowPrev)
+      if (this.ctl.speedIndex !== 0) this.slowPrev = null
+    }
+  }
+
+  /** The player picked a speed: that wins over the report slow-down. */
+  cancelReportSlow(): void {
+    this.slowPrev = null
+  }
+
+  /** Time is slowed for a report (shown on the speed bar). */
+  get reportSlowed(): boolean {
+    return this.slowPrev !== null
+  }
+
   /** Show the floating comm card; it goes away on click, or a while after they stop talking. */
-  private showComm(p: Person, text: string): void {
+  private showComm(p: Person, text: string, linger = 4000, level: UnitReport['level'] = 'info'): void {
     this.hideComm()
     const art = talkingFace(p)
     if (!art) return
-    this.commEl.innerHTML = `<div class="comm-face">${art}</div><div class="comm-body"><div class="comm-who"><b>${esc(p.name)}</b> <span class="muted">${esc(p.role)}</span></div><div class="comm-say">${text}</div><div class="comm-hint muted">點一下關閉</div></div>`
+    this.commEl.innerHTML = `<div class="comm-face">${art}</div><div class="comm-body"><div class="comm-who"><b>${esc(p.name)}</b> <span class="muted">${esc(p.role)}</span></div><div class="comm-say">${text}</div><div class="comm-hint muted">${this.reportQueue.length ? `還有 ${this.reportQueue.length} 則報告 · ` : ''}點一下關閉</div></div>`
+    this.commEl.classList.toggle('lv-warn', level === 'warn')
+    this.commEl.classList.toggle('lv-bad', level === 'bad')
+    this.commEl.classList.toggle('lv-good', level === 'good')
     this.commEl.hidden = false
     this.commEl.classList.remove('out')
     this.commFace = animatePortrait(this.commEl.querySelector('.comm-face')!)
@@ -1262,8 +1372,8 @@ export class Hud {
     this.commFace.speakFor(talk)
     this.commTimer = window.setTimeout(() => {
       this.commEl.classList.add('out')
-      this.commTimer = window.setTimeout(() => this.hideComm(), 400)
-    }, talk + 4000)
+      this.commTimer = window.setTimeout(() => { this.hideComm(); this.pumpReports() }, 400)
+    }, talk + linger)
   }
 
   private hideComm(): void {
@@ -1273,6 +1383,7 @@ export class Hud {
     this.commEl.hidden = true
     this.commEl.classList.remove('out')
     this.commEl.innerHTML = ''
+    this.commIsStatus = false
   }
 
   private unitPanel(key: string): string | null {
@@ -1361,9 +1472,9 @@ export class Hud {
         const finds = (s.finds ?? []).filter(x => x.t >= (m.landT ?? 0) && Math.abs(x.row - m.row) <= 2)
         const supply = m.supplyUntil ? (m.supplyUntil - s.t) / g.solSeconds : 0
         const stay = m.stormHold ? '' : `預定還要停留 ${hrs(left)}。`
-        say = `${m.stormHold ? '沙塵暴中無法起飛，大家待在登陸艇裡。' : ''}目前調查了 ${n} 格${finds.length ? `，找到${finds.map(x => FIND_INFO[x.kind].name).join('、')}` : '，還沒有特別的發現'}。${stay}補給還能撐 ${f1(Math.max(0, supply))} sol。${m.injured ? `有 ${m.injured} 人受傷。` : ''}${m.robotsDown ? `${m.robotsDown} 台機器人故障。` : ''}`
+        say = `${m.stormHold ? '沙塵暴中無法起飛，大家待在登陸艇裡。' : ''}目前調查了 ${n} 個區域${finds.length ? `，找到${finds.map(x => FIND_INFO[x.kind].name).join('、')}` : '，還沒有特別的發現'}。${stay}補給還能撐 ${f1(Math.max(0, supply))} sol。${m.injured ? `有 ${m.injured} 人受傷。` : ''}${m.robotsDown ? `${m.robotsDown} 台機器人故障。` : ''}`
         extra = `
-          <div class="title" style="margin-top:6px;justify-content:space-between;display:flex"><span>調查進度</span><span class="num">${n} / 25 格</span></div>
+          <div class="title" style="margin-top:6px;justify-content:space-between;display:flex"><span>調查進度</span><span class="num">${n} / 25 個區域</span></div>
           <div class="bar"><i style="width:${(n / 25) * 100}%"></i></div>
           ${grid([
             st('person', '隊員', `${p.crew}`, { sub: m.injured ? `${m.injured} 傷` : '' }),
@@ -1431,7 +1542,7 @@ export class Hud {
   private tileInfo(col: number, row: number): string {
     const g = this.game
     const v = g.tileView(col, row)
-    if (v.scan <= 0 && !v.surveyed) return '<div class="empty">這一格還沒有被軌道掃描過。<br>調整軌道讓星下點軌跡經過這裡，或直接投放探測器。</div>'
+    if (v.scan <= 0 && !v.surveyed) return '<div class="empty">這個區域還沒有被軌道掃描過。<br>調整軌道讓星下點軌跡經過這裡，或直接投放探測器。</div>'
     const e = v.error
     const val = (x: number | undefined, fmt: (n: number) => string) => (x === undefined ? '<span class="muted">?</span>' : fmt(x))
     const err = (x: number | undefined, s: string) => (x === undefined || v.surveyed ? undefined : `±${s}`)
@@ -1494,7 +1605,7 @@ export class Hud {
     const eff = [...new Set(pv.traits.roles)].map(r => `<div>${icon('research')} <b>${ROLE_INFO[r].label}</b>：${ROLE_INFO[r].effect}</div>`).join('')
     const sup = pv.supplies.food + pv.supplies.oxygen + pv.supplies.water
     return `${this.estText({ ...e, risk: e.risk * pv.traits.landingMul }, mass)}<br>
-      預計調查 <b>${pv.tiles}</b> / ${pv.total} 格 · 每 sol 調查量 ${f1(pv.rate)}<br>
+      預計調查 <b>${pv.tiles}</b> / ${pv.total} 個區域 · 每 sol 調查量 ${f1(pv.rate)}<br>
       ${roles.length ? `從方舟帶走補給 ${sup.toFixed(2)} t（可撐 ${pv.supplySols} sol）· 每人地表劑量約 ${f0(pv.dose)} mSv<br>` : '只派機器人：不消耗補給，但找到實地發現的機會減半<br>'}
       ${eff ? `<div class="effects">${eff}</div>` : ''}`
   }
@@ -1800,7 +1911,7 @@ export class Hud {
       ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。'],
       ['metal', '金屬', '光譜推估的金屬礦豐度：越亮越豐富。'],
       ['temperature', '溫度', '地表平均溫度：藍冷紅暖。'],
-      ['survey', '探勘', '綠色是已取得地面真相的格子，其餘是軌道掃描品質。'],
+      ['survey', '探勘', '綠色是已取得地面真相的區域，其餘是軌道掃描品質。'],
     ]
     const cur = modes.find(x => x[0] === m)!
     const tile = ([k, l, tip]: [MapMode, string, string], cls = '') =>
@@ -1855,7 +1966,7 @@ export class Hud {
       const lt = left > 2 * 3600 ? `${f1(left / g.solSeconds)} sol` : `${f0(left / 60)} 分`
       const held = m.stormHold ? '<span class="warn">沙塵暴中等待</span>' : `${phases[m.phase]} · ${lt}`
       const recall = m.kind === 'recon' && m.phase === 'surface' && !m.stormHold ? ` <button data-action="recall" data-arg="${m.id}" title="提前撤退回方舟">撤退</button>` : ''
-      const prog = m.kind === 'recon' && m.phase === 'surface' ? ` · 已調查 ${m.surveyedN ?? 0} 格${m.injured ? ` · ${m.injured} 傷` : ''}${m.robotsDown ? ` · ${m.robotsDown} 台故障` : ''}` : ''
+      const prog = m.kind === 'recon' && m.phase === 'surface' ? ` · 已調查 ${m.surveyedN ?? 0} 個區域${m.injured ? ` · ${m.injured} 傷` : ''}${m.robotsDown ? ` · ${m.robotsDown} 台故障` : ''}` : ''
       const name = `${kinds[m.kind]} · ${g.tileName(m.col, m.row)}`
       return `<div class="mission"><span>${m.phase === 'scheduled' ? name : `<a class="unitlink" data-action="focusunit" data-arg="m:${m.id}" title="鏡頭跟隨">${name}</a>`}${prog}</span><span class="muted">${held}${recall}</span></div>`
     }).join(''))

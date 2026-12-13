@@ -69,7 +69,7 @@ export const TIER1: TechTier = {
     },
     {
       id: 'icemine', name: '冰層開採機',
-      description: '鑽取地下水冰並融化。產量取決於這一格的地下冰。',
+      description: '鑽取地下水冰並融化。產量取決於這個區域的地下冰。',
       cost: { metals: 5, polymers: 1, parts: 2 }, labor: 20, power: -40, staff: 2,
       produces: { water: 2 }, scalesWith: 'ice',
     },
@@ -93,7 +93,7 @@ export const TIER1: TechTier = {
     },
     {
       id: 'mine', name: '礦場與冶煉爐',
-      description: '開採並冶煉地表金屬礦。產量取決於這一格的金屬豐度。',
+      description: '開採並冶煉地表金屬礦。產量取決於這個區域的金屬豐度。',
       cost: { metals: 6, parts: 3 }, labor: 25, power: -60, staff: 3,
       produces: { metals: 0.4 }, scalesWith: 'metal',
     },

@@ -1,5 +1,5 @@
 import './ui/styles.css'
-import { Game } from './sim/game'
+import { Game, type UnitReport } from './sim/game'
 import * as net from './sim/network'
 import { SceneView } from './render/scene'
 import { Hud, SPEEDS, type Controller } from './ui/hud'
@@ -25,6 +25,8 @@ const store = {
 // ── Graphics quality ────────────────────────────────────────────────────────
 
 const QUALITY_KEY = 'orbital-dawn-quality'
+/** 'off' keeps time running at full speed while crew reports show. */
+const REPORT_SLOW_KEY = 'orbital-dawn-report-slow'
 type QualityPref = 'auto' | Quality
 /** Phones and small touch tablets get the battery-friendly mode by default. */
 function autoQuality(): Quality {
@@ -57,7 +59,7 @@ let raf = 0
 
 const ctl: Controller = {
   speedIndex: 3,
-  autoSlow: true,
+  autoSlow: store.get(REPORT_SLOW_KEY) !== 'off',
   setSpeed(i: number) {
     this.speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, i))
     hud?.render()
@@ -234,10 +236,13 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
           <option value="high">高</option>
           <option value="low">省電（低解析度、30 fps）</option>
         </select></label>
+        <label class="ts-row"><span>角色報告時放慢到 1 分/秒</span><input id="ts-slow" type="checkbox" ${ctl.autoSlow ? 'checked' : ''}></label>
         <label class="ts-row"><span>背景音樂音量</span><input id="ts-vol" type="range" min="0" max="100" value="${Math.round(music.volume * 100)}"><b id="ts-volv">${Math.round(music.volume * 100)}%</b></label>`)
       const qs = panel.querySelector<HTMLSelectElement>('#ts-quality')!
       qs.value = qualityPref()
       qs.onchange = () => { store.set(QUALITY_KEY, qs.value); applyQuality() }
+      const sl = panel.querySelector<HTMLInputElement>('#ts-slow')!
+      sl.onchange = () => { ctl.autoSlow = sl.checked; store.set(REPORT_SLOW_KEY, sl.checked ? 'on' : 'off') }
       const vs = panel.querySelector<HTMLInputElement>('#ts-vol')!
       vs.oninput = () => {
         const v = Number(vs.value) / 100
@@ -452,7 +457,7 @@ function showHelp(fromStart = false): void {
   el.innerHTML = `<div class="modal panel help">
     <h1 style="font-size:22px">說明</h1>
     <h3>操作</h3>
-    左鍵拖曳旋轉視角，滾輪縮放；點一下星球選取地區，雙擊拉近到那一格；點飛船或按「飛船」鏡頭可跟隨方舟號。<br>
+    左鍵拖曳旋轉視角，滾輪縮放；點一下星球選取地區，雙擊拉近到那個區域；點飛船或按「飛船」鏡頭可跟隨方舟號。<br>
     <kbd>空白鍵</kbd> 暫停／繼續 · <kbd>1</kbd>–<kbd>6</kbd> 時間倍率 · <kbd>M</kbd> 切換地圖模式 · <kbd>F</kbd> 切換鏡頭 · <kbd>Esc</kbd> 取消選取
     <h3>起手建議</h3>
     不確定怎麼開始？按上方「引導」會一步步帶你玩。<br>
@@ -529,6 +534,7 @@ async function startGame(g: Game): Promise<void> {
   ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net }
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
+    if (kind === 'report') { h.onReport(data as UnitReport); return }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }
@@ -578,8 +584,10 @@ window.addEventListener('keydown', e => {
   if (hud.dialogOpen && e.key !== 'Escape') return
   if (e.code === 'Space') {
     e.preventDefault()
+    hud.cancelReportSlow()
     ctl.setSpeed(ctl.speedIndex === 0 ? 3 : 0)
   } else if (/^Digit[1-6]$/.test(e.code)) {
+    hud.cancelReportSlow()
     ctl.setSpeed(Number(e.code.slice(5)))
   } else if (e.key === 'm' || e.key === 'M') {
     const modes = ['terrain', 'site', 'ice', 'metal', 'temperature', 'survey'] as const
