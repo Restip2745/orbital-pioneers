@@ -1,41 +1,401 @@
 {
   "_comment": "Characters to ask Gemini for. Add rows and run: node scripts/portrait-prompts.mjs. id = cNNN, sex = m | f | r, culture = cn jp kr sl la sa me af we (x for robots), dept = cmd eng med geo sec log.",
   "characters": [
-    { "id": "c001", "sex": "f", "culture": "cn", "dept": "cmd", "age": "late 30s", "role": "executive officer of the ark",
-      "hair": "black hair in a neat low bun with soft side-swept bangs", "eyes": "dark brown eyes", "features": "a small mole under the left eye, composed and sharp gaze",
-      "outfit": "a fitted high-collar duty jacket over a pressure-suit liner", "accessory": "a slim in-ear comm piece" },
-    { "id": "c002", "sex": "m", "culture": "jp", "dept": "eng", "age": "early 30s", "role": "reactor technician",
-      "hair": "short messy dark brown hair", "eyes": "brown eyes", "features": "light stubble, a faint smudge of grease on one cheek",
-      "outfit": "a sturdy work jumpsuit with a padded collar and tool harness straps over the shoulders", "accessory": "work goggles pushed up on the forehead" },
-    { "id": "c003", "sex": "f", "culture": "af", "dept": "med", "age": "late 20s", "role": "flight surgeon",
-      "hair": "short natural coily hair", "eyes": "dark brown eyes", "features": "warm, attentive expression, small stud earrings",
-      "outfit": "a white medical coat over a high-collar suit liner, with a medical badge on the chest", "accessory": "none" },
-    { "id": "c004", "sex": "m", "culture": "sl", "dept": "geo", "age": "mid 40s", "role": "field geologist",
-      "hair": "ash-blond hair cropped short", "eyes": "grey-blue eyes", "features": "a short full beard, weathered skin with fine lines around the eyes",
-      "outfit": "a utility field vest with pockets over a suit liner", "accessory": "a single-eye tactical HUD monocle over his right eye" },
-    { "id": "c005", "sex": "f", "culture": "la", "dept": "sec", "age": "early 30s", "role": "security officer",
-      "hair": "dark brown wavy hair in a high ponytail", "eyes": "hazel eyes", "features": "a thin healed scar across the left cheek, determined look",
-      "outfit": "a tactical duty uniform with angular shoulder armour plates", "accessory": "a compact comm headset with a boom mic" },
-    { "id": "c006", "sex": "m", "culture": "sa", "dept": "log", "age": "late 20s", "role": "cargo lander pilot",
-      "hair": "black hair in a short undercut, top swept back", "eyes": "dark brown eyes", "features": "clean-shaven, easy-going half-smile kept subtle",
-      "outfit": "a padded flight jacket with a raised collar over a suit liner", "accessory": "a pilot comm headset" },
-    { "id": "c007", "sex": "f", "culture": "kr", "dept": "eng", "age": "mid 20s", "role": "drone mechanic",
-      "hair": "silver-ash hair in a sharp chin-length bob", "eyes": "dark brown eyes", "features": "focused expression, small plaster on the bridge of the nose",
-      "outfit": "a work jumpsuit with rolled collar and tool harness straps", "accessory": "slim HUD glasses with a faint teal tint" },
-    { "id": "c008", "sex": "m", "culture": "me", "dept": "cmd", "age": "mid 50s", "role": "colony administrator",
-      "hair": "salt-and-pepper hair, short and neatly combed", "eyes": "dark brown eyes", "features": "a trimmed grey beard, calm authoritative expression",
-      "outfit": "a formal high-collar command uniform with stiff shoulder boards", "accessory": "none" },
-    { "id": "c009", "sex": "r", "culture": "x", "dept": "eng", "model": "construction robot", "code": "CN-214",
-      "head": "a boxy chamfered head with thick armour plates and a hazard-striped jaw guard", "paint": "safety orange", "glow": "amber",
-      "face": ["(", "^", "‿", "^", ")"], "blink": ["－", "－"], "talk": ["o", "O", "▽"] },
-    { "id": "c010", "sex": "r", "culture": "x", "dept": "med", "model": "medical assistant robot", "code": "MD-071",
-      "head": "a smooth rounded capsule head with a small cross-marked panel on the brow", "paint": "clean white", "glow": "cyan",
-      "face": ["(", "•", "‿", "•", ")"], "blink": ["－", "－"], "talk": ["o", "○", "o"] },
-    { "id": "c011", "sex": "r", "culture": "x", "dept": "geo", "model": "mining robot", "code": "RG-338",
-      "head": "a heavy trapezoid industrial head with a headlamp on the brow and intake slots under the screen", "paint": "industrial yellow", "glow": "green",
-      "face": ["(", "≧", "▽", "≦", ")"], "blink": ["＞", "＜"], "talk": ["o", "O", "□"] },
-    { "id": "c012", "sex": "r", "culture": "x", "dept": "sec", "model": "patrol robot", "code": "SV-509",
-      "head": "a round space-suit style helmet dome with a metal visor rim, a suit valve on one side, a red and blue light bar on the crown and a bolted neck ring; the visor glass is the face screen", "paint": "white", "glow": "pale blue",
-      "face": ["(", "•", "_", "•", ")"], "blink": ["－", "－"], "talk": ["o", "O", "o"] }
+    {
+      "id": "c001",
+      "sex": "f",
+      "culture": "cn",
+      "dept": "cmd",
+      "age": "late 30s",
+      "role": "executive officer of the ark",
+      "hair": "black hair in a neat low bun with soft side-swept bangs",
+      "eyes": "dark brown eyes",
+      "features": "a small mole under the left eye, composed and sharp gaze",
+      "outfit": "a fitted high-collar duty jacket over a pressure-suit liner",
+      "accessory": "a slim in-ear comm piece"
+    },
+    {
+      "id": "c002",
+      "sex": "m",
+      "culture": "jp",
+      "dept": "eng",
+      "age": "early 30s",
+      "role": "reactor technician",
+      "hair": "short messy dark brown hair",
+      "eyes": "brown eyes",
+      "features": "light stubble, a faint smudge of grease on one cheek",
+      "outfit": "a sturdy work jumpsuit with a padded collar and tool harness straps over the shoulders",
+      "accessory": "work goggles pushed up on the forehead"
+    },
+    {
+      "id": "c003",
+      "sex": "f",
+      "culture": "af",
+      "dept": "med",
+      "age": "late 20s",
+      "role": "flight surgeon",
+      "hair": "short natural coily hair",
+      "eyes": "dark brown eyes",
+      "features": "warm, attentive expression, small stud earrings",
+      "outfit": "a white medical coat over a high-collar suit liner, with a medical badge on the chest",
+      "accessory": "none"
+    },
+    {
+      "id": "c004",
+      "sex": "m",
+      "culture": "sl",
+      "dept": "geo",
+      "age": "mid 40s",
+      "role": "field geologist",
+      "hair": "ash-blond hair cropped short",
+      "eyes": "grey-blue eyes",
+      "features": "a short full beard, weathered skin with fine lines around the eyes",
+      "outfit": "a utility field vest with pockets over a suit liner",
+      "accessory": "a single-eye tactical HUD monocle over his right eye"
+    },
+    {
+      "id": "c005",
+      "sex": "f",
+      "culture": "la",
+      "dept": "sec",
+      "age": "early 30s",
+      "role": "security officer",
+      "hair": "dark brown wavy hair in a high ponytail",
+      "eyes": "hazel eyes",
+      "features": "a thin healed scar across the left cheek, determined look",
+      "outfit": "a tactical duty uniform with angular shoulder armour plates",
+      "accessory": "a compact comm headset with a boom mic"
+    },
+    {
+      "id": "c006",
+      "sex": "m",
+      "culture": "sa",
+      "dept": "log",
+      "age": "late 20s",
+      "role": "cargo lander pilot",
+      "hair": "black hair in a short undercut, top swept back",
+      "eyes": "dark brown eyes",
+      "features": "clean-shaven, easy-going half-smile kept subtle",
+      "outfit": "a padded flight jacket with a raised collar over a suit liner",
+      "accessory": "a pilot comm headset"
+    },
+    {
+      "id": "c007",
+      "sex": "f",
+      "culture": "kr",
+      "dept": "eng",
+      "age": "mid 20s",
+      "role": "drone mechanic",
+      "hair": "silver-ash hair in a sharp chin-length bob",
+      "eyes": "dark brown eyes",
+      "features": "focused expression, small plaster on the bridge of the nose",
+      "outfit": "a work jumpsuit with rolled collar and tool harness straps",
+      "accessory": "slim HUD glasses with a faint teal tint"
+    },
+    {
+      "id": "c008",
+      "sex": "m",
+      "culture": "me",
+      "dept": "cmd",
+      "age": "mid 50s",
+      "role": "colony administrator",
+      "hair": "salt-and-pepper hair, short and neatly combed",
+      "eyes": "dark brown eyes",
+      "features": "a trimmed grey beard, calm authoritative expression",
+      "outfit": "a formal high-collar command uniform with stiff shoulder boards",
+      "accessory": "none"
+    },
+    {
+      "id": "c009",
+      "sex": "r",
+      "culture": "x",
+      "dept": "eng",
+      "model": "construction robot",
+      "code": "CN-214",
+      "head": "a boxy chamfered head with thick armour plates and a hazard-striped jaw guard",
+      "paint": "safety orange",
+      "glow": "amber",
+      "face": [
+        "(",
+        "^",
+        "‿",
+        "^",
+        ")"
+      ],
+      "blink": [
+        "－",
+        "－"
+      ],
+      "talk": [
+        "o",
+        "O",
+        "▽"
+      ]
+    },
+    {
+      "id": "c010",
+      "sex": "r",
+      "culture": "x",
+      "dept": "med",
+      "model": "medical assistant robot",
+      "code": "MD-071",
+      "head": "a smooth rounded capsule head with a small cross-marked panel on the brow",
+      "paint": "clean white",
+      "glow": "cyan",
+      "face": [
+        "(",
+        "•",
+        "‿",
+        "•",
+        ")"
+      ],
+      "blink": [
+        "－",
+        "－"
+      ],
+      "talk": [
+        "o",
+        "○",
+        "o"
+      ]
+    },
+    {
+      "id": "c011",
+      "sex": "r",
+      "culture": "x",
+      "dept": "geo",
+      "model": "mining robot",
+      "code": "RG-338",
+      "head": "a heavy trapezoid industrial head with a headlamp on the brow and intake slots under the screen",
+      "paint": "industrial yellow",
+      "glow": "green",
+      "face": [
+        "(",
+        "≧",
+        "▽",
+        "≦",
+        ")"
+      ],
+      "blink": [
+        "＞",
+        "＜"
+      ],
+      "talk": [
+        "o",
+        "O",
+        "□"
+      ]
+    },
+    {
+      "id": "c012",
+      "sex": "r",
+      "culture": "x",
+      "dept": "sec",
+      "model": "patrol robot",
+      "code": "SV-509",
+      "head": "a round space-suit style helmet dome with a metal visor rim, a suit valve on one side, a red and blue light bar on the crown and a bolted neck ring; the visor glass is the face screen",
+      "paint": "white",
+      "glow": "pale blue",
+      "face": [
+        "(",
+        "•",
+        "_",
+        "•",
+        ")"
+      ],
+      "blink": [
+        "－",
+        "－"
+      ],
+      "talk": [
+        "o",
+        "O",
+        "o"
+      ]
+    },
+    {
+      "id": "c013",
+      "sex": "m",
+      "culture": "we",
+      "dept": "eng",
+      "age": "early 40s",
+      "role": "structural engineer",
+      "hair": "short auburn hair, side-parted",
+      "eyes": "green eyes",
+      "features": "a neatly trimmed auburn beard, a few freckles across the nose",
+      "outfit": "an engineering duty jacket with reinforced elbow-to-shoulder seams over a suit liner",
+      "accessory": "a stylus clipped to the collar"
+    },
+    {
+      "id": "c014",
+      "sex": "f",
+      "culture": "me",
+      "dept": "eng",
+      "age": "early 30s",
+      "role": "reactor engineer",
+      "hair": "a few dark strands visible at the forehead under a fitted charcoal headwrap that covers the rest of the hair",
+      "eyes": "dark brown eyes with long lashes",
+      "features": "strong straight eyebrows, calm confident look",
+      "outfit": "a radiation-work coverall with a high padded collar and a dosimeter badge on the chest",
+      "accessory": "none"
+    },
+    {
+      "id": "c015",
+      "sex": "m",
+      "culture": "af",
+      "dept": "eng",
+      "age": "mid 20s",
+      "role": "habitat systems technician",
+      "hair": "short twists",
+      "eyes": "dark brown eyes",
+      "features": "youthful face, slight eager smile kept subtle",
+      "outfit": "a work jumpsuit with the top unzipped to the chest over a fitted undershirt, sleeves tied at the waist hidden below frame",
+      "accessory": "a small wireless earpiece"
+    },
+    {
+      "id": "c016",
+      "sex": "f",
+      "culture": "sa",
+      "dept": "log",
+      "age": "early 40s",
+      "role": "agronomist in charge of the greenhouses",
+      "hair": "long black hair in a thick side braid over one shoulder",
+      "eyes": "dark brown eyes",
+      "features": "a small nose stud, warm patient expression",
+      "outfit": "a light utility jacket with rolled cuffs and a seed-pouch strap across the chest",
+      "accessory": "none"
+    },
+    {
+      "id": "c017",
+      "sex": "m",
+      "culture": "kr",
+      "dept": "log",
+      "age": "mid 30s",
+      "role": "supply quartermaster",
+      "hair": "neat black hair with a clean side part",
+      "eyes": "dark brown eyes",
+      "features": "clean-shaven, precise and slightly tired look",
+      "outfit": "a logistics duty jacket with a stand-up collar and a data tablet holster strap",
+      "accessory": "thin rectangular glasses"
+    },
+    {
+      "id": "c018",
+      "sex": "f",
+      "culture": "jp",
+      "dept": "geo",
+      "age": "late 20s",
+      "role": "geochemist",
+      "hair": "long straight black hair in a low ponytail with loose strands framing the face",
+      "eyes": "dark brown eyes",
+      "features": "thoughtful expression, faint dust on one cheek",
+      "outfit": "a field survey vest with sample vial loops over a suit liner",
+      "accessory": "a small magnifier loupe hanging on a cord around the neck"
+    },
+    {
+      "id": "c019",
+      "sex": "m",
+      "culture": "la",
+      "dept": "geo",
+      "age": "late 30s",
+      "role": "drilling specialist",
+      "hair": "short curly black hair",
+      "eyes": "dark brown eyes",
+      "features": "a thick mustache, tanned skin, broad confident face",
+      "outfit": "a heavy-duty padded work jacket with a reflective stripe across the chest",
+      "accessory": "ear defenders resting around the neck"
+    },
+    {
+      "id": "c020",
+      "sex": "m",
+      "culture": "cn",
+      "dept": "med",
+      "age": "late 50s",
+      "role": "chief physician",
+      "hair": "short black hair greying at the temples",
+      "eyes": "dark brown eyes",
+      "features": "kind gentle expression, faint smile lines",
+      "outfit": "a teal-trimmed medical coat over a high-collar suit liner",
+      "accessory": "round wire-rimmed glasses"
+    },
+    {
+      "id": "c021",
+      "sex": "f",
+      "culture": "we",
+      "dept": "med",
+      "age": "mid 30s",
+      "role": "ecologist and biologist",
+      "hair": "strawberry-blonde curly hair in a loose messy bun",
+      "eyes": "blue eyes",
+      "features": "freckles across the cheeks, curious bright look",
+      "outfit": "a lab jacket with a biohazard-safe sealed collar over a suit liner",
+      "accessory": "none"
+    },
+    {
+      "id": "c022",
+      "sex": "f",
+      "culture": "sl",
+      "dept": "cmd",
+      "age": "mid 50s",
+      "role": "captain of the ark",
+      "hair": "platinum white hair cut in a short tidy crop",
+      "eyes": "pale grey eyes",
+      "features": "sharp cheekbones, stern steady gaze, fine lines around the eyes",
+      "outfit": "a dark formal command uniform with gold-piped high collar and captain's shoulder boards",
+      "accessory": "none"
+    },
+    {
+      "id": "c023",
+      "sex": "r",
+      "culture": "x",
+      "dept": "log",
+      "model": "cargo hauler robot",
+      "code": "HL-460",
+      "head": "a wide low flat head like a small forklift cab, with twin round lamps on the sides and a roll bar over the top",
+      "paint": "olive green with worn edges",
+      "glow": "warm white",
+      "face": [
+        "(",
+        "◕",
+        "ᴗ",
+        "◕",
+        ")"
+      ],
+      "blink": [
+        "－",
+        "－"
+      ],
+      "talk": [
+        "o",
+        "O",
+        "▽"
+      ]
+    },
+    {
+      "id": "c024",
+      "sex": "r",
+      "culture": "x",
+      "dept": "eng",
+      "model": "maintenance robot",
+      "code": "MT-733",
+      "head": "a compact hexagonal head with a folded tool-arm mount on one side and a small magnifier camera lens above the screen",
+      "paint": "gunmetal grey with blue trim",
+      "glow": "violet",
+      "face": [
+        "[",
+        "•",
+        "ω",
+        "•",
+        "]"
+      ],
+      "blink": [
+        "－",
+        "－"
+      ],
+      "talk": [
+        "o",
+        "O",
+        "△"
+      ]
+    }
   ]
 }
