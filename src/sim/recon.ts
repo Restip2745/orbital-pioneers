@@ -167,23 +167,37 @@ export function reconPreview(g: Game, col: number, row: number, robots: number, 
 }
 
 /** Mark a tile mapped and roll for what the team notices there. */
-function completeTile(g: Game, m: Mission, t: { col: number; row: number }, tr: TeamTraits): void {
+function completeTile(g: Game, m: Mission, t: { col: number; row: number; ring: number }, tr: TeamTraits, order: { ring: number }[]): void {
   const s = g.state
   const i = t.row * TILE_COLS + t.col
   s.surveyed[i] = 1
   s.scan[i] = 1
   m.surveyedN = (m.surveyedN ?? 0) + 1
-  if (g.rng.chance(Math.min(0.95, SURVEY.findChance * tr.findMul))) discover(g, t.col, t.row)
+  g.say(`m:${m.id}`, surveyStepText(g, m, t, order), { merge: `survey:${m.id}` })
+  if (g.rng.chance(Math.min(0.95, SURVEY.findChance * tr.findMul))) discover(g, t.col, t.row, m)
 }
 
-function discover(g: Game, col: number, row: number): void {
+/** What the team says as each region of the survey is done: one step at a time, rings called out. */
+export function surveyStepText(g: Game, m: Mission, t: { col: number; row: number; ring: number }, order: { ring: number }[]): string {
+  const n = m.surveyedN ?? 0
+  const idx = m.surveyIdx ?? 0
+  const ringTotal = order.filter(x => x.ring === t.ring).length
+  const ringDone = order.slice(0, idx).filter(x => x.ring === t.ring).length
+  const next = order.slice(idx).filter(x => x.ring === t.ring + 1).length
+  if (idx >= order.length) return `${g.tileName(t.col, t.row)} 調查完成，整片 ${order.length} 個區域都調查完了！剩下的時間做細部搜查。`
+  if (t.ring === 0) return `著陸點這個區域調查完成。接下來往周圍 ${next} 個區域擴展。`
+  if (ringDone === ringTotal) return `${g.tileName(t.col, t.row)} 調查完成，內圈 ${ringTotal} 個區域都做完了，目前共 ${n} 個區域。${next ? `開始往外圈 ${next} 個區域推進。` : ''}`
+  return `${g.tileName(t.col, t.row)} 調查完成（${t.ring === 1 ? '周圍' : '外圈'}第 ${ringDone} / ${ringTotal} 個區域），目前共 ${n} 個區域。`
+}
+
+function discover(g: Game, col: number, row: number, m?: Mission): void {
   const s = g.state
   const kind = hiddenFind(g, col, row)
   if (!kind || findAt(g, col, row)) return
   s.finds ??= []
   s.finds.push({ col, row, kind, t: s.t })
   const f = FIND_INFO[kind]
-  g.log('good', `偵查隊在 ${g.tileName(col, row)} 發現${f.name}：${f.effect}。`)
+  g.log('good', `偵查隊在 ${g.tileName(col, row)} 發現${f.name}：${f.effect}。`, m ? { to: [`m:${m.id}`], say: `有發現！${g.tileName(col, row)} 底下是${f.name}。${f.effect}。` } : undefined)
   g.onEvent('find', { col, row, kind })
 }
 
@@ -204,16 +218,16 @@ export function stepRecon(g: Game, dtSols: number): void {
     if (healthy > 0 && g.rng.chance(healthy * SURVEY.injuryPerSol * dtSols)) {
       if (!tr.medic && g.rng.chance(SURVEY.injuryFatal)) {
         p.crew--
-        g.log('bad', `${where} 的偵查隊發生意外，一名隊員罹難。隊上沒有醫療人員。`)
+        g.log('bad', `${where} 的偵查隊發生意外，一名隊員罹難。隊上沒有醫療人員。`, { to: [`m:${m.id}`, 'ship'], say: `出事了……一名隊員在野外作業時發生意外，我們沒有醫療人員，沒能救回來。` })
       } else {
         m.injured = (m.injured ?? 0) + 1
-        g.log('warn', `${where} 的偵查隊有一名隊員受傷，暫停野外工作。${tr.medic ? '隨隊醫療人員已處置。' : ''}`)
+        g.log('warn', `${where} 的偵查隊有一名隊員受傷，暫停野外工作。${tr.medic ? '隨隊醫療人員已處置。' : ''}`, { to: `m:${m.id}`, say: `一名隊員受傷，先停下野外工作。${tr.medic ? '隨隊醫療人員已經處置了。' : ''}` })
       }
     }
     const working = Math.max(0, p.robots - (m.robotsDown ?? 0))
     if (working > 0 && g.rng.chance(working * tr.robotFail * dtSols)) {
       m.robotsDown = (m.robotsDown ?? 0) + 1
-      g.log('warn', `${where} 的偵查隊有一台機器人故障，回到方舟後需要零件維修。`)
+      g.log('warn', `${where} 的偵查隊有一台機器人故障，回到方舟後需要零件維修。`, { to: `m:${m.id}`, say: '一台機器人故障了，只能等回方舟再用零件修。' })
     }
     const hw = p.crew > 0 ? tr.humanWork * Math.max(0, p.crew - (m.injured ?? 0)) / p.crew : 0
     const rate = (hw + Math.max(0, p.robots - (m.robotsDown ?? 0)) * tr.robotWork) * tr.lead
@@ -228,13 +242,13 @@ export function stepRecon(g: Game, dtSols: number): void {
       work -= need
       m.surveyWork = 0
       m.surveyIdx++
-      completeTile(g, m, t, tr)
+      completeTile(g, m, t, tr, order)
     }
     // Area done: the rest of the stay goes into a closer look.
     if (work > 0) {
       for (const t of order) {
         if (findAt(g, t.col, t.row) || !hiddenFind(g, t.col, t.row)) continue
-        if (g.rng.chance(Math.min(0.9, SURVEY.deepSearch * work * tr.findMul))) discover(g, t.col, t.row)
+        if (g.rng.chance(Math.min(0.9, SURVEY.deepSearch * work * tr.findMul))) discover(g, t.col, t.row, m)
       }
     }
   }
@@ -269,7 +283,7 @@ export function reconDock(g: Game, m: Mission): void {
     const fix = Math.min(down, Math.floor(sh.stock.parts / SURVEY.repairParts))
     sh.stock.parts -= fix * SURVEY.repairParts
     m.payload.robots -= down - fix
-    g.log(fix < down ? 'warn' : 'info', `故障的 ${down} 台偵查機器人${fix ? `已用 ${(fix * SURVEY.repairParts).toFixed(1)} t 零件修好 ${fix} 台` : ''}${fix < down ? `${fix ? '，' : ''}零件不足，${down - fix} 台報廢` : ''}。`)
+    g.log(fix < down ? 'warn' : 'info', `故障的 ${down} 台偵查機器人${fix ? `已用 ${(fix * SURVEY.repairParts).toFixed(1)} t 零件修好 ${fix} 台` : ''}${fix < down ? `${fix ? '，' : ''}零件不足，${down - fix} 台報廢` : ''}。`, { to: 'ship', who: '工程|技師|系統' })
   }
 }
 

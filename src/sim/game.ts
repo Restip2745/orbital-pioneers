@@ -282,11 +282,13 @@ export class Game {
       o.altKm = altKm
       o.u0 = u - (2 * Math.PI / period(this.planet, altKm)) * s.t
       s.ship.hydrogen -= propAlt
-      this.log('info', `Hohmann 轉移完成，新軌道高度 ${altKm.toFixed(0)} km，Δv ${pv.dvAlt.toFixed(0)} m/s，耗用氫推進劑 ${propAlt.toFixed(1)} t。`)
+      this.log('info', `Hohmann 轉移完成，新軌道高度 ${altKm.toFixed(0)} km，Δv ${pv.dvAlt.toFixed(0)} m/s，耗用氫推進劑 ${propAlt.toFixed(1)} t。`,
+        { to: 'ship', who: WHO.nav, say: `軌道轉移完成，我們現在在 ${altKm.toFixed(0)} km 高度。這次用掉 ${propAlt.toFixed(1)} t 液氫。` })
     }
     if (Math.abs(incDeg * DEG - o.inc) > 0.001) {
       s.pendingPlane = { inc: incDeg * DEG, prop: pv.prop - propAlt }
-      this.log('info', `傾角變更已排程，將在下一次通過交點時點火（Δv ${pv.dvInc.toFixed(0)} m/s）。`)
+      this.log('info', `傾角變更已排程，將在下一次通過交點時點火（Δv ${pv.dvInc.toFixed(0)} m/s）。`,
+        { to: 'ship', who: WHO.nav, say: `傾角變更排好了，下次通過交點時點火，需要 Δv ${pv.dvInc.toFixed(0)} m/s。` })
     }
     return ok()
   }
@@ -303,9 +305,9 @@ export class Game {
           // Rotating the plane about the node line keeps the ship's position.
           o.inc = pp.inc
           s.ship.hydrogen -= pp.prop
-          this.log('info', `在交點完成平面變更，新傾角 ${(o.inc / DEG).toFixed(1)}°。`)
+          this.log('info', `在交點完成平面變更，新傾角 ${(o.inc / DEG).toFixed(1)}°。`, { to: 'ship', who: WHO.nav, say: `點火結束，平面變更完成，新傾角 ${(o.inc / DEG).toFixed(1)}°。` })
         } else {
-          this.log('warn', '推進劑不足，取消平面變更。')
+          this.log('warn', '推進劑不足，取消平面變更。', { to: 'ship', who: WHO.nav, say: '液氫不夠，我取消了這次平面變更。' })
         }
         s.pendingPlane = null
       }
@@ -437,12 +439,12 @@ export class Game {
   launchProbe(col: number, row: number): Result {
     const s = this.state
     if (s.ship.probes < 1) return fail('沒有探測器庫存，請在製造廠生產。')
-    if (s.surveyed[row * TILE_COLS + col]) return fail('這一格已經有地面資料。')
+    if (s.surveyed[row * TILE_COLS + col]) return fail('這個區域已經有地面資料。')
     const wb = landingWindowBlock(this, col, row)
     if (wb) return fail(wb)
     s.ship.probes--
-    this.newMission('probe', col, row, emptyPayload(), 0, 0.6)
-    this.log('info', `穿透式探測器已投放，目標 ${this.tileName(col, row)}。`)
+    const m = this.newMission('probe', col, row, emptyPayload(), 0, 0.6)
+    this.log('info', `穿透式探測器已投放，目標 ${this.tileName(col, row)}。`, { to: ['ship', `m:${m.id}`], who: WHO.comms, say: m.phase === 'scheduled' ? `探測器裝填完畢，等方舟經過 ${this.tileName(col, row)} 上空就投放。` : `探測器已投放，往 ${this.tileName(col, row)} 落下，我會盯著它的訊號。` })
     return ok()
   }
 
@@ -480,7 +482,8 @@ export class Game {
     for (const p of chosen ?? []) { p.loc = `m${m.id}`; p.since = s.t }
     // The ascent propellant rides down with the lander.
     s.ship.stock.methalox -= est.ascentProp
-    this.log('info', `偵查隊出發：${crew} 名船員、${robots} 台機器人，目標 ${this.tileName(col, row)}，停留 ${staySols} 個 sol。`)
+    this.log('info', `偵查隊出發：${crew} 名船員、${robots} 台機器人，目標 ${this.tileName(col, row)}，停留 ${staySols} 個 sol。`,
+      { to: ['ship', `m:${m.id}`], who: WHO.pilot, say: `偵查隊登艇完畢：${crew} 名隊員、${robots} 台機器人，目標 ${this.tileName(col, row)}，預定停留 ${staySols} sol。${m.phase === 'scheduled' ? '等方舟經過上空就出發。' : '登陸艇分離，開始下降。'}` })
     return ok()
   }
 
@@ -508,8 +511,8 @@ export class Game {
   foundOutpost(col: number, row: number, name: string, colonists: number, robots: number): Result {
     const s = this.state
     const kit = this.tier.outpostKit
-    if (this.baseAt(col, row)) return fail('這一格已經有基地。')
-    if (s.missions.some(m => m.kind === 'outpost' && m.col === col && m.row === row)) return fail('已有前往這一格的建站任務。')
+    if (this.baseAt(col, row)) return fail('這個區域已經有基地。')
+    if (s.missions.some(m => m.kind === 'outpost' && m.col === col && m.row === row)) return fail('已有前往這個區域的建站任務。')
     if (s.ship.outpostKits < 1) return fail('沒有前哨登陸套件，請在製造廠生產。')
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     if (this.terrain.tiles[row * TILE_COLS + col].polarCap) return fail('極冠冰層太軟，無法承載基地。')
@@ -532,7 +535,8 @@ export class Game {
     const m = this.newMission('outpost', col, row, p, est.ascentProp, this.tier.lander.descentHours)
     name = this.uniqueBaseName(name)
     m.name = name
-    this.log('info', `建站任務「${name}」出發：${awake} 名殖民者、${robots} 台機器人，目標 ${this.tileName(col, row)}。`)
+    this.log('info', `建站任務「${name}」出發：${awake} 名殖民者、${robots} 台機器人，目標 ${this.tileName(col, row)}。`,
+      { to: ['ship', `m:${m.id}`], who: WHO.pilot, say: `建站隊「${name}」登艇完畢：${awake} 名殖民者、${robots} 台機器人，目標 ${this.tileName(col, row)}。${m.phase === 'scheduled' ? '等方舟經過上空就出發。' : '登陸艇分離，開始下降。'}` })
     return ok()
   }
 
@@ -592,7 +596,8 @@ export class Game {
     payload.colonists = this.revive(p.colonists)
     const m = this.newMission('transport', base.col, base.row, payload, est.groundRefuel ? 0 : est.ascentProp, this.tier.lander.descentHours)
     m.baseId = base.id
-    this.log('info', `運輸任務前往「${base.name}」：${payload.colonists + p.crew} 人、${mass.toFixed(1)} t 貨物${est.groundRefuel ? '（回程燃料由地面加注）' : ''}。`)
+    this.log('info', `運輸任務前往「${base.name}」：${payload.colonists + p.crew} 人、${mass.toFixed(1)} t 貨物${est.groundRefuel ? '（回程燃料由地面加注）' : ''}。`,
+      { to: ['ship', `m:${m.id}`, `b:${base.id}`], who: WHO.pilot, say: `運輸登陸艇裝載完成：${payload.colonists + p.crew} 人、${mass.toFixed(1)} t 貨物，送往「${base.name}」。${m.phase === 'scheduled' ? '等方舟經過上空就出發。' : '已經分離下降。'}` })
     return ok()
   }
 
@@ -610,7 +615,7 @@ export class Game {
     const p = this.caps().medical ? 0.99 : REVIVAL_SUCCESS
     for (let i = 0; i < n; i++) if (this.rng.chance(p)) ok++
     s.ship.stasis -= n
-    if (ok < n) this.log('bad', `喚醒程序：${n - ok} 名休眠者未能甦醒。`)
+    if (ok < n) this.log('bad', `喚醒程序：${n - ok} 名休眠者未能甦醒。`, { to: 'ship', who: WHO.med, say: `喚醒程序結束……很遺憾，有 ${n - ok} 名休眠者沒能醒過來。` })
     return ok
   }
 
@@ -652,7 +657,8 @@ export class Game {
     m.launchT = s.t
     m.phaseStart = s.t
     m.phaseEnd = s.t + (m.descentH ?? this.tier.lander.descentHours) * 3600
-    if (m.kind !== 'probe') this.log('info', `方舟號經過 ${this.tileName(m.col, m.row)} 上空，登陸艇分離下降。`)
+    if (m.kind !== 'probe') this.log('info', `方舟號經過 ${this.tileName(m.col, m.row)} 上空，登陸艇分離下降。`, { to: ['ship', `m:${m.id}`], who: WHO.pilot, say: `到了 ${this.tileName(m.col, m.row)} 上空，登陸艇分離，開始下降。` })
+    else this.say(['ship', `m:${m.id}`], `探測器已投放，往 ${this.tileName(m.col, m.row)} 落下。`, { who: WHO.comms })
   }
 
   private arrive(m: Mission): void {
@@ -662,19 +668,19 @@ export class Game {
     if (m.kind === 'probe') {
       s.missions = s.missions.filter(x => x !== m)
       if (this.rng.chance(0.1)) {
-        this.log('warn', `探測器在 ${where} 撞擊後失聯，沒有傳回資料。`)
+        this.log('warn', `探測器在 ${where} 撞擊後失聯，沒有傳回資料。`, { to: ['ship', `m:${m.id}`], who: WHO.comms, say: `探測器在 ${where} 撞擊後就沒有訊號了，這次沒拿到資料。` })
         return
       }
       s.surveyed[i] = 1
       s.scan[i] = 1
-      this.log('good', `探測器在 ${where} 傳回地面資料：${this.truthSummary(m.col, m.row)}`)
+      this.log('good', `探測器在 ${where} 傳回地面資料：${this.truthSummary(m.col, m.row)}`, { to: ['ship', `m:${m.id}`], who: WHO.comms, say: `探測器在 ${where} 打進地面，資料回來了：${this.truthSummary(m.col, m.row)}` })
       this.onEvent('surveyed', { col: m.col, row: m.row })
       return
     }
 
     // No landing through a dust storm: hold in orbit and try again later.
     if (this.tileInStorm(m.col, m.row)) {
-      if (!m.stormHold) this.log('warn', `${where} 正被沙塵暴籠罩，登陸艇在軌道上等待能見度恢復。`)
+      if (!m.stormHold) this.log('warn', `${where} 正被沙塵暴籠罩，登陸艇在軌道上等待能見度恢復。`, { to: `m:${m.id}`, say: `${where} 被沙塵暴蓋住了，看不到地面。我們先在軌道上盤旋，等能見度恢復。` })
       m.stormHold = true
       m.phaseEnd = s.t + 0.25 * this.solSeconds
       return
@@ -693,7 +699,7 @@ export class Game {
       p.robots -= deadRobots
       for (const k of STOCK_KEYS) if (p.stock[k]) p.stock[k] = (p.stock[k] ?? 0) * 0.5
       if (m.kind === 'outpost') m.failed = this.rng.chance(0.5)
-      this.log('bad', `${where} 登陸失敗！地面${this.tile(m.col, m.row).bearing < 0.25 ? '承載力不足' : '坡度過大'}，${dead} 人與 ${deadRobots} 台機器人罹難${lostLander ? '，登陸艇全毀' : '，登陸艇受損但仍可升空'}。`)
+      this.log('bad', `${where} 登陸失敗！地面${this.tile(m.col, m.row).bearing < 0.25 ? '承載力不足' : '坡度過大'}，${dead} 人與 ${deadRobots} 台機器人罹難${lostLander ? '，登陸艇全毀' : '，登陸艇受損但仍可升空'}。`, { to: ['ship', `m:${m.id}`, ...(m.baseId !== undefined ? [`b:${m.baseId}`] : [])], who: WHO.pilot })
       s.surveyed[i] = 1
       if (lostLander) {
         s.ship.landers--
@@ -709,7 +715,7 @@ export class Game {
     s.scan[i] = 1
     if (m.kind === 'outpost') {
       if (!m.failed) this.establishBase(m)
-      else this.log('bad', '前哨套件在硬著陸中損毀，倖存者隨登陸艇返回。')
+      else this.log('bad', '前哨套件在硬著陸中損毀，倖存者隨登陸艇返回。', { to: `m:${m.id}`, say: '前哨套件在硬著陸時摔壞了，蓋不成基地。我們隨登陸艇回方舟。' })
       this.toAscentOrSurface(m, 2)
     } else if (m.kind === 'transport') {
       this.unload(m)
@@ -718,7 +724,7 @@ export class Game {
         // Refuel from the ground stock.
         const need = this.landerEstimate(base.col, base.row, 0).ascentProp
         base.stock.methalox = Math.max(0, base.stock.methalox - need)
-        this.log('info', `登陸艇在「${base.name}」加注 ${need.toFixed(1)} t 地產甲烷液氧。`)
+        this.log('info', `登陸艇在「${base.name}」加注 ${need.toFixed(1)} t 地產甲烷液氧。`, { to: [`m:${m.id}`, `b:${base.id}`], say: `登陸艇加注了 ${need.toFixed(1)} t 地產甲烷液氧，回程燃料夠了。` })
       }
       this.toAscentOrSurface(m, this.tier.lander.surfaceHours)
     } else if (m.kind === 'airlift') {
@@ -731,13 +737,13 @@ export class Game {
         m.payload.robots += st.robots
         s.stranded = s.stranded!.filter(x => x !== st)
         const n = st.crew + st.colonists
-        this.log('good', `救援登陸艇在 ${where} 接到${n ? ` ${n} 名倖存者` : ''}${n && st.robots ? '與' : ''}${st.robots ? ` ${st.robots} 台機器人` : ''}，準備返航。`)
+        this.log('good', `救援登陸艇在 ${where} 接到${n ? ` ${n} 名倖存者` : ''}${n && st.robots ? '與' : ''}${st.robots ? ` ${st.robots} 台機器人` : ''}，準備返航。`, { to: ['ship', `m:${m.id}`], who: WHO.pilot })
       } else {
-        this.log('warn', `救援登陸艇抵達 ${where}，但已經沒有人在等待。`)
+        this.log('warn', `救援登陸艇抵達 ${where}，但已經沒有人在等待。`, { to: ['ship', `m:${m.id}`], who: WHO.pilot })
       }
       this.toAscentOrSurface(m, 2)
     } else if (m.kind === 'recon') {
-      this.log('good', `偵查隊在 ${where} 著陸，開始環境研究。`)
+      this.log('good', `偵查隊在 ${where} 著陸，開始環境研究。`, { to: ['ship', `m:${m.id}`], who: WHO.pilot, say: `${where} 著陸成功！先從著陸點這個區域開始調查。` })
       this.onEvent('landed', m)
       m.phase = 'surface'
       m.phaseStart = s.t
@@ -795,7 +801,7 @@ export class Game {
     m.baseId = b.id
     m.pickup = { ...p, stock: { ...p.stock }, items: {} }
     m.hopProp = e.hopFromGround ? -e.hopProp : e.hopProp
-    this.log('info', `登陸艇出發空運：從「${a.name}」載運到「${b.name}」（${Math.round(e.km)} km 跳躍飛行）。`)
+    this.log('info', `登陸艇出發空運：從「${a.name}」載運到「${b.name}」（${Math.round(e.km)} km 跳躍飛行）。`, { to: ['ship', `m:${m.id}`, `b:${a.id}`], who: WHO.pilot, say: `空運登陸艇出發：先到「${a.name}」裝載，再跳躍 ${Math.round(e.km)} km 到「${b.name}」。` })
     return ok()
   }
 
@@ -817,7 +823,7 @@ export class Game {
       // Hop fuel from the ground (negative hopProp marks it).
       if ((m.hopProp ?? 0) < 0) a.stock.methalox = Math.max(0, a.stock.methalox + (m.hopProp ?? 0))
       m.payload = take
-      this.log('info', `登陸艇在「${a.name}」裝載完成，準備跳躍飛行。`)
+      this.log('info', `登陸艇在「${a.name}」裝載完成，準備跳躍飛行。`, { to: [`m:${m.id}`, `b:${a.id}`], say: `「${a.name}」的人員與貨物都上艇了，準備跳躍飛行。` })
     }
     m.loaded = true
     this.toAscentOrSurface(m, 3)
@@ -829,7 +835,7 @@ export class Game {
     const b = s.bases.find(x => x.id === m.baseId)
     if (!b) return false
     if (this.tileInStorm(b.col, b.row)) {
-      if (!m.stormHold) this.log('warn', `「${b.name}」被沙塵暴籠罩，空運登陸艇留在原地等待。`)
+      if (!m.stormHold) this.log('warn', `「${b.name}」被沙塵暴籠罩，空運登陸艇留在原地等待。`, { to: `m:${m.id}`, say: `「${b.name}」那邊被沙塵暴蓋住了，我們留在原地等。` })
       m.stormHold = true
       m.phaseEnd = s.t + 0.25 * this.solSeconds
       return true
@@ -842,6 +848,7 @@ export class Game {
     m.phase = 'hop'
     m.phaseStart = s.t
     m.phaseEnd = s.t + (1 + km / 800) * 3600
+    this.say([`m:${m.id}`], `起飛！跳躍飛行 ${Math.round(km)} km 前往「${b.name}」。`)
     return true
   }
 
@@ -855,7 +862,7 @@ export class Game {
       const dead = Math.ceil(p.colonists * this.rng.range(0.2, 0.6))
       p.colonists -= dead
       for (const k of STOCK_KEYS) if (p.stock[k]) p.stock[k] = (p.stock[k] ?? 0) * 0.5
-      this.log('bad', `空運登陸艇在 ${this.tileName(m.col, m.row)} 硬著陸，${dead} 人罹難、貨物損失一半。`)
+      this.log('bad', `空運登陸艇在 ${this.tileName(m.col, m.row)} 硬著陸，${dead} 人罹難、貨物損失一半。`, { to: [`m:${m.id}`, ...(b ? [`b:${b.id}`] : [])] })
     }
     if (b) {
       this.unload(m)
@@ -883,7 +890,7 @@ export class Game {
       // The rescue lander itself was lost on the way in; the survivors are still waiting.
       const st = s.stranded?.find(x => x.id === m.rescueId)
       if (st) st.asked = false
-      this.log('bad', `救援登陸艇在 ${where} 墜毀。受困人員仍在等待，需要再派一艘。`)
+      this.log('bad', `救援登陸艇在 ${where} 墜毀。受困人員仍在等待，需要再派一艘。`, { to: ['ship', `m:${m.id}`], who: WHO.pilot })
       this.interrupted = true
       return
     }
@@ -897,7 +904,7 @@ export class Game {
       t: s.t, until: s.t + Game.SHELTER_SOLS * this.solSeconds,
     })
     const ppl = p.crew + p.colonists
-    this.log('bad', `${ppl ? `${ppl} 名倖存者` : ''}${ppl && p.robots ? '與 ' : ''}${p.robots ? `${p.robots} 台機器人` : ''}受困在 ${where}。${ppl ? `緊急避難艙的空氣與食物約可撐 ${Game.SHELTER_SOLS} sol，` : ''}需要派救援登陸艇。`)
+    this.log('bad', `${ppl ? `${ppl} 名倖存者` : ''}${ppl && p.robots ? '與 ' : ''}${p.robots ? `${p.robots} 台機器人` : ''}受困在 ${where}。${ppl ? `緊急避難艙的空氣與食物約可撐 ${Game.SHELTER_SOLS} sol，` : ''}需要派救援登陸艇。`, { to: ['ship', `m:${m.id}`], who: WHO.pilot })
     this.interrupted = true
   }
 
@@ -943,7 +950,7 @@ export class Game {
     m.rescueId = id
     st.asked = true
     const walk = e.site.col !== st.col || e.site.row !== st.row
-    this.log('info', `救援登陸艇出發，目標 ${this.tileName(e.site.col, e.site.row)}${walk ? '（倖存者步行到較安全的鄰近地區會合）' : ''}。`)
+    this.log('info', `救援登陸艇出發，目標 ${this.tileName(e.site.col, e.site.row)}${walk ? '（倖存者步行到較安全的鄰近地區會合）' : ''}。`, { to: ['ship', `m:${m.id}`], who: WHO.pilot })
     return ok()
   }
 
@@ -973,25 +980,28 @@ export class Game {
     if (m.kind !== 'probe' && this.tileInStorm(m.col, m.row)) {
       if (!m.stormHold) {
         const who = m.kind === 'recon' ? '偵查隊' : '登陸艇'
-        this.log('warn', `${this.tileName(m.col, m.row)} 沙塵暴中無法起飛，${who}留在地面等待。${m.kind === 'recon' && m.supplyUntil ? `避難補給還能撐 ${Math.max(0, (m.supplyUntil - s.t) / this.solSeconds).toFixed(1)} sol。` : ''}`)
+        this.log('warn', `${this.tileName(m.col, m.row)} 沙塵暴中無法起飛，${who}留在地面等待。${m.kind === 'recon' && m.supplyUntil ? `避難補給還能撐 ${Math.max(0, (m.supplyUntil - s.t) / this.solSeconds).toFixed(1)} sol。` : ''}`,
+          { to: [`m:${m.id}`, ...(m.baseId !== undefined ? [`b:${m.baseId}`] : [])], say: `沙塵暴來了，現在不能起飛，大家留在艇裡等。${m.kind === 'recon' && m.supplyUntil ? `補給還能撐 ${Math.max(0, (m.supplyUntil - s.t) / this.solSeconds).toFixed(1)} sol。` : ''}` })
         m.stormHold = true
       }
       m.phaseEnd = s.t + 0.25 * this.solSeconds
       return
     }
     if (m.kind === 'airlift' && m.loaded && !m.hopped) { this.airliftHop(m); return }
-    if (m.stormHold) this.log('info', `${this.tileName(m.col, m.row)} 的沙塵暴減弱，登陸艇起飛。`)
+    if (m.stormHold) this.log('info', `${this.tileName(m.col, m.row)} 的沙塵暴減弱，登陸艇起飛。`, { to: `m:${m.id}`, say: '沙塵暴減弱了，可以起飛。' })
     m.stormHold = false
     if (m.kind === 'recon') {
       const n = m.surveyedN ?? 0
       const found = (s.finds ?? []).filter(f => f.t >= (m.landT ?? 0) && Math.abs(f.row - m.row) <= 2).length
-      this.log(n ? 'good' : 'info', `偵查隊${m.recalled ? '提前撤離' : '結束停留'}，在 ${this.tileName(m.col, m.row)} 一帶完成 ${n} 格地面調查${found ? `，有 ${found} 項實地發現` : ''}，啟程返回。`)
+      this.log(n ? 'good' : 'info', `偵查隊${m.recalled ? '提前撤離' : '結束停留'}，在 ${this.tileName(m.col, m.row)} 一帶完成 ${n} 個區域的地面調查${found ? `，有 ${found} 項實地發現` : ''}，啟程返回。`,
+        { to: [`m:${m.id}`, 'ship'], who: WHO.pilot, say: `${m.recalled ? '撤退準備完成，' : '預定的停留時間到了，'}這趟一共調查了 ${n} 個區域${found ? `，有 ${found} 項實地發現` : ''}。全員登艇，起飛返回方舟。` })
     }
     if (m.kind === 'transport' && m.uplift) this.loadUplift(m)
     if (m.kind === 'transport') this.loadFuelUp(m)
     m.phase = 'ascent'
     m.phaseStart = s.t
     m.phaseEnd = s.t + this.tier.lander.ascentHours * 3600
+    if (m.kind !== 'recon') this.say([`m:${m.id}`, ...(m.baseId !== undefined && m.kind !== 'airlift' ? [`b:${m.baseId}`] : [])], `${m.kind === 'outpost' && !m.failed ? '基地交給大家了。' : m.kind === 'transport' ? '卸貨完成。' : ''}登陸艇起飛，返回${this.tier.ship.name}，約 ${this.tier.lander.ascentHours.toFixed(0)} 小時後對接。`, { who: WHO.pilot })
   }
 
   /** Mass ratio minus one for the ascent: tonnes of fuel per tonne lifted to orbit. */
@@ -1028,7 +1038,7 @@ export class Game {
     if (c < 3) return
     base.stock.methalox -= c * (1 + this.ascentFuelPerTonne())
     m.fuelUp = c
-    this.log('info', `登陸艇從「${base.name}」載 ${c.toFixed(1)} t 地產甲烷液氧返回${this.tier.ship.name}（升空另耗 ${(c * this.ascentFuelPerTonne()).toFixed(1)} t）。`)
+    this.log('info', `登陸艇從「${base.name}」載 ${c.toFixed(1)} t 地產甲烷液氧返回${this.tier.ship.name}（升空另耗 ${(c * this.ascentFuelPerTonne()).toFixed(1)} t）。`, { to: [`m:${m.id}`, `b:${base.id}`], say: `我們從「${base.name}」裝了 ${c.toFixed(1)} t 地產甲烷液氧要送上方舟。` })
   }
 
   /** Room left in the ark's holds, t. */
@@ -1074,7 +1084,7 @@ export class Game {
     m.baseId = base.id
     m.uplift = Object.fromEntries(BULK_KEYS.filter(k => (bag[k] ?? 0) > 0).map(k => [k, bag[k]]))
     m.ascentProp = e.groundRefuel ? 0 : 1
-    this.log('info', `登陸艇前往「${base.name}」載運 ${e.massT.toFixed(1)} t 物資回方舟。`)
+    this.log('info', `登陸艇前往「${base.name}」載運 ${e.massT.toFixed(1)} t 物資回方舟。`, { to: ['ship', `m:${m.id}`, `b:${base.id}`], who: WHO.pilot, say: `登陸艇出發，到「${base.name}」載 ${e.massT.toFixed(1)} t 物資回方舟。` })
     return ok()
   }
 
@@ -1113,7 +1123,7 @@ export class Game {
     const m = this.newMission('transport', base.col, base.row, emptyPayload(), 0, this.tier.lander.descentHours)
     m.baseId = base.id
     m.fuelRun = true
-    this.log('info', `空載登陸艇前往「${base.name}」回收燃料（下降耗 ${est.descentProp.toFixed(1)} t）。`)
+    this.log('info', `空載登陸艇前往「${base.name}」回收燃料（下降耗 ${est.descentProp.toFixed(1)} t）。`, { to: ['ship', `m:${m.id}`, `b:${base.id}`], who: WHO.pilot, say: `空載登陸艇出發，到「${base.name}」把多的燃料載回來。` })
     return ok()
   }
 
@@ -1121,11 +1131,11 @@ export class Game {
     const s = this.state
     if (m.upCargo) {
       for (const [k, v] of Object.entries(m.upCargo)) s.ship.stock[k as keyof Stock] += v ?? 0
-      this.log('good', `${this.tier.ship.name}收到地面送上來的物資：${Object.entries(m.upCargo).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${(v ?? 0).toFixed(1)} t`).join('、')}。`)
+      this.log('good', `${this.tier.ship.name}收到地面送上來的物資：${Object.entries(m.upCargo).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${(v ?? 0).toFixed(1)} t`).join('、')}。`, { to: ['ship', `m:${m.id}`], who: WHO.supply })
     }
     if (m.fuelUp) {
       s.ship.stock.methalox += m.fuelUp
-      this.log('good', `${this.tier.ship.name}收到 ${m.fuelUp.toFixed(1)} t 地產甲烷液氧。`)
+      this.log('good', `${this.tier.ship.name}收到 ${m.fuelUp.toFixed(1)} t 地產甲烷液氧。`, { to: ['ship', `m:${m.id}`], who: WHO.supply, say: `收到地面送上來的 ${m.fuelUp.toFixed(1)} t 甲烷液氧，已經灌進燃料槽。` })
     }
     if (m.kind === 'recon') reconDock(this, m)
     if (m.kind === 'recon' || m.kind === 'rescue') {
@@ -1133,7 +1143,7 @@ export class Game {
       s.ship.crew += m.payload.crew
       // Rescued colonists go back into stasis.
       if (m.kind === 'rescue') s.ship.stasis += m.payload.colonists
-      if (m.kind === 'rescue' && m.payload.crew + m.payload.colonists + m.payload.robots > 0) this.log('good', `受困人員平安回到${this.tier.ship.name}。`)
+      if (m.kind === 'rescue' && m.payload.crew + m.payload.colonists + m.payload.robots > 0) this.log('good', `受困人員平安回到${this.tier.ship.name}。`, { to: ['ship', `m:${m.id}`], who: WHO.med })
     }
     if (m.kind === 'outpost' && m.failed) {
       // Survivors come back and go back into stasis.
@@ -1141,7 +1151,7 @@ export class Game {
       s.ship.robots += m.payload.robots
     }
     s.missions = s.missions.filter(x => x !== m)
-    this.log('info', `登陸艇已返回${this.tier.ship.name}。`)
+    this.log('info', `登陸艇已返回${this.tier.ship.name}。`, { to: ['ship', `m:${m.id}`], who: WHO.pilot, say: `${m.kind === 'recon' ? '偵查隊' : '登陸艇'}已經對接，回到${this.tier.ship.name}了。` })
   }
 
   private unload(m: Mission): void {
@@ -1153,14 +1163,14 @@ export class Game {
     base.embryos += p.embryos
     for (const k of STOCK_KEYS) base.stock[k] += p.stock[k] ?? 0
     for (const k in p.items) base.items[k] = (base.items[k] ?? 0) + (p.items[k] ?? 0)
-    this.log('good', `貨物已在「${base.name}」卸載。`)
+    this.log('good', `貨物已在「${base.name}」卸載。`, { to: [`b:${base.id}`, `m:${m.id}`], say: `運輸登陸艇到了，貨物已經卸進「${base.name}」。` })
     this.onEvent('unloaded', m)
   }
 
   private establishBase(m: Mission): void {
     const base = this.foundBase(m.col, m.row, m.name || `前哨 ${this.state.bases.length + 1}`, m.payload.colonists, m.payload.robots,
       { water: 2, food: 1, oxygen: 1, metals: 2, polymers: 1, parts: 1 })
-    this.log('good', `「${base.name}」在 ${this.tileName(m.col, m.row)} 建立！前哨核心艙與太陽能陣列已展開。專長：${baseSpecialty(this, base).name}。`)
+    this.log('good', `「${base.name}」在 ${this.tileName(m.col, m.row)} 建立！前哨核心艙與太陽能陣列已展開。專長：${baseSpecialty(this, base).name}。`, { to: ['ship', `m:${m.id}`, `b:${base.id}`], who: WHO.cap, say: `「${base.name}」建立了！前哨核心艙與太陽能陣列都展開了。` })
     m.baseId = base.id
   }
 
@@ -1342,8 +1352,8 @@ export class Game {
     if (cur) return cur
     const rank = (p: Person) => (/船長|大副|工程官/.test(p.role) ? 0 : /工程師|地質|醫師|醫/.test(p.role) ? 1 : 2)
     const pick = [...ppl].sort((a, c) => rank(a) - rank(c) || a.since - c.since || a.id - c.id)[0]
-    if (pick && base.managerId !== undefined) this.log('info', `${pick.name}（${pick.role}）接任「${base.name}」的管理者。`)
     base.managerId = pick?.id
+    if (pick && cur === undefined && ppl.length > 1) this.log('info', `${pick.name}（${pick.role}）接任「${base.name}」的管理者。`, { to: `b:${base.id}`, say: `我是${pick.name}，從現在起接任「${base.name}」的管理者。` })
     return pick
   }
 
@@ -1366,7 +1376,7 @@ export class Game {
     b.adults -= ppl.length
     s.ship.stasis += ppl.length
     this.rosterSig = ''
-    this.log('info', `${ppl.map(p => p.name).join('、')} 搭登陸艇回到${this.tier.ship.name}，重新進入休眠。`)
+    this.log('info', `${ppl.map(p => p.name).join('、')} 搭登陸艇回到${this.tier.ship.name}，重新進入休眠。`, { to: [`b:${b.id}`, 'ship'], who: WHO.med })
     return ok()
   }
 
@@ -1623,7 +1633,7 @@ export class Game {
             // The manager brings the plan to the player (with alternatives).
             proposeBuilding(this, b, pick.build, pick.why, buildable.slice(1, 3).map(a => a.build!))
           } else if (this.queueBuilding(b.id, pick.build, true).ok) {
-            this.log('info', `「${b.name}」${this.manager(b)?.name ?? ''}決定建造${def.name}：${pick.why}`)
+            this.log('info', `「${b.name}」${this.manager(b)?.name ?? ''}決定建造${def.name}：${pick.why}`, { to: `b:${b.id}`, say: `我決定建造${def.name}：${pick.why}` })
           }
         }
       }
@@ -1643,7 +1653,7 @@ export class Game {
       const add = forBuildings.filter(id => !b.plan!.includes(id))
       if (add.length) {
         b.plan.push(...add)
-        this.log('info', `「${b.name}」改從路線相連的哨站調度建材，等材料到齊後開工：${add.map(id => this.buildingDef(id).name).join('、')}。`)
+        this.log('info', `「${b.name}」改從路線相連的哨站調度建材，等材料到齊後開工：${add.map(id => this.buildingDef(id).name).join('、')}。`, { to: `b:${b.id}`, say: `建材我改從路線相連的哨站調度，等材料到齊就開工：${add.map(id => this.buildingDef(id).name).join('、')}。` })
       }
       return true
     }
@@ -1746,7 +1756,7 @@ export class Game {
     sh.modules.splice(i, 1)
     // Half the materials come back as scrap.
     for (const k of Object.keys(d.cost ?? {}) as (keyof Stock)[]) sh.stock[k] += (d.cost![k] ?? 0) * 0.5
-    this.log('info', `拆除「${d.name}」模組，回收一半材料。`)
+    this.log('info', `拆除「${d.name}」模組，回收一半材料。`, { to: 'ship', who: WHO.eng, say: `「${d.name}」模組拆下來了，回收了一半材料。` })
     return ok()
   }
 
@@ -1837,7 +1847,7 @@ export class Game {
     if (sh.reactorYears > 0) {
       const load = Math.max(0.2, Math.min(1, use / T.ship.reactorKw))
       sh.reactorYears = Math.max(0, sh.reactorYears - load * dt * (this.planet.dayHours / 24) / 365.25)
-      if (sh.reactorYears === 0) this.log('bad', '反應爐燃料耗盡！飛船全面斷電。')
+      if (sh.reactorYears === 0) this.log('bad', '反應爐燃料耗盡！飛船全面斷電。', { to: 'ship', who: WHO.eng })
     }
     const powered = gen >= use
     // Crew life support (oxygen and water recycled at ~95%).
@@ -1861,12 +1871,12 @@ export class Game {
     if (!powered && sh.stasis > 0) {
       const lost = Math.ceil(sh.stasis * Math.min(1, 0.3 * dt))
       sh.stasis -= lost
-      this.log('bad', `電力不足，${lost} 個休眠艙失效。`)
+      this.log('bad', `電力不足，${lost} 個休眠艙失效。`, { to: 'ship', who: WHO.med, merge: 'stasis-power' })
     }
     // Rare pod failures over a long wait.
     if (sh.stasis > 0 && this.rng.chance(0.002 * dt)) {
       sh.stasis--
-      this.log('warn', '一個休眠艙發生故障，艙內人員死亡。')
+      this.log('warn', '一個休眠艙發生故障，艙內人員死亡。', { to: 'ship', who: WHO.med, say: '一個休眠艙故障了，艙裡的人沒能救回來。' })
     }
     // Fab lines: each runs the first job queued for it; more modules, faster.
     if (powered) {
@@ -1876,6 +1886,7 @@ export class Game {
         const def = job.kind === 'product' ? T.products.find(p => p.id === job.id) : job.kind === 'facility' ? T.orbital.find(f => f.id === job.id) : MODULE_MAP.get(job.id)
         const sols = def ? (def as { buildSols?: number }).buildSols ?? 10 : 0
         if (!def) { sh.fabQueue = sh.fabQueue.filter(j => j !== job); continue }
+        if (job.progress === 0) this.say('ship', `${LINE_NAMES[line]}開工：${def.name}，大約 ${(sols / caps[line]).toFixed(1)} sol。`, { who: WHO.eng })
         job.progress += dt * caps[line] / sols
         if (job.progress < 1) continue
         sh.fabQueue = sh.fabQueue.filter(j => j !== job)
@@ -1887,17 +1898,18 @@ export class Game {
           sh.landers += y.landers ?? 0
           for (const [k, v] of Object.entries(y.items ?? {})) sh.items[k] = (sh.items[k] ?? 0) + v
           for (const [k, v] of Object.entries(y.stock ?? {})) sh.stock[k as keyof Stock] += v ?? 0
-          if (!y.stock) this.log('good', `${LINE_NAMES[line]}完成：${def.name}。`)
+          if (!y.stock) this.log('good', `${LINE_NAMES[line]}完成：${def.name}。`, { to: 'ship', who: WHO.eng })
+          else this.say('ship', `${LINE_NAMES[line]}完成：${def.name}。`, { who: WHO.eng })
         } else if (job.kind === 'facility') {
           sh.facilities.push(job.id)
           this.onEvent('facility', job.id)
-          this.log('good', `${LINE_NAMES[line]}完成：${def.name}。`)
+          this.log('good', `${LINE_NAMES[line]}完成：${def.name}。`, { to: 'ship', who: WHO.eng, say: `${def.name}組裝完成，已經釋放到軌道上。` })
         } else {
           const d = MODULE_MAP.get(job.id)!
           sh.modules.push(job.id)
           sh.landers += d.landers ?? 0
           this.onEvent('module', job.id)
-          this.log('good', `新模組「${d.name}」已裝上${T.ship.name}。`)
+          this.log('good', `新模組「${d.name}」已裝上${T.ship.name}。`, { to: 'ship', who: WHO.eng, say: `「${d.name}」模組裝上去了，線路接通，可以使用。` })
         }
       }
     }
@@ -1908,14 +1920,14 @@ export class Game {
       const n = this.binomial(this.state.ship.crew, Math.min(1, rate))
       if (n > 0) {
         this.state.ship.crew -= n
-        this.log('bad', `${n} 名船員死亡。`)
+        this.log('bad', `${n} 名船員死亡。`, { to: 'ship', who: WHO.med })
       }
       return
     }
     const n = this.binomial(where.adults, Math.min(1, rate))
     if (n > 0) {
       where.adults -= n
-      this.log('bad', `「${where.name}」有 ${n} 人死亡。`)
+      this.log('bad', `「${where.name}」有 ${n} 人死亡。`, { to: `b:${where.id}` })
     }
     for (const c of where.children) {
       const k = this.binomial(c.count, Math.min(1, rate))
@@ -2058,7 +2070,7 @@ export class Game {
       const lost = this.binomial(b.robots, 0.01 * dtSols)
       if (lost) {
         b.robots -= lost
-        this.log('warn', `「${b.name}」缺乏零件，${lost} 台機器人故障報廢。`)
+        this.log('warn', `「${b.name}」缺乏零件，${lost} 台機器人故障報廢。`, { to: `b:${b.id}`, say: `零件不夠，${lost} 台機器人壞了修不回來，只能報廢。` })
       }
     }
 
@@ -2081,12 +2093,13 @@ export class Game {
       const need = (1 - x.progress) * d.labor
       // An even share of what is left; whatever a nearly finished site doesn't need rolls on.
       const use = Math.min(need, left / (sites.length - i))
+      if (x.progress === 0 && use > 0) this.say(`b:${b.id}`, `${d.name}開工了。`)
       x.progress += use / Math.max(1e-9, d.labor)
       left -= use
       if (x.progress >= 0.9999) {
         x.progress = 1
         x.done = true
-        this.log('good', `「${b.name}」的${d.name}完工。`)
+        this.log('good', `「${b.name}」的${d.name}完工。`, { to: `b:${b.id}`, say: `${d.name}完工，已經開始運作。` })
         this.onEvent('built', { base: b, building: x })
       }
     }
@@ -2099,11 +2112,11 @@ export class Game {
         if (b.stock.parts >= 0.5) {
           b.stock.parts -= 0.5
           x.broken = false
-          this.log('info', `「${b.name}」的${this.buildingDef(x.def).name}已用 0.5 t 零件修復。`)
+          this.log('info', `「${b.name}」的${this.buildingDef(x.def).name}已用 0.5 t 零件修復。`, { to: `b:${b.id}`, say: `${this.buildingDef(x.def).name}修好了，用掉 0.5 t 零件。` })
         }
       } else if (x.def !== 'outpost' && this.rng.chance(0.0015 * dtSols)) {
         x.broken = true
-        this.log('warn', `「${b.name}」的${this.buildingDef(x.def).name}故障，等待零件修復。`)
+        this.log('warn', `「${b.name}」的${this.buildingDef(x.def).name}故障，等待零件修復。`, { to: `b:${b.id}`, say: `${this.buildingDef(x.def).name}故障了，等零件來修。` })
       }
     }
 
@@ -2124,7 +2137,7 @@ export class Game {
         const born = this.binomial(g.count, 0.95)
         if (born > 0) {
           b.children.push({ t: s.t, count: born })
-          this.log('good', `「${b.name}」有 ${born} 名嬰兒誕生。`)
+          this.log('good', `「${b.name}」有 ${born} 名嬰兒誕生。`, { to: `b:${b.id}`, say: `好消息，「${b.name}」有 ${born} 名嬰兒誕生了！` })
         }
       }
     }
@@ -2133,7 +2146,7 @@ export class Game {
       if (s.t - c.t >= adultSec) {
         b.children = b.children.filter(x => x !== c)
         b.adults += c.count
-        this.log('good', `「${b.name}」有 ${c.count} 名在這顆星球出生的孩子成年了。`)
+        this.log('good', `「${b.name}」有 ${c.count} 名在這顆星球出生的孩子成年了。`, { to: `b:${b.id}` })
       }
     }
   }
@@ -2218,7 +2231,7 @@ export class Game {
           s.stormNews.push(o.id)
           this.interrupted = true
         }
-        this.log(hits.length ? 'warn' : 'info', `${sat ? '氣象衛星' : this.tier.ship.name}偵測到${st.global ? '全球性' : '區域性'}沙塵暴，中心 ${fmtLatLon(st.lat, st.lon)}，半徑約 ${Math.round(st.radius * this.planet.radiusKm)} km${hits.length ? `，正籠罩 ${hits.map(b => `「${b.name}」`).join('、')}` : ''}。`)
+        this.log(hits.length ? 'warn' : 'info', `${sat ? '氣象衛星' : this.tier.ship.name}偵測到${st.global ? '全球性' : '區域性'}沙塵暴，中心 ${fmtLatLon(st.lat, st.lon)}，半徑約 ${Math.round(st.radius * this.planet.radiusKm)} km${hits.length ? `，正籠罩 ${hits.map(b => `「${b.name}」`).join('、')}` : ''}。`, { to: ['ship', ...hits.map(b => `b:${b.id}`)], who: WHO.comms })
       }
       Object.assign(o, { lat: st.lat, lon: st.lon, radius: st.radius, vLat: st.vLat ?? 0, vLon: st.vLon ?? 0, t: s.t })
     }
@@ -2285,7 +2298,7 @@ export class Game {
       if (m.kind !== 'recon' || m.phase !== 'surface' || !m.supplyUntil || s.t < m.supplyUntil || m.payload.crew === 0) continue
       const n = m.payload.crew
       m.payload.crew = 0
-      this.log('bad', `${this.tileName(m.col, m.row)} 的偵查隊補給耗盡，${n} 名隊員罹難。${m.payload.robots ? '機器人仍在等待起飛。' : ''}`)
+      this.log('bad', `${this.tileName(m.col, m.row)} 的偵查隊補給耗盡，${n} 名隊員罹難。${m.payload.robots ? '機器人仍在等待起飛。' : ''}`, { to: [`m:${m.id}`, 'ship'], who: WHO.pilot })
     }
     for (const m of s.missions) {
       if (m.kind !== 'recon' || m.phase !== 'surface' || m.stormWarned) continue
@@ -2295,7 +2308,7 @@ export class Game {
       m.stormWarned = true
       s.stormAlerts ??= []
       s.stormAlerts.push(m.id)
-      this.log('warn', `沙塵暴正朝 ${this.tileName(m.col, m.row)} 的偵查隊移動，預計 ${ahead} sol 內抵達。被困住的話登陸艇無法起飛。`)
+      this.log('warn', `沙塵暴正朝 ${this.tileName(m.col, m.row)} 的偵查隊移動，預計 ${ahead} sol 內抵達。被困住的話登陸艇無法起飛。`, { to: `m:${m.id}`, say: `氣象資料顯示沙塵暴正朝我們過來，大概 ${ahead} sol 內就到。被困住的話登陸艇沒辦法起飛。` })
       this.interrupted = true
     }
   }
@@ -2308,7 +2321,7 @@ export class Game {
     if (this.tileInStorm(m.col, m.row)) return fail('沙塵暴中登陸艇無法起飛，只能等待。')
     m.phaseEnd = this.state.t
     m.recalled = true
-    this.log('info', `命令 ${this.tileName(m.col, m.row)} 的偵查隊立即撤退。`)
+    this.log('info', `命令 ${this.tileName(m.col, m.row)} 的偵查隊立即撤退。`, { to: `m:${m.id}`, say: '收到撤退命令，收拾裝備，全員回登陸艇。' })
     return ok()
   }
 
@@ -2397,11 +2410,22 @@ export class Game {
     return `冰層深 ${t.iceDepthM.toFixed(1)} m、承載力 ${(t.bearing * 100).toFixed(0)}%、毒性 ${(t.toxicity * 100).toFixed(0)}%。`
   }
 
-  log(level: LogEntry['level'], text: string): void {
+  /**
+   * Add a line to the log. With `to`, the crew of those units also reports it (in their own words when `say` is
+   * given): the UI shows it as a spoken report when the camera is on one of them.
+   */
+  log(level: LogEntry['level'], text: string, to?: ReportTo): void {
     const log = this.state.log
     log.push({ t: this.state.t, level, text })
     if (log.length > 300) log.splice(0, log.length - 300)
     this.onEvent('log', { level, text })
+    if (to) this.say(to.to, to.say ?? text, { level, who: to.who, merge: to.merge })
+  }
+
+  /** Someone on a unit ('ship', 'm:<id>', 'b:<id>', 'c:<id>') reports an action starting or finishing. Not logged. */
+  say(units: string | string[], text: string, o: { level?: LogEntry['level']; who?: string; merge?: string } = {}): void {
+    const r: UnitReport = { units: Array.isArray(units) ? units : [units], text, level: o.level ?? 'info', who: o.who, merge: o.merge, t: this.state.t }
+    this.onEvent('report', r)
   }
 
   /** Planet-fixed unit direction of a tile centre. */
@@ -2421,6 +2445,14 @@ export const ITEMS: Record<string, { name: string; massT: number; icon: string; 
   reactorCore: { name: '反應爐芯', massT: 2, icon: 'core', tip: '每個 2 t，送到地面才能蓋小型核分裂堆。' },
   electronics: { name: '精密電子模組', massT: 0.2, icon: 'parts', tip: '只有方舟的無塵製造廠做得出來。製造廠、人工子宮實驗室與溫室氣體工廠都需要一組。' },
 }
+
+/** Role patterns for who speaks up on the ark. */
+export const WHO = { cap: '船長|大副', nav: '領航|船長', pilot: '駕駛|領航', eng: '工程|技師|系統', med: '醫', comms: '通訊|系統', supply: '補給' }
+
+/** A spoken report from a unit's crew (see Game.say). `who` is a role pattern for the speaker. */
+export interface UnitReport { units: string[]; text: string; level: LogEntry['level']; who?: string; merge?: string; t: number }
+/** Which units report a log line, and how they put it. */
+export interface ReportTo { to: string | string[]; say?: string; who?: string; merge?: string }
 
 export const STOCK_NAMES: Record<keyof Stock, string> = {
   metals: '金屬', polymers: '聚合物', parts: '零件', water: '水', food: '食物', oxygen: '氧氣', methalox: '甲烷液氧',
