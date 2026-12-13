@@ -1270,6 +1270,8 @@ export class Game {
   // ── Roster: named people and robots ─────────────────────────────────────
 
   private rosterSig = ''
+  /** Why people or robots were lost at a place this step (roster key → cause), for the roster's loss note. */
+  private lossCause = new Map<string, string>()
 
   /** Where people should be, by location key, from the head counts the simulation keeps. */
   private headcounts(): Map<string, { human: number; robot: number }> {
@@ -1283,7 +1285,8 @@ export class Game {
       // People ride the lander down; once it lands they belong to the base. Recon teams stay aboard.
       if (x.kind === 'probe') continue
       if (x.kind === 'airlift' && !(x.loaded && !x.hopped)) continue
-      if (x.kind !== 'recon' && x.kind !== 'rescue' && x.kind !== 'airlift' && x.phase !== 'descent') continue
+      // Outposts and transports: aboard from launch (also while waiting for the ark's pass) until touchdown.
+      if (x.kind !== 'recon' && x.kind !== 'rescue' && x.kind !== 'airlift' && x.phase !== 'descent' && x.phase !== 'scheduled') continue
       m.set(`m${x.id}`, { human: x.payload.colonists + x.payload.crew, robot: x.payload.robots })
     }
     return m
@@ -1347,17 +1350,23 @@ export class Game {
       if (taken.has(p)) continue
       dead.add(p)
       if (from.startsWith('m')) continue
-      const where = from === 'ship' ? this.tier.ship.name : from.startsWith('s') ? '受困地點' : from.startsWith('c') ? '地面車隊' : s.bases.find(b => `b${b.id}` === from)?.name ?? '?'
+      const where0 = from === 'ship' ? this.tier.ship.name : from.startsWith('s') ? '受困地點' : from.startsWith('c') ? '地面車隊' : s.bases.find(b => `b${b.id}` === from)?.name ?? '?'
+      const why = this.lossCause.get(from)
+      const where = why ? `${where0}|${why}` : where0
       if (kind === 'human') {
         s.fallen ??= []
-        s.fallen.push({ name: p.name, role: p.role, t: s.t, where })
+        s.fallen.push({ name: p.name, role: p.role, t: s.t, where: where0 })
         if (s.fallen.length > 200) s.fallen.shift()
       }
       if (!notes.has(where)) notes.set(where, [])
       notes.get(where)!.push(kind === 'human' ? `${p.name}（${p.role}）` : p.name)
     }
     if (dead.size) s.roster = s.roster.filter(p => !dead.has(p))
-    for (const [where, names] of notes) this.log('bad', `「${where}」失去了：${names.slice(0, 6).join('、')}${names.length > 6 ? ` 等 ${names.length} 名` : ''}。`)
+    for (const [key, names] of notes) {
+      const [where, why] = key.split('|')
+      this.log('bad', `「${where}」失去了：${names.slice(0, 6).join('、')}${names.length > 6 ? ` 等 ${names.length} 名` : ''}${why ? `（${why}）` : ''}。`)
+    }
+    this.lossCause.clear()
   }
 
   /** The person running a base; picks a new one if the old one is gone. */
@@ -1874,12 +1883,12 @@ export class Game {
       if (sh.stock.food >= food) sh.stock.food -= food
       else {
         sh.stock.food = 0
-        this.kill('ship', 0.05 * dt * (caps.medical ? 0.5 : 1))
+        this.kill('ship', 0.05 * dt * (caps.medical ? 0.5 : 1), '方舟存糧耗盡')
       }
       sh.stock.oxygen = Math.max(0, sh.stock.oxygen - sh.crew * PERSON.oxygen * 0.05 * dt)
       sh.stock.water = Math.max(0, sh.stock.water - sh.crew * PERSON.water * 0.05 * dt)
       sh.crewDose += T.ship.crewDose * caps.doseMul * dt
-      if (!powered) this.kill('ship', 0.2 * dt * (caps.medical ? 0.5 : 1))
+      if (!powered) this.kill('ship', 0.2 * dt * (caps.medical ? 0.5 : 1), '電力不足，生命維持失效')
     }
     // Farm modules grow food from water and light.
     if (powered && caps.food > 0 && sh.stock.water >= caps.water * dt) {
@@ -1933,19 +1942,21 @@ export class Game {
     }
   }
 
-  private kill(where: 'ship' | BaseState, rate: number): void {
+  private kill(where: 'ship' | BaseState, rate: number, cause: string): void {
     if (where === 'ship') {
       const n = this.binomial(this.state.ship.crew, Math.min(1, rate))
       if (n > 0) {
         this.state.ship.crew -= n
-        this.log('bad', `${n} 名船員死亡。`, { to: 'ship', who: WHO.med })
+        this.lossCause.set('ship', cause)
+        this.log('bad', `${n} 名船員死亡，原因：${cause}。`, { to: 'ship', who: WHO.med, say: `${n} 名船員走了……原因是${cause}。` })
       }
       return
     }
     const n = this.binomial(where.adults, Math.min(1, rate))
     if (n > 0) {
       where.adults -= n
-      this.log('bad', `「${where.name}」有 ${n} 人死亡。`, { to: `b:${where.id}` })
+      this.lossCause.set(`b${where.id}`, cause)
+      this.log('bad', `「${where.name}」有 ${n} 人死亡，原因：${cause}。`, { to: `b:${where.id}`, say: `我們失去了 ${n} 個人……原因是${cause}。` })
     }
     for (const c of where.children) {
       const k = this.binomial(c.count, Math.min(1, rate))
@@ -2084,24 +2095,25 @@ export class Game {
     }
     if (pop > 0) {
       // Shortages kill. Oxygen fastest, then water, cold, food.
-      if (short.oxygen) this.kill(b, 0.5 * short.oxygen * dtSols)
-      if (short.water) this.kill(b, 0.1 * short.water * dtSols)
-      if (short.food) this.kill(b, 0.03 * short.food * dtSols)
-      if (lifeRatio < 1) this.kill(b, 0.15 * (1 - lifeRatio) * dtSols)
+      if (short.oxygen) this.kill(b, 0.5 * short.oxygen * dtSols, '缺氧')
+      if (short.water) this.kill(b, 0.1 * short.water * dtSols, '缺水')
+      if (short.food) this.kill(b, 0.03 * short.food * dtSols, '斷糧')
+      if (lifeRatio < 1) this.kill(b, 0.15 * (1 - lifeRatio) * dtSols, '電力不足，生命維持失效')
       // Up to the crowding limit people double up; beyond it, people are left without a pressurised bunk.
       const limit = this.crowdLimit(b)
-      if (pop > limit) this.kill(b, 0.3 * ((pop - limit) / pop) * dtSols)
+      if (pop > limit) this.kill(b, 0.3 * ((pop - limit) / pop) * dtSols, '居住艙嚴重超收，沒有加壓床位')
       // Radiation: hab walls halve the dose, a regolith berm cuts 90%.
       const shielded = Math.min(pop, shielding)
       const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5) / pop
       b.dose += rate * dtSols
-      if (b.dose > 500) this.kill(b, (b.dose - 500) * 2e-7 * dtSols)
-      if (tox > 0.75 && !s.unlocked.includes('perchlorate')) this.kill(b, 0.00005 * dtSols)
+      if (b.dose > 500) this.kill(b, (b.dose - 500) * 2e-7 * dtSols, '長期輻射劑量過高')
+      if (tox > 0.75 && !s.unlocked.includes('perchlorate')) this.kill(b, 0.00005 * dtSols, '土壤過氯酸鹽中毒')
     }
     if (short.parts && b.robots > 0) {
       const lost = this.binomial(b.robots, 0.01 * dtSols)
       if (lost) {
         b.robots -= lost
+        this.lossCause.set(`b${b.id}`, '缺零件報廢')
         this.log('warn', `「${b.name}」缺乏零件，${lost} 台機器人故障報廢。`, { to: `b:${b.id}`, say: `零件不夠，${lost} 台機器人壞了修不回來，只能報廢。` })
       }
     }
