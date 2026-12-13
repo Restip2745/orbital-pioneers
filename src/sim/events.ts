@@ -1,6 +1,8 @@
 import type { Game } from './game'
 import type { BaseState, GameEvent, TransportPayload } from './state'
 import type { Person } from './roster'
+import { levelOf } from './hinterland'
+import { recall, remember, scheduleFollowup, shiftTrust, trustOf } from './saga'
 
 /**
  * Outpost events: something happens to named people at a base, and the
@@ -18,12 +20,16 @@ export interface EventOption {
   blocked?: string
   /** Apply the choice; returns the outcome shown to the player. */
   resolve: () => string
+  /** How the outpost takes this answer (trust change), on top of anything the outcome does. */
+  trust?: number
 }
 
 export interface EventDef {
   id: string
   /** Illustration key for the dialog. */
   art: 'medical' | 'repair' | 'discovery' | 'robot' | 'people' | 'flare' | 'impact' | 'build' | 'crowd'
+  /** Only comes as a follow-up to an earlier event (never rolled at random). */
+  followOnly?: boolean
   /** Relative likelihood at this base right now (0 = can't happen). */
   weight: (g: Game, b: BaseState) => number
   /** Pick the people and numbers involved; null if it doesn't fit after all. */
@@ -67,11 +73,11 @@ export const EVENTS: EventDef[] = [
       const doc = g.peopleAt('ship').find(p => p.role === '船醫')
       return [
         {
-          label: '從方舟送藥品下去', detail: '派登陸艇送 1 t 醫療物資，幾乎一定能治好。', blocked: med.blocked,
+          label: '從方舟送藥品下去', detail: '派登陸艇送 1 t 醫療物資，幾乎一定能治好。', blocked: med.blocked, trust: 6,
           resolve: () => (med.send() ? `醫療物資隨登陸艇送達，${nm(g, ev)}在三天後退燒。` : '登陸艇無法出發。'),
         },
         {
-          label: doc ? `讓船醫${doc.name}隨艇下去` : '讓船醫隨艇下去', detail: '船醫會留在基地，之後基地的病號都能就地治療。',
+          label: doc ? `讓船醫${doc.name}隨艇下去` : '讓船醫隨艇下去', detail: '船醫會留在基地，之後基地的病號都能就地治療。', trust: 10,
           blocked: !doc ? '方舟號上沒有船醫了。' : med.blocked,
           resolve: () => {
             if (!doc || !med.send()) return '登陸艇無法出發。'
@@ -84,9 +90,15 @@ export const EVENTS: EventDef[] = [
           resolve: () => {
             g.addLaborMod(b, 0.9, 5, `${nm(g, ev)}隔離治療`)
             const hasDoc = g.peopleAt(b.id).some(p => p.role.startsWith('醫師') || p.role === '船醫')
-            if (g.roll(hasDoc ? 0.92 : 0.7)) return `${nm(g, ev)}撐過了最危險的一週，慢慢康復。${hasDoc ? '基地裡的醫師功不可沒。' : ''}`
+            if (g.roll(hasDoc ? 0.92 : 0.7)) {
+              // Without a doctor the lungs may not fully recover.
+              if (!hasDoc && g.roll(0.5)) scheduleFollowup(g, b, 'illness_after', 15 + g.random() * 20, ev.people, { n0: nm(g, ev) })
+              return `${nm(g, ev)}撐過了最危險的一週，慢慢康復。${hasDoc ? '基地裡的醫師功不可沒。' : ''}`
+            }
             const p = alive(g, ev)
             if (p) g.removePerson(p.id, `在「${b.name}」病逝`)
+            shiftTrust(g, b, -4, `${nm(g, ev)}沒等到藥`)
+            scheduleFollowup(g, b, 'memorial', 3 + g.random() * 4, [], { n0: nm(g, ev) })
             return `${nm(g, ev)}沒能撐過去。全基地為${nm(g, ev)}舉行了簡單的告別。`
           },
         },
@@ -114,7 +126,7 @@ export const EVENTS: EventDef[] = [
           resolve: () => { b.stock.parts -= 1.5; return `${nm(g, ev)}換上備品，${name}恢復運轉。` },
         },
         {
-          label: '方舟緊急空投零件', detail: '派登陸艇送 2 t 零件，停機約 1 sol。', blocked: ship.blocked,
+          label: '方舟緊急空投零件', detail: '派登陸艇送 2 t 零件，停機約 1 sol。', blocked: ship.blocked, trust: 4,
           resolve: () => {
             if (!ship.send()) return '登陸艇無法出發。'
             if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds }
@@ -122,11 +134,12 @@ export const EVENTS: EventDef[] = [
           },
         },
         {
-          label: `讓${nm(g, ev)}拆舊件湊合`, detail: '不花零件，但九成機會只撐得住一陣子；一成機會出意外。',
+          label: `讓${nm(g, ev)}拆舊件湊合`, detail: '不花零件，但九成機會只撐得住一陣子；一成機會出意外。', trust: -2,
           resolve: () => {
             if (g.roll(0.1)) {
               const p = alive(g, ev)
               if (p) g.removePerson(p.id, `在搶修${name}時發生意外`)
+              scheduleFollowup(g, b, 'memorial', 3 + g.random() * 4, [], { n0: nm(g, ev) })
               if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 5 }
               return `拆下的零件在加壓時爆裂……${nm(g, ev)}沒能活下來，${name}也停擺了。`
             }
@@ -217,7 +230,7 @@ export const EVENTS: EventDef[] = [
     text: (g, ev, b) => `連續加班加上口糧配給，「${b.name}」的氣氛越來越緊繃。${who(g, ev, 0)}在早會上指責${who(g, ev, 1)}的排班不公平，兩人差點動手，其他人也開始選邊站。`,
     options: (g, ev, b) => [
       {
-        label: '增加口糧、放一天假', detail: '消耗 1.5 t 食物，之後十天士氣提升、效率 +10%。', blocked: b.stock.food < 1.5 ? '基地食物不到 1.5 t。' : '',
+        label: '增加口糧、放一天假', detail: '消耗 1.5 t 食物，之後十天士氣提升、效率 +10%。', blocked: b.stock.food < 1.5 ? '基地食物不到 1.5 t。' : '', trust: 2,
         resolve: () => { b.stock.food -= 1.5; g.addLaborMod(b, 1.1, 10, '士氣提振'); return '一頓像樣的晚餐讓大家冷靜下來。隔天工作效率明顯變好。' },
       },
       {
@@ -227,7 +240,13 @@ export const EVENTS: EventDef[] = [
       {
         label: '由你從方舟親自調解', detail: '不花資源，但結果難料。',
         resolve: () => {
-          if (g.roll(0.5)) return `你的通話讓兩人都退了一步。${nm(g, ev, 1)}主動調整了排班。`
+          if (g.roll(0.5)) {
+            shiftTrust(g, b, 4, '指揮官親自調解')
+            if (g.roll(0.6)) scheduleFollowup(g, b, 'dispute_after', 20 + g.random() * 20, ev.people, { good: 1, n0: nm(g, ev, 0), n1: nm(g, ev, 1) })
+            return `你的通話讓兩人都退了一步。${nm(g, ev, 1)}主動調整了排班。`
+          }
+          shiftTrust(g, b, -3, '調解失敗')
+          scheduleFollowup(g, b, 'dispute_after', 15 + g.random() * 20, ev.people, { good: 0, n0: nm(g, ev, 0), n1: nm(g, ev, 1) })
           g.addLaborMod(b, 0.8, 8, '基地內部分裂')
           return '調解沒有用，基地分成兩派，接下來一週工作進度落後。'
         },
@@ -246,11 +265,11 @@ export const EVENTS: EventDef[] = [
     text: (g, ev, b) => `方舟號的太陽監測器偵測到一次 X 級閃焰，高能質子大約 12 小時後抵達。「${b.name}」的${who(g, ev)}詢問：要停工躲進屏蔽區嗎？`,
     options: (g, _ev, b) => [
       {
-        label: '全員進屏蔽區', detail: '一天內幾乎停工，劑量不增加。',
+        label: '全員進屏蔽區', detail: '一天內幾乎停工，劑量不增加。', trust: 2,
         resolve: () => { g.addLaborMod(b, 0.1, 1, '閃焰避難'); return '所有人擠在覆土屏蔽下度過了一天。質子風暴過去了。' },
       },
       {
-        label: '繼續工作', detail: '不停工，但每人平均多吸收約 40 mSv。',
+        label: '繼續工作', detail: '不停工，但每人平均多吸收約 40 mSv。大家不會高興。', trust: -6,
         resolve: () => { b.dose += 40; return `工作照常進行。「${b.name}」的平均累積劑量增加了 40 mSv。` },
       },
     ],
@@ -276,7 +295,7 @@ export const EVENTS: EventDef[] = [
           resolve: () => { b.stock.parts -= 2; return `${nm(g, ev)}補好了破口，${name}繼續運轉。` },
         },
         {
-          label: '請方舟送修補材料', detail: '派登陸艇送 4 t 材料，停機 2 sol。', blocked: ship.blocked,
+          label: '請方舟送修補材料', detail: '派登陸艇送 4 t 材料，停機 2 sol。', blocked: ship.blocked, trust: 3,
           resolve: () => {
             if (!ship.send()) return '登陸艇無法出發。'
             if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 2 }
@@ -308,7 +327,7 @@ EVENTS.push(
       const n = Math.max(1, g.basePopulation(b) - b.rates.housing)
       return [
         {
-          label: '全力趕工加蓋居住艙', detail: hab ? `材料不足（${hab}），先排入計畫並請方舟補料。` : '立刻開工，接下來五天大家輪班趕工（效率 +15%）。',
+          label: '全力趕工加蓋居住艙', trust: 2, detail: hab ? `材料不足（${hab}），先排入計畫並請方舟補料。` : '立刻開工，接下來五天大家輪班趕工（效率 +15%）。',
           resolve: () => {
             if (hab) { g.planBuilding(b.id, 'habitat'); return `居住艙已排入計畫，${nm(g, ev)}正在列材料清單給方舟。` }
             g.queueBuilding(b.id, 'habitat')
@@ -325,7 +344,7 @@ EVENTS.push(
           },
         },
         {
-          label: '先忍耐一下', detail: '十天內效率 −10%，衝突更容易發生。',
+          label: '先忍耐一下', detail: '十天內效率 −10%，衝突更容易發生。', trust: -4,
           resolve: () => { g.addLaborMod(b, 0.9, 10, '擁擠'); return `${nm(g, ev)}說會盡量安撫大家，但不保證能撐多久。` },
         },
       ]
@@ -357,11 +376,172 @@ EVENTS.push(
           resolve: () => { b.nextAutoT = g.state.t + g.solSeconds * 2; return `${nm(g, ev)}：「了解，先把人力放在手邊的工作上。」` },
         },
         {
-          label: '以後交給管理者決定', detail: '這座基地之後自行開工，不再逐項詢問（可在基地頁改回）。',
+          label: '以後交給管理者決定', detail: '這座基地之後自行開工，不再逐項詢問（可在基地頁改回）。', trust: 3,
           resolve: () => { b.askBuild = false; return go(main)() },
         },
       ]
     },
+  },
+)
+
+// ── Relations with the command, and events that come back ─────────────────────
+EVENTS.push(
+  {
+    id: 'grievance',
+    art: 'people',
+    // Low trust boils over.
+    weight: (g, b) => (trustOf(b) < 35 && g.peopleAt(b.id).length >= 3 ? 3 + (35 - trustOf(b)) / 5 : 0),
+    create: (g, b) => {
+      const m = g.manager(b)
+      return m ? { people: [m.id], vars: { past: recall(g, b) } } : null
+    },
+    title: (_g, _ev, b) => `「${b.name}」的居民有怨言`,
+    text: (g, ev, b) => `${who(g, ev)}代表大家發言：「${ev.vars.past ? `${ev.vars.past}` : ''}大家覺得方舟只把我們當成幹活的工具：要東西的時候想到我們，我們需要的時候卻排在最後。」「${b.name}」的工作進度已經開始拖慢。`,
+    options: (g, _ev, b) => {
+      const help = sendHelp(g, b, { food: 2, parts: 1 })
+      return [
+        {
+          label: '送一批補給下去表達誠意', detail: '派登陸艇送 2 t 食物和 1 t 零件。', blocked: help.blocked, trust: 12,
+          resolve: () => (help.send() ? '補給降落時，有人在登陸墊旁邊舉起了手寫的「謝謝」。' : '登陸艇無法出發。'),
+        },
+        {
+          label: '親自通話，承諾優先處理他們的請求', detail: '他們的請求排到最前面。', trust: 6,
+          resolve: () => {
+            const q = g.state.requests ?? []
+            const top = q.reduce((a, r) => Math.min(a, r.priority ?? 0), 0)
+            for (const r of q) if (r.baseId === b.id) r.priority = top - 1
+            return '你花了一個小時聽他們把話說完。承諾說出口了，接下來要看方舟做不做得到。'
+          },
+        },
+        {
+          label: '要求他們照常工作', detail: '不讓步。可能引發怠工。', trust: -8,
+          resolve: () => {
+            if (g.roll(0.5)) {
+              g.addLaborMod(b, 0.5, 5, '怠工')
+              return `「${b.name}」開始怠工，接下來五天幾乎只做維生必要的工作。`
+            }
+            return '大家回到崗位上，但沒有人再在通話裡開玩笑了。'
+          },
+        },
+      ]
+    },
+  },
+  {
+    id: 'charter',
+    art: 'people',
+    // A grown outpost that feeds itself starts to want a say in its own affairs.
+    weight: (g, b) => (levelOf(b) >= 3 && (b.okSols ?? 0) >= 60 && !b.charter && !b.ark && g.state.t >= (b.charterAskT ?? 0) && trustOf(b) >= 20 && trustOf(b) <= 85 ? 1.2 : 0),
+    create: (g, b) => {
+      const m = g.manager(b)
+      return m ? { people: [m.id], vars: {} } : null
+    },
+    title: (_g, _ev, b) => `「${b.name}」提出自治請願`,
+    text: (g, ev, b) => `${who(g, ev)}：「我們已經能自己養活自己，也比方舟更了解這片土地。希望指揮部承認「${b.name}」自治：蓋什麼、人手怎麼分配由我們決定，殖民地需要時我們仍然會支援。」`,
+    options: (g, ev, b) => {
+      const help = sendHelp(g, b, { parts: 3, food: 2 })
+      return [
+        {
+          label: '同意自治', detail: '永久自治，工作效率更高；之後不能再改回直接指揮，要調用物資也要看他們的意願。', trust: 20,
+          resolve: () => {
+            b.charter = true
+            b.auto = true
+            b.askBuild = false
+            return `「${b.name}」成為第一個自治的${levelOf(b) >= 4 ? '殖民鎮' : '基地'}。${nm(g, ev)}說：「我們不會讓方舟失望。」`
+          },
+        },
+        {
+          label: '談判：送物資，指揮權保留', detail: '派登陸艇送 3 t 零件和 2 t 食物，換取時間。', blocked: help.blocked, trust: 6,
+          resolve: () => {
+            if (!help.send()) return '登陸艇無法出發。'
+            b.charterAskT = g.state.t + 90 * g.solSeconds
+            return '物資讓談判氣氛緩和下來。請願暫時擱置，但沒有撤回。'
+          },
+        },
+        {
+          label: '拒絕', detail: '指揮權不容讓。他們會很不高興，可能罷工。', trust: -18,
+          resolve: () => {
+            b.charterAskT = g.state.t + 120 * g.solSeconds
+            if (g.roll(0.4)) {
+              g.addLaborMod(b, 0.3, 4, '罷工')
+              return `「${b.name}」宣布罷工四天，只維持生命維持系統運轉。`
+            }
+            return `${nm(g, ev)}沉默了很久，只回了一句「收到」。`
+          },
+        },
+      ]
+    },
+  },
+  {
+    id: 'memorial',
+    art: 'people',
+    followOnly: true,
+    weight: () => 0,
+    create: () => null,
+    title: (g, ev) => `為${nm(g, ev)}追思`,
+    text: (g, ev, b) => `「${b.name}」的大家想在基地旁邊為${nm(g, ev)}立一塊紀念碑，用的是當地的石頭和一小塊金屬銘牌。`,
+    options: (g, ev, b) => [
+      {
+        label: '同意，用 1 t 金屬做銘牌', detail: '之後十天大家工作更有勁（+5%）。', blocked: b.stock.metals < 1 ? '基地金屬不到 1 t。' : '', trust: 4,
+        resolve: () => {
+          b.stock.metals -= 1
+          g.addLaborMod(b, 1.05, 10, '追思')
+          return `紀念碑立在「${b.name}」的登陸墊旁。上面刻著${nm(g, ev)}的名字和到達這顆星球的日子。`
+        },
+      },
+      {
+        label: '簡單追思就好', detail: '不花資源。',
+        resolve: () => `大家在晚餐前默哀了一分鐘。`,
+      },
+    ],
+  },
+  {
+    id: 'illness_after',
+    art: 'medical',
+    followOnly: true,
+    weight: () => 0,
+    create: () => null,
+    title: (g, ev) => `${nm(g, ev)}的後遺症`,
+    text: (g, ev, b) => `${who(g, ev)}撐過了上次的肺部感染，但肺功能沒有完全恢復，重活做不了多久就喘。「${b.name}」的人說，要是當時有藥就好了。`,
+    options: (g, ev, b) => {
+      const med = sendHelp(g, b, { parts: 0.5, food: 0.5 })
+      return [
+        {
+          label: '送復健設備和藥物下去', detail: '派登陸艇送 1 t 醫療物資。', blocked: med.blocked, trust: 5,
+          resolve: () => (med.send() ? `${nm(g, ev)}的呼吸慢慢順了，三週後回到原本的工作。` : '登陸艇無法出發。'),
+        },
+        {
+          label: '調去做輕鬆的工作', detail: '二十天內基地效率 −3%。',
+          resolve: () => { g.addLaborMod(b, 0.97, 20, `${nm(g, ev)}調養`); return `${nm(g, ev)}改去管溫室的灌溉排程。` },
+        },
+      ]
+    },
+  },
+  {
+    id: 'dispute_after',
+    art: 'people',
+    followOnly: true,
+    weight: () => 0,
+    create: () => null,
+    title: (g, ev) => (ev.vars.good ? `${nm(g, ev, 0)}與${nm(g, ev, 1)}成了搭檔` : `${nm(g, ev, 0)}與${nm(g, ev, 1)}的舊怨又爆發了`),
+    text: (g, ev, b) => ev.vars.good
+      ? `上次調解之後，${who(g, ev, 0)}和${who(g, ev, 1)}反而開始一起排班。「${b.name}」的人說，現在是他們兩個在帶新人。`
+      : `上次的衝突沒有真正解決。${who(g, ev, 0)}和${who(g, ev, 1)}今天在氣閘前又吵了起來，「${b.name}」的人已經分成兩邊。`,
+    options: (g, ev, b) => ev.vars.good
+      ? [{ label: '太好了', detail: '十天內效率 +10%。', trust: 2, resolve: () => { g.addLaborMod(b, 1.1, 10, '好搭檔'); return '兩人的小組成了基地裡效率最高的一組。' } }]
+      : [
+        {
+          label: '把兩人排到不同班', detail: '五天內效率 −15%。',
+          resolve: () => { g.addLaborMod(b, 0.85, 5, '重新排班'); return '兩人從此不在同一班。氣氛慢慢平靜下來。' },
+        },
+        {
+          label: '讓管理者處理', detail: '不介入。結果難料。', trust: 1,
+          resolve: () => {
+            if (g.roll(0.5)) return `「${b.name}」的管理者讓兩人當面把話說開，總算翻篇了。`
+            g.addLaborMod(b, 0.8, 10, '基地內部分裂')
+            return '事情越鬧越大，接下來十天工作進度明顯落後。'
+          },
+        },
+      ],
   },
 )
 
@@ -409,6 +589,25 @@ export function maybeStartEvent(g: Game, b: BaseState, checks = 1): void {
   }
 }
 
+/** A follow-up that is due at this base becomes an event now. Returns true if one started. */
+export function startFollowup(g: Game, b: BaseState): boolean {
+  const s = g.state
+  if (s.events?.some(e => e.baseId === b.id)) return false
+  const f = (s.followups ?? []).find(x => x.baseId === b.id && x.t <= s.t)
+  if (!f) return false
+  s.followups = s.followups!.filter(x => x !== f)
+  const def = eventDef(f.defId)
+  // The people it was about must still be here (the dead are only remembered by name).
+  if (!def || f.people.some(id => g.person(id)?.loc !== `b${b.id}`)) return false
+  s.events ??= []
+  const ev: GameEvent = { id: s.nextId++, defId: f.defId, baseId: b.id, t: s.t, people: [...f.people], vars: { ...f.vars } }
+  s.events.push(ev)
+  g.log('warn', `「${b.name}」：${def.title(g, ev, b)}。`)
+  g.interrupted = true
+  g.onEvent('outpostEvent', ev)
+  return true
+}
+
 /** Apply the player's choice. Returns the outcome text. */
 export function resolveEvent(g: Game, id: number, option: number): string {
   const s = g.state
@@ -420,7 +619,13 @@ export function resolveEvent(g: Game, id: number, option: number): string {
   if (!b || !def) return ''
   const opt = def.options(g, ev, b)[option]
   if (!opt || opt.blocked) return ''
+  const before = trustOf(b)
+  const title = def.title(g, ev, b)
   const out = opt.resolve()
-  g.log('info', `「${b.name}」${def.title(g, ev, b)} → ${opt.label}：${out}`)
+  if (opt.trust) shiftTrust(g, b, opt.trust, `${title}：${opt.label}`)
+  // People remember how the command answered when it mattered.
+  const moved = trustOf(b) - before
+  if (Math.abs(moved) >= 3 && ev.defId !== 'proposal') remember(g, b, moved, `上次${title}，方舟決定「${opt.label}」`, ev.people)
+  g.log('info', `「${b.name}」${title} → ${opt.label}：${out}`)
   return out
 }

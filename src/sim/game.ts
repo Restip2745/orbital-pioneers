@@ -7,7 +7,8 @@ import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terra
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
-import { maybeStartEvent, proposeBuilding } from './events'
+import { maybeStartEvent, proposeBuilding, startFollowup } from './events'
+import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
   ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
 } from './hinterland'
@@ -116,6 +117,12 @@ export class Game {
     // Saves from before modular arks: fit the preset's modules.
     if (!s.ship.modules) s.ship.modules = (MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]).modules
     s.ship.modules = s.ship.modules.filter(id => MODULE_MAP.has(id))
+    // Saves from before endless play: the old victory is now a milestone, and the game goes on.
+    if (s.outcome === 'won') {
+      saga(s).done.standing ??= s.t
+      s.outcome = null
+      s.outcomeText = ''
+    }
     this.planet = sizedPlanet(getPlanet(s.planetId), s.planetScale ?? 1)
     this.tier = getTier(s.tierId)
     this.profile = MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]
@@ -1084,6 +1091,8 @@ export class Game {
     const wb = landingWindowBlock(this, base.col, base.row)
     if (wb) return fail(wb)
     s.ship.stock.methalox -= e.shipFuel
+    // Taking the outpost's goods away for the ark doesn't sit well, unless they had plenty to spare.
+    if (e.massT > 5) shiftTrust(this, base, -Math.min(6, e.massT / 4), '物資被調上方舟')
     const m = this.newMission('transport', base.col, base.row, emptyPayload(), 0, this.tier.lander.descentHours)
     m.baseId = base.id
     m.uplift = Object.fromEntries(BULK_KEYS.filter(k => (bag[k] ?? 0) > 0).map(k => [k, bag[k]]))
@@ -1423,7 +1432,9 @@ export class Game {
     if (!p) return
     const base = p.loc.startsWith('b') ? s.bases.find(b => `b${b.id}` === p.loc) : undefined
     if (p.loc === 'ship') { if (p.kind === 'human') s.ship.crew--; else s.ship.robots-- }
-    else if (base) { if (p.kind === 'human') base.adults--; else base.robots-- }
+    else if (base) {
+      if (p.kind === 'human') { base.adults--; shiftTrust(this, base, -3, `失去了${p.name}`) } else base.robots--
+    }
     s.roster = s.roster!.filter(x => x !== p)
     if (p.kind === 'human') {
       s.fallen ??= []
@@ -1477,7 +1488,7 @@ export class Game {
 
   setAuto(baseId: number, on: boolean): void {
     const b = this.state.bases.find(x => x.id === baseId)
-    if (!b) return
+    if (!b || (b.charter && !on) || (b.ark && on)) return
     b.auto = on
     this.log('info', `「${b.name}」${on ? '改為自治：居民會自行安排建造並向飛船提出需求' : '改為由你直接指揮建造'}。`)
   }
@@ -1623,6 +1634,16 @@ export class Game {
     // A hand-run base starts the delivered buildings when the cargo lands; an
     // autonomous one decides for itself.
     const base = s.bases.find(b => b.id === r.baseId)
+    if (base) {
+      // The outpost remembers how its requests were answered.
+      if (how === 'sent') {
+        shiftTrust(this, base, r.kind === 'life' ? 10 : 5, `方舟答應了「${r.title}」`)
+        if (r.kind === 'life') remember(this, base, 1, `上次我們缺${r.title.replace(/^請求/, '')}，方舟馬上送了下來`)
+      } else if (how === 'no') {
+        shiftTrust(this, base, r.kind === 'life' ? -15 : -6, `方舟拒絕了「${r.title}」`)
+        remember(this, base, -1, `上次我們請求${r.title}，方舟一口回絕`)
+      } else shiftTrust(this, base, -1, `「${r.title}」被延後`)
+    }
     if (how === 'sent' && base && !this.isAuto(base)) for (const b of this.coverable(base, r.forBuildings)) this.planBuilding(r.baseId, b)
   }
 
@@ -1642,7 +1663,7 @@ export class Game {
       // Out of contact the base keeps working, but its reports and questions wait for the next pass.
       if (!inContact(this, b)) continue
       b.nextAutoT = s.t + this.solSeconds * 0.5
-      maybeStartEvent(this, b, b.lastReportT === undefined ? 1 : (s.t - b.lastReportT) / (this.solSeconds * 0.5))
+      if (!startFollowup(this, b)) maybeStartEvent(this, b, b.lastReportT === undefined ? 1 : (s.t - b.lastReportT) / (this.solSeconds * 0.5))
       b.lastReportT = s.t
       if (!this.isAuto(b)) continue
       const advice = baseAdvice(this, b)
@@ -1785,6 +1806,22 @@ export class Game {
     return ok()
   }
 
+  /** Queue an overhaul on the assembly line: materials up front, condition back up when it finishes. */
+  queueOverhaul(): Result {
+    const sh = this.state.ship
+    if (sh.landed) return fail('方舟已經降落。')
+    if (this.caps().assembly < 1) return fail('方舟上沒有機械組裝模組。')
+    if (sh.fabQueue.some(j => j.kind === 'overhaul')) return fail('已經在大修了。')
+    if ((sh.condition ?? 1) > 0.95) return fail('船況良好，不需要大修。')
+    for (const [k, v] of Object.entries(OVERHAUL.cost) as [keyof Stock, number][]) if (sh.stock[k] < v) return fail(`飛船${STOCK_NAMES[k]}不足（需要 ${v} t）。`)
+    if ((sh.items.electronics ?? 0) < OVERHAUL.electronics) return fail(`需要 ${OVERHAUL.electronics} 組精密電子模組。`)
+    for (const [k, v] of Object.entries(OVERHAUL.cost) as [keyof Stock, number][]) sh.stock[k] -= v
+    sh.items.electronics -= OVERHAUL.electronics
+    sh.fabQueue.push({ id: 'overhaul', kind: 'overhaul', progress: 0 })
+    this.log('info', '方舟大修排入組裝線。', { to: 'ship', who: WHO.eng, say: `大修排進組裝線了，大約 ${OVERHAUL.buildSols} sol。` })
+    return ok()
+  }
+
   queueFab(kind: 'product' | 'facility', id: string): Result {
     const sh = this.state.ship
     const def = kind === 'product' ? this.tier.products.find(p => p.id === id) : this.tier.orbital.find(f => f.id === id)
@@ -1850,6 +1887,7 @@ export class Game {
     stepLevels(this)
     if (allGood) s.selfSufficientSols += dtSols
     else s.selfSufficientSols = 0
+    stepSaga(this, dtSols)
     this.checkOutcome()
   }
 
@@ -1868,9 +1906,10 @@ export class Game {
       }
     }
     for (const id of sh.facilities) use += T.orbital.find(o => o.id === id)?.shipPower ?? 0
-    const gen = sh.reactorYears > 0 ? T.ship.reactorKw : 0
+    const gen = sh.reactorYears > 0 ? T.ship.reactorKw * reactorFactor(this) : 0
     sh.powerGen = gen
     sh.powerUse = use
+    if (sh.landed) return
     if (sh.reactorYears > 0) {
       const load = Math.max(0.2, Math.min(1, use / T.ship.reactorKw))
       sh.reactorYears = Math.max(0, sh.reactorYears - load * dt * (this.planet.dayHours / 24) / 365.25)
@@ -1887,7 +1926,7 @@ export class Game {
       }
       sh.stock.oxygen = Math.max(0, sh.stock.oxygen - sh.crew * PERSON.oxygen * 0.05 * dt)
       sh.stock.water = Math.max(0, sh.stock.water - sh.crew * PERSON.water * 0.05 * dt)
-      sh.crewDose += T.ship.crewDose * caps.doseMul * dt
+      sh.crewDose += T.ship.crewDose * caps.doseMul * doseFactor(this) * dt
       if (!powered) this.kill('ship', 0.2 * dt * (caps.medical ? 0.5 : 1), '電力不足，生命維持失效')
     }
     // Farm modules grow food from water and light.
@@ -1910,14 +1949,18 @@ export class Game {
       for (const line of ['print', 'assembly'] as const) {
         const job = sh.fabQueue.find(j => fabLine(j.kind, j.id) === line)
         if (!job || caps[line] < 1) continue
-        const def = job.kind === 'product' ? T.products.find(p => p.id === job.id) : job.kind === 'facility' ? T.orbital.find(f => f.id === job.id) : MODULE_MAP.get(job.id)
+        const def = job.kind === 'overhaul' ? OVERHAUL : job.kind === 'product' ? T.products.find(p => p.id === job.id) : job.kind === 'facility' ? T.orbital.find(f => f.id === job.id) : MODULE_MAP.get(job.id)
         const sols = def ? (def as { buildSols?: number }).buildSols ?? 10 : 0
         if (!def) { sh.fabQueue = sh.fabQueue.filter(j => j !== job); continue }
-        if (job.progress === 0) this.say('ship', `${LINE_NAMES[line]}開工：${def.name}，大約 ${(sols / caps[line]).toFixed(1)} sol。`, { who: WHO.eng })
-        job.progress += dt * caps[line] / sols
+        const speed = caps[line] * fabFactor(this)
+        if (job.progress === 0) this.say('ship', `${LINE_NAMES[line]}開工：${def.name}，大約 ${(sols / speed).toFixed(1)} sol。`, { who: WHO.eng })
+        job.progress += dt * speed / sols
         if (job.progress < 1) continue
         sh.fabQueue = sh.fabQueue.filter(j => j !== job)
-        if (job.kind === 'product') {
+        if (job.kind === 'overhaul') {
+          sh.condition = Math.min(1, (sh.condition ?? 1) + OVERHAUL.gain)
+          this.log('good', `方舟大修完成，船況回到 ${Math.round(sh.condition * 100)}%。`, { to: 'ship', who: WHO.eng, say: `大修做完了，換掉了一批疲勞的管線和密封件。船況回到 ${Math.round(sh.condition * 100)}%。` })
+        } else if (job.kind === 'product') {
           const y = (def as typeof T.products[number]).yields
           sh.probes += y.probes ?? 0
           sh.robots += y.robots ?? 0
@@ -1956,6 +1999,8 @@ export class Game {
     if (n > 0) {
       where.adults -= n
       this.lossCause.set(`b${where.id}`, cause)
+      shiftTrust(this, where, -Math.min(10, 2 * n), `有人死於${cause}`)
+      this.addLaborMod(where, 0.92, 3, '哀悼')
       this.log('bad', `「${where.name}」有 ${n} 人死亡，原因：${cause}。`, { to: `b:${where.id}`, say: `我們失去了 ${n} 個人……原因是${cause}。` })
     }
     for (const c of where.children) {
@@ -2013,7 +2058,7 @@ export class Game {
     const housingNow = defs.reduce((a, d) => a + (d.housing ?? 0), 0)
     const crowd = housingNow > 0 ? Math.max(0, (b.adults + b.children.reduce((a, c) => a + c.count, 0)) / housingNow - 1) : 0
     // Crowding wears people down: up to −30% work at the limit.
-    const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6)) * networkLaborMul(this, b)
+    const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6)) * networkLaborMul(this, b) * trustLaborMul(this, b)
     const labor = (freeHumans * HUMAN_LABOR + freeRobots * ROBOT.labor * robotEff) * laborMul
 
     // Power.
@@ -2189,6 +2234,7 @@ export class Game {
         const born = this.binomial(g.count, 0.95)
         if (born > 0) {
           b.children.push({ t: s.t, count: born })
+          saga(s).born = (saga(s).born ?? 0) + born
           this.log('good', `「${b.name}」有 ${born} 名嬰兒誕生。`, { to: `b:${b.id}`, say: `好消息，「${b.name}」有 ${born} 名嬰兒誕生了！` })
         }
       }
@@ -2419,14 +2465,7 @@ export class Game {
 
   private checkOutcome(): void {
     const s = this.state
-    const ground = this.groundPopulation()
-    const sols = 365.25 * 24 / this.planet.dayHours
-    if (ground >= WIN_POPULATION && s.selfSufficientSols >= sols) {
-      s.outcome = 'won'
-      s.outcomeText = `殖民地已有 ${ground} 人，並連續一年在食物、水、氧氣與電力上自給自足。人類在 ${this.planet.name} 站穩了腳步。`
-      this.log('good', s.outcomeText)
-      return
-    }
+    // No victory screen: the colony goes on for as long as the player likes (see saga.ts).
     const embryosLeft = s.ship.embryos + s.bases.reduce((a, b) => a + b.embryos + b.gestating.reduce((x, g) => x + g.count, 0), 0)
     const canGestate = s.bases.some(b => b.robots + b.adults > 0)
     if (this.totalHumans() === 0 && !(embryosLeft > 0 && canGestate)) {

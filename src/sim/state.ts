@@ -19,7 +19,7 @@ export function emptyStock(): Stock {
 export interface FabJob {
   /** Product id or orbital facility id. */
   id: string
-  kind: 'product' | 'facility' | 'module'
+  kind: 'product' | 'facility' | 'module' | 'overhaul'
   progress: number
 }
 
@@ -43,6 +43,14 @@ export interface ShipState {
   /** Last computed power figures, kW. */
   powerGen: number
   powerUse: number
+  /** Hull and systems condition, 0–1 (missing = 1): wears with the years, overhauls restore it. */
+  condition?: number
+  /** Routine maintenance with spare parts (default on): halves the wear. */
+  maintain?: boolean
+  /** Already told the player maintenance ran out of parts. */
+  maintWarned?: boolean
+  /** The ark has come down and is now a ground base (irreversible). */
+  landed?: { baseId: number; t: number; col: number; row: number }
 }
 
 export interface BuildingState {
@@ -137,6 +145,40 @@ export interface BaseState {
   works?: Record<string, number>
   /** Workshop shortages already reported (so the crew doesn't repeat itself). */
   worksWarned?: Record<string, boolean>
+  /** Sols in a row with food, water, oxygen and power all in balance. */
+  okSols?: number
+  /** How much the outpost trusts the command, 0–100 (hidden; shown in words). Missing = 60. */
+  trust?: number
+  /** What moved it lately, newest first. */
+  trustLog?: { t: number; d: number; why: string }[]
+  /** Granted self-rule: always autonomous, works harder, can't be put back under direct command. */
+  charter?: boolean
+  /** No new self-rule petition before this time. */
+  charterAskT?: number
+  /** Send goods up to the orbital shipyard with this outpost's launch facilities (default on). */
+  launch?: boolean
+  /** Launch facilities' fractional progress (tonnes not yet flown). */
+  launchCarry?: number
+  /** The landed ark itself. */
+  ark?: boolean
+}
+
+/** The orbital shipyard where the second ark is put together. */
+export interface YardState {
+  /** When it was finished. */
+  t: number
+  /** Materials delivered and waiting for assembly. */
+  stock: Stock
+  items: Record<string, number>
+  /** People working in the yard (from the ark's crew or brought up). */
+  crew: number
+  /** Segment id → assembly progress 0–1 (present once started: its materials are used up then). */
+  segments: Record<string, number>
+  /** Tonnes delivered so far, all routes. */
+  lifted: number
+  complete?: boolean
+  /** The player already answered the 'ark finished' question. */
+  asked?: boolean
 }
 
 /** A random event at a base, waiting for the player to decide. */
@@ -415,4 +457,11 @@ export interface GameState {
   requests?: SupplyRequest[]
   /** `${baseId}:${kind}` → time before which that base will not ask again. */
   requestQuiet?: Record<string, number>
+  /** Milestones, births, generations (see saga.ts). */
+  saga?: import('./saga').SagaState
+  /** What outposts remember of the command's decisions. */
+  memories?: import('./saga').Memory[]
+  /** Events that come back later. */
+  followups?: import('./saga').FollowUp[]
+  yard?: YardState
 }
