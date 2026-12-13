@@ -282,6 +282,7 @@ export class Game {
   }
 
   setOrbit(altKm: number, incDeg: number): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const pv = this.previewOrbit(altKm, incDeg)
     if (!pv.ok) return fail(pv.reason)
     const s = this.state
@@ -323,7 +324,7 @@ export class Game {
         s.pendingPlane = null
       }
     }
-    this.scanBetween(t0, t1)
+    if (!s.ship.landed) this.scanBetween(t0, t1)
   }
 
   private scanBetween(t0: number, t1: number): void {
@@ -448,6 +449,7 @@ export class Game {
   }
 
   launchProbe(col: number, row: number): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const s = this.state
     if (s.ship.probes < 1) return fail('沒有探測器庫存，請在製造廠生產。')
     if (s.surveyed[row * TILE_COLS + col]) return fail('這個區域已經有地面資料。')
@@ -460,6 +462,7 @@ export class Game {
   }
 
   launchRecon(col: number, row: number, robots: number, crew: number, staySols: number, crewIds?: number[]): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const s = this.state
     const chosen = crewIds ? (s.roster ?? []).filter(p => crewIds.includes(p.id) && p.loc === 'ship' && p.kind === 'human') : undefined
     if (chosen) crew = chosen.length
@@ -520,6 +523,7 @@ export class Game {
   }
 
   foundOutpost(col: number, row: number, name: string, colonists: number, robots: number): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const s = this.state
     const kit = this.tier.outpostKit
     if (this.baseAt(col, row)) return fail('這個區域已經有基地。')
@@ -563,6 +567,7 @@ export class Game {
 
   /** Why this load can't be sent to the base right now, or '' if it can. */
   transportCheck(baseId: number, p: TransportPayload): string {
+    if (this.state.ship.landed) return this.orbitBlock()
     const s = this.state
     const base = s.bases.find(b => b.id === baseId)
     if (!base) return '找不到基地。'
@@ -589,6 +594,7 @@ export class Game {
   }
 
   transport(baseId: number, p: TransportPayload): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const why = this.transportCheck(baseId, p)
     if (why) return fail(why)
     const s = this.state
@@ -629,6 +635,16 @@ export class Game {
     s.ship.stasis -= n
     if (ok < n) this.log('bad', `喚醒程序：${n - ok} 名休眠者未能甦醒。`, { to: 'ship', who: WHO.med, say: `喚醒程序結束……很遺憾，有 ${n - ok} 名休眠者沒能醒過來。` })
     return ok
+  }
+
+  /** Wake every sleeper aboard (the ark is landing). Returns how many made it. */
+  wakeAll(): number {
+    return this.revive(this.state.ship.stasis)
+  }
+
+  /** Why nothing can be sent from orbit any more, or ''. */
+  orbitBlock(): string {
+    return this.state.ship.landed ? `${this.tier.ship.name}已經降落，不能再從軌道派遣。` : ''
   }
 
   private newMission(kind: MissionKind, col: number, row: number, payload: TransportPayload, ascentProp: number, descentHours: number): Mission {
@@ -803,6 +819,7 @@ export class Game {
 
   /** Send a lander down to one base to pick up people and cargo and hop them to another. */
   launchAirlift(fromId: number, toId: number, p: TransportPayload): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const e = this.airliftEstimate(fromId, toId, p)
     if (e.why) return fail(e.why)
     const s = this.state
@@ -948,6 +965,7 @@ export class Game {
 
   /** Send an empty lander (flown from orbit) to pick the survivors up. */
   launchRescue(id: number): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const s = this.state
     const st = s.stranded?.find(x => x.id === id)
     if (!st) return fail('找不到受困人員。')
@@ -1084,6 +1102,7 @@ export class Game {
   }
 
   launchUplift(baseId: number, bag: Partial<Stock>): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const s = this.state
     const base = s.bases.find(b => b.id === baseId)
     if (!base) return fail('找不到基地。')
@@ -1122,6 +1141,7 @@ export class Game {
 
   /** Send an empty lander down to bring surplus ground fuel back to the ship. */
   fuelRun(baseId: number): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const s = this.state
     const base = s.bases.find(b => b.id === baseId)
     if (!base) return fail('找不到基地。')
@@ -1394,6 +1414,7 @@ export class Game {
 
   /** Put people back to sleep on the ship (a lander picks them up). Costs the lander's descent fuel. */
   sendToStasis(baseId: number, n: number): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const s = this.state
     const b = s.bases.find(x => x.id === baseId)
     if (!b) return fail('找不到基地。')
@@ -1692,6 +1713,7 @@ export class Game {
   private raiseRequest(b: BaseState, kind: RequestKind, title: string, why: string, forBuildings: string[]): boolean {
     const s = this.state
     s.requests ??= []
+    if (s.ship.landed) return false
     if (s.requests.some(r => r.baseId === b.id)) return true
     if ((s.requestQuiet?.[`${b.id}:${kind}`] ?? 0) > s.t) return false
     // Neighbours on the road network can cover building materials: wait for the convoys instead of the ship.
@@ -1771,6 +1793,7 @@ export class Game {
 
   /** Build a new ark module in orbit (assembly line), or strip one out. */
   queueModule(id: string): Result {
+    if (this.state.ship.landed) return fail(this.orbitBlock())
     const sh = this.state.ship
     const d = MODULE_MAP.get(id)
     if (!d || !d.cost) return fail('這種模組不能在軌道上建造。')
@@ -2061,7 +2084,9 @@ export class Game {
     const freeHumans = Math.max(0, b.adults - staffNeed * staffRatio)
     const freeRobots = Math.max(0, b.robots - Math.max(0, staffNeed * staffRatio - b.adults))
     b.mods = b.mods?.filter(m => m.until > s.t)
-    const housingNow = defs.reduce((a, d) => a + (d.housing ?? 0), 0)
+    // The landed ark's pod bays are pressurised living space too.
+    const arkRoom = b.ark && defs.some(d => d.id === 'arkhull') ? this.caps().stasisCap : 0
+    const housingNow = defs.reduce((a, d) => a + (d.housing ?? 0), 0) + arkRoom
     const crowd = housingNow > 0 ? Math.max(0, (b.adults + b.children.reduce((a, c) => a + c.count, 0)) / housingNow - 1) : 0
     // Crowding wears people down: up to −30% work at the limit.
     const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6)) * networkLaborMul(this, b) * trustLaborMul(this, b)
@@ -2081,9 +2106,18 @@ export class Game {
     }
     if (defs.some(d => d.rectenna)) {
       let beam = 0
-      for (const id of s.ship.facilities) beam += this.tier.orbital.find(o => o.id === id)?.beamedPowerKw ?? 0
+      if (!s.ship.landed) for (const id of s.ship.facilities) beam += this.tier.orbital.find(o => o.id === id)?.beamedPowerKw ?? 0
       const receivers = s.bases.filter(x => x.buildings.some(y => y.done && this.buildingDef(y.def).rectenna)).length
       if (s.ship.powerGen >= s.ship.powerUse) gen += beam / Math.max(1, receivers)
+    }
+    // The landed ark's reactor: the colony's biggest power plant, burning the fuel it has left.
+    if (b.ark && s.ship.landed?.baseId === b.id && s.ship.reactorYears > 0) {
+      const kw = this.tier.ship.reactorKw * reactorFactor(this)
+      gen += kw
+      const load = Math.max(0.2, Math.min(1, (indUse + this.basePopulation(b) * PERSON.powerKw) / kw))
+      s.ship.reactorYears = Math.max(0, s.ship.reactorYears - load * dtSols * (this.planet.dayHours / 24) / 365.25)
+      s.ship.powerGen = kw
+      s.ship.powerUse = Math.min(kw, indUse + this.basePopulation(b) * PERSON.powerKw)
     }
     const pop = this.basePopulation(b)
     const lifeUse = pop * PERSON.powerKw + b.robots * ROBOT.powerKw
@@ -2125,9 +2159,9 @@ export class Game {
     net.water -= eaters * PERSON.water
     net.parts -= b.robots * ROBOT.parts
 
-    const housing = defs.reduce((a, d) => a + (d.housing ?? 0), 0)
+    const housing = housingNow
     // A lava tube shelters everyone.
-    const shielding = defs.reduce((a, d) => a + (d.shielding ?? 0), 0) + (findAt(this, b.col, b.row)?.kind === 'lavaTube' ? pop : 0)
+    const shielding = defs.reduce((a, d) => a + (d.shielding ?? 0), 0) + arkRoom + (findAt(this, b.col, b.row)?.kind === 'lavaTube' ? pop : 0)
 
     b.rates = {
       powerGen: gen, powerUse: lifeUse + indUse, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,

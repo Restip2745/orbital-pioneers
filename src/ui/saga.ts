@@ -12,7 +12,7 @@ import { landingPanel } from './landing'
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const pct = (v: number) => `${Math.round(v * 100)}%`
 
-export function sagaPanel(g: Game): string {
+export function sagaPanel(g: Game, sel?: { col: number; row: number } | null): string {
   const s = g.state
   const sg = saga(s)
   const sol = (t: number) => `第 ${Math.floor(t / g.solSeconds)} sol`
@@ -27,7 +27,7 @@ export function sagaPanel(g: Game): string {
     <div class="milestones">${rows}</div>
     ${arkCare(g)}
     ${yardPanel(g)}
-    ${landingPanel(g)}
+    ${landingPanel(g, sel)}
     ${sg.history?.length ? `<h3>前幾代</h3>${sg.history.map((h, i) => `<div class="card compact"><div class="title"><b>第 ${i + 1} 代 · ${esc(h.planet)}</b><span class="muted num">${Math.round(h.sols)} sol</span></div><div class="meta">出發時地面 ${h.population} 人 · ${h.colonies.map(esc).join('、')}</div></div>`).join('')}` : ''}`
 }
 

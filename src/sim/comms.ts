@@ -72,7 +72,7 @@ export function hasRelaySat(g: Game): boolean {
 }
 
 export function hasTower(_g: Game, b: BaseState): boolean {
-  return b.buildings.some(x => x.def === 'commtower' && x.done && !x.broken)
+  return !!b.ark || b.buildings.some(x => x.def === 'commtower' && x.done && !x.broken)
 }
 
 /** How far two relay towers reach each other, km (farther from a highland). */
@@ -86,7 +86,9 @@ let contactMemo: { t0: number; t: number; sig: string; frac: Map<number, number>
 function linkedAt(g: Game, t: number): Set<number> {
   const s = g.state
   const set = new Set<number>()
-  for (const b of s.bases) if (shipSees(g, b.col, b.row, COMM_ELEV, t)) set.add(b.id)
+  // Once the ark has landed, it is the hub on the ground: the network reaches out from it.
+  if (s.ship.landed) set.add(s.ship.landed.baseId)
+  else for (const b of s.bases) if (shipSees(g, b.col, b.row, COMM_ELEV, t)) set.add(b.id)
   if (!set.size) return set
   // Relay towers pass the link along: any base joined (by tower range, or a tower at each end of a route) to one in view.
   const towers = s.bases.filter(b => hasTower(g, b))
@@ -115,7 +117,7 @@ function linkedAt(g: Game, t: number): Set<number> {
 export function contactFractions(g: Game): Map<number, number> {
   const s = g.state
   const t0 = Math.min(s.t, g.stepStart ?? s.t)
-  const sig = `${s.bases.length},${s.ship.facilities.length},${s.orbit.altKm},${s.orbit.inc},${s.bases.reduce((a, b) => a + b.buildings.length, 0)}`
+  const sig = `${s.ship.landed ? 'L' : ''}${s.bases.length},${s.ship.facilities.length},${s.orbit.altKm},${s.orbit.inc},${s.bases.reduce((a, b) => a + b.buildings.length, 0)}`
   if (contactMemo && contactMemo.t === s.t && contactMemo.t0 === t0 && contactMemo.sig === sig) return contactMemo.frac
   const frac = new Map<number, number>()
   if (hasRelaySat(g)) for (const b of s.bases) frac.set(b.id, 1)
@@ -148,7 +150,7 @@ export function linkedNow(g: Game, b: BaseState): boolean {
 export function contactVia(g: Game, b: BaseState): 'relay' | 'tower' | 'pass' | 'none' {
   if (!linkedNow(g, b)) return 'none'
   if (hasRelaySat(g)) return 'relay'
-  if (shipSees(g, b.col, b.row, COMM_ELEV)) return 'pass'
+  if (!g.state.ship.landed && shipSees(g, b.col, b.row, COMM_ELEV)) return 'pass'
   return 'tower'
 }
 

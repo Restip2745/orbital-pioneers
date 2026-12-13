@@ -277,6 +277,14 @@ export class SceneView {
     this.beam.position.copy(shipPos).multiplyScalar(1 - alt / 2 / shipPos.length())
     this.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shipPos.clone().normalize())
 
+    // A landed ark is a base on the ground: nothing of it left in orbit.
+    const up = !s.ship.landed
+    this.ship.group.visible = up
+    this.orbitLine.visible = up
+    this.beam.visible = up
+    this.trackLine.visible = up
+    if (!up) this.shipMarker.visible = false
+
     // Orbit line (inertial) when the orbit changes.
     const key = `${s.orbit.altKm.toFixed(2)}:${s.orbit.inc.toFixed(4)}:${s.orbit.raan.toFixed(4)}`
     if (key !== this.orbitKey) {

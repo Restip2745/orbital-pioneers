@@ -17,6 +17,8 @@ import { relationsCard, sagaPanel } from './saga'
 import { OVERHAUL, condition, conditionWord } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
+import { confirmLanding } from './landing'
+import { landArk } from '../sim/landing'
 import { face, talkingFace } from './faces'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
@@ -462,6 +464,19 @@ export class Hud {
       case 'yardcrew': { const m = moveYardCrew(g, Number(arg)); if (m) this.toast(m, 'bad'); this.renderLeft(); break }
       case 'yardxfer': { const r = transferToYard(g); this.toast(r.msg || `移交 ${r.moved.toFixed(1)} t 材料給船塢。`, r.msg ? 'bad' : 'good'); this.renderLeft(); break }
       case 'launchtoggle': { const base = sel && g.baseAt(sel.col, sel.row); if (base) { base.launch = base.launch === false; this.render(true) } break }
+      case 'arkland': {
+        if (!sel) break
+        const was = this.ctl.speedIndex
+        this.ctl.setSpeed(0)
+        confirmLanding(g, sel.col, sel.row, () => {
+          const why = landArk(g, sel.col, sel.row)
+          if (why) this.toast(why, 'bad')
+          this.view.markOverlayDirty()
+          this.ctl.setSpeed(was)
+          this.render(true)
+        }, () => this.ctl.setSpeed(was))
+        break
+      }
       case 'depart': this.ctl.depart(); break
       case 'maintain': g.state.ship.maintain = g.state.ship.maintain === false; this.renderLeft(); break
       case 'overhaul': this.run(g.queueOverhaul(), '方舟大修已排入組裝線'); break
@@ -1093,7 +1108,7 @@ export class Hud {
     if (this.leftTab === 'status') body = this.shipStatus()
     else if (this.leftTab === 'orbit') body = this.orbitPanel()
     else if (this.leftTab === 'requests') body = this.requestsPanel()
-    else if (this.leftTab === 'saga') body = sagaPanel(this.game)
+    else if (this.leftTab === 'saga') body = sagaPanel(this.game, this.view.selected)
     else body = this.fabPanel()
     const scrollEl = this.left.querySelector('.panel-body')
     const scroll = scrollEl?.scrollTop ?? 0
@@ -1111,6 +1126,12 @@ export class Hud {
     const loadFrac = sh.powerUse / Math.max(1, sh.powerGen || T.ship.reactorKw)
     const cond = condition(g)
     const crewFoodSols = sh.crew > 0 ? sh.stock.food / (sh.crew * PERSON.food) : Infinity
+    if (sh.landed) return `<div class="hint">${esc(g.tier.ship.name)}已經降落，成為「${esc(g.state.bases.find(b => b.id === sh.landed!.baseId)?.name ?? '')}」。</div>
+      ${grid([
+        st('fuel', '反應爐燃料', `${f1(sh.reactorYears)} 年`, { cls: sh.reactorYears < 3 ? 'bad' : '' }),
+        st('wrench', '船況', pct(cond), { sub: conditionWord(cond) }),
+      ])}
+      ${this.weatherSection()}`
     return `
       <h3>反應爐與推進</h3>
       ${grid([
@@ -1151,6 +1172,7 @@ export class Hud {
 
   private orbitPanel(): string {
     const g = this.game
+    if (g.state.ship.landed) return `<div class="hint">${esc(g.tier.ship.name)}已經降落，成為「${esc(g.state.bases.find(b => b.id === g.state.ship.landed!.baseId)?.name ?? '')}」。軌道上的工作都停了，地面基地的狀況請在地圖上選它查看。</div>`
     const s = g.state
     const o = s.orbit
     const v = circularSpeed(g.planet, o.altKm)
@@ -1216,6 +1238,7 @@ export class Hud {
 
   private fabPanel(): string {
     const g = this.game
+    if (g.state.ship.landed) return `<div class="hint">${esc(g.tier.ship.name)}已經降落，成為「${esc(g.state.bases.find(b => b.id === g.state.ship.landed!.baseId)?.name ?? '')}」。軌道上的工作都停了，地面基地的狀況請在地圖上選它查看。</div>`
     const sh = g.state.ship
     const caps = g.caps()
     const cost = (c: Partial<Stock>, el?: number) => [...Object.entries(c).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${v}`), ...(el ? [`精密電子 ${el}`] : [])].join('、')

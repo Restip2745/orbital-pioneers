@@ -43,6 +43,12 @@ export const TIER1: TechTier = {
       cost: {}, labor: 0, power: 10, staff: 0, housing: 8,
     },
     {
+      id: 'arkhull', name: '方舟船體', category: 'living', hidden: true,
+      description: '降落後的方舟。加壓艙段成了住所，屏蔽艙擋住輻射，列印線與組裝線在地面繼續運轉，做零件和精密電子。電力來自方舟的反應爐。',
+      cost: {}, labor: 0, power: 0, staff: 6, housing: 300, shielding: 300,
+      produces: { parts: 0.3 }, consumes: { metals: 0.3, polymers: 0.08 }, makesItems: { electronics: 0.4 },
+    },
+    {
       id: 'habitat', name: '居住艙', category: 'living',
       description: '充氣式加壓居住艙，含生命維持迴路。容納 12 人。',
       cost: { metals: 6, polymers: 6, parts: 2 }, labor: 30, power: -10, staff: 0, housing: 12,
