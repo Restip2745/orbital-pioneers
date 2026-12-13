@@ -124,7 +124,8 @@ export class Game {
       s.outcome = null
       s.outcomeText = ''
     }
-    this.planet = sizedPlanet(getPlanet(s.planetId), s.planetScale ?? 1)
+    const sized = sizedPlanet(getPlanet(s.planetId), s.planetScale ?? 1)
+    this.planet = s.planetName ? { ...sized, name: s.planetName } : sized
     this.tier = getTier(s.tierId)
     this.profile = MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]
     this.terrain = new Terrain(this.planet, s.seed)

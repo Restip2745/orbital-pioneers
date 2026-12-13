@@ -403,6 +403,8 @@ export interface GameState {
   version: 1
   seed: string
   planetId: string
+  /** The planet's name when it differs from its archetype's (a later generation's new world). */
+  planetName?: string
   /** Planet size relative to its archetype (radius; gravity scales with it). Missing = 1. */
   planetScale?: number
   tierId: string

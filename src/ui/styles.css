@@ -663,3 +663,5 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 .seg .title { display: flex; justify-content: space-between; gap: 6px; }
 .seg .need { font-size: 11px; color: var(--muted, #8a97a8); }
 .seg .need .ok { color: var(--good, #6fcf97); }
+.stat.link { cursor: pointer; } .stat.link:hover b { text-decoration: underline; }
+.depart label svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; } .depart .row { display: flex; justify-content: space-between; margin-top: 8px; }

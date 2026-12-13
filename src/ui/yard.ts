@@ -77,7 +77,7 @@ export function showDepart(g: Game, onGo: (c: DepartChoice) => void, onCancel: (
   const el = document.createElement('div')
   el.className = 'modal-bg'
   const draw = () => {
-    el.innerHTML = `<div class="modal panel" style="width:min(520px,94vw)">
+    el.innerHTML = `<div class="modal panel depart" style="width:min(520px,94vw)">
       <h1 style="font-size:22px">第二艘方舟出發</h1>
       <p class="lead">選擇誰要上船。殖民者會在出發前搭船塢的接駁艇上去，進入休眠。留下的人會繼續經營 ${esc(g.planet.name)} 的殖民地，但這一局會在這裡結束，下一局從新的星球開始。</p>
       ${rows.map(([k, label, ic]) => `<div class="row"><label>${icon(ic)} ${label}</label><span class="num"><b data-v="${k}">${c[k].toLocaleString()}</b> / ${max[k].toLocaleString()}</span></div>

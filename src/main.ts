@@ -53,7 +53,7 @@ function applyQuality(): void {
 }
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
-const hudRoot = document.getElementById('hud')!
+let hudRoot = document.getElementById('hud')!
 const modalRoot = document.getElementById('modal-root')!
 
 let game: Game | null = null
@@ -108,10 +108,17 @@ function newRound(old: Game, c: DepartChoice): void {
   store.set(SAVE_KEY + '-gen' + (sg.gen ?? 1), old.serialize())
   const g = new Game({ seed: Math.random().toString(36).slice(2, 8).toUpperCase(), missionId: 'hibernation', arrivalIncDeg: 25 + Math.round(Math.random() * 40), blueprint: bp })
   g.state.saga = { done: {}, gen: (sg.gen ?? 1) + 1, history }
+  // A new world, named by the people who reach it.
+  const stars = ['凱倫', '薩爾', '米拉', '托勒', '維加', '伊歐', '赫蘭', '索拉']
+  const taken = new Set(history.map(h => h.planet))
+  const pick = stars.map(n => `${n} ${'bcde'[Math.floor(Math.random() * 4)]}`).filter(n => !taken.has(n))
+  g.state.planetName = pick[Math.floor(Math.random() * pick.length)] ?? `新世界 ${(sg.gen ?? 1) + 1}`
+  const g2 = new Game({ load: g.state })
+  g2.state.log = g2.state.log.map(e => ({ ...e, text: e.text.split(old.planet.name).join(g2.planet.name).split('阿登 b').join(g2.planet.name) }))
   g.state.tutorial = { step: 0, enabled: false }
   g.state.briefing = 0
-  g.log('info', `第 ${(sg.gen ?? 1) + 1} 代方舟抵達新的星系。${old.planet.name}的殖民地留在身後，仍在繼續發展。`)
-  void startGame(g)
+  g2.log('info', `第 ${(sg.gen ?? 1) + 1} 代方舟抵達新的星系。${old.planet.name}的殖民地留在身後，仍在繼續發展。`)
+  void startGame(g2)
 }
 
 // ── Menu music ──────────────────────────────────────────────────────────────
@@ -585,6 +592,13 @@ async function startGame(g: Game): Promise<void> {
     loading.querySelector('#lt')!.textContent = text
   })
   loading.remove()
+  // A fresh HUD root for each game, so the last game's HUD stops listening to clicks.
+  if (hud) {
+    const fresh = hudRoot.cloneNode(false) as HTMLElement
+    hudRoot.replaceWith(fresh)
+    hudRoot = fresh
+    hudRoot.hidden = false
+  }
   hud = new Hud(hudRoot, g, view, ctl)
   g.stopOnDecisions = true
   const v = view

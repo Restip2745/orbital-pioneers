@@ -200,7 +200,12 @@ export function shiftTrust(g: Game, b: BaseState, delta: number, why: string): v
   if (!delta) return
   const before = trustOf(b)
   b.trust = Math.max(0, Math.min(100, before + delta))
-  b.trustLog = [{ t: g.state.t, d: Math.round(delta), why }, ...(b.trustLog ?? [])].slice(0, 6)
+  // Repeats of the same cause (say, cargo flown off every sol) add up in one line.
+  const last = b.trustLog?.[0]
+  if (last && last.why === why && g.state.t - last.t < 10 * g.solSeconds) {
+    last.d += delta
+    last.t = g.state.t
+  } else b.trustLog = [{ t: g.state.t, d: delta, why }, ...(b.trustLog ?? [])].slice(0, 6)
   const w0 = trustWord({ ...b, trust: before } as BaseState).word
   const w1 = trustWord(b).word
   if (w0 !== w1) {

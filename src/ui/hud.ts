@@ -14,7 +14,7 @@ import { eventDef, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
 import { relationsCard, sagaPanel } from './saga'
-import { OVERHAUL, condition, conditionWord } from '../sim/saga'
+import { MILESTONES, OVERHAUL, condition, conditionWord, saga } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
 import { confirmLanding } from './landing'
@@ -1052,6 +1052,8 @@ export class Hud {
     const years = (s.t / 86400 / 365.25)
     const c = s.climate
     const wp = g.winProgress()
+    const done = saga(s).done
+    const next = MILESTONES.find(m => m.id !== 'arkLanded' && done[m.id] === undefined)
     const humans = g.totalHumans()
     this.set(this.topbar, `
       <div class="brand">ORBITAL DAWN<small data-tip="${esc(g.planet.name)}|半徑 ${g.planet.radiusKm.toLocaleString()} km · 表面重力 ${(g.planet.gravity / 9.81).toFixed(2)} g">${esc(g.planet.name)}</small></div>
@@ -1064,8 +1066,8 @@ export class Hud {
         <div class="stat"><b>${f1(c.temperatureK - 273.15)} °C</b><span>全球均溫</span></div>
         <div class="stat"><b>${f2(c.pressureKPa)} kPa</b><span>大氣壓</span></div>
         <div class="stat"><b>${f0(humans)}</b><span>存活人類（含休眠）</span></div>
-        <div class="stat"><b class="${wp.population >= wp.target ? 'good' : ''}">${f0(wp.population)} / ${wp.target}</b><span>地面人口目標</span></div>
-        <div class="stat"><b class="${wp.selfSols > 0 ? 'good' : ''}">${f0(wp.selfSols)} / ${f0(wp.targetSols)}</b><span>連續自給 sol</span></div>
+        <div class="stat"><b>${f0(wp.population)}</b><span>地面人口</span></div>
+        ${next ? `<div class="stat link" data-action="lefttab" data-arg="saga" data-tip="${esc(next.name)}|${esc(next.goal)}"><b>${esc(next.name)}</b><span>下一個里程碑</span></div>` : ''}
       </div>
       <div class="actions">
         <button data-action="save" title="存檔到瀏覽器">存檔</button>
@@ -1876,10 +1878,10 @@ export class Hud {
         <button data-action="askbuild">${b.askBuild !== false ? '交給管理者' : '改回提案'}</button>
       </div>` : ''}
       ${b.plan?.length ? `<div class="card compact"><div class="hint">等材料到齊自動開工：</div>${b.plan.map(id => `<div class="title"><span>${g.buildingDef(id).name}</span><button data-action="unplan" data-arg="${id}">取消</button></div>`).join('')}</div>` : ''}
-      <div class="acts" style="margin-top:8px">
+${g.state.ship.landed ? '' : `      <div class="acts" style="margin-top:8px">
         <button class="act primary" data-action="dlg" data-arg="transport" ${g.landersFree() < 1 ? 'disabled' : ''}>${icon('lander')}<span><b>安排運輸</b><small>從飛船送人員與物資下來</small></span></button>
         <button class="act" data-action="dlg" data-arg="uplift" ${g.landersFree() < 1 ? 'disabled' : ''}>${icon('ship')}<span><b>送物資上方舟</b><small>地面材料補給軌道製造與加裝</small></span></button>
-      </div>
+      </div>`}
       ${warnings.length ? `<div class="card warnlist">${warnings.map(w => `<div>${icon('risk')}${w}</div>`).join('')}</div>` : ''}
       <h3>下一步建議</h3>
       ${advice.map(a => `<div class="card advice ${a.urgent ? 'urgent' : ''}"><div class="title"><b>${a.text}</b>
