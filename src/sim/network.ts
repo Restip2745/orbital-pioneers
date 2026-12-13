@@ -216,6 +216,20 @@ export function addRouteLabor(g: Game, r: Route, workerSols: number): void {
   }
 }
 
+/** Logistics multiplier of a base (a depot doubles what its routes carry). */
+export function logisticsMul(g: Game, b: BaseState): number {
+  let m = 1
+  for (const x of b.buildings) if (x.done && !x.broken) m = Math.max(m, g.buildingDef(x.def).logistics ?? 1)
+  return m
+}
+
+/** Tonnes a finished route moves per sol. */
+export function routeCapacity(g: Game, r: Route): number {
+  const s = g.state
+  const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
+  return ROUTE.capacityT * Math.max(a ? logisticsMul(g, a) : 1, b ? logisticsMul(g, b) : 1)
+}
+
 /** Move goods along working routes so each end keeps what it needs. */
 function stepRoutes(g: Game, dt: number): void {
   const s = g.state
@@ -227,7 +241,7 @@ function stepRoutes(g: Game, dt: number): void {
     if (r.done && r.cut !== wasCut) g.log(r.cut ? 'warn' : 'info', r.cut ? `沙塵暴切斷了「${a.name}」—「${b.name}」路線，車隊停駛。` : `「${a.name}」—「${b.name}」路線恢復通行。`, { to: [`b:${a.id}`, `b:${b.id}`] })
     const flow = emptyStock()
     if (r.done && !r.cut && r.auto !== false && dt > 0) {
-      let cap = ROUTE.capacityT * dt
+      let cap = routeCapacity(g, r) * dt
       // Life support first, then building materials, then fuel.
       for (const k of ['oxygen', 'water', 'food', 'parts', 'metals', 'polymers'] as (keyof Stock)[]) {
         if (cap <= 1e-9) break
@@ -273,6 +287,7 @@ export function pioneerPlan(g: Game, fromId: number, col: number, row: number, a
   const v = g.tileView(col, row)
   if (!b) why = '找不到出發基地。'
   else if (g.baseAt(col, row)) why = '那裡已經有基地了。'
+  else if (g.state.bases.some(b => b.annexes?.some(a => a.col === col && a.row === row))) why = '那裡是別的哨站的腹地。'
   else if (s.convoys?.some(c => c.kind === 'pioneer' && c.col === col && c.row === row)) why = '已經有拓荒隊在前往那裡。'
   else if (v.polarCap) why = '極冠上無法建站。'
   else if (km > OVERLAND.maxKm) why = `距離 ${Math.round(km)} km，超過拓荒隊的行程上限 ${OVERLAND.maxKm} km。`

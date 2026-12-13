@@ -54,6 +54,27 @@ export interface BuildingState {
   broken: boolean
   /** Offline (not producing, not auto-repaired) until this time. */
   downUntil?: number
+  /** Built out in this hinterland region (Annex id) instead of at the outpost itself. */
+  annex?: number
+}
+
+/**
+ * A neighbouring region an outpost has taken into its hinterland: a haul road
+ * (with a pipeline for water) and a small depot, where extraction sites work the
+ * region's own ice and ore and ship the output back to the outpost.
+ */
+export interface Annex {
+  id: number
+  col: number
+  row: number
+  /** Haul distance to the outpost, km. */
+  km: number
+  /** Worker-sols to build the road and depot. */
+  labor: number
+  progress: number
+  done: boolean
+  /** A dust storm over the region or the road stops the hauling. */
+  cut?: boolean
 }
 
 export interface Cohort {
@@ -108,6 +129,14 @@ export interface BaseState {
   fuelExport?: boolean
   /** Temporary labour multipliers from events. */
   mods?: { laborMul: number; until: number; why: string }[]
+  /** Outpost level reached (1–4); it never drops. */
+  level?: number
+  /** Neighbouring regions worked from this outpost. */
+  annexes?: Annex[]
+  /** Fractional progress of ground workshops (robot assembly, electronics), by product. */
+  works?: Record<string, number>
+  /** Workshop shortages already reported (so the crew doesn't repeat itself). */
+  worksWarned?: Record<string, boolean>
 }
 
 /** A random event at a base, waiting for the player to decide. */

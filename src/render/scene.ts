@@ -7,7 +7,8 @@ import { MODULE_MAP } from '../data/modules'
 import { Terrain, TILE_COLS, TILE_ROWS } from '../sim/terrain'
 import { inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint, type Orbit } from '../sim/orbit'
 import { DEG, dirFromLatLon, latLonFromDir, type Vec3 } from '../sim/geo'
-import type { BaseState, Mission } from '../sim/state'
+import type { BaseState, BuildingState, Mission } from '../sim/state'
+import { annexName } from '../sim/hinterland'
 import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
   atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
@@ -83,6 +84,8 @@ export class SceneView {
   private trackLine!: THREE.Line
   private beam!: THREE.Mesh
   private bases = new Map<number, BaseVisual>()
+  /** Hinterland regions: their own small cluster of facilities, a marker and the haul road. */
+  private annexVis = new Map<number, BaseVisual & { road?: THREE.Line; roadKey: string }>()
   private missions = new Map<number, MissionVisual>()
   private strandedMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private routeLines = new Map<number, { line: THREE.Line; key: string }>()
@@ -323,6 +326,7 @@ export class SceneView {
     this.dust.visible = list.length > 0
 
     this.syncBases(realDt)
+    this.syncAnnexes()
     this.syncMissions(s.missions, rot)
     this.syncStranded()
     this.syncNetwork()
@@ -510,49 +514,7 @@ export class SceneView {
     for (const b of g.state.bases) {
       let v = this.bases.get(b.id)
       if (!v) v = this.createBaseVisual(b)
-      for (const x of b.buildings) {
-        let bv = v.buildings.get(x.uid)
-        if (!bv) {
-          const obj = buildBuilding(x.def)
-          // Each building gives off a little warm light of its own (windows, work lamps): no floodlight over the whole site.
-          const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffc890, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }))
-          glow.scale.setScalar(0.9)
-          glow.position.y = 0.25
-          glow.userData.glow = true
-          obj.add(glow)
-          const idx = v.buildings.size
-          const [ox, oz] = slot(idx)
-          obj.position.set(ox, 0, oz)
-          v.group.add(obj)
-          bv = { obj, def: x.def }
-          v.buildings.set(x.uid, bv)
-        }
-        if (!x.done) {
-          if (!bv.scaffold) {
-            bv.scaffold = buildScaffold()
-            bv.obj.add(bv.scaffold)
-          }
-          const p = Math.max(0.05, x.progress)
-          bv.obj.children.forEach(c => { if (c !== bv!.scaffold && !c.userData.glow) c.scale.y = p })
-        } else if (bv.scaffold) {
-          bv.obj.remove(bv.scaffold)
-          bv.scaffold = undefined
-          bv.obj.children.forEach(c => { if (!c.userData.glow) c.scale.y = 1 })
-        }
-        bv.obj.traverse(o => {
-          if (o.userData.plume) {
-            o.position.y = 1.3 + ((performance.now() / 1000) % 1.5) * 0.3
-            ;(o as THREE.Mesh).scale.setScalar(1 + ((performance.now() / 1000) % 1.5))
-          }
-        })
-      }
-      // Remove cancelled buildings.
-      for (const [uid, bv] of v.buildings) {
-        if (!b.buildings.some(x => x.uid === uid)) {
-          v.group.remove(bv.obj)
-          v.buildings.delete(uid)
-        }
-      }
+      this.syncBuildingSet(v, b.buildings.filter(x => x.annex === undefined))
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300)
       const broken = b.buildings.some(x => x.broken)
       ;(v.beacon.material as THREE.SpriteMaterial).color.set(broken ? 0xff5050 : 0x66ffcc)
@@ -566,6 +528,124 @@ export class SceneView {
       v.label.visible = small && !hidden
       v.beacon.visible = small && !hidden
       void realDt
+    }
+  }
+
+  /** Building models of one cluster (a base, or a hinterland region), with scaffolds while under construction. */
+  private syncBuildingSet(v: BaseVisual, list: BuildingState[]): void {
+    for (const x of list) {
+      let bv = v.buildings.get(x.uid)
+      if (!bv) {
+        const obj = buildBuilding(x.def)
+        // Each building gives off a little warm light of its own (windows, work lamps): no floodlight over the whole site.
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffc890, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }))
+        glow.scale.setScalar(0.9)
+        glow.position.y = 0.25
+        glow.userData.glow = true
+        obj.add(glow)
+        const idx = v.buildings.size
+        const [ox, oz] = slot(idx)
+        obj.position.set(ox, 0, oz)
+        v.group.add(obj)
+        bv = { obj, def: x.def }
+        v.buildings.set(x.uid, bv)
+      }
+      if (!x.done) {
+        if (!bv.scaffold) {
+          bv.scaffold = buildScaffold()
+          bv.obj.add(bv.scaffold)
+        }
+        const p = Math.max(0.05, x.progress)
+        bv.obj.children.forEach(c => { if (c !== bv!.scaffold && !c.userData.glow) c.scale.y = p })
+      } else if (bv.scaffold) {
+        bv.obj.remove(bv.scaffold)
+        bv.scaffold = undefined
+        bv.obj.children.forEach(c => { if (!c.userData.glow) c.scale.y = 1 })
+      }
+      bv.obj.traverse(o => {
+        if (o.userData.plume) {
+          o.position.y = 1.3 + ((performance.now() / 1000) % 1.5) * 0.3
+          ;(o as THREE.Mesh).scale.setScalar(1 + ((performance.now() / 1000) % 1.5))
+        }
+      })
+    }
+    // Remove cancelled buildings.
+    for (const [uid, bv] of v.buildings) {
+      if (!list.some(x => x.uid === uid)) {
+        v.group.remove(bv.obj)
+        v.buildings.delete(uid)
+      }
+    }
+  }
+
+  /** Hinterland regions: facilities at the region's centre, a marker, and the haul road back to the outpost. */
+  private syncAnnexes(): void {
+    const g = this.game
+    const live = new Set<number>()
+    for (const b of g.state.bases) {
+      for (const a of b.annexes ?? []) {
+        live.add(a.id)
+        let v = this.annexVis.get(a.id)
+        if (!v) {
+          const group = new THREE.Group()
+          const p = this.tileSurface(a.col, a.row)
+          group.position.copy(p)
+          group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize())
+          group.scale.setScalar(this.km(BUILDING_KM))
+          this.planetGroup.add(group)
+          const beacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x5ef0a8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false }))
+          beacon.scale.setScalar(0.022)
+          beacon.position.copy(p).multiplyScalar(1 + this.km(0.05))
+          this.planetGroup.add(beacon)
+          const label = makeMarker('target', annexName(b, a), '#5ef0a8')
+          label.position.copy(p).multiplyScalar(1 + this.km(0.05))
+          this.planetGroup.add(label)
+          v = { group, buildings: new Map(), beacon, label, roadKey: '' }
+          this.annexVis.set(a.id, v)
+        }
+        this.syncBuildingSet(v, b.buildings.filter(x => x.annex === a.id))
+        // Haul road: dashed while it is being built, amber while a storm stops it.
+        const key = `${a.done ? 1 : 0}${a.cut ? 1 : 0}${Math.round(a.progress * 20)}`
+        if (v.roadKey !== key) {
+          if (v.road) { this.planetGroup.remove(v.road); v.road.geometry.dispose() }
+          const n = 24
+          const pts: THREE.Vector3[] = []
+          for (let i = 0; i <= n; i++) {
+            const q = along(b.col, b.row, a.col, a.row, i / n)
+            const r0 = surfaceRadius(heightAt(this.heights, q.lat, q.lon), g.planet.radiusKm) + 0.003
+            pts.push(new THREE.Vector3(...dirFromLatLon(q.lat, q.lon)).multiplyScalar(r0))
+          }
+          const geo = new THREE.BufferGeometry().setFromPoints(pts)
+          const colors: number[] = []
+          const c = new THREE.Color(a.cut ? 0xffb060 : 0x5ef0a8)
+          const upto = a.done ? n : Math.round(n * a.progress)
+          for (let i = 0; i <= n; i++) {
+            const f = i <= upto ? 0.85 : 0.2
+            colors.push(c.r * f, c.g * f, c.b * f)
+          }
+          geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+          const road = new THREE.Line(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 }))
+          road.renderOrder = 3
+          this.planetGroup.add(road)
+          v.road = road
+          v.roadKey = key
+        }
+        const wpos = this.tileWorld(a.col, a.row)
+        const camD = this.camera.position.distanceTo(wpos)
+        const span = this.km(BUILDING_KM * 1.25 * (Math.ceil(Math.sqrt(v.buildings.size)) + 1))
+        const small = this.pixels(span, camD) < ICON_BELOW_PX * 4
+        const hidden = this.occluded(wpos.clone().multiplyScalar(1 + this.km(0.1)))
+        // From far out the region sits right next to its outpost: show it only once regions are far enough apart on screen.
+        const apart = this.pixels(this.km(a.km), camD) > 70
+        v.label.visible = small && !hidden && apart
+        v.beacon.visible = small && !hidden
+      }
+    }
+    for (const [id, v] of this.annexVis) {
+      if (live.has(id)) continue
+      this.planetGroup.remove(v.group, v.beacon, v.label)
+      if (v.road) { this.planetGroup.remove(v.road); v.road.geometry.dispose() }
+      this.annexVis.delete(id)
     }
   }
 
@@ -876,6 +956,7 @@ export class SceneView {
     }
     // Bottom to top: what is there now first, then what could be.
     for (const b of s.bases) add(b.col, b.row, this.bases.get(b.id)?.label)
+    for (const b of s.bases) for (const a of b.annexes ?? []) add(a.col, a.row, this.annexVis.get(a.id)?.label)
     for (const st of s.stranded ?? []) add(st.col, st.row, this.strandedMarks.get(st.id)?.sprite)
     for (const m of s.missions) if (m.phase === 'surface') add(m.col, m.row, this.missions.get(m.id)?.marker)
     for (const [k, sp] of this.findMarks) { const [c, r] = k.split(',').map(Number); add(c, r, sp) }
@@ -901,6 +982,7 @@ export class SceneView {
     // Terrain view: only the selected tile is outlined.
     if (this.mapMode !== 'terrain') {
     for (const b of s.bases) want.set(`${b.col},${b.row}`, 0x64ffc8)
+    for (const b of s.bases) for (const a of b.annexes ?? []) want.set(`${a.col},${a.row}`, a.cut ? 0xffb060 : 0x2f9c72)
     for (const m of s.missions) if (!want.has(`${m.col},${m.row}`)) want.set(`${m.col},${m.row}`, 0xffd25a)
     for (const st of s.stranded ?? []) want.set(`${st.col},${st.row}`, 0xff5a4a)
     if (this.mapMode === 'site') for (const r of this.recommended) if (!want.has(`${r.col},${r.row}`)) want.set(`${r.col},${r.row}`, 0xffb43c)

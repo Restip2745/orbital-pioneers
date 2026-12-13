@@ -581,3 +581,27 @@ a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }
 .sayface svg { display: block; width: 100%; height: 100%; }
 .saywho { font-size: 12px; }
 @media (max-width: 640px) { .sayface { width: 76px; height: 76px; } }
+
+/* ── Outpost growth: levels, build categories, hinterland ── */
+.badge.lvl { text-transform: none; color: #ffd36b; border-color: rgba(255, 211, 107, 0.6); }
+.lvlrow { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; font-size: 11.5px; }
+.lvlrow .muted:nth-child(2) { flex: 1; }
+.cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 4px 0 6px; }
+.cats button { display: flex; align-items: center; gap: 4px; padding: 5px 6px; font-size: 12px; min-width: 0; }
+.cats button svg { width: 14px; height: 14px; flex: none; }
+.cats button span { flex: 1; text-align: left; white-space: nowrap; }
+.cats button i { font-style: normal; font-size: 10px; opacity: 0.65; }
+.cats button.active { border-color: var(--accent); color: var(--accent); background: rgba(111, 216, 255, 0.08); }
+.card.locked { opacity: 0.55; }
+.card.locked svg { width: 12px; height: 12px; vertical-align: -1px; }
+.card.annex { border-color: rgba(94, 240, 168, 0.35); }
+.card.annex .title svg { width: 13px; height: 13px; vertical-align: -2px; color: var(--good); }
+.lvladder { display: grid; gap: 3px; margin: 6px 0; }
+.lvstep { display: grid; gap: 1px; padding: 5px 8px; border-left: 2px solid var(--line-strong); font-size: 12px; }
+.lvstep small { color: var(--muted); font-size: 11px; }
+.lvstep.past { opacity: 0.6; border-left-color: var(--good); }
+.lvstep.now { border-left-color: #ffd36b; background: rgba(255, 211, 107, 0.06); }
+details.annexbuild { margin-top: 4px; }
+details.annexbuild summary { cursor: pointer; font-size: 12px; color: var(--accent); padding: 4px 0; }
+@media (pointer: coarse) { .cats button { min-height: 40px; } details.annexbuild summary { padding: 8px 0; } }
+button.danger { border-color: var(--bad); color: var(--bad); }

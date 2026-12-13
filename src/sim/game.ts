@@ -8,10 +8,13 @@ import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
 import { maybeStartEvent, proposeBuilding } from './events'
+import {
+  ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
+} from './hinterland'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
 import { LAND_ELEV, OFFLINE_ROBOT_EFF, contactFractions, inContact, landingWindowBlock, nextPass } from './comms'
 import {
-  addRouteLabor, baseSpecialty, hopDv, keepTarget, linkedBases, networkLaborMul, routeBetween, routeSites, specialtyMul, stepNetwork, tileKm,
+  addRouteLabor, baseSpecialty, hopDv, specialtyFor, keepTarget, linkedBases, networkLaborMul, routeBetween, routeSites, specialtyMul, stepNetwork, tileKm,
 } from './network'
 import {
   argLat, circularSpeed, deltaV, hohmannDv, inertialToFixed, orbitPosition, period,
@@ -512,6 +515,7 @@ export class Game {
     const s = this.state
     const kit = this.tier.outpostKit
     if (this.baseAt(col, row)) return fail('這個區域已經有基地。')
+    if (annexAt(this, col, row)) return fail('這個區域是別的哨站的腹地。')
     if (s.missions.some(m => m.kind === 'outpost' && m.col === col && m.row === row)) return fail('已有前往這個區域的建站任務。')
     if (s.ship.outpostKits < 1) return fail('沒有前哨登陸套件，請在製造廠生產。')
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
@@ -1224,16 +1228,27 @@ export class Game {
     return c
   }
 
-  /** Why a building cannot be placed at this base, or '' if it can. */
-  canBuild(base: BaseState, defId: string): string {
+  /** Why a building cannot be placed at this base (or in one of its hinterland regions), or '' if it can. */
+  canBuild(base: BaseState, defId: string, annexId?: number): string {
     const def = this.buildingDef(defId)
+    const lock = lockReason(this, base, def)
+    if (lock) return lock
+    let site = { col: base.col, row: base.row }
+    if (annexId !== undefined) {
+      const a = findAnnex(base, annexId)
+      if (!a) return '找不到這個腹地區域'
+      if (!def.annex) return '這種設施只能蓋在哨站本身'
+      if (!a.done) return '腹地道路還在施工'
+      if (base.buildings.filter(x => x.annex === a.id).length >= ANNEX_SLOTS) return `每個腹地區域最多 ${ANNEX_SLOTS} 座設施`
+      site = a
+    }
     const cost = this.buildingCost(def)
     for (const k of Object.keys(cost) as (keyof Stock)[]) {
       if ((base.stock[k] ?? 0) < (cost[k] ?? 0) - 1e-9) return `基地${STOCK_NAMES[k]}不足`
     }
     if (def.requiresItem && (base.items[def.requiresItem] ?? 0) < 1) return `需要從方舟運下${ITEMS[def.requiresItem]?.name ?? def.requiresItem}`
     const env = def.envelope
-    const tr = this.tile(base.col, base.row)
+    const tr = this.tile(site.col, site.row)
     if (env?.maxRadiation !== undefined && tr.radiation > env.maxRadiation) return '輻射超出耐受範圍'
     if (env?.maxSlope !== undefined && tr.slopeDeg > env.maxSlope) return '坡度過大'
     if (env?.surfaces && !env.surfaces.some(t => this.planet.surface.includes(t))) return '地表類型不符'
@@ -1691,17 +1706,18 @@ export class Game {
     return true
   }
 
-  queueBuilding(baseId: number, defId: string, quiet = false): Result {
+  queueBuilding(baseId: number, defId: string, quiet = false, annexId?: number): Result {
     const base = this.state.bases.find(b => b.id === baseId)
     if (!base) return fail('找不到基地。')
-    const why = this.canBuild(base, defId)
+    const why = this.canBuild(base, defId, annexId)
     if (why) return fail(why)
     const def = this.buildingDef(defId)
     const cost = this.buildingCost(def)
     for (const k of Object.keys(cost) as (keyof Stock)[]) base.stock[k] -= cost[k] ?? 0
     if (def.requiresItem) base.items[def.requiresItem] -= 1
-    base.buildings.push({ uid: this.state.nextId++, def: defId, progress: 0, done: false, broken: false })
-    if (!quiet) this.log('info', `「${base.name}」開始建造${def.name}。`)
+    const a = findAnnex(base, annexId)
+    base.buildings.push({ uid: this.state.nextId++, def: defId, progress: 0, done: false, broken: false, ...(a ? { annex: a.id } : {}) })
+    if (!quiet) this.log('info', `「${base.name}」開始建造${def.name}${a ? `（${annexName(base, a)}）` : ''}。`)
     return ok()
   }
 
@@ -1812,6 +1828,7 @@ export class Game {
     this.stepShip(dtSols)
     this.stepStorms(dtSols)
     stepNetwork(this, dtSols)
+    stepAnnexes(this)
     let allGood = s.bases.length > 0
     for (const b of s.bases) {
       this.computeRates(b, dtSols)
@@ -1821,6 +1838,7 @@ export class Game {
     this.stepClimate(dtSols)
     stepRecon(this, dtSols)
     this.stepResearch(dtSols)
+    stepLevels(this)
     if (allGood) s.selfSufficientSols += dtSols
     else s.selfSufficientSols = 0
     this.checkOutcome()
@@ -1949,7 +1967,7 @@ export class Game {
     return Math.max(0, Math.min(n, Math.round(mean + sd * this.rng.gauss())))
   }
 
-  solarFactor(base: BaseState): { factor: number; inStorm: boolean } {
+  solarFactor(base: { col: number; row: number }): { factor: number; inStorm: boolean } {
     const { lat, lon } = Terrain.center(base.col, base.row)
     let boost = 0
     for (const id of this.state.ship.facilities) boost += this.tier.orbital.find(o => o.id === id)?.solarBoost ?? 0
@@ -1965,8 +1983,10 @@ export class Game {
   computeRates(b: BaseState, dtSols: number): void {
     const s = this.state
     const tr = this.tile(b.col, b.row)
-    const done = b.buildings.filter(x => x.done && !x.broken && !((x.downUntil ?? 0) > s.t))
+    // Facilities out in a storm-bound hinterland region stand idle with the hauling.
+    const done = b.buildings.filter(x => x.done && !x.broken && !((x.downUntil ?? 0) > s.t) && !findAnnex(b, x.annex)?.cut)
     const defs = done.map(x => this.buildingDef(x.def))
+    const loss = haulLoss(this, b)
 
     // Staffing.
     // Out of contact, robots can't be teleoperated and fall back on slow autonomy.
@@ -1988,8 +2008,12 @@ export class Game {
     // Power.
     const { factor: solar, inStorm } = this.solarFactor(b)
     let gen = 0, indUse = 0
-    for (const d of defs) {
-      if (d.solarPeakKw) gen += d.solarPeakKw * solar * specialtyMul(this, b, d.id)
+    for (let i = 0; i < defs.length; i++) {
+      const d = defs[i]
+      const site = buildingSite(b, done[i])
+      if (d.solarPeakKw) gen += site.annex
+        ? d.solarPeakKw * this.solarFactor(site).factor * (specialtyFor(this.tile(site.col, site.row), Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1) * (1 - loss)
+        : d.solarPeakKw * solar * specialtyMul(this, b, d.id)
       if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1)
       if (d.power < 0) indUse += -d.power
     }
@@ -2008,10 +2032,17 @@ export class Game {
     // Production.
     const net = emptyStock()
     const tox = s.unlocked.includes('perchlorate') ? 0 : tr.toxicity
-    for (const d of defs) {
-      let f = (d.staff > 0 || d.power < 0 ? opRatio : 1) * specialtyMul(this, b, d.id)
-      if (d.scalesWith === 'ice') f *= (0.2 + 1.3 * tr.ice * Math.min(1, 8 / Math.max(1, tr.iceDepthM))) * findMul(this, b.col, b.row, 'ice')
-      if (d.scalesWith === 'metal') f *= (0.2 + 1.3 * tr.metal) * findMul(this, b.col, b.row, 'metal')
+    const works = new Map<string, number>()
+    for (let i = 0; i < defs.length; i++) {
+      const d = defs[i]
+      // Hinterland facilities work their own region's ground, and lose a little on the haul back.
+      const site = buildingSite(b, done[i])
+      const st = site.annex ? this.tile(site.col, site.row) : tr
+      const spMul = site.annex ? specialtyFor(st, Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1 : specialtyMul(this, b, d.id)
+      let f = (d.staff > 0 || d.power < 0 ? opRatio : 1) * spMul * (site.annex ? 1 - loss : 1)
+      if (d.scalesWith === 'ice') f *= (0.2 + 1.3 * st.ice * (d.deep ? 1 : Math.min(1, 8 / Math.max(1, st.iceDepthM)))) * findMul(this, site.col, site.row, 'ice')
+      if (d.scalesWith === 'metal') f *= (0.2 + 1.3 * st.metal) * findMul(this, site.col, site.row, 'metal')
+      if (d.robotSols || d.makesItems) works.set(d.id, (works.get(d.id) ?? 0) + f)
       if (d.id === 'greenhouse' || d.id === 'chem') f *= 1 - 0.4 * tox
       if (d.id === 'greenhouse' && s.unlocked.includes('agronomy')) f *= 1.4
       // Inputs limit outputs.
@@ -2040,6 +2071,7 @@ export class Game {
       powerGen: gen, powerUse: lifeUse + indUse, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,
     }
     if (dtSols <= 0) return
+    stepWorkshops(this, b, works, dtSols)
 
     // Apply stock changes.
     const short: Partial<Record<keyof Stock, number>> = {}
@@ -2080,11 +2112,17 @@ export class Game {
     // Routes the player ordered get a crew first (one at each end).
     const crews = this.buildCrews(b, labor)
     const roads = routeSites(this, b).slice(0, crews)
-    const sites = b.buildings.filter(x => !x.done).slice(0, crews - roads.length)
-    const share = labor * dtSols / Math.max(1, roads.length + sites.length)
+    const haul = annexSites(b).slice(0, Math.max(0, crews - roads.length))
+    const sites = b.buildings.filter(x => !x.done).slice(0, Math.max(0, crews - roads.length - haul.length))
+    const share = labor * dtSols / Math.max(1, roads.length + haul.length + sites.length)
     for (const r of roads) {
       const use = Math.min(share, (1 - r.progress) * r.labor)
       addRouteLabor(this, r, use)
+      left -= use
+    }
+    for (const a of haul) {
+      const use = Math.min(share, (1 - a.progress) * a.labor)
+      addAnnexLabor(this, b, a, use)
       left -= use
     }
     for (let i = 0; i < sites.length && left > 1e-12; i++) {
@@ -2093,13 +2131,15 @@ export class Game {
       const need = (1 - x.progress) * d.labor
       // An even share of what is left; whatever a nearly finished site doesn't need rolls on.
       const use = Math.min(need, left / (sites.length - i))
-      if (x.progress === 0 && use > 0) this.say(`b:${b.id}`, `${d.name}開工了。`)
+      const where = findAnnex(b, x.annex)
+      const at = where ? `（${annexName(b, where)}）` : ''
+      if (x.progress === 0 && use > 0) this.say(`b:${b.id}`, `${d.name}${at}開工了。`)
       x.progress += use / Math.max(1e-9, d.labor)
       left -= use
       if (x.progress >= 0.9999) {
         x.progress = 1
         x.done = true
-        this.log('good', `「${b.name}」的${d.name}完工。`, { to: `b:${b.id}`, say: `${d.name}完工，已經開始運作。` })
+        this.log('good', `「${b.name}」的${d.name}${at}完工。`, { to: `b:${b.id}`, say: `${d.name}${at}完工，已經開始運作。` })
         this.onEvent('built', { base: b, building: x })
       }
     }
@@ -2355,7 +2395,7 @@ export class Game {
       if (m.kind === 'recon' && m.phase === 'surface') pts += reconResearch(this, m)
     }
     pts += this.caps().research
-    for (const b of s.bases) pts += Math.min(b.adults, 20) * 0.05 + Math.min(b.robots, 20) * 0.01
+    for (const b of s.bases) pts += Math.min(b.adults, 20) * 0.05 + Math.min(b.robots, 20) * 0.01 + baseResearch(this, b)
     s.research += pts * dt
     for (const r of RESEARCH) {
       if (s.research >= r.at && !s.unlocked.includes(r.id)) {
@@ -2403,6 +2443,14 @@ export class Game {
     let lo = lon / DEG
     if (lo > 180) lo -= 360
     return `${Math.abs(la).toFixed(1)}°${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(1)}°${lo >= 0 ? 'E' : 'W'}`
+  }
+
+  stockName(k: keyof Stock): string {
+    return STOCK_NAMES[k]
+  }
+
+  itemName(id: string): string {
+    return ITEMS[id]?.name ?? id
   }
 
   truthSummary(col: number, row: number): string {
