@@ -8,6 +8,9 @@ import { MISSION_PROFILES, getTier } from './data/registry'
 import { MODULES, MODULE_MAP } from './data/modules'
 import { blueprintOf, blueprintStats, type Blueprint } from './sim/blueprint'
 import { icon } from './ui/icons'
+import { showDepart } from './ui/yard'
+import { ARK2_MODULES, ARK2_STOCK, boardArk, type DepartChoice } from './sim/shipyard'
+import { saga } from './sim/saga'
 import type { GameState } from './sim/state'
 import type { Quality } from './render/scene'
 
@@ -76,6 +79,39 @@ const ctl: Controller = {
   openHelp() {
     showHelp()
   },
+  depart() {
+    if (!game?.state.yard?.complete) return
+    const g = game
+    const was = this.speedIndex
+    this.setSpeed(0)
+    showDepart(g, c => newRound(g, c), () => this.setSpeed(was))
+  },
+}
+
+/** The second ark leaves: this game ends, and the next one starts around a new star with the people aboard. */
+function newRound(old: Game, c: DepartChoice): void {
+  boardArk(old, c)
+  const sg = saga(old.state)
+  const history = [...(sg.history ?? []), {
+    planet: old.planet.name, seed: old.state.seed, sols: old.sol, population: old.groundPopulation(), colonies: old.state.bases.map(b => b.name),
+  }]
+  const y = old.state.yard!
+  const bp: Blueprint = {
+    modules: [...ARK2_MODULES],
+    stock: { ...ARK2_STOCK },
+    crew: c.crew, stasis: c.colonists, embryos: c.embryos, robots: c.robots,
+    probes: 8, outpostKits: 3,
+    items: { reactorCore: 4, electronics: 3 + Math.max(0, y.items.electronics ?? 0) },
+    sats: [],
+  }
+  // Save the colony left behind, then cross to the next star.
+  store.set(SAVE_KEY + '-gen' + (sg.gen ?? 1), old.serialize())
+  const g = new Game({ seed: Math.random().toString(36).slice(2, 8).toUpperCase(), missionId: 'hibernation', arrivalIncDeg: 25 + Math.round(Math.random() * 40), blueprint: bp })
+  g.state.saga = { done: {}, gen: (sg.gen ?? 1) + 1, history }
+  g.state.tutorial = { step: 0, enabled: false }
+  g.state.briefing = 0
+  g.log('info', `第 ${(sg.gen ?? 1) + 1} 代方舟抵達新的星系。${old.planet.name}的殖民地留在身後，仍在繼續發展。`)
+  void startGame(g)
 }
 
 // ── Menu music ──────────────────────────────────────────────────────────────
@@ -489,8 +525,8 @@ function showHelp(fromStart = false): void {
 }
 
 /** A milestone reached: a short card, time paused until it is closed. */
-const milestoneQueue: { name: string; text: string }[] = []
-function showMilestone(m: { name: string; text: string }): void {
+const milestoneQueue: { id?: string; name: string; text: string }[] = []
+function showMilestone(m: { id?: string; name: string; text: string }): void {
   if (document.querySelector('.milestone-bg')) { milestoneQueue.push(m); return }
   const was = ctl.speedIndex
   ctl.setSpeed(0)
@@ -501,9 +537,11 @@ function showMilestone(m: { name: string; text: string }): void {
     <div class="muted" style="letter-spacing:.2em;font-size:11px">里程碑</div>
     <h1 style="font-size:22px;color:var(--good)">${m.name}</h1>
     <p class="lead">${m.text}</p>
-    <div class="foot" style="justify-content:center"><button class="primary" id="msok">繼續</button></div>
+    <div class="foot" style="justify-content:center">${m.id === 'ark2' ? '<button id="msgo">準備出發…</button>' : ''}<button class="primary" id="msok">${m.id === 'ark2' ? '先留下' : '繼續'}</button></div>
   </div>`
   document.body.appendChild(el)
+  const go = el.querySelector<HTMLButtonElement>('#msgo')
+  if (go) go.onclick = () => { el.remove(); ctl.speedIndex = was; ctl.depart() }
   el.querySelector<HTMLButtonElement>('#msok')!.onclick = () => {
     el.remove()
     const next = milestoneQueue.shift()
@@ -565,7 +603,7 @@ async function startGame(g: Game): Promise<void> {
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
     if (kind === 'report') { h.onReport(data as UnitReport); return }
-    if (kind === 'milestone') { showMilestone(data as { name: string; text: string }); return }
+    if (kind === 'milestone') { showMilestone(data as { id: string; name: string; text: string }); return }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }

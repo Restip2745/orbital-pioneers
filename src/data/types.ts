@@ -139,6 +139,8 @@ export interface BuildingDef {
   logistics?: number
   /** Ice output ignores the depth of the ice table (deep drilling). */
   deep?: boolean
+  /** Sends cargo up to the orbital shipyard: tonnes per sol at full staffing, fuel per tonne, and what it can fly. */
+  launch?: { tPerSol: number; methaloxPerT?: number; only?: ('metals' | 'polymers' | 'parts' | 'water')[]; items?: boolean }
 }
 
 /** A facility the ship fabricates and places in orbit. */
@@ -161,6 +163,21 @@ export interface OrbitalFacilityDef {
   robotEfficiency?: number
   /** Weather satellite: whole-planet storm tracking and forecasts. */
   weather?: boolean
+  /** The orbital shipyard where the next ark is assembled (too big for the hangar; built alongside). */
+  shipyard?: boolean
+}
+
+/** One section of the next ark, put together in the orbital shipyard. */
+export interface ArkSegmentDef {
+  id: string
+  name: string
+  description: string
+  cost: ResourceBag
+  items?: Record<string, number>
+  /** Assembly time with a full yard crew, sols. */
+  sols: number
+  /** Segments that must be finished first. */
+  after?: string[]
 }
 
 /** Something the ship fabricator can make that goes into ship stock. */
@@ -232,6 +249,8 @@ export interface TechTier {
   outpostKit: { massT: number; housing: number; solarPeakKw: number; cost: ResourceBag }
   /** What makes a good landing site for this generation of ship (used by the site advisor). */
   siting: SitingCriteria
+  /** The sections of the next ark, assembled in orbit. */
+  arkSegments: ArkSegmentDef[]
 }
 
 /**

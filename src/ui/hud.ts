@@ -15,6 +15,8 @@ import type { Person } from '../sim/roster'
 import { icon } from './icons'
 import { relationsCard, sagaPanel } from './saga'
 import { OVERHAUL, condition, conditionWord } from '../sim/saga'
+import { moveYardCrew, transferToYard } from '../sim/shipyard'
+import { launchRow } from './yard'
 import { face, talkingFace } from './faces'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
@@ -34,6 +36,8 @@ export interface Controller {
   save(): void
   openMenu(): void
   openHelp(): void
+  /** Open the second ark's departure dialog. */
+  depart(): void
   /** Drop to 1 min/s while a crew report is on screen (restored when it closes). */
   autoSlow: boolean
 }
@@ -455,6 +459,10 @@ export class Hud {
       case 'fab': { const [k, id] = arg.split(':'); this.run(g.queueFab(k as 'product' | 'facility', id), '已加入製造佇列'); break }
       case 'focusunit': this.focusUnit(arg); break
       case 'unitsite': { const [c, r] = arg.split(',').map(Number); this.view.select({ col: c, row: r }); this.view.setFocus({ kind: 'tile', col: c, row: r }); this.render(true); break }
+      case 'yardcrew': { const m = moveYardCrew(g, Number(arg)); if (m) this.toast(m, 'bad'); this.renderLeft(); break }
+      case 'yardxfer': { const r = transferToYard(g); this.toast(r.msg || `移交 ${r.moved.toFixed(1)} t 材料給船塢。`, r.msg ? 'bad' : 'good'); this.renderLeft(); break }
+      case 'launchtoggle': { const base = sel && g.baseAt(sel.col, sel.row); if (base) { base.launch = base.launch === false; this.render(true) } break }
+      case 'depart': this.ctl.depart(); break
       case 'maintain': g.state.ship.maintain = g.state.ship.maintain === false; this.renderLeft(); break
       case 'overhaul': this.run(g.queueOverhaul(), '方舟大修已排入組裝線'); break
       case 'modadd': this.run(g.queueModule(arg), '已加入組裝佇列'); break
@@ -1839,6 +1847,7 @@ export class Hud {
         <button data-action="auto">${g.isAuto(b) ? '改為手動' : '開啟自治'}</button>
       </div>`}
       ${relationsCard(g, b)}
+      ${launchRow(g, b)}
       ${g.isAuto(b) ? `<div class="autorow ${b.askBuild !== false ? 'on' : ''}" data-tip="建設提案|開啟時，管理者每次要開工都會先跳出提案讓你核准或改選；關閉則由管理者自行決定。">
         <span>${face(g.manager(b), 'mgr') || icon('person')} 管理者：<b>${esc(g.manager(b)?.name ?? '—')}</b> · ${b.askBuild !== false ? '開工前先提案' : '自行決定'}</span>
         <button data-action="askbuild">${b.askBuild !== false ? '交給管理者' : '改回提案'}</button>

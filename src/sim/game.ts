@@ -8,6 +8,7 @@ import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
 import { maybeStartEvent, proposeBuilding, startFollowup } from './events'
+import { createYard, stepYard } from './shipyard'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
   ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
@@ -1287,6 +1288,7 @@ export class Game {
     const s = this.state
     const m = new Map<string, { human: number; robot: number }>()
     m.set('ship', { human: s.ship.crew, robot: s.ship.robots })
+    if (s.yard) m.set('yard', { human: s.yard.crew, robot: 0 })
     for (const b of s.bases) m.set(`b${b.id}`, { human: b.adults, robot: b.robots })
     for (const x of s.stranded ?? []) m.set(`s${x.id}`, { human: x.crew + x.colonists, robot: x.robots })
     for (const x of s.convoys ?? []) m.set(`c${x.id}`, { human: x.adults, robot: x.robots })
@@ -1829,8 +1831,10 @@ export class Game {
     if (kind === 'facility' && (sh.facilities.includes(id) || sh.fabQueue.some(j => j.id === id))) return fail('這項軌道設施已經有了。')
     const caps = this.caps()
     // Landers park in the hangar, and satellites are put together there before release.
-    const inHangar = sh.landers + sh.fabQueue.filter(j => j.id === 'lander' || j.kind === 'facility').length
-    if ((id === 'lander' || kind === 'facility') && inHangar >= caps.bays) return fail(`機庫 ${caps.bays} 個艙位都滿了（登陸艇與組裝中的衛星）。加裝「機庫擴充」可以多兩格。`)
+    const big = kind === 'facility' && !!this.tier.orbital.find(f => f.id === id)?.shipyard
+    if (sh.landed) return fail('方舟已經降落，不能再在軌道上製造。')
+    const inHangar = sh.landers + sh.fabQueue.filter(j => j.id === 'lander' || (j.kind === 'facility' && !this.tier.orbital.find(f => f.id === j.id)?.shipyard)).length
+    if ((id === 'lander' || (kind === 'facility' && !big)) && inHangar >= caps.bays) return fail(`機庫 ${caps.bays} 個艙位都滿了（登陸艇與組裝中的衛星）。加裝「機庫擴充」可以多兩格。`)
     const line = fabLine(kind, id)
     if (caps[line] < 1) return fail(`方舟上沒有${LINE_NAMES[line]}模組。`)
     for (const k of Object.keys(def.cost) as (keyof Stock)[]) {
@@ -1887,6 +1891,7 @@ export class Game {
     stepLevels(this)
     if (allGood) s.selfSufficientSols += dtSols
     else s.selfSufficientSols = 0
+    stepYard(this, dtSols)
     stepSaga(this, dtSols)
     this.checkOutcome()
   }
@@ -1972,6 +1977,7 @@ export class Game {
           else this.say('ship', `${LINE_NAMES[line]}完成：${def.name}。`, { who: WHO.eng })
         } else if (job.kind === 'facility') {
           sh.facilities.push(job.id)
+          if ((def as { shipyard?: boolean }).shipyard) createYard(this)
           this.onEvent('facility', job.id)
           this.log('good', `${LINE_NAMES[line]}完成：${def.name}。`, { to: 'ship', who: WHO.eng, say: `${def.name}組裝完成，已經釋放到軌道上。` })
         } else {

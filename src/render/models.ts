@@ -191,6 +191,29 @@ function moduleMesh(id: string, len: number): THREE.Object3D {
 /** A satellite: bus, solar wings and whatever its job needs. About 1 unit across. */
 export function buildSatellite(id: string): THREE.Group {
   const g = new THREE.Group()
+  if (id === 'shipyard') {
+    // An open truss cradle with work pods; the new ark's hull grows inside it.
+    const truss = new THREE.MeshStandardMaterial({ color: 0x9aa4ae, metalness: 0.7, roughness: 0.45, wireframe: true })
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 6, 2, 2, 10), truss)
+    g.add(frame)
+    for (const z of [-2.6, 2.6]) {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.9, 12), gold)
+      pod.position.set(1.1, 0, z)
+      g.add(pod)
+    }
+    const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 5.6, 16), new THREE.MeshStandardMaterial({ color: 0xd9dee4, metalness: 0.5, roughness: 0.4 }))
+    hull.rotation.x = Math.PI / 2
+    hull.name = 'hull'
+    hull.scale.set(1, 0.001, 1)
+    g.add(hull)
+    for (const side of [-1, 1]) {
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.8), panelMat)
+      w.position.set(side * 1.9, 0, -2.6)
+      w.rotation.x = Math.PI / 2
+      g.add(w)
+    }
+    return g
+  }
   const bus = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.4), gold)
   g.add(bus)
   for (const side of [-1, 1]) {
