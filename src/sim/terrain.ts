@@ -1,0 +1,210 @@
+import type { PlanetArchetype } from '../data/types'
+import { Noise3, Rng, hashSeed } from './rng'
+import { DEG, dirFromLatLon } from './geo'
+
+/** Tile grid: 5° cells, 72 × 36. Row 0 is the north. */
+export const TILE_COLS = 72
+export const TILE_ROWS = 36
+export const TILE_DEG = 180 / TILE_ROWS
+
+/** Ground truth of one cell. Players see estimates of this until surveyed. */
+export interface TileTruth {
+  /** Mean elevation relative to datum, km. */
+  elevationKm: number
+  /** Mean slope over ~20 km, degrees. */
+  slopeDeg: number
+  /** Water-ice richness 0–1 (neutron spectrometer signal). */
+  ice: number
+  /** Depth to the ice table, m. */
+  iceDepthM: number
+  /** Metal ore richness 0–1. */
+  metal: number
+  /** Perchlorate toxicity of the soil 0–1. */
+  toxicity: number
+  /** Ground bearing strength 0–1 (low = soft dunes, sinkholes). */
+  bearing: number
+  /** Surface dose, mSv/sol. */
+  radiation: number
+  /** Mean surface temperature, K (at the planet's starting climate). */
+  temperatureK: number
+  /** Surface type tags used by building envelopes. */
+  polarCap: boolean
+}
+
+interface Crater {
+  x: number; y: number; z: number
+  /** cos of angular radius. */
+  cosR: number
+  r: number
+  depth: number
+}
+
+/**
+ * Procedural planet terrain. One seeded noise field drives everything — the
+ * mesh, the colour map and the per-tile resource data — so what the player
+ * sees matches the numbers: ice sits in cold basins, ore in crater rims and
+ * uplands.
+ */
+export class Terrain {
+  readonly seed: number
+  private n: Noise3
+  private n2: Noise3
+  private craters: Crater[] = []
+  readonly tiles: TileTruth[] = []
+  /** Dichotomy axis: one hemisphere is lowland, like Mars. */
+  private dich: [number, number, number]
+
+  constructor(readonly planet: PlanetArchetype, seedText: string | number) {
+    this.seed = hashSeed(seedText)
+    this.n = new Noise3(this.seed)
+    this.n2 = new Noise3(this.seed ^ 0x9e3779b9)
+    const rng = new Rng(this.seed ^ 0x51ed270b)
+    const dl = rng.range(-0.6, 0.6), dlo = rng.range(0, Math.PI * 2)
+    this.dich = dirFromLatLon(dl, dlo)
+    for (let i = 0; i < planet.terrain.craters; i++) {
+      const lat = Math.asin(rng.range(-1, 1))
+      const lon = rng.range(0, Math.PI * 2)
+      const [x, y, z] = dirFromLatLon(lat, lon)
+      // Power-law size distribution: many small, a few large basins.
+      const r = (0.012 + 0.16 * Math.pow(rng.next(), 4)) * (i < 2 ? 3 : 1)
+      this.craters.push({ x, y, z, r, cosR: Math.cos(r * 1.4), depth: 0.25 + 0.5 * rng.next() })
+    }
+    this.buildTiles()
+  }
+
+  /** Normalised height in roughly [-1, 1] for a unit direction. */
+  height(x: number, y: number, z: number): number {
+    const t = this.planet.terrain
+    const f = t.frequency
+    const base = this.n.fbm(x * f + 11, y * f + 7, z * f + 3, t.octaves)
+    const ridge = this.n2.ridged(x * f * 1.7, y * f * 1.7, z * f * 1.7, 5)
+    const mask = Math.max(0, this.n.noise(x * 0.9 + 40, y * 0.9, z * 0.9))
+    const d = x * this.dich[0] + y * this.dich[1] + z * this.dich[2]
+    let h = 1.15 * base + 0.55 * (ridge - 0.45) * mask * 2 + 0.28 * smooth(d * 2.2)
+    for (const c of this.craters) {
+      const dot = x * c.x + y * c.y + z * c.z
+      if (dot < c.cosR) continue
+      const ang = Math.acos(Math.min(1, dot)) / c.r
+      if (ang < 1) h -= c.depth * (1 - ang * ang) * Math.min(1, c.r * 12)
+      h += 0.35 * c.depth * Math.exp(-(((ang - 1) / 0.18) ** 2)) * Math.min(1, c.r * 12)
+    }
+    return h
+  }
+
+  /** Elevation in km for a direction. */
+  elevationKm(x: number, y: number, z: number): number {
+    return this.height(x, y, z) * this.planet.terrain.reliefKm * 0.5
+  }
+
+  /** Albedo variation for the colour map: broad dark plains plus fine mottling, ~[0.7, 1.2]. */
+  albedo(x: number, y: number, z: number): number {
+    const broad = this.n.fbm(x * 2.2 - 17, y * 2.2 + 31, z * 2.2, 4)
+    const fine = this.n2.fbm(x * 24, y * 24, z * 24, 3)
+    return 0.95 + 0.38 * broad + 0.12 * fine
+  }
+
+  /** Is this direction inside a polar ice cap (visual + surface tag)? */
+  isCap(lat: number, x: number, y: number, z: number): boolean {
+    const capLat = this.planet.terrain.polarCapLat * DEG
+    const wobble = 4 * DEG * this.n.noise(x * 3 + 5, y * 3, z * 3 + 9)
+    return Math.abs(lat) > capLat + wobble
+  }
+
+  /** Local climate temperature before terraforming, K. */
+  localTemperature(lat: number, elevKm: number, globalK: number): number {
+    return globalK + 22 - 60 * Math.sin(lat) ** 2 - 1.5 * elevKm
+  }
+
+  static index(col: number, row: number): number {
+    return row * TILE_COLS + col
+  }
+
+  static center(col: number, row: number): { lat: number; lon: number } {
+    return { lat: (90 - (row + 0.5) * TILE_DEG) * DEG, lon: (col + 0.5) * TILE_DEG * DEG }
+  }
+
+  static tileAt(lat: number, lon: number): { col: number; row: number } {
+    const row = Math.min(TILE_ROWS - 1, Math.max(0, Math.floor((90 - lat / DEG) / TILE_DEG)))
+    let l = lon / DEG
+    l = ((l % 360) + 360) % 360
+    const col = Math.min(TILE_COLS - 1, Math.floor(l / TILE_DEG))
+    return { col, row }
+  }
+
+  private buildTiles(): void {
+    const p = this.planet
+    const capLat = p.terrain.polarCapLat
+    for (let row = 0; row < TILE_ROWS; row++) {
+      for (let col = 0; col < TILE_COLS; col++) {
+        const { lat, lon } = Terrain.center(col, row)
+        // Average elevation from a 3×3 sample patch.
+        let sum = 0, cap = 0
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+          const la = lat + a * TILE_DEG * DEG * 0.33
+          const lo = lon + b * TILE_DEG * DEG * 0.33
+          const [x, y, z] = dirFromLatLon(la, lo)
+          sum += this.elevationKm(x, y, z)
+          if (this.isCap(la, x, y, z)) cap++
+        }
+        const elev = sum / 9
+        // Slope from elevation differences ~20 km apart.
+        const stepRad = 20 / p.radiusKm
+        const [cx, cy, cz] = dirFromLatLon(lat, lon)
+        const h0 = this.elevationKm(cx, cy, cz)
+        let maxD = 0
+        for (const [dla, dlo] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const [x, y, z] = dirFromLatLon(lat + dla * stepRad, lon + dlo * stepRad / Math.max(0.2, Math.cos(lat)))
+          maxD = Math.max(maxD, Math.abs(this.elevationKm(x, y, z) - h0))
+        }
+        // Exaggerate a little: sub-grid roughness the 20 km sample misses.
+        const rough = Math.abs(this.n2.noise(cx * 9, cy * 9, cz * 9))
+        const slopeDeg = Math.atan(maxD / 20) / DEG * 4 + rough * 9
+
+        const absLat = Math.abs(lat / DEG)
+        const polar = smoothstep(capLat - 40, capLat - 2, absLat)
+        const basin = clamp01(-elev / (p.terrain.reliefKm * 0.3))
+        const iceNoise = 0.5 + 0.5 * this.n.noise(cx * 4 + 100, cy * 4, cz * 4)
+        const isCap = cap >= 5
+        const ice = clamp01(isCap ? 0.95 : 0.65 * polar + 0.45 * basin + 0.35 * (iceNoise - 0.5) + 0.05)
+        const iceDepthM = isCap ? 0.2 : Math.max(0.5, 40 * (1 - ice) * (0.6 + 0.8 * iceNoise))
+
+        const metalNoise = this.n2.fbm(cx * 3 + 50, cy * 3, cz * 3, 3)
+        const crater = this.craterProximity(cx, cy, cz)
+        const metal = clamp01(0.35 + 0.9 * metalNoise + 0.35 * crater + 0.04 * elev)
+        const toxicity = clamp01(0.45 + 0.9 * this.n.fbm(cx * 2.5 - 30, cy * 2.5, cz * 2.5, 3))
+        const bearing = clamp01(0.6 + 1.1 * this.n2.fbm(cx * 3.3, cy * 3.3 - 20, cz * 3.3, 3) - (isCap ? 0.25 : 0))
+        const radiation = p.surfaceRadiation * (1 + 0.035 * elev)
+        const temperatureK = this.localTemperature(lat, elev, p.temperatureK)
+
+        this.tiles.push({
+          elevationKm: elev, slopeDeg, ice, iceDepthM, metal, toxicity, bearing,
+          radiation, temperatureK, polarCap: isCap,
+        })
+      }
+    }
+  }
+
+  private craterProximity(x: number, y: number, z: number): number {
+    let best = 0
+    for (const c of this.craters) {
+      const dot = x * c.x + y * c.y + z * c.z
+      if (dot < c.cosR) continue
+      const ang = Math.acos(Math.min(1, dot)) / c.r
+      best = Math.max(best, Math.exp(-(((ang - 1) / 0.3) ** 2)))
+    }
+    return best
+  }
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v
+}
+
+function smoothstep(a: number, b: number, v: number): number {
+  const t = clamp01((v - a) / (b - a))
+  return t * t * (3 - 2 * t)
+}
+
+function smooth(v: number): number {
+  return Math.tanh(v)
+}

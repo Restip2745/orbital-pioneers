@@ -1,0 +1,387 @@
+import type { Orbit } from './orbit'
+
+export interface Stock {
+  metals: number
+  polymers: number
+  parts: number
+  water: number
+  food: number
+  oxygen: number
+  methalox: number
+}
+
+export const STOCK_KEYS: (keyof Stock)[] = ['metals', 'polymers', 'parts', 'water', 'food', 'oxygen', 'methalox']
+
+export function emptyStock(): Stock {
+  return { metals: 0, polymers: 0, parts: 0, water: 0, food: 0, oxygen: 0, methalox: 0 }
+}
+
+export interface FabJob {
+  /** Product id or orbital facility id. */
+  id: string
+  kind: 'product' | 'facility' | 'module'
+  progress: number
+}
+
+export interface ShipState {
+  hydrogen: number
+  stock: Stock
+  reactorYears: number
+  crew: number
+  crewDose: number
+  stasis: number
+  embryos: number
+  robots: number
+  probes: number
+  outpostKits: number
+  items: Record<string, number>
+  landers: number
+  fabQueue: FabJob[]
+  facilities: string[]
+  /** Ark modules in the slots (data/modules.ts). */
+  modules: string[]
+  /** Last computed power figures, kW. */
+  powerGen: number
+  powerUse: number
+}
+
+export interface BuildingState {
+  uid: number
+  def: string
+  /** 0–1 construction progress. */
+  progress: number
+  done: boolean
+  broken: boolean
+  /** Offline (not producing, not auto-repaired) until this time. */
+  downUntil?: number
+}
+
+export interface Cohort {
+  /** Game time (s) the cohort started (birth or gestation start). */
+  t: number
+  count: number
+}
+
+export interface BaseRates {
+  powerGen: number
+  powerUse: number
+  /** Net change per sol for each stock. */
+  net: Stock
+  staffRatio: number
+  labor: number
+  solarFactor: number
+  inStorm: boolean
+  housing: number
+  shielding: number
+}
+
+export interface BaseState {
+  id: number
+  name: string
+  col: number
+  row: number
+  founded: number
+  stock: Stock
+  adults: number
+  children: Cohort[]
+  gestating: Cohort[]
+  embryos: number
+  robots: number
+  items: Record<string, number>
+  /** Average accumulated dose of residents, mSv. */
+  dose: number
+  buildings: BuildingState[]
+  rates: BaseRates
+  /** Autonomous mode: the colonists queue buildings and ask for supplies themselves (default on). */
+  auto?: boolean
+  /** Buildings to start as soon as the materials are on hand (e.g. after a delivery). */
+  plan?: string[]
+  /** Last time the base reported in (events roll for the time since). */
+  lastReportT?: number
+  /** Earliest time the base may start another building on its own. */
+  nextAutoT?: number
+  /** Roster id of the person running this base. */
+  managerId?: number
+  /** Ask the player before starting buildings the base picked itself (default on). */
+  askBuild?: boolean
+  /** Send surplus ground methalox up with returning landers (default on). */
+  fuelExport?: boolean
+  /** Temporary labour multipliers from events. */
+  mods?: { laborMul: number; until: number; why: string }[]
+}
+
+/** A random event at a base, waiting for the player to decide. */
+export interface GameEvent {
+  id: number
+  defId: string
+  baseId: number
+  t: number
+  /** Roster ids of the people involved. */
+  people: number[]
+  vars: Record<string, string | number>
+}
+
+export type RequestKind = 'build' | 'reactor' | 'people' | 'life' | 'robots' | 'embryos' | 'fuel'
+
+/** A base asking the ship for something. The player decides what to send. */
+export interface SupplyRequest {
+  id: number
+  baseId: number
+  kind: RequestKind
+  title: string
+  why: string
+  /** Buildings the base wants to start once the delivery lands. */
+  forBuildings: string[]
+  t: number
+  /** Player's ordering: lower goes first. */
+  priority?: number
+}
+
+export type MissionKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'rescue' | 'airlift'
+export type MissionPhase = 'scheduled' | 'descent' | 'surface' | 'hop' | 'ascent'
+
+export interface TransportPayload {
+  colonists: number
+  crew: number
+  robots: number
+  embryos: number
+  stock: Partial<Stock>
+  items: Record<string, number>
+}
+
+export interface Mission {
+  id: number
+  kind: MissionKind
+  col: number
+  row: number
+  baseId?: number
+  phase: MissionPhase
+  launchT: number
+  phaseStart: number
+  phaseEnd: number
+  /** Ship position (planet-fixed, planet radii) at launch, for the descent arc. */
+  from: [number, number, number]
+  payload: TransportPayload
+  /** Methalox reserved for the ascent if not refuelled on the ground. */
+  ascentProp: number
+  name?: string
+  /** Recon: sols to stay. */
+  staySols?: number
+  failed?: boolean
+  /** Methalox carried back up to the ship on the ascent, tonnes. */
+  fuelUp?: number
+  /** A lander sent down empty just to bring ground fuel back up. */
+  fuelRun?: boolean
+  /** Rescue: which stranded group it is picking up. */
+  rescueId?: number
+  /** Recon: the team's shelter supplies last until this time. */
+  supplyUntil?: number
+  /** Held up by a dust storm (already told the player). */
+  stormHold?: boolean
+  /** Recon: the player was warned of a storm coming. */
+  stormWarned?: boolean
+  /** Recon: ordered home early. */
+  recalled?: boolean
+  /** Uplift: what to bring up from the base, and what was loaded. */
+  uplift?: Partial<Stock>
+  upCargo?: Partial<Stock>
+  /** Recon: index into the survey order (centre, ring of 8, ring of 16) and work done on that tile. */
+  surveyIdx?: number
+  surveyWork?: number
+  /** Recon: tiles this team surveyed. */
+  surveyedN?: number
+  /** Recon: life support taken from the ship, tonnes. */
+  carried?: { food: number; oxygen: number; water: number }
+  /** Recon: when the team landed (sim seconds). */
+  landT?: number
+  /** Recon: dose each team member took on the surface, mSv. */
+  dose?: number
+  /** Recon: robots broken down / people injured on the surface. */
+  robotsDown?: number
+  injured?: number
+  /** Hours the descent takes (it starts later if the mission waits for a pass). */
+  descentH?: number
+  /** Airlift: the base it picks up from (the mission flies there first, then hops to baseId). */
+  fromBaseId?: number
+  /** Airlift: what to pick up at the origin. */
+  pickup?: TransportPayload
+  /** Airlift: loaded at the origin / delivered at the destination. */
+  loaded?: boolean
+  hopped?: boolean
+  /** Airlift hop: where it took off (for drawing the arc). */
+  hopFrom?: { col: number; row: number }
+  /** Airlift: methalox for the hop, carried down from the ship or drawn from the origin's ground stock. */
+  hopProp?: number
+}
+
+/** A ground route between two bases: rover convoys trade goods and carry people. */
+export interface Route {
+  id: number
+  a: number
+  b: number
+  km: number
+  /** Worker-sols to build. */
+  labor: number
+  progress: number
+  done: boolean
+  /** Cut by a dust storm somewhere along it. */
+  cut?: boolean
+  /** Balance stock automatically (default on). */
+  auto?: boolean
+  /** Recent flow, t/sol (positive = a → b). */
+  flow?: Partial<Stock>
+}
+
+/** People on the move over the ground: migrants on a route, or a pioneer team heading out to found a new outpost. */
+export interface Convoy {
+  id: number
+  kind: 'migrate' | 'pioneer'
+  from: number
+  to?: number
+  fromCol: number
+  fromRow: number
+  col: number
+  row: number
+  km: number
+  /** Distance covered, km. */
+  done: number
+  speedKm: number
+  adults: number
+  robots: number
+  /** Supplies and (for pioneers) the outpost core materials. */
+  stock: Partial<Stock>
+  /** Pioneers: the new base's name. */
+  name?: string
+  t0: number
+  supplyUntil: number
+  held?: boolean
+}
+
+/** Survivors of a crash with no lander to fly home, waiting for a rescue. */
+export interface Stranded {
+  id: number
+  col: number
+  row: number
+  crew: number
+  colonists: number
+  robots: number
+  t: number
+  /** When the shelter's air and food run out (humans die; robots wait). */
+  until: number
+  /** The player has seen the rescue dialog for it. */
+  asked?: boolean
+}
+
+export interface Storm {
+  id?: number
+  lat: number
+  lon: number
+  /** Angular radius, rad (current; grows, then shrinks as the storm dies). */
+  radius: number
+  endT: number
+  startT?: number
+  /** Full-grown radius, rad. */
+  maxRadius?: number
+  /** Drift, rad per sol (planet-fixed). */
+  vLat?: number
+  vLon?: number
+  global?: boolean
+}
+
+/** What the colony last saw of a storm (from the ship, a weather satellite, or the ground). */
+export interface StormObs {
+  id: number
+  lat: number
+  lon: number
+  radius: number
+  vLat: number
+  vLon: number
+  /** When it was last seen. */
+  t: number
+  global?: boolean
+}
+
+export interface Climate {
+  temperatureK: number
+  pressureKPa: number
+  /** Accumulated artificial greenhouse forcing, K. */
+  forcingK: number
+}
+
+export interface LogEntry {
+  t: number
+  level: 'info' | 'good' | 'warn' | 'bad'
+  text: string
+}
+
+export interface PendingPlaneChange {
+  inc: number
+  prop: number
+}
+
+export type FindKind = 'lavaTube' | 'iceVein' | 'oreVein'
+
+export interface FieldFind {
+  col: number
+  row: number
+  kind: FindKind
+  t: number
+}
+
+export interface GameState {
+  version: 1
+  seed: string
+  planetId: string
+  /** Planet size relative to its archetype (radius; gravity scales with it). Missing = 1. */
+  planetScale?: number
+  tierId: string
+  missionId: string
+  t: number
+  rng: number
+  orbit: Orbit
+  pendingPlane: PendingPlaneChange | null
+  ship: ShipState
+  /** Best orbital scan quality per tile, 0–1. */
+  scan: number[]
+  /** 1 if ground truth is known. */
+  surveyed: number[]
+  bases: BaseState[]
+  missions: Mission[]
+  storms: Storm[]
+  stormObs?: StormObs[]
+  /** Recon missions with a storm bearing down, waiting for the player to decide. */
+  stormAlerts?: number[]
+  /** Newly sighted storms the player hasn't been told about yet. */
+  stormNews?: number[]
+  /** Which new storms pop up a dialog: all of them, or only ones near bases and teams. */
+  stormNotify?: 'all' | 'near' | 'off'
+  /** When the next storm forms, if one is scheduled (the first one comes early so players meet the system). */
+  nextStormT?: number
+  climate: Climate
+  research: number
+  unlocked: string[]
+  log: LogEntry[]
+  selfSufficientSols: number
+  outcome: null | 'won' | 'lost'
+  outcomeText: string
+  nextId: number
+  /** Optional guided tutorial progress (absent in older saves). */
+  tutorial?: { step: number; enabled: boolean }
+  /** Named people and robots (awake crew, colonists on the ground, robots). */
+  roster?: import('./roster').Person[]
+  /** The dead, most recent last. */
+  fallen?: import('./roster').Fallen[]
+  /** Open outpost events waiting for a decision. */
+  events?: GameEvent[]
+  stranded?: Stranded[]
+  /** Field discoveries made by recon teams. */
+  finds?: FieldFind[]
+  routes?: Route[]
+  convoys?: Convoy[]
+  /** Pop request dialogs automatically (default on); off = handle them from the ship's request list. */
+  requestPopups?: boolean
+  /** Open supply requests from bases. */
+  requests?: SupplyRequest[]
+  /** `${baseId}:${kind}` → time before which that base will not ask again. */
+  requestQuiet?: Record<string, number>
+}

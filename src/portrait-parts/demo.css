@@ -1,0 +1,5 @@
+.sw { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; border: 1px solid #fff3; }
+.frames { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.frames .fr { text-align: center; font-size: 10.5px; }
+.frames svg { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); }
+.parts { grid-template-columns: auto 30px 1fr 30px 34px; }
