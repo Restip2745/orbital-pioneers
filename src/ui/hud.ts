@@ -40,6 +40,9 @@ export interface Controller {
   openHelp(): void
   /** Open the second ark's departure dialog. */
   depart(): void
+  /** Background music on (volume above zero) / toggle it. */
+  readonly musicOn: boolean
+  toggleMusic(): void
   /** Drop to 1 min/s while a crew report is on screen (restored when it closes). */
   autoSlow: boolean
 }
@@ -261,6 +264,7 @@ export class Hud {
       case 'save': this.ctl.save(); break
       case 'menu': this.ctl.openMenu(); break
       case 'help': this.ctl.openHelp(); break
+      case 'music': this.ctl.toggleMusic(); break
       case 'tutorial': this.tutorial.open(); break
       case 'lefttab': this.leftTab = arg as LeftTab; this.renderLeft(); break
       case 'basetab': this.baseTab = arg as BaseTab; this.renderRight(true); break
@@ -1073,6 +1077,7 @@ export class Hud {
         <button data-action="save" title="存檔到瀏覽器">存檔</button>
         <button data-action="tutorial" class="${this.tutorial.enabled ? 'active' : ''}">引導</button>
         <button data-action="help">說明</button>
+        <button data-action="music" class="${this.ctl.musicOn ? 'active' : ''}" title="背景音樂開關" aria-label="背景音樂">♪</button>
         <button data-action="menu">選單</button>
       </div>
       </div>`)

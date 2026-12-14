@@ -11,6 +11,8 @@ import { icon } from './ui/icons'
 import { showDepart } from './ui/yard'
 import { ARK2_MODULES, ARK2_STOCK, boardArk, type DepartChoice } from './sim/shipyard'
 import { saga } from './sim/saga'
+import { MusicDirector } from './audio/music'
+import { stageFor } from './audio/stages'
 import type { GameState } from './sim/state'
 import type { Quality } from './render/scene'
 
@@ -78,6 +80,12 @@ const ctl: Controller = {
   },
   openHelp() {
     showHelp()
+  },
+  get musicOn() { return music.volume > 0 },
+  toggleMusic() {
+    if (music.volume > 0) { music.setVolume(0); hud?.toast('背景音樂已關閉。') }
+    else { music.setVolume(0.6); hud?.toast(`背景音樂：${score.current?.name ?? ''}`) }
+    hud?.render(true)
   },
   depart() {
     if (!game?.state.yard?.complete) return
@@ -151,7 +159,9 @@ const music = (() => {
       store.set(MUSIC_KEY, String(v))
       cancelAnimationFrame(fade)
       el.volume = v
-      if (v > 0 && el.paused) void el.play().catch(() => {})
+      score.setVolume(v)
+      // In a game the menu track only plays while the pause menu is open.
+      if (v > 0 && el.paused && (!game || document.querySelector('.title-screen'))) void el.play().catch(() => {})
     },
     /** Start (or resume) with a short fade-in. Browsers only allow this after a click or key press. */
     play() {
@@ -166,6 +176,16 @@ const music = (() => {
     get playing() { return !el.paused },
   }
 })()
+
+/** The in-game soundtrack: one loop per story stage, crossfaded on milestones (src/audio). */
+const score = new MusicDirector('./music/', music.volume, e => console.warn('music:', e))
+// Any tap or key may be the first gesture that lets audio start (and resumes it on iOS after an interruption).
+for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => score.unlock(), { capture: true })
+
+/** Play the music of the stage the colony has reached. */
+function followStage(g: Game): void {
+  score.play(stageFor(saga(g.state).done))
+}
 
 // ── Main menu ───────────────────────────────────────────────────────────────
 
@@ -191,6 +211,8 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
   const inGame = o.inGame && !!game
   const prevSpeed = o.prevSpeed ?? ctl.speedIndex
   if (inGame) ctl.setSpeed(0)
+  // The pause menu has its own music: the game's track steps aside until it closes.
+  if (inGame) score.duck(true)
   const saved = store.get(SAVE_KEY)
   const savedInfo = (() => {
     if (!saved) return ''
@@ -257,6 +279,7 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
     } else if (id === 'resume') {
       modalRoot.innerHTML = ''
       music.fadeOut()
+      score.duck(false)
       ctl.setSpeed(prevSpeed)
     } else if (id === 'new') {
       showStart(inGame, prevSpeed)
@@ -613,11 +636,11 @@ async function startGame(g: Game): Promise<void> {
   v.onPickUnit = key => h.focusUnit(key)
   v.onPickShip = () => h.focusUnit('ship')
   // Handle for debugging and automated play-testing from the console.
-  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net }
+  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net, music: score }
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
     if (kind === 'report') { h.onReport(data as UnitReport); return }
-    if (kind === 'milestone') { showMilestone(data as { id: string; name: string; text: string }); return }
+    if (kind === 'milestone') { followStage(g); showMilestone(data as { id: string; name: string; text: string }); return }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }
@@ -655,6 +678,8 @@ async function startGame(g: Game): Promise<void> {
     }
   }
   raf = requestAnimationFrame(frame)
+  score.duck(false)
+  followStage(g)
   // A new game opens with the captain's briefing (time paused); the tutorial, if on, follows it.
   if (g.state.briefing !== undefined) {
     const speed = ctl.speedIndex || 3
