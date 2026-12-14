@@ -2,6 +2,7 @@ import './ui/styles.css'
 import { Game, type UnitReport } from './sim/game'
 import * as net from './sim/network'
 import { SceneView } from './render/scene'
+import { Briefing } from './ui/briefing'
 import { Hud, SPEEDS, type Controller } from './ui/hud'
 import { MISSION_PROFILES, getTier } from './data/registry'
 import { MODULES, MODULE_MAP } from './data/modules'
@@ -338,6 +339,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
     }
     const g = new Game({ seed, missionId: profile, arrivalIncDeg: inc, blueprint: custom ?? undefined })
     g.state.tutorial = { step: 0, enabled: tut }
+    g.state.briefing = 0
     void startGame(g)
   }
   q<HTMLButtonElement>('#back').onclick = () => showMainMenu({ inGame, prevSpeed })
@@ -573,7 +575,12 @@ async function startGame(g: Game): Promise<void> {
     }
   }
   raf = requestAnimationFrame(frame)
-  if (g.state.t === 0 && !g.state.tutorial?.enabled) showHelp()
+  // A new game opens with the captain's briefing (time paused); the tutorial, if on, follows it.
+  if (g.state.briefing !== undefined) {
+    const speed = ctl.speedIndex || 3
+    ctl.setSpeed(0)
+    new Briefing(g, () => { ctl.setSpeed(speed); h.render(true) }).show()
+  }
 }
 
 window.addEventListener('keydown', e => {
