@@ -82,6 +82,9 @@ export interface ResourceBag {
 
 export type ResourceKey = keyof ResourceBag
 
+/** Build-menu groups, so a growing list of facilities stays easy to scan. */
+export type BuildCategory = 'living' | 'energy' | 'extraction' | 'production' | 'logistics' | 'science'
+
 /** A ground building. Rates are per sol unless noted. */
 export interface BuildingDef {
   id: string
@@ -118,6 +121,24 @@ export interface BuildingDef {
   /** Requires one unit of a special ship item (e.g. reactor core). */
   requiresItem?: string
   envelope?: Envelope
+  /** Build-menu group. */
+  category?: BuildCategory
+  /** Lowest outpost level (1–4) that can build it. */
+  minLevel?: number
+  /** Facilities that must already stand at the outpost. */
+  requires?: string[]
+  /** Can be put up in a hinterland region (its output is hauled to the outpost). */
+  annex?: boolean
+  /** Assembles a robot every this many sols at full staffing (uses one precision electronics module each). */
+  robotSols?: number
+  /** Makes ship-only items on the ground, units per sol. */
+  makesItems?: Record<string, number>
+  /** Research points per sol at full staffing. */
+  research?: number
+  /** Multiplies the cargo capacity of this outpost's routes and cuts hinterland haul losses. */
+  logistics?: number
+  /** Ice output ignores the depth of the ice table (deep drilling). */
+  deep?: boolean
 }
 
 /** A facility the ship fabricates and places in orbit. */

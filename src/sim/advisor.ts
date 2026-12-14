@@ -1,3 +1,4 @@
+import { lockReason } from './hinterland'
 import type { Game, TileView } from './game'
 import { ITEMS, STOCK_NAMES } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
@@ -219,6 +220,10 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   if (!has('fab')) add({ text: '建造製造廠', why: '自產零件，維修與擴建都需要零件。', build: 'fab' })
   if ((sh.embryos > 0 || b.embryos > 0) && !has('gestation')) add({ text: '建造人工子宮實驗室', why: '把胚胎培育成新一代殖民者。', build: 'gestation' })
   if (sh.embryos > 0 && has('gestation') && b.embryos < 40) out.push({ text: '運送胚胎', why: '讓人工子宮保持滿載。', transport: 'embryos' })
+  // Growing out of the ark's supply: ground-built robots, then ground-made electronics.
+  const unlocked = (id: string) => !lockReason(g, b, g.buildingDef(id))
+  if (unlocked('robotworks') && !has('robotworks')) add({ text: '建造機器人組裝廠', why: '在地面自己組裝機器人，不必等方舟的生產線。', build: 'robotworks' })
+  if (unlocked('cleanroom') && !has('cleanroom')) add({ text: '建造無塵電子廠', why: '自產精密電子模組，製造廠與機器人組裝廠就不再依賴方舟。', build: 'cleanroom' })
   if (out.length === 0) add({ text: '建造溫室氣體工廠', why: '基礎已經穩固，可以開始長期的地球化工程。', build: 'pfc' })
   return out
 }

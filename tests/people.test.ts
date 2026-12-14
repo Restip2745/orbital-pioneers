@@ -186,3 +186,25 @@ describe('stranded survivors', () => {
     expect(g.state.ship.landers + g.state.ship.fabQueue.filter(j => j.id === 'lander').length).toBeLessThanOrEqual(Game.HANGAR)
   })
 })
+
+describe('roster bookkeeping', () => {
+  it('robots and colonists boarding an outpost lander are not reported lost while it waits for a pass', async () => {
+    const { Game } = await import('../src/sim/game')
+    const { topSites } = await import('../src/sim/advisor')
+    for (const seed of ['rb1', 'rb2', 'rb3']) {
+      const g = new Game({ seed, missionId: 'hibernation', arrivalIncDeg: 50 })
+      g.advance(g.solSeconds * 2)
+      g.state.storms = []; g.state.nextStormT = -1
+      g.landingRisk = () => 0
+      const robots = (g.state.roster ?? []).filter(p => p.kind === 'robot' && p.loc === 'ship').map(p => p.name)
+      const s = topSites(g, 1)[0]
+      expect(g.foundOutpost(s.col, s.row, '新站', 6, 2).ok).toBe(true)
+      for (let i = 0; i < 60 && !g.state.bases.length; i++) g.advance(1800)
+      expect(g.state.bases.length).toBe(1)
+      expect(g.state.log.some(l => l.text.includes('失去了'))).toBe(false)
+      const landed = g.peopleAt(g.state.bases[0].id, 'robot').map(p => p.name)
+      expect(landed.length).toBe(2)
+      for (const n of landed) expect(robots).toContain(n)
+    }
+  })
+})

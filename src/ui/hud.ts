@@ -20,6 +20,11 @@ import {
   OVERLAND, ROUTE, baseSpecialty, buildRoute, canBuildRoute, fmtBag, launchPioneers, migrate, pioneerOrigins, pioneerPlan,
   routeBetween, routeCost, routesOf, tileKm, tileSpecialty,
 } from '../sim/network'
+import {
+  ANNEX_SLOTS, CATEGORIES, LEVELS, abandonAnnex, annexAt, annexBuildings, annexCandidates, annexName, annexPlan, annexTitle, canAnnex,
+  findAnnex, haulLoss, levelDef, levelOf, lockReason, nextLevelNeeds, startAnnex, unlockedAt,
+} from '../sim/hinterland'
+import type { BuildCategory, BuildingDef } from '../data/types'
 
 export interface Controller {
   speedIndex: number
@@ -47,7 +52,7 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
 ]
 
 type LeftTab = 'status' | 'orbit' | 'fab' | 'requests'
-type BaseTab = 'overview' | 'build' | 'network'
+type BaseTab = 'overview' | 'build' | 'grow' | 'network'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
@@ -80,6 +85,9 @@ export class Hud {
   private leftTab: LeftTab = 'status'
   private navOpen = false
   private baseTab: BaseTab = 'overview'
+  private buildCat: BuildCategory = 'living'
+  /** Hinterland region waiting for a second tap to confirm giving it up. */
+  private dropArm = -1
   private orbitForm = { alt: 450, inc: 55 }
   private reconForm = { robots: 4, crew: 2, sols: 5, ids: [] as number[] }
   private outpostForm = { name: '', colonists: 8, robots: 2 }
@@ -451,6 +459,38 @@ export class Hud {
         const d = this.dialog
         const b = d && g.baseAt(d.col, d.row)
         if (b) this.launch(g.launchUplift(b.id, this.upForm))
+        break
+      }
+      case 'buildcat': this.buildCat = arg as BuildCategory; this.renderRight(true); break
+      case 'annex': {
+        const [bid, c, r] = arg.split(',').map(Number)
+        const b = g.state.bases.find(x => x.id === bid)
+        if (b) this.run(startAnnex(g, b.id, c, r), '腹地道路開工')
+        this.renderRight(true)
+        break
+      }
+      case 'annexbuild': {
+        const [aid, defId] = arg.split(':')
+        const b = g.state.bases.find(x => findAnnex(x, Number(aid)))
+        if (b) this.run(g.queueBuilding(b.id, defId, false, Number(aid)), '已開始建造')
+        this.renderRight(true)
+        break
+      }
+      case 'annexdrop': {
+        const b = g.state.bases.find(x => findAnnex(x, Number(arg)))
+        if (b && this.dropArm !== Number(arg)) this.dropArm = Number(arg)
+        else if (b) { this.dropArm = -1; this.run(abandonAnnex(g, b.id, Number(arg)), '已放棄這個腹地') }
+        this.renderRight(true)
+        break
+      }
+      case 'gotogrow': {
+        const b = g.state.bases.find(x => x.id === Number(arg))
+        if (b) {
+          this.baseTab = 'grow'
+          this.view.select({ col: b.col, row: b.row })
+          this.view.setFocus({ kind: 'tile', col: b.col, row: b.row })
+          this.render(true)
+        }
         break
       }
       case 'gotobase': {
@@ -1229,10 +1269,11 @@ export class Hud {
     const head = this.tileHeader(sel.col, sel.row, !!base)
     let body = ''
     if (base) {
-      const tabs: [BaseTab, string][] = [['overview', '概況'], ['build', '建造'], ['network', '網路']]
+      const tabs: [BaseTab, string][] = [['overview', '概況'], ['build', '建造'], ['grow', '發展'], ['network', '網路']]
       body = `<div class="tabs" style="padding-left:0;margin:0 -12px 6px;padding-left:12px">${tabs.map(([k, l]) => `<button data-action="basetab" data-arg="${k}" class="${k === this.baseTab ? 'active' : ''}">${l}</button>`).join('')}</div>`
       if (this.baseTab === 'overview') body += this.baseOverview(base)
       else if (this.baseTab === 'network') body += this.baseNetwork(base)
+      else if (this.baseTab === 'grow') body += this.baseGrow(base)
       else body += this.baseBuild(base)
     } else {
       body = this.siteSection(sel.col, sel.row) + this.tileInfo(sel.col, sel.row) + this.tileActions(sel.col, sel.row)
@@ -1506,6 +1547,8 @@ export class Hud {
       <div style="margin-top:4px">${isBase ? `<span class="muted">${g.tileName(col, row)}</span> ` : ''}
       ${v.surveyed ? '<span class="badge good">地面已確認</span>' : v.scan > 0 ? `<span class="badge">軌道掃描 ${pct(v.scan)}</span>` : '<span class="badge warn">未測繪</span>'}
       ${v.polarCap ? '<span class="badge">極冠</span>' : ''}
+      ${base ? `<span class="badge lvl" data-tip="哨站等級|${esc(levelTip(base))}">Lv${levelOf(base)} ${levelDef(base).name}</span>` : ''}
+      ${!base && annexAt(g, col, row) ? `<span class="badge good">${esc(annexTitle(annexAt(g, col, row)!.base, annexAt(g, col, row)!.annex))}</span>` : ''}
       ${base ? (() => {
         const via = contactVia(g, base)
         return via === 'none' ? '<span class="badge warn" data-tip="失聯|方舟不在上空，機器人自主運作、回報要等下次過頂。">失聯</span>' : `<span class="badge good" data-tip="在線|${via === 'relay' ? '透過中繼衛星' : via === 'tower' ? '透過地面中繼塔' : '方舟正經過上空'}">在線</span>`
@@ -1575,7 +1618,7 @@ export class Hud {
       ${g.state.missions.some(m => m.rescueId === sos.id) ? '<div class="hint">救援登陸艇已在路上。</div>' : `<button class="primary" data-action="rescuedlg" data-arg="${sos.id}" style="margin-top:6px">派出救援登陸艇</button>`}</div>` : ''
     const fd = findAt(g, col, row)
     const findCard = fd ? `<div class="card find">${icon(FIND_INFO[fd.kind].icon)}<div><b>實地發現：${FIND_INFO[fd.kind].name}</b><small>${FIND_INFO[fd.kind].effect}</small></div></div>` : ''
-    return `${sosCard}${findCard}<h3>行動</h3>
+    return `${sosCard}${findCard}${this.annexTileCard(col, row)}<h3>行動</h3>
       <div class="acts">
         ${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
         ${act('recon', 'robot', '派遣偵查隊', `由近而遠調查 · 可能有實地發現`, free < 1)}
@@ -1831,33 +1874,143 @@ export class Hud {
 
   private baseBuild(b: BaseState): string {
     const g = this.game
-    const cost = (c: Partial<Stock>) => Object.entries(c).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${(+v!).toFixed(1).replace(/\.0$/, '')}`).join('、') || '免費'
     const queue = b.buildings.filter(x => !x.done)
     const done = new Map<string, number>()
-    for (const x of b.buildings) if (x.done) done.set(x.def, (done.get(x.def) ?? 0) + 1)
+    for (const x of b.buildings) if (x.done) {
+      const a = findAnnex(b, x.annex)
+      const k = `${g.buildingDef(x.def).name}${a ? `（${annexName(b, a)}）` : ''}`
+      done.set(k, (done.get(k) ?? 0) + 1)
+    }
+    const defs = g.buildableDefs()
+    const open = (d: BuildingDef) => !lockReason(g, b, d)
+    const cats = CATEGORIES.map(c => {
+      const list = defs.filter(d => (d.category ?? 'living') === c.id)
+      return { ...c, list, open: list.filter(open).length, ready: list.filter(d => !g.canBuild(b, d.id)).length }
+    }).filter(c => c.list.length)
+    if (!cats.some(c => c.id === this.buildCat)) this.buildCat = cats[0].id
+    const cat = cats.find(c => c.id === this.buildCat)!
+    const avail = cat.list.filter(open), locked = cat.list.filter(d => !open(d))
+    const next = nextLevelNeeds(g, b)
     return `
+      <div class="lvlrow" data-action="basetab" data-arg="grow"><span class="badge lvl">Lv${levelOf(b)} ${levelDef(b).name}</span>
+        <span class="muted">${next ? `下一級「${next.def.name}」：${next.missing.length ? esc(next.missing.join('、')) : '條件已達成'}` : '已是最高等級'}</span><span class="muted">›</span></div>
       <h3>建造中 <span class="muted" style="text-transform:none">· ${g.buildCrews(b)} 隊可同時施工</span></h3>
-      ${queue.length ? queue.map(x => `<div class="card"><div class="title"><b>${g.buildingDef(x.def).name}</b><span><span class="num muted">${pct(x.progress)}</span> <button data-action="cancel" data-arg="${x.uid}">取消</button></span></div><div class="bar"><i style="width:${x.progress * 100}%"></i></div></div>`).join('') : '<div class="hint">沒有建造中的設施。</div>'}
+      ${queue.length ? queue.map(x => {
+        const a = findAnnex(b, x.annex)
+        return `<div class="card"><div class="title"><b>${g.buildingDef(x.def).name}${a ? ` <span class="muted">· ${annexName(b, a)}</span>` : ''}</b><span><span class="num muted">${pct(x.progress)}</span> <button data-action="cancel" data-arg="${x.uid}">取消</button></span></div><div class="bar"><i style="width:${x.progress * 100}%"></i></div></div>`
+      }).join('') : '<div class="hint">沒有建造中的設施。</div>'}
       <h3>已完成</h3>
-      <div class="hint">${[...done.entries()].map(([d, n]) => `${g.buildingDef(d).name}${n > 1 ? ' ×' + n : ''}`).join('、') || '—'}</div>
+      <div class="hint">${[...done.entries()].map(([d, n]) => `${d}${n > 1 ? ' ×' + n : ''}`).join('、') || '—'}</div>
       <h3>可建造（材料取自基地庫存）</h3>
-      ${g.buildableDefs().map(d => {
-        const why = g.canBuild(b, d.id)
-        const out = [
-          d.power ? `${d.power > 0 ? '+' : ''}${d.power} kW` : '',
-          d.solarPeakKw ? `峰值 ${d.solarPeakKw} kW` : '',
-          d.housing ? `居住 ${d.housing}` : '',
-          d.shielding ? `屏蔽 ${d.shielding}` : '',
-          d.staff ? `人手 ${d.staff}` : '',
-          d.produces ? Object.entries(d.produces).map(([k, v]) => `+${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
-          d.consumes ? Object.entries(d.consumes).map(([k, v]) => `−${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
-        ].filter(Boolean).join(' · ')
-        return `<div class="card"><div class="title"><b>${d.name}</b><button data-action="dlgbuild" data-arg="${d.id}" ${why && !why.includes('不足') && !why.includes('需要從方舟') ? 'disabled' : ''}>建造</button></div>
-          <div class="desc">${d.description}</div>
-          <div class="meta">${cost(g.buildingCost(d))} · ${d.labor} 工</div>
-          <div class="meta">${out}</div>
-          ${why ? `<div class="meta warn">${why}</div>` : ''}</div>`
-      }).join('')}`
+      <div class="cats">${cats.map(c => `<button data-action="buildcat" data-arg="${c.id}" class="${c.id === this.buildCat ? 'active' : ''}" data-tip="${c.name}|${c.open} 項已解鎖，${c.ready} 項材料齊全">${icon(c.icon)}<span>${c.name}</span><i>${c.open}/${c.list.length}</i></button>`).join('')}</div>
+      ${avail.map(d => this.buildCard(b, d)).join('') || '<div class="hint">這一類還沒有解鎖的設施。</div>'}
+      ${locked.length ? `<h3>尚未解鎖</h3>${locked.map(d => `<div class="card compact locked"><div class="title"><b>${icon('risk')} ${d.name}</b><span class="muted">Lv${d.minLevel ?? 1}</span></div>
+        <div class="desc">${d.description}</div><div class="meta warn">${esc(lockReason(g, b, d))}</div></div>`).join('')}` : ''}`
+  }
+
+  private buildCard(b: BaseState, d: BuildingDef, annexId?: number): string {
+    const g = this.game
+    const cost = (c: Partial<Stock>) => Object.entries(c).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${(+v!).toFixed(1).replace(/\.0$/, '')}`).join('、') || '免費'
+    const why = g.canBuild(b, d.id, annexId)
+    const out = [
+      d.power ? `${d.power > 0 ? '+' : ''}${d.power} kW` : '',
+      d.solarPeakKw ? `峰值 ${d.solarPeakKw} kW` : '',
+      d.housing ? `居住 ${d.housing}` : '',
+      d.shielding ? `屏蔽 ${d.shielding}` : '',
+      d.staff ? `人手 ${d.staff}` : '',
+      d.produces ? Object.entries(d.produces).map(([k, v]) => `+${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
+      d.consumes ? Object.entries(d.consumes).map(([k, v]) => `−${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
+      d.annex && annexId === undefined ? '可蓋在腹地' : '',
+    ].filter(Boolean).join(' · ')
+    const btn = annexId === undefined
+      ? `<button data-action="dlgbuild" data-arg="${d.id}" ${why && !why.includes('不足') && !why.includes('需要從方舟') ? 'disabled' : ''}>建造</button>`
+      : `<button data-action="annexbuild" data-arg="${annexId}:${d.id}" ${why ? 'disabled' : ''}>建造</button>`
+    return `<div class="card"><div class="title"><b>${d.name}</b>${btn}</div>
+      ${annexId === undefined ? `<div class="desc">${d.description}</div>` : ''}
+      <div class="meta">${cost(g.buildingCost(d))}${d.requiresItem ? ` ＋ ${g.itemName(d.requiresItem)} 1` : ''} · ${d.labor} 工</div>
+      <div class="meta">${out}</div>
+      ${why ? `<div class="meta warn">${esc(why)}</div>` : ''}</div>`
+  }
+
+  /** Outpost level, what the next one needs and unlocks, and the hinterland regions it works. */
+  private baseGrow(b: BaseState): string {
+    const g = this.game
+    const lv = levelDef(b)
+    const next = nextLevelNeeds(g, b)
+    const ladder = LEVELS.map(l => {
+      const opens = unlockedAt(g, l.level).map(d => d.name)
+      const cls = l.level < lv.level ? 'past' : l.level === lv.level ? 'now' : ''
+      return `<div class="lvstep ${cls}"><b>Lv${l.level} ${l.name}</b>
+        <small>${l.level === 1 ? '登陸時的起點' : `${l.people} 人員與機器人 · ${l.buildings} 座設施${l.needs.length ? ` · ${l.needs.map(id => g.buildingDef(id).name).join('、')}` : ''}`}</small>
+        <small>${[l.level === 1 ? '基本設施：居住、能源、採冰採礦、溫室、化工、製造廠、登陸墊' : opens.length ? `解鎖 ${opens.join('、')}` : '', l.annexes ? `腹地 ${l.annexes} 區（${l.range} 區域內）` : ''].filter(Boolean).join(' · ') || '—'}</small></div>`
+    }).join('')
+    const nextCard = next ? `<div class="card"><div class="title"><b>升格為「${next.def.name}」</b><span class="muted">${next.missing.length ? '' : '條件已達成'}</span></div>
+      ${next.progress.map(p => `<div class="meta">${p.label} ${Math.min(p.have, p.need)} / ${p.need}</div><div class="bar"><i style="width:${Math.min(100, p.have / Math.max(1, p.need) * 100)}%"></i></div>`).join('')}
+      ${next.def.needs.map(id => `<div class="meta ${g.hasBuilding(b, id) ? 'good' : 'warn'}">${g.hasBuilding(b, id) ? '✓' : '✕'} ${g.buildingDef(id).name}</div>`).join('')}</div>` : '<div class="hint">已是最高等級。</div>'
+    const annexes = (b.annexes ?? []).map(a => {
+      const tv = g.tileView(a.col, a.row)
+      const here = annexBuildings(b, a)
+      const options = g.buildableDefs().filter(d => d.annex && !lockReason(g, b, d))
+      const state = !a.done ? `道路施工中 ${pct(a.progress)}` : a.cut ? '<span class="warn">沙塵暴中，停止運輸</span>' : '<span class="good">運作中</span>'
+      return `<div class="card annex"><div class="title"><b>${icon('target')} ${annexName(b, a)}</b><span class="muted">${a.km} km · ${state}</span></div>
+        <div class="meta">${resLine(tv)}${tileSpecialty(g, a.col, a.row) ? ` · ${tileSpecialty(g, a.col, a.row)!.sp.name}` : ''}</div>
+        ${!a.done ? `<div class="bar"><i style="width:${a.progress * 100}%"></i></div><div class="meta">一支施工隊修路與集散站，共 ${a.labor} 工</div>` : `
+          <div class="meta">設施 ${here.length} / ${ANNEX_SLOTS}：${here.map(x => `${g.buildingDef(x.def).name}${x.done ? '' : ` ${pct(x.progress)}`}`).join('、') || '還沒有'}</div>
+          ${here.length < ANNEX_SLOTS ? `<details class="annexbuild"><summary>在這裡建造…</summary>${options.map(d => this.buildCard(b, d, a.id)).join('')}</details>` : ''}`}
+        <div class="row" style="gap:6px;margin-top:4px">
+          <button data-action="unitsite" data-arg="${a.col},${a.row}">在地圖上查看</button>
+          <button data-action="annexdrop" data-arg="${a.id}" class="${this.dropArm === a.id ? 'danger' : ''}">${this.dropArm === a.id ? '確定放棄？設施會拆除' : '放棄'}</button>
+        </div></div>`
+    }).join('')
+    const cands = lv.annexes > 0 ? annexCandidates(g, b) : []
+    const score = (c: { col: number; row: number }) => { const v = g.tileView(c.col, c.row); return Math.max(v.ice ?? 0, v.metal ?? 0) }
+    const best = [...cands].sort((p, q) => score(q) - score(p)).slice(0, 8)
+    const full = (b.annexes?.length ?? 0) >= lv.annexes
+    const candHtml = best.map(c => {
+      const plan = annexPlan(g, b, c.col, c.row)
+      const tv = g.tileView(c.col, c.row)
+      const sp = tileSpecialty(g, c.col, c.row)
+      return `<div class="card compact"><div class="title"><b>${annexName(b, c)}</b><span class="muted">${f0(c.km)} km${sp ? ` · ${sp.sp.name}${sp.sure ? '' : '?'}` : ''}</span></div>
+        <div class="meta">${resLine(tv)}</div>
+        <div class="meta">道路與集散站：${fmtBag(plan.cost)} · ${plan.labor} 工</div>
+        ${c.why ? `<div class="meta warn">${esc(c.why)}</div>` : ''}
+        <div class="row" style="gap:6px;margin-top:4px">
+          <button data-action="unitsite" data-arg="${c.col},${c.row}">查看</button>
+          <button class="primary" data-action="annex" data-arg="${b.id},${c.col},${c.row}" ${c.why ? 'disabled' : ''}>納入腹地</button>
+        </div></div>`
+    }).join('')
+    return `
+      <h3>哨站等級 <span class="badge lvl">Lv${lv.level} ${lv.name}</span></h3>
+      ${nextCard}
+      <div class="lvladder">${ladder}</div>
+      <h3>腹地 <span class="muted" style="text-transform:none">${b.annexes?.length ?? 0} / ${lv.annexes} 區 · 運回損耗 ${pct(haulLoss(g, b))}</span></h3>
+      <div class="hint">把鄰近區域納入腹地：修一條運輸道路和集散站，就能在那裡蓋冰層開採機、礦場或太陽能陣列，用那個區域自己的冰和礦，產出由車隊與管線運回哨站。人手和電力由哨站支援。${g.hasBuilding(b, 'depot') ? '' : '蓋一座物流調度站可以把損耗從 15% 降到 5%。'}</div>
+      ${annexes}
+      ${lv.annexes < 1 ? `<div class="hint warn">升格為「${LEVELS[1].name}」後就能開始擴展腹地。</div>` : full ? '' : `<h3>可納入的鄰近區域 <span class="muted" style="text-transform:none">依資源排序</span></h3>${candHtml || '<div class="hint">附近沒有空的區域。</div>'}`}`
+  }
+
+  /** On a region's own panel: whose hinterland it is, or which outpost could take it in. */
+  private annexTileCard(col: number, row: number): string {
+    const g = this.game
+    const at = annexAt(g, col, row)
+    if (at) {
+      const here = annexBuildings(at.base, at.annex)
+      return `<div class="card annex"><div class="title"><b>${icon('target')} ${esc(annexTitle(at.base, at.annex))}</b>
+        <button data-action="gotogrow" data-arg="${at.base.id}">管理</button></div>
+        <div class="meta">${!at.annex.done ? `道路施工中 ${pct(at.annex.progress)}` : at.annex.cut ? '沙塵暴中，停止運輸' : `設施：${here.map(x => g.buildingDef(x.def).name).join('、') || '還沒有'}`}</div></div>`
+    }
+    const near = g.state.bases.filter(b => {
+      const why = canAnnex(g, b, col, row)
+      return !why || why.includes('不足')
+    })
+    return near.map(b => {
+      const why = canAnnex(g, b, col, row)
+      const plan = annexPlan(g, b, col, row)
+      return `<div class="card annex"><div class="title"><b>${icon('target')} 納入「${esc(b.name)}」腹地</b>
+        <button class="primary" data-action="annex" data-arg="${b.id},${col},${row}" ${why ? 'disabled' : ''}>納入</button></div>
+        <div class="meta">${annexName(b, { col, row })} · ${f0(plan.km)} km · ${fmtBag(plan.cost)} · ${plan.labor} 工</div>
+        ${why ? `<div class="meta warn">${esc(why)}</div>` : ''}</div>`
+    }).join('')
   }
 
   private transportEst(b: BaseState): string {
@@ -2096,4 +2249,14 @@ function rosterChips(humans: Person[], robots: Person[], leadId?: number): strin
 function eventArt(defId: string | undefined): string {
   const art = (defId && eventDef(defId)?.art) || 'request'
   return art === 'crowd' ? 'people' : art
+}
+
+function resLine(v: { ice?: number; metal?: number; surveyed: boolean }): string {
+  if (v.ice === undefined && v.metal === undefined) return '還沒有掃描資料'
+  return `含冰 ${v.ice === undefined ? '?' : pct(v.ice)} · 金屬 ${v.metal === undefined ? '?' : pct(v.metal)}${v.surveyed ? '' : '（軌道推估）'}`
+}
+
+function levelTip(b: BaseState): string {
+  const l = levelDef(b)
+  return `${l.name}：腹地 ${l.annexes} 區。在「發展」分頁查看升級條件。`
 }
