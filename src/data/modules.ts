@@ -137,7 +137,7 @@ export function moduleDef(id: string): ModuleDef | undefined {
 }
 
 /** Which fab line makes a ship product or facility. */
-export function fabLine(kind: 'product' | 'facility' | 'module', id: string): FabLine {
+export function fabLine(kind: 'product' | 'facility' | 'module' | 'overhaul', id: string): FabLine {
   if (kind !== 'product') return 'assembly'
   return id === 'probe' || id === 'electronics' || id === 'parts' ? 'print' : 'assembly'
 }

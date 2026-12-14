@@ -43,6 +43,12 @@ export const TIER1: TechTier = {
       cost: {}, labor: 0, power: 10, staff: 0, housing: 8,
     },
     {
+      id: 'arkhull', name: '方舟船體', category: 'living', hidden: true,
+      description: '降落後的方舟。加壓艙段成了住所，屏蔽艙擋住輻射，列印線與組裝線在地面繼續運轉，做零件和精密電子。電力來自方舟的反應爐。',
+      cost: {}, labor: 0, power: 0, staff: 6, housing: 300, shielding: 300,
+      produces: { parts: 0.3 }, consumes: { metals: 0.3, polymers: 0.08 }, makesItems: { electronics: 0.4 },
+    },
+    {
       id: 'habitat', name: '居住艙', category: 'living',
       description: '充氣式加壓居住艙，含生命維持迴路。容納 12 人。',
       cost: { metals: 6, polymers: 6, parts: 2 }, labor: 30, power: -10, staff: 0, housing: 12,
@@ -157,6 +163,18 @@ export const TIER1: TechTier = {
       cost: { metals: 12, polymers: 8, parts: 8 }, labor: 70, power: -120, staff: 3, humanOnly: true, requiresItem: 'electronics',
       makesItems: { electronics: 0.25 }, consumes: { parts: 0.12, polymers: 0.06 },
     },
+    {
+      id: 'launchpad', name: '重型發射場', category: 'logistics', minLevel: 3, requires: ['sabatier', 'pad'],
+      description: '可重複使用的重型甲烷液氧火箭，把貨物送上軌道船塢。每 sol 約 1.5 t，每送 1 t 要燒約 4 t 甲烷液氧（低重力讓這個比例還算可行）。也能送精密電子。',
+      cost: { metals: 30, polymers: 10, parts: 15 }, labor: 80, power: -80, staff: 4, requiresItem: 'electronics',
+      launch: { tPerSol: 1.5, methaloxPerT: 4, items: true },
+    },
+    {
+      id: 'massdriver', name: '質量投射器', category: 'logistics', minLevel: 4, requires: ['launchpad'],
+      description: '數公里長的電磁加速軌道，把裝在耐熱容器裡的金屬與水直接射上軌道，由船塢的拖船回收。不燒燃料，但非常耗電：每 sol 約 3 t，需要 600 kW。',
+      cost: { metals: 120, polymers: 10, parts: 30 }, labor: 160, power: -600, staff: 3, requiresItem: 'electronics',
+      launch: { tPerSol: 3, only: ['metals', 'water'] },
+    },
   ],
   orbital: [
     {
@@ -175,6 +193,11 @@ export const TIER1: TechTier = {
       cost: { metals: 40, polymers: 10, parts: 12 }, buildSols: 60, shipPower: 1500, beamedPowerKw: 600,
     },
     {
+      id: 'shipyard', name: '軌道船塢',
+      description: '和方舟同軌道的大型桁架與加壓工作艙，用來組裝下一艘方舟。地面用登陸艇、重型發射場或質量投射器把材料送上來，需要船員進駐。',
+      cost: { metals: 80, polymers: 25, parts: 30 }, buildSols: 90, shipPower: 200, shipyard: true,
+    },
+    {
       id: 'mirror', name: '軌道反射鏡',
       description: '巨型薄膜反射鏡，地面日照 +25%，並加熱極冠釋放 CO₂。',
       cost: { metals: 120, polymers: 60, parts: 10 }, buildSols: 150, shipPower: 0, solarBoost: 0.25, terraformKPerYear: 0.4,
@@ -189,6 +212,15 @@ export const TIER1: TechTier = {
     // Clean-room electronics: only the ship's fab can make them, so every outpost's factories depend on the ark.
     { id: 'electronics', name: '精密電子模組', cost: { parts: 1, polymers: 0.5 }, buildSols: 4, yields: { items: { electronics: 2 } } },
     { id: 'kit', name: '前哨登陸套件', cost: { metals: 8, polymers: 6, parts: 4 }, buildSols: 20, yields: { outpostKits: 1 } },
+  ],
+  // The next ark: about 3,000 t, nearly all of it from the ground.
+  arkSegments: [
+    { id: 'keel', name: '龍骨與主結構', description: '承載所有模組的主桁架與對接環。', cost: { metals: 600, parts: 40 }, sols: 60 },
+    { id: 'shield', name: '輻射屏蔽與水箱', description: '包住居住區的水牆，航行時兼作飲用水與推進劑的儲備。', cost: { water: 600, polymers: 80 }, sols: 40, after: ['keel'] },
+    { id: 'reactor', name: '反應爐', description: '兆瓦級核分裂反應爐與散熱板。', cost: { metals: 120, parts: 60 }, items: { electronics: 30 }, sols: 50, after: ['keel'] },
+    { id: 'engine', name: '核熱主引擎', description: '以反應爐加熱液氫的主引擎，比衝約 900 秒。', cost: { metals: 150, parts: 80 }, items: { electronics: 20 }, sols: 60, after: ['keel', 'reactor'] },
+    { id: 'habitat', name: '居住與休眠艙', description: '船員艙、休眠艙與胚胎庫。', cost: { metals: 150, polymers: 120, parts: 40 }, items: { electronics: 30 }, sols: 60, after: ['keel', 'shield'] },
+    { id: 'propellant', name: '推進劑', description: '把送上來的水在船塢電解成液氫與液氧，加滿主槽。', cost: { water: 1200 }, sols: 30, after: ['engine'] },
   ],
   outpostKit: { massT: 14, housing: 8, solarPeakKw: 250, cost: { metals: 8, polymers: 6, parts: 4 } },
   // Tier 1 lives on ice mining and solar power, so water and low latitude matter most.

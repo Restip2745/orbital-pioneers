@@ -8,6 +8,9 @@ import { MISSION_PROFILES, getTier } from './data/registry'
 import { MODULES, MODULE_MAP } from './data/modules'
 import { blueprintOf, blueprintStats, type Blueprint } from './sim/blueprint'
 import { icon } from './ui/icons'
+import { showDepart } from './ui/yard'
+import { ARK2_MODULES, ARK2_STOCK, boardArk, type DepartChoice } from './sim/shipyard'
+import { saga } from './sim/saga'
 import type { GameState } from './sim/state'
 import type { Quality } from './render/scene'
 
@@ -50,7 +53,7 @@ function applyQuality(): void {
 }
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
-const hudRoot = document.getElementById('hud')!
+let hudRoot = document.getElementById('hud')!
 const modalRoot = document.getElementById('modal-root')!
 
 let game: Game | null = null
@@ -76,6 +79,46 @@ const ctl: Controller = {
   openHelp() {
     showHelp()
   },
+  depart() {
+    if (!game?.state.yard?.complete) return
+    const g = game
+    const was = this.speedIndex
+    this.setSpeed(0)
+    showDepart(g, c => newRound(g, c), () => this.setSpeed(was))
+  },
+}
+
+/** The second ark leaves: this game ends, and the next one starts around a new star with the people aboard. */
+function newRound(old: Game, c: DepartChoice): void {
+  boardArk(old, c)
+  const sg = saga(old.state)
+  const history = [...(sg.history ?? []), {
+    planet: old.planet.name, seed: old.state.seed, sols: old.sol, population: old.groundPopulation(), colonies: old.state.bases.map(b => b.name),
+  }]
+  const y = old.state.yard!
+  const bp: Blueprint = {
+    modules: [...ARK2_MODULES],
+    stock: { ...ARK2_STOCK },
+    crew: c.crew, stasis: c.colonists, embryos: c.embryos, robots: c.robots,
+    probes: 8, outpostKits: 3,
+    items: { reactorCore: 4, electronics: 3 + Math.max(0, y.items.electronics ?? 0) },
+    sats: [],
+  }
+  // Save the colony left behind, then cross to the next star.
+  store.set(SAVE_KEY + '-gen' + (sg.gen ?? 1), old.serialize())
+  const g = new Game({ seed: Math.random().toString(36).slice(2, 8).toUpperCase(), missionId: 'hibernation', arrivalIncDeg: 25 + Math.round(Math.random() * 40), blueprint: bp })
+  g.state.saga = { done: {}, gen: (sg.gen ?? 1) + 1, history }
+  // A new world, named by the people who reach it.
+  const stars = ['凱倫', '薩爾', '米拉', '托勒', '維加', '伊歐', '赫蘭', '索拉']
+  const taken = new Set(history.map(h => h.planet))
+  const pick = stars.map(n => `${n} ${'bcde'[Math.floor(Math.random() * 4)]}`).filter(n => !taken.has(n))
+  g.state.planetName = pick[Math.floor(Math.random() * pick.length)] ?? `新世界 ${(sg.gen ?? 1) + 1}`
+  const g2 = new Game({ load: g.state })
+  g2.state.log = g2.state.log.map(e => ({ ...e, text: e.text.split(old.planet.name).join(g2.planet.name).split('阿登 b').join(g2.planet.name) }))
+  g.state.tutorial = { step: 0, enabled: false }
+  g.state.briefing = 0
+  g2.log('info', `第 ${(sg.gen ?? 1) + 1} 代方舟抵達新的星系。${old.planet.name}的殖民地留在身後，仍在繼續發展。`)
+  void startGame(g2)
 }
 
 // ── Menu music ──────────────────────────────────────────────────────────────
@@ -471,7 +514,10 @@ function showHelp(fromStart = false): void {
     基地預設自治，會自己蓋設施；缺東西時跳出請求，發生意外時跳出事件，讓你決定怎麼處理。<br>
     哨站越蓋越大會升格（前哨 → 聚落 → 基地 → 殖民鎮），解鎖更高級的設施（例如機器人組裝廠、無塵電子廠），也能把鄰近區域納入腹地，在那裡採冰採礦運回哨站。見基地的「發展」分頁。<br>
     6. 用覆土屏蔽保護居民不受輻射；在軌道上建造通訊中繼、微波輸電衛星與反射鏡支援地面。<br>
-    7. 勝利條件：地面人口 500 人，且食物、水、氧氣、電力連續一個地球年自給自足。
+    7. 遊戲沒有結束畫面，可以一直玩下去。主線目標是在軌道上建造第二艘方舟（見左側「主線」分頁）：先建軌道船塢，從地面把材料送上去組裝，完工後可以出發開新一局，也可以留下。一路上有里程碑，例如第一個自給哨站、第一個在星球出生的孩子。<br>
+    8. 方舟會老化：船況一年年下降，維修材料越來越要靠地面。也可以讓方舟降落成為地面基地，但會失去軌道能力（不可逆）。<br>
+    9. 每座哨站對指揮部有自己的看法：答應請求、在事件中伸出援手會讓他們更信任你；拒絕、見死不救會讓他們不滿，甚至怠工、要求自治。他們也會記得你過去的決定。<br>
+    失敗條件：所有人類死亡，而且沒有還能培育的胚胎。
     <h3>硬科幻規則</h3>
     軌道週期依克卜勒定律計算；變軌 Δv 用 Hohmann 轉移與平面變更公式；所有推進劑消耗用火箭方程式。
     太陽能隨緯度、日夜與沙塵暴變化；輻射劑量以 mSv 累積；地球化以數十年到數百年的尺度緩慢進行。
@@ -483,6 +529,32 @@ function showHelp(fromStart = false): void {
     if (!fromStart) ctl.setSpeed(wasSpeed)
   }
   void prev
+}
+
+/** A milestone reached: a short card, time paused until it is closed. */
+const milestoneQueue: { id?: string; name: string; text: string }[] = []
+function showMilestone(m: { id?: string; name: string; text: string }): void {
+  if (document.querySelector('.milestone-bg')) { milestoneQueue.push(m); return }
+  const was = ctl.speedIndex
+  ctl.setSpeed(0)
+  const el = document.createElement('div')
+  el.className = 'modal-bg milestone-bg'
+  el.innerHTML = `<div class="modal panel milestone-card" style="width:min(440px,92vw)">
+    <div class="flag">${icon('flag')}</div>
+    <div class="muted" style="letter-spacing:.2em;font-size:11px">里程碑</div>
+    <h1 style="font-size:22px;color:var(--good)">${m.name}</h1>
+    <p class="lead">${m.text}</p>
+    <div class="foot" style="justify-content:center">${m.id === 'ark2' ? '<button id="msgo">準備出發…</button>' : ''}<button class="primary" id="msok">${m.id === 'ark2' ? '先留下' : '繼續'}</button></div>
+  </div>`
+  document.body.appendChild(el)
+  const go = el.querySelector<HTMLButtonElement>('#msgo')
+  if (go) go.onclick = () => { el.remove(); ctl.speedIndex = was; ctl.depart() }
+  el.querySelector<HTMLButtonElement>('#msok')!.onclick = () => {
+    el.remove()
+    const next = milestoneQueue.shift()
+    if (next) showMilestone(next)
+    else if (!document.querySelector('.modal-bg')) ctl.setSpeed(was)
+  }
 }
 
 function showOutcome(): void {
@@ -520,6 +592,13 @@ async function startGame(g: Game): Promise<void> {
     loading.querySelector('#lt')!.textContent = text
   })
   loading.remove()
+  // A fresh HUD root for each game, so the last game's HUD stops listening to clicks.
+  if (hud) {
+    const fresh = hudRoot.cloneNode(false) as HTMLElement
+    hudRoot.replaceWith(fresh)
+    hudRoot = fresh
+    hudRoot.hidden = false
+  }
   hud = new Hud(hudRoot, g, view, ctl)
   g.stopOnDecisions = true
   const v = view
@@ -538,6 +617,7 @@ async function startGame(g: Game): Promise<void> {
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
     if (kind === 'report') { h.onReport(data as UnitReport); return }
+    if (kind === 'milestone') { showMilestone(data as { id: string; name: string; text: string }); return }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }

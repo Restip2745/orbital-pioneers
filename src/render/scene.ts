@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Game } from '../sim/game'
 import { FIND_INFO } from '../sim/recon'
+import { yardProgress } from '../sim/shipyard'
 import { MODULE_MAP } from '../data/modules'
 import { Terrain, TILE_COLS, TILE_ROWS } from '../sim/terrain'
 import { inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint, type Orbit } from '../sim/orbit'
@@ -275,6 +276,14 @@ export class SceneView {
     this.beam.scale.set(half, alt, half)
     this.beam.position.copy(shipPos).multiplyScalar(1 - alt / 2 / shipPos.length())
     this.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shipPos.clone().normalize())
+
+    // A landed ark is a base on the ground: nothing of it left in orbit.
+    const up = !s.ship.landed
+    this.ship.group.visible = up
+    this.orbitLine.visible = up
+    this.beam.visible = up
+    this.trackLine.visible = up
+    if (!up) this.shipMarker.visible = false
 
     // Orbit line (inertial) when the orbit changes.
     const key = `${s.orbit.altKm.toFixed(2)}:${s.orbit.inc.toFixed(4)}:${s.orbit.raan.toFixed(4)}`
@@ -853,7 +862,7 @@ export class SceneView {
         const o = SAT_ORBITS[id] ?? { altKm: 3000, incDeg: 20, raanDeg: 30 * this.sats.size, u0: this.sats.size, color: '#9fe3ff' }
         const orbit: Orbit = { altKm: o.altKm, inc: o.incDeg * DEG, raan: o.raanDeg * DEG, u0: o.u0 }
         const group = buildSatellite(id)
-        group.scale.setScalar(this.km(SAT_KM))
+        group.scale.setScalar(this.km(SAT_KM * (id === 'shipyard' ? 3 : 1)))
         this.scene.add(group)
         const name = g.tier.orbital.find(x => x.id === id)?.name ?? id
         const marker = makeMarker('orbit', name, o.color)
@@ -865,8 +874,15 @@ export class SceneView {
         v = { group, marker, line, orbit }
         this.sats.set(id, v)
       }
-      const p = new THREE.Vector3(...orbitPosition(g.planet, v.orbit, s.t))
-      const ahead = new THREE.Vector3(...orbitPosition(g.planet, v.orbit, s.t + 60))
+      // The shipyard flies alongside the ark, a little behind it in the same orbit.
+      const yard = id === 'shipyard'
+      const p = new THREE.Vector3(...orbitPosition(g.planet, yard ? s.orbit : v.orbit, yard ? s.t - 25 : s.t))
+      const ahead = new THREE.Vector3(...orbitPosition(g.planet, yard ? s.orbit : v.orbit, (yard ? s.t - 25 : s.t) + 60))
+      if (yard) {
+        v.line.visible = false
+        const hull = v.group.getObjectByName('hull')
+        if (hull) hull.scale.y = Math.max(0.001, yardProgress(g))
+      }
       v.group.position.copy(p)
       v.group.up.copy(p).normalize()
       v.group.lookAt(ahead)

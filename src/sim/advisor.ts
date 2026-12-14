@@ -224,6 +224,11 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   const unlocked = (id: string) => !lockReason(g, b, g.buildingDef(id))
   if (unlocked('robotworks') && !has('robotworks')) add({ text: '建造機器人組裝廠', why: '在地面自己組裝機器人，不必等方舟的生產線。', build: 'robotworks' })
   if (unlocked('cleanroom') && !has('cleanroom')) add({ text: '建造無塵電子廠', why: '自產精密電子模組，製造廠與機器人組裝廠就不再依賴方舟。', build: 'cleanroom' })
+  // Once the shipyard is up, the bigger outposts start flying cargo to it.
+  if (g.state.yard && !g.state.yard.complete) {
+    if (unlocked('launchpad') && !has('launchpad')) add({ text: '建造重型發射場', why: '把材料直接送上軌道船塢，不必等方舟的登陸艇。', build: 'launchpad' })
+    if (unlocked('massdriver') && !has('massdriver')) add({ text: '建造質量投射器', why: '不燒燃料，把金屬和水大量射上船塢。需要很多電力。', build: 'massdriver' })
+  }
   if (out.length === 0) add({ text: '建造溫室氣體工廠', why: '基礎已經穩固，可以開始長期的地球化工程。', build: 'pfc' })
   return out
 }
