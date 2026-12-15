@@ -1,4 +1,5 @@
 import type { BuildingDef, MissionProfile, PlanetArchetype, TechTier, ResourceBag } from '../data/types'
+import { SAVE_VERSION, migrateState } from '../save/migrate'
 import { getPlanet, getTier, MISSION_PROFILES } from '../data/registry'
 import { stepRecon, reconResearch, reconDock, reconPreview, missionTraits, findAt, findMul } from './recon'
 import { MODULE_MAP, fabLine, shipCaps, LINE_NAMES, type ShipCaps } from '../data/modules'
@@ -109,21 +110,13 @@ export class Game {
 
   constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number; blueprint?: Blueprint } | { load: GameState }) {
     if ('load' in opts) {
-      this.state = opts.load
+      // Old saves are upgraded here, so every load path gets the same fixes.
+      this.state = migrateState(opts.load)
     } else {
       const profile = MISSION_PROFILES.find(m => m.id === opts.missionId) ?? MISSION_PROFILES[0]
       this.state = Game.initialState(opts.seed, profile, opts.arrivalIncDeg, opts.blueprint)
     }
     const s = this.state
-    // Saves from before modular arks: fit the preset's modules.
-    if (!s.ship.modules) s.ship.modules = (MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]).modules
-    s.ship.modules = s.ship.modules.filter(id => MODULE_MAP.has(id))
-    // Saves from before endless play: the old victory is now a milestone, and the game goes on.
-    if (s.outcome === 'won') {
-      saga(s).done.standing ??= s.t
-      s.outcome = null
-      s.outcomeText = ''
-    }
     const sized = sizedPlanet(getPlanet(s.planetId), s.planetScale ?? 1)
     this.planet = s.planetName ? { ...sized, name: s.planetName } : sized
     this.tier = getTier(s.tierId)
@@ -154,7 +147,7 @@ export class Game {
     const p = sizedPlanet(getPlanet(planet), planetScale)
     const rng = new Rng(hashSeed(seed) ^ 0xabcdef)
     const s: GameState = {
-      version: 1,
+      version: SAVE_VERSION,
       seed,
       planetId: planet,
       planetScale,

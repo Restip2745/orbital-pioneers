@@ -400,7 +400,8 @@ export interface FieldFind {
 }
 
 export interface GameState {
-  version: 1
+  /** Save format version (see src/save/migrate.ts). */
+  version: number
   seed: string
   planetId: string
   /** The planet's name when it differs from its archetype's (a later generation's new world). */

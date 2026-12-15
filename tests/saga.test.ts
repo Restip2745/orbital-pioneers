@@ -14,6 +14,7 @@ describe('endless play and milestones', () => {
   it('an old save that had won keeps going, with the win kept as a milestone', () => {
     const g0 = game()
     g0.state.outcome = 'won'
+    g0.state.version = 1 // only builds before save versions wrote a win
     g0.state.outcomeText = 'x'
     const g = new Game({ load: JSON.parse(g0.serialize()) })
     expect(g.state.outcome).toBeNull()

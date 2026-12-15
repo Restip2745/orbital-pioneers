@@ -1100,7 +1100,7 @@ export class Hud {
         ${next ? `<div class="stat link" data-action="lefttab" data-arg="saga" data-tip="${esc(next.name)}|${esc(next.goal)}"><b>${esc(next.name)}</b><span>下一個里程碑</span></div>` : ''}
       </div>
       <div class="actions">
-        <button data-action="save" title="存檔到瀏覽器">存檔</button>
+        <button data-action="save" title="快速存檔到最近用過的存檔位置（選單可選其他位置）">存檔</button>
         <button data-action="tutorial" class="${this.tutorial.enabled ? 'active' : ''}">引導</button>
         <button data-action="help">說明</button>
         <button data-action="music" class="${this.ctl.musicOn ? 'active' : ''}" title="背景音樂開關" aria-label="背景音樂">♪</button>
