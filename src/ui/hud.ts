@@ -123,6 +123,10 @@ export class Hud {
   private reportFocus = ''
   /** The card on screen is the status line shown on focus: a fresh report replaces it. */
   private commIsStatus = false
+  /** Milestones waiting for the notice slot (the comm card), shown one at a time, never over a dialog. */
+  private msQueue: { id?: string; name: string; text: string }[] = []
+  private commMs: { id?: string; name: string; text: string } | null = null
+  private commShownAt = 0
   private dialog: { kind: DialogKind; col: number; row: number; prevSpeed: number; defId?: string; reqId?: number; evId?: number; outcome?: string } | null = null
   private dlgEl!: HTMLElement
   /** Pointer held down inside the HUD: hold re-renders so the click lands. */
@@ -177,7 +181,13 @@ export class Hud {
     this.commEl.className = 'comm'
     this.commEl.hidden = true
     root.appendChild(this.commEl)
-    this.commEl.addEventListener('click', e => { e.stopPropagation(); this.hideComm(); this.pumpReports() })
+    this.commEl.addEventListener('click', e => {
+      e.stopPropagation()
+      // A milestone card links to the long-arc tab.
+      if ((e.target as HTMLElement).closest('[data-ms="saga"]')) { this.leftTab = 'saga'; this.renderLeft(); this.showDrawer('left') }
+      this.hideComm()
+      this.pumpReports()
+    })
     this.installTooltip(root)
     root.hidden = false
     this.render()
@@ -573,13 +583,18 @@ export class Hud {
       if (r) this.transportForm = toForm(g.suggestTransport(base, r.kind, r.forBuildings))
     }
     this.ctl.setSpeed(0)
+    // The notice slot steps aside for the dialog; a milestone that had barely shown comes back afterwards.
+    if (!this.commEl.hidden) {
+      if (this.commMs && performance.now() - this.commShownAt < 2500) this.msQueue.unshift(this.commMs)
+      this.hideComm()
+    }
     this.dlgEl.hidden = true // a fresh dialog starts scrolled to the top
     this.renderDialog()
   }
 
   /** Show the oldest open supply request, if nothing else is open. */
   private checkRequests(): void {
-    if (this.dialog) return
+    if (this.dialog || overlayUp()) return
     const g = this.game
     // People stranded after a crash: lives are at stake, ask first.
     const st = g.state.stranded?.find(x => !x.asked && !g.state.missions.some(m => m.rescueId === x.id))
@@ -642,6 +657,7 @@ export class Hud {
     this.dlgEl.hidden = true
     this.dlgEl.innerHTML = ''
     this.ctl.setSpeed(prev)
+    this.pumpReports()
     return true
   }
 
@@ -1421,9 +1437,14 @@ export class Hud {
   pumpReports(): void {
     const key = this.focusKey()
     if (key !== this.reportFocus) { this.reportQueue = []; this.reportFocus = key }
-    if (this.commIsStatus && this.reportQueue.length && !this.commEl.hidden) this.hideComm()
+    if (this.commIsStatus && (this.reportQueue.length || this.msQueue.length) && !this.commEl.hidden) this.hideComm()
     const busy = !this.commEl.hidden
-    if (!busy && this.reportQueue.length && !this.dialogOpen) {
+    const free = !this.dialogOpen && !overlayUp()
+    if (!busy && free && this.msQueue.length) {
+      this.showMilestone(this.msQueue.shift()!)
+      return
+    }
+    if (!busy && this.reportQueue.length && free) {
       const r = this.reportQueue.shift()!
       const text = r.lines.length > 1 ? r.lines.map(l => `<div class="comm-line">${l}</div>`).join('') : r.lines[0]
       this.showComm(r.p, text, this.reportQueue.length ? 1500 : 3500, r.level)
@@ -1472,8 +1493,32 @@ export class Hud {
     }, talk + linger)
   }
 
+  /** Queue a milestone for the notice slot. It does not stop time: nothing needs deciding. */
+  queueMilestone(m: { id?: string; name: string; text: string }): void {
+    this.msQueue.push(m)
+    this.pumpReports()
+  }
+
+  private showMilestone(m: { id?: string; name: string; text: string }): void {
+    this.hideComm()
+    this.commEl.innerHTML = `<div class="comm-flag">${icon('flag')}</div><div class="comm-body"><div class="comm-who eyebrow">里程碑</div><div class="comm-title">${m.name}</div><div class="comm-say">${m.text}</div><div class="comm-hint muted"><button data-ms="saga">${icon('flag')} 查看主線</button>${this.msQueue.length ? `還有 ${this.msQueue.length} 個里程碑 · ` : ''}點一下關閉</div></div>`
+    this.commEl.classList.remove('lv-warn', 'lv-bad')
+    this.commEl.classList.add('lv-good', 'ms-notice')
+    this.commEl.hidden = false
+    this.commEl.classList.remove('out')
+    this.commMs = m
+    this.commShownAt = performance.now()
+    const read = Math.min(9000, 4000 + m.text.replace(/<[^>]*>/g, '').length * 60)
+    this.commTimer = window.setTimeout(() => {
+      this.commEl.classList.add('out')
+      this.commTimer = window.setTimeout(() => { this.hideComm(); this.pumpReports() }, 400)
+    }, read)
+  }
+
   private hideComm(): void {
     clearTimeout(this.commTimer)
+    this.commMs = null
+    this.commEl.classList.remove('ms-notice')
     this.commFace?.destroy()
     this.commFace = null
     this.commEl.hidden = true
@@ -2317,4 +2362,9 @@ function resLine(v: { ice?: number; metal?: number; surveyed: boolean }): string
 function levelTip(b: BaseState): string {
   const l = levelDef(b)
   return `${l.name}：腹地 ${l.annexes} 區。在「發展」分頁查看升級條件。`
+}
+
+/** A full-screen panel (menu, briefing, confirm, help...) is up: notices and dialogs wait for it. */
+function overlayUp(): boolean {
+  return !!document.querySelector('.modal-bg, .title-screen')
 }

@@ -556,6 +556,15 @@ function showHelp(fromStart = false): void {
 
 /** A milestone reached: a short card, time paused until it is closed. */
 const milestoneQueue: { id?: string; name: string; text: string }[] = []
+/** Modals that wait until no dialog, menu or other modal is up, so two never stack. */
+const waiting: (() => void)[] = []
+function waitTurn(show: () => void): void {
+  if (overlayBusy()) waiting.push(show)
+  else show()
+}
+function overlayBusy(): boolean {
+  return !!hud?.dialogOpen || !!document.querySelector('.modal-bg, .title-screen')
+}
 function showMilestone(m: { id?: string; name: string; text: string }): void {
   if (document.querySelector('.milestone-bg')) { milestoneQueue.push(m); return }
   const was = ctl.speedIndex
@@ -608,6 +617,7 @@ async function startGame(g: Game): Promise<void> {
   // Tear down the previous scene.
   view?.renderer.dispose()
   game = g
+  waiting.length = 0
   view = new SceneView(canvas, g, effectiveQuality())
   applyQuality()
   await view.init((f, text) => {
@@ -640,7 +650,15 @@ async function startGame(g: Game): Promise<void> {
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
     if (kind === 'report') { h.onReport(data as UnitReport); return }
-    if (kind === 'milestone') { followStage(g); showMilestone(data as { id: string; name: string; text: string }); return }
+    if (kind === 'milestone') {
+      followStage(g)
+      const m = data as { id: string; name: string; text: string }
+      // The second ark asks a question (leave now or stay), so it stays a modal; it waits its turn.
+      // Every other milestone is a notice on the card slot and doesn't stop time.
+      if (m.id === 'ark2') waitTurn(() => showMilestone(m))
+      else h.queueMilestone(m)
+      return
+    }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }
@@ -671,7 +689,8 @@ async function startGame(g: Game): Promise<void> {
       uiTimer = 0
       h.render()
     }
-    if (g.state.outcome && !outcomeShown) {
+    if (uiTimer === 0 && waiting.length && !overlayBusy()) waiting.shift()!()
+    if (g.state.outcome && !outcomeShown && !overlayBusy()) {
       outcomeShown = true
       ctl.setSpeed(0)
       showOutcome()
