@@ -158,9 +158,9 @@ export class Briefing {
       <div class="bf-body">${pg.body}</div>
       <div class="foot">
         ${last ? '' : '<button data-bf="skip" class="bf-skip">跳過簡報</button>'}
-        <span style="flex:1"></span>
-        <button data-bf="prev" ${i === 0 ? 'disabled' : ''}>上一頁</button>
-        <button data-bf="next" class="primary">${last ? (tut ? '開始引導' : '開始指揮') : '下一頁'}</button>
+        <span class="grow"></span>
+        <button data-bf="prev" ${i === 0 ? 'disabled' : ''}>上一步</button>
+        <button data-bf="next" class="primary">${last ? (tut ? '開始引導' : '開始指揮') : '下一步'}</button>
       </div>
     </div>`
     this.anim?.destroy()

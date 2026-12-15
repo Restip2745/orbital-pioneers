@@ -51,7 +51,7 @@ export function yardPanel(g: Game): string {
       <div class="desc">隨時可以帶人出發，到下一顆星球開始新的殖民（開新一局）。留下也沒關係，它會一直在這裡等。</div></div>` : ''}
     ${y.complete ? '' : `<div class="autorow ${y.crew >= YARD_MIN_CREW ? 'on' : ''}" data-tip="船塢人手|至少 ${YARD_MIN_CREW} 人才能組裝，${YARD_FULL_CREW} 人全速。船員從方舟調過去。">
       <span>${icon('person')} 船塢人手：<b>${y.crew}</b> 人${y.crew < YARD_MIN_CREW ? ' · <span class="warn">人手不足，停工</span>' : y.crew < YARD_FULL_CREW ? ` · 速度 ${pct(y.crew / YARD_FULL_CREW)}` : ''}</span>
-      <span class="row" style="gap:4px"><button data-action="yardcrew" data-arg="-2" ${y.crew <= 0 ? 'disabled' : ''}>−2</button><button data-action="yardcrew" data-arg="2" ${s.ship.landed || s.ship.crew <= 2 ? 'disabled' : ''}>+2</button></span>
+      <span class="row tight"><button data-action="yardcrew" data-arg="-2" ${y.crew <= 0 ? 'disabled' : ''}>−2</button><button data-action="yardcrew" data-arg="2" ${s.ship.landed || s.ship.crew <= 2 ? 'disabled' : ''}>+2</button></span>
     </div>
     <div class="card compact"><div class="title"><span>${icon('mass')} 船塢存料</span>${s.ship.landed ? '' : '<button data-action="yardxfer" title="把方舟貨艙裡船塢需要的材料用拖船送過去（方舟保留維修用量）">從方舟移交</button>'}</div>
       <div class="meta">${[...stockLine, ...itemLine].join('、') || '空的'} · 累計送上 ${t0(y.lifted)} t</div>
@@ -77,13 +77,13 @@ export function showDepart(g: Game, onGo: (c: DepartChoice) => void, onCancel: (
   const el = document.createElement('div')
   el.className = 'modal-bg'
   const draw = () => {
-    el.innerHTML = `<div class="modal panel depart" style="width:min(520px,94vw)">
-      <h1 style="font-size:22px">第二艘方舟出發</h1>
+    el.innerHTML = `<div class="modal panel depart sm">
+      <h1 class="modal-title">第二艘方舟出發</h1>
       <p class="lead">選擇誰要上船。殖民者會在出發前搭船塢的接駁艇上去，進入休眠。留下的人會繼續經營 ${esc(g.planet.name)} 的殖民地，但這一局會在這裡結束，下一局從新的星球開始。</p>
       ${rows.map(([k, label, ic]) => `<div class="row"><label>${icon(ic)} ${label}</label><span class="num"><b data-v="${k}">${c[k].toLocaleString()}</b> / ${max[k].toLocaleString()}</span></div>
         <input type="range" min="0" max="${max[k]}" step="${k === 'embryos' ? 100 : 1}" value="${c[k]}" data-k="${k}" ${max[k] === 0 ? 'disabled' : ''}>`).join('')}
       <p class="hint">船上空間：船員 ${ARK2_CAPS.crew}、休眠 ${ARK2_CAPS.colonists}、胚胎 ${ARK2_CAPS.embryos.toLocaleString()}、機器人 ${ARK2_CAPS.robots}。<span class="bad" id="dwarn" ${c.crew < 2 ? '' : 'hidden'}>至少要 2 名船員才能開船。</span></p>
-      <div class="foot"><button id="dcancel">再等等</button><button class="primary" id="dgo" ${c.crew < 2 ? 'disabled' : ''}>出發</button></div>
+      <div class="foot"><button id="dcancel">取消</button><button class="primary" id="dgo" ${c.crew < 2 ? 'disabled' : ''}>開船出發</button></div>
     </div>`
     el.querySelectorAll<HTMLInputElement>('input[data-k]').forEach(inp => {
       inp.oninput = () => {

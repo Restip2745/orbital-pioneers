@@ -349,11 +349,11 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
           金屬 ${m.stock.metals} t · 零件 ${m.stock.parts} t</div>
           <div class="pmods">${m.modules.map(id => { const d = MODULE_MAP.get(id); return d ? `<i title="${d.name}">${icon(d.icon)}</i>` : '' }).join('')}</div>
         </div>`).join('')}</div>
-      <div class="row" style="justify-content:flex-end;margin-top:8px"><span class="hint" style="flex:1;margin:0">每種配置都是一份方舟藍圖：選好後可以再調整模組與運載。</span><button id="arkedit">${icon('ship')} 組裝方舟…</button></div>
+      <div class="row mt-2"><span class="hint grow">每種配置都是一份方舟藍圖：選好後可以再調整模組與運載。</span><button id="arkedit">${icon('ship')} 組裝方舟…</button></div>
       <div class="setup">
         <div>
           <h3>星球種子</h3>
-          <div class="row"><input id="seed" type="text" value="${randomSeed()}" style="flex:1"><button id="reseed">隨機</button></div>
+          <div class="row"><input id="seed" type="text" value="${randomSeed()}" class="grow"><button id="reseed">隨機</button></div>
           <div class="hint">同一個種子會產生同一顆星球的地貌與大小。<br><span id="psize"></span></div>
         </div>
         <div>
@@ -464,7 +464,7 @@ function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint)
     const order = bp.modules.map((id, i) => ({ id, i })).sort((a, b) => (MODULE_MAP.get(b.id)?.slots ?? 1) - (MODULE_MAP.get(a.id)?.slots ?? 1))
     const used = order.reduce((a, m) => a + (MODULE_MAP.get(m.id)?.slots ?? 1), 0)
     el.innerHTML = `<div class="modal panel arkedit">
-      <h1 style="font-size:22px">組裝方舟 <span class="muted" style="font-size:14px">藍圖：${preset.name}</span></h1>
+      <h1 class="modal-title">組裝方舟 <span class="muted modal-sub">藍圖：${preset.name}</span></h1>
       <div data-sum>${summary()}</div>
       <div class="ae-grid">
         <div>
@@ -474,13 +474,13 @@ function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint)
           <div class="ae-pal">${MODULES.map(d => `<button class="ae-mod" data-add="${d.id}" title="${d.description}">${icon(d.icon)}<span><b>${d.name}</b><small>${d.short}</small><small class="num">${d.slots} 格 · ${d.massT} t · ${d.kw} kW</small></span></button>`).join('')}</div>
         </div>
         <div>
-          <h3 style="margin-top:0">機庫衛星 <span class="muted">（佔艙位，抵達即部署，每顆 30 t）</span></h3>
+          <h3 class="first">機庫衛星 <span class="muted">（佔艙位，抵達即部署，每顆 30 t）</span></h3>
           <div class="chips pick">${tier.orbital.map(o => `<button class="chip ${bp.sats?.includes(o.id) ? 'on' : ''}" data-sat="${o.id}" title="${o.description}">${icon('orbit')}${o.name}</button>`).join('')}</div>
           <h3>運載</h3>
           <div class="ae-load">${fields.map(([ic, label, key, get]) => `<label><span>${icon(ic)} ${label}</span><input type="number" min="0" value="${get()}" data-k="${key}"><small data-cap="${key}"></small></label>`).join('')}</div>
         </div>
       </div>
-      <div class="foot"><button data-reset>回到「${preset.name}」藍圖</button><span style="flex:1"></span><button data-cancel>取消</button><button class="primary" data-done>完成</button></div>
+      <div class="foot"><button data-reset>回到「${preset.name}」藍圖</button><span class="grow"></span><button data-cancel>取消</button><button class="primary" data-done>完成</button></div>
     </div>`
     caps()
   }
@@ -523,7 +523,7 @@ function showHelp(fromStart = false): void {
   const el = document.createElement('div')
   el.className = 'modal-bg'
   el.innerHTML = `<div class="modal panel help">
-    <h1 style="font-size:22px">說明</h1>
+    <h1 class="modal-title">說明</h1>
     <h3>操作</h3>
     左鍵拖曳旋轉視角，滾輪縮放；點一下星球選取地區，雙擊拉近到那個區域；點飛船或按「飛船」鏡頭可跟隨方舟號。<br>
     <kbd>空白鍵</kbd> 暫停／繼續 · <kbd>1</kbd>–<kbd>6</kbd> 時間倍率 · <kbd>M</kbd> 切換地圖模式 · <kbd>F</kbd> 切換鏡頭 · <kbd>Esc</kbd> 取消選取
@@ -556,18 +556,27 @@ function showHelp(fromStart = false): void {
 
 /** A milestone reached: a short card, time paused until it is closed. */
 const milestoneQueue: { id?: string; name: string; text: string }[] = []
+/** Modals that wait until no dialog, menu or other modal is up, so two never stack. */
+const waiting: (() => void)[] = []
+function waitTurn(show: () => void): void {
+  if (overlayBusy()) waiting.push(show)
+  else show()
+}
+function overlayBusy(): boolean {
+  return !!hud?.dialogOpen || !!document.querySelector('.modal-bg, .title-screen')
+}
 function showMilestone(m: { id?: string; name: string; text: string }): void {
   if (document.querySelector('.milestone-bg')) { milestoneQueue.push(m); return }
   const was = ctl.speedIndex
   ctl.setSpeed(0)
   const el = document.createElement('div')
   el.className = 'modal-bg milestone-bg'
-  el.innerHTML = `<div class="modal panel milestone-card" style="width:min(440px,92vw)">
+  el.innerHTML = `<div class="modal panel milestone-card sm">
     <div class="flag">${icon('flag')}</div>
-    <div class="muted" style="letter-spacing:.2em;font-size:11px">里程碑</div>
-    <h1 style="font-size:22px;color:var(--good)">${m.name}</h1>
+    <div class="eyebrow">里程碑</div>
+    <h1 class="modal-title good">${m.name}</h1>
     <p class="lead">${m.text}</p>
-    <div class="foot" style="justify-content:center">${m.id === 'ark2' ? '<button id="msgo">準備出發…</button>' : ''}<button class="primary" id="msok">${m.id === 'ark2' ? '先留下' : '繼續'}</button></div>
+    <div class="foot center">${m.id === 'ark2' ? '<button id="msgo">準備出發…</button>' : ''}<button class="primary" id="msok">${m.id === 'ark2' ? '先留下' : '繼續'}</button></div>
   </div>`
   document.body.appendChild(el)
   const go = el.querySelector<HTMLButtonElement>('#msgo')
@@ -585,8 +594,8 @@ function showOutcome(): void {
   const won = game.state.outcome === 'won'
   const el = document.createElement('div')
   el.className = 'modal-bg'
-  el.innerHTML = `<div class="modal panel" style="width:min(560px,94vw)">
-    <h1 style="font-size:24px;color:${won ? 'var(--good)' : 'var(--bad)'}">${won ? '殖民成功' : '任務失敗'}</h1>
+  el.innerHTML = `<div class="modal panel sm">
+    <h1 class="modal-title ${won ? 'good' : 'bad'}">${won ? '殖民成功' : '任務失敗'}</h1>
     <p class="lead">${game.state.outcomeText}</p>
     <p class="hint">經過 ${Math.floor(game.sol)} 個 sol（地球 ${(game.state.t / 86400 / 365.25).toFixed(1)} 年）。</p>
     <div class="foot"><button id="cont">繼續觀看</button><button class="primary" id="again">新任務</button></div>
@@ -608,6 +617,7 @@ async function startGame(g: Game): Promise<void> {
   // Tear down the previous scene.
   view?.renderer.dispose()
   game = g
+  waiting.length = 0
   view = new SceneView(canvas, g, effectiveQuality())
   applyQuality()
   await view.init((f, text) => {
@@ -640,7 +650,15 @@ async function startGame(g: Game): Promise<void> {
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
     if (kind === 'report') { h.onReport(data as UnitReport); return }
-    if (kind === 'milestone') { followStage(g); showMilestone(data as { id: string; name: string; text: string }); return }
+    if (kind === 'milestone') {
+      followStage(g)
+      const m = data as { id: string; name: string; text: string }
+      // The second ark asks a question (leave now or stay), so it stays a modal; it waits its turn.
+      // Every other milestone is a notice on the card slot and doesn't stop time.
+      if (m.id === 'ark2') waitTurn(() => showMilestone(m))
+      else h.queueMilestone(m)
+      return
+    }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }
@@ -671,7 +689,8 @@ async function startGame(g: Game): Promise<void> {
       uiTimer = 0
       h.render()
     }
-    if (g.state.outcome && !outcomeShown) {
+    if (uiTimer === 0 && waiting.length && !overlayBusy()) waiting.shift()!()
+    if (g.state.outcome && !outcomeShown && !overlayBusy()) {
       outcomeShown = true
       ctl.setSpeed(0)
       showOutcome()
