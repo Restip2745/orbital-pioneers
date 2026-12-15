@@ -24,7 +24,7 @@ async function opReady(page: Page) {
   await page.waitForFunction(() => !!(window as unknown as { __op?: unknown }).__op && !document.querySelector('.loading'), null, { timeout: 90_000 })
 }
 
-/** Run the clock without the dialogs an event would open (those are covered by unit tests). */
+/** Run the clock and skip the events and requests it raises (those are covered by unit tests). */
 async function fastForward(page: Page, seconds: number, until?: string) {
   await page.evaluate(([sec, cond]) => {
     const op = (window as unknown as { __op: Op }).__op
@@ -33,7 +33,12 @@ async function fastForward(page: Page, seconds: number, until?: string) {
     const done = cond ? new Function('g', `return ${cond}`) as (g: Op['game']) => boolean : () => false
     for (let t = 0; t < sec && !done(g); t += 600) g.advance(600)
     g.stopOnDecisions = true
-    op.hud.closeDialog()
+    // Drop what came up meanwhile, so no dialog opens over the next click.
+    const st = g.state as unknown as { events?: unknown[]; requests?: unknown[] }
+    st.events = []
+    st.requests = []
+    ;(g as unknown as { interrupted: boolean }).interrupted = false
+    while (op.hud.dialogOpen && op.hud.closeDialog()) { /* close all */ }
     op.hud.render(true)
   }, [seconds, until ?? ''] as const)
 }

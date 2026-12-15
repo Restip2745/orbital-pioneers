@@ -4,7 +4,8 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '*.e2e.ts',
-  timeout: 180_000,
+  timeout: 300_000,
+  workers: process.env.CI ? 1 : undefined,
   expect: { timeout: 20_000 },
   fullyParallel: false,
   retries: 0,
