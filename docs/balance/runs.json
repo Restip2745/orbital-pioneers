@@ -1,0 +1,2679 @@
+[
+ {
+  "seed": "BAL001",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 2,
+   "缺水": 30,
+   "在「遠望」病逝": 1,
+   "電力不足，生命維持失效": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 31,
+    "humans": 1009,
+    "bases": 1,
+    "methalox": 1811
+   },
+   {
+    "sol": 100,
+    "ground": 123,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 169
+   },
+   {
+    "sol": 150,
+    "ground": 123,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 200,
+    "ground": 123,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 250,
+    "ground": 123,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 300,
+    "ground": 123,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 123,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 116,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 102,
+    "humans": 986,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 92,
+    "humans": 976,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 92,
+    "humans": 976,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 92,
+    "humans": 976,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 91,
+    "humans": 975,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 91,
+    "humans": 975,
+    "bases": 2,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 91,
+   "humans": 975,
+   "bases": 2,
+   "stasis": 872,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 97,
+  "requests": {
+   "sent": 25,
+   "delayed": 1
+  }
+ },
+ {
+  "seed": "BAL002",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 369
+  },
+  "deaths": {
+   "電力不足，生命維持失效": 1,
+   "在「遠望」病逝": 3,
+   "在搶修Sabatier 燃料廠時發生意外": 1,
+   "在搶修覆土屏蔽時發生意外": 1,
+   "缺氧": 8,
+   "斷糧": 5
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 20,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 1798
+   },
+   {
+    "sol": 100,
+    "ground": 96,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 132
+   },
+   {
+    "sol": 150,
+    "ground": 95,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 111
+   },
+   {
+    "sol": 200,
+    "ground": 102,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 10
+   },
+   {
+    "sol": 250,
+    "ground": 102,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 300,
+    "ground": 102,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 350,
+    "ground": 93,
+    "humans": 995,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 400,
+    "ground": 93,
+    "humans": 995,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 450,
+    "ground": 93,
+    "humans": 993,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 500,
+    "ground": 92,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 550,
+    "ground": 90,
+    "humans": 990,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 600,
+    "ground": 86,
+    "humans": 986,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 650,
+    "ground": 86,
+    "humans": 986,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 700,
+    "ground": 86,
+    "humans": 986,
+    "bases": 3,
+    "methalox": 3
+   }
+  ],
+  "final": {
+   "ground": 86,
+   "humans": 986,
+   "bases": 3,
+   "stasis": 888,
+   "methalox": 3,
+   "outcome": null
+  },
+  "events": 113,
+  "requests": {
+   "sent": 23,
+   "delayed": 1
+  }
+ },
+ {
+  "seed": "BAL003",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 319
+  },
+  "deaths": {
+   "在搶修太陽能陣列時發生意外": 1,
+   "斷糧": 5,
+   "缺氧": 3
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 56,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 961
+   },
+   {
+    "sol": 100,
+    "ground": 76,
+    "humans": 1012,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 150,
+    "ground": 76,
+    "humans": 1012,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 200,
+    "ground": 76,
+    "humans": 1012,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 250,
+    "ground": 76,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 300,
+    "ground": 71,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 67,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 67,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 67,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 67,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 67,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 67,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 67,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 67,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 67,
+   "humans": 1002,
+   "bases": 2,
+   "stasis": 923,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 67,
+  "requests": {
+   "sent": 12,
+   "delayed": 0
+  }
+ },
+ {
+  "seed": "BAL004",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 124
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 45,
+   "在搶修太陽能陣列時發生意外": 1,
+   "在「遠望」病逝": 1,
+   "在搶修化工廠時發生意外": 1,
+   "電力不足，生命維持失效": 1,
+   "在搶修機器人組裝廠時發生意外": 1,
+   "缺氧": 5
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 53,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 1384
+   },
+   {
+    "sol": 100,
+    "ground": 124,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 11
+   },
+   {
+    "sol": 150,
+    "ground": 136,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 200,
+    "ground": 136,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 250,
+    "ground": 136,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 300,
+    "ground": 136,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 350,
+    "ground": 133,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 400,
+    "ground": 132,
+    "humans": 995,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 450,
+    "ground": 131,
+    "humans": 994,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 500,
+    "ground": 129,
+    "humans": 992,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 550,
+    "ground": 129,
+    "humans": 992,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 600,
+    "ground": 111,
+    "humans": 974,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 650,
+    "ground": 93,
+    "humans": 956,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 700,
+    "ground": 88,
+    "humans": 951,
+    "bases": 2,
+    "methalox": 3
+   }
+  ],
+  "final": {
+   "ground": 88,
+   "humans": 951,
+   "bases": 2,
+   "stasis": 851,
+   "methalox": 3,
+   "outcome": null
+  },
+  "events": 83,
+  "requests": {
+   "sent": 15,
+   "delayed": 1
+  }
+ },
+ {
+  "seed": "BAL005",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 511
+  },
+  "deaths": {
+   "缺水": 7,
+   "在「新曙光」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 20,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 1809
+   },
+   {
+    "sol": 100,
+    "ground": 99,
+    "humans": 1009,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 150,
+    "ground": 99,
+    "humans": 1009,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 200,
+    "ground": 99,
+    "humans": 1009,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 250,
+    "ground": 98,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 300,
+    "ground": 97,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 350,
+    "ground": 97,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 400,
+    "ground": 97,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 450,
+    "ground": 92,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 500,
+    "ground": 92,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 550,
+    "ground": 92,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 600,
+    "ground": 91,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 650,
+    "ground": 91,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 700,
+    "ground": 91,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 3
+   }
+  ],
+  "final": {
+   "ground": 91,
+   "humans": 1000,
+   "bases": 2,
+   "stasis": 897,
+   "methalox": 3,
+   "outcome": null
+  },
+  "events": 58,
+  "requests": {
+   "sent": 24,
+   "delayed": 1
+  }
+ },
+ {
+  "seed": "BAL006",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "在「遠望」病逝": 4,
+   "缺水": 3
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 45,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 1632
+   },
+   {
+    "sol": 100,
+    "ground": 123,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 34
+   },
+   {
+    "sol": 150,
+    "ground": 123,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 200,
+    "ground": 122,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 250,
+    "ground": 122,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 300,
+    "ground": 122,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 350,
+    "ground": 122,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 400,
+    "ground": 122,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 450,
+    "ground": 116,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 500,
+    "ground": 116,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 550,
+    "ground": 116,
+    "humans": 998,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 600,
+    "ground": 116,
+    "humans": 998,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 650,
+    "ground": 116,
+    "humans": 997,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 700,
+    "ground": 116,
+    "humans": 997,
+    "bases": 2,
+    "methalox": 0
+   }
+  ],
+  "final": {
+   "ground": 116,
+   "humans": 997,
+   "bases": 2,
+   "stasis": 869,
+   "methalox": 0,
+   "outcome": null
+  },
+  "events": 84,
+  "requests": {
+   "sent": 16,
+   "delayed": 1
+  }
+ },
+ {
+  "seed": "BAL007",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "缺水": 12,
+   "在搶修Sabatier 燃料廠時發生意外": 1,
+   "斷糧": 6,
+   "缺氧": 97
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 80,
+    "humans": 1010,
+    "bases": 1,
+    "methalox": 1488
+   },
+   {
+    "sol": 100,
+    "ground": 160,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 30
+   },
+   {
+    "sol": 150,
+    "ground": 160,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 200,
+    "ground": 158,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 250,
+    "ground": 158,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 300,
+    "ground": 157,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 56,
+    "humans": 904,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 55,
+    "humans": 902,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 54,
+    "humans": 901,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 50,
+    "humans": 897,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 46,
+    "humans": 893,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 45,
+    "humans": 892,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 45,
+    "humans": 892,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 44,
+    "humans": 891,
+    "bases": 2,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 44,
+   "humans": 891,
+   "bases": 2,
+   "stasis": 835,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 70,
+  "requests": {
+   "sent": 24,
+   "delayed": 3
+  }
+ },
+ {
+  "seed": "BAL008",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 322
+  },
+  "deaths": {
+   "缺氧": 31,
+   "在搶修Sabatier 燃料廠時發生意外": 1,
+   "在「遠望」病逝": 2,
+   "在「新曙光」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1952
+   },
+   {
+    "sol": 100,
+    "ground": 120,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 145
+   },
+   {
+    "sol": 150,
+    "ground": 134,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 200,
+    "ground": 134,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 250,
+    "ground": 134,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 114,
+    "humans": 986,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 102,
+    "humans": 973,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 101,
+    "humans": 972,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 101,
+    "humans": 972,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 100,
+    "humans": 971,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 100,
+    "humans": 971,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 99,
+    "humans": 970,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 99,
+    "humans": 970,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 99,
+    "humans": 970,
+    "bases": 2,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 99,
+   "humans": 970,
+   "bases": 2,
+   "stasis": 859,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 96,
+  "requests": {
+   "sent": 21,
+   "delayed": 2
+  }
+ },
+ {
+  "seed": "BAL009",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 347
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 15,
+   "斷糧": 6,
+   "缺水": 3
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 54,
+    "humans": 1008,
+    "bases": 1,
+    "methalox": 346
+   },
+   {
+    "sol": 100,
+    "ground": 75,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 150,
+    "ground": 75,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 200,
+    "ground": 75,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 250,
+    "ground": 75,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 300,
+    "ground": 68,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 350,
+    "ground": 67,
+    "humans": 997,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 400,
+    "ground": 67,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 450,
+    "ground": 67,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 500,
+    "ground": 67,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 550,
+    "ground": 67,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 600,
+    "ground": 67,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 650,
+    "ground": 67,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 700,
+    "ground": 52,
+    "humans": 981,
+    "bases": 2,
+    "methalox": 4
+   }
+  ],
+  "final": {
+   "ground": 52,
+   "humans": 981,
+   "bases": 2,
+   "stasis": 917,
+   "methalox": 4,
+   "outcome": null
+  },
+  "events": 69,
+  "requests": {
+   "sent": 10,
+   "delayed": 0
+  }
+ },
+ {
+  "seed": "BAL010",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 144
+  },
+  "deaths": {
+   "缺氧": 32,
+   "在「新曙光」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 32,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1668
+   },
+   {
+    "sol": 100,
+    "ground": 110,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 22
+   },
+   {
+    "sol": 150,
+    "ground": 124,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 200,
+    "ground": 124,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 250,
+    "ground": 124,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 300,
+    "ground": 110,
+    "humans": 994,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 95,
+    "humans": 979,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 95,
+    "humans": 979,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 95,
+    "humans": 979,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 95,
+    "humans": 979,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 91,
+    "humans": 975,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 91,
+    "humans": 975,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 91,
+    "humans": 975,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 91,
+    "humans": 975,
+    "bases": 2,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 91,
+   "humans": 975,
+   "bases": 2,
+   "stasis": 872,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 72,
+  "requests": {
+   "sent": 21,
+   "delayed": 0
+  }
+ },
+ {
+  "seed": "BAL011",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "在「遠望」病逝": 3,
+   "在搶修登陸墊時發生意外": 1,
+   "在搶修居住艙時發生意外": 1,
+   "在「新曙光」病逝": 1,
+   "缺水": 4,
+   "在搶修覆土屏蔽時發生意外": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 32,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 1501
+   },
+   {
+    "sol": 100,
+    "ground": 76,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 150,
+    "ground": 76,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 200,
+    "ground": 76,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 250,
+    "ground": 76,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 300,
+    "ground": 75,
+    "humans": 1010,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 75,
+    "humans": 1010,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 74,
+    "humans": 1009,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 72,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 71,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 70,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 70,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 66,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 65,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 65,
+   "humans": 1000,
+   "bases": 2,
+   "stasis": 923,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 93,
+  "requests": {
+   "sent": 15,
+   "delayed": 0
+  }
+ },
+ {
+  "seed": "BAL012",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "電力不足，生命維持失效": 3,
+   "在搶修大氣處理機時發生意外": 1,
+   "在「遠望」病逝": 3,
+   "在搶修冰層開採機時發生意外": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 32,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1319
+   },
+   {
+    "sol": 100,
+    "ground": 75,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 9
+   },
+   {
+    "sol": 150,
+    "ground": 75,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 200,
+    "ground": 71,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 250,
+    "ground": 70,
+    "humans": 1004,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 69,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 68,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 68,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 68,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 68,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 68,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 68,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 68,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 67,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 67,
+   "humans": 1000,
+   "bases": 2,
+   "stasis": 921,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 83,
+  "requests": {
+   "sent": 12,
+   "delayed": 0
+  }
+ },
+ {
+  "seed": "BAL013",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 11,
+   "在「新曙光」病逝": 2,
+   "缺水": 2,
+   "在「遠望」病逝": 1,
+   "在搶修太陽能陣列時發生意外": 1,
+   "缺氧": 112
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 44,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 1260
+   },
+   {
+    "sol": 100,
+    "ground": 44,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 1260
+   },
+   {
+    "sol": 150,
+    "ground": 87,
+    "humans": 997,
+    "bases": 2,
+    "methalox": 683
+   },
+   {
+    "sol": 200,
+    "ground": 157,
+    "humans": 991,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 250,
+    "ground": 157,
+    "humans": 991,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 157,
+    "humans": 991,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 157,
+    "humans": 990,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 156,
+    "humans": 989,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 156,
+    "humans": 989,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 156,
+    "humans": 989,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 156,
+    "humans": 989,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 155,
+    "humans": 988,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 153,
+    "humans": 986,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 39,
+    "humans": 872,
+    "bases": 2,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 39,
+   "humans": 872,
+   "bases": 2,
+   "stasis": 821,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 96,
+  "requests": {
+   "sent": 19,
+   "delayed": 1
+  }
+ },
+ {
+  "seed": "BAL014",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 452
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 3,
+   "缺水": 14,
+   "電力不足，生命維持失效": 5,
+   "在搶修覆土屏蔽時發生意外": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 88,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 916
+   },
+   {
+    "sol": 100,
+    "ground": 108,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 5
+   },
+   {
+    "sol": 150,
+    "ground": 108,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 200,
+    "ground": 93,
+    "humans": 988,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 250,
+    "ground": 89,
+    "humans": 984,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 300,
+    "ground": 89,
+    "humans": 984,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 350,
+    "ground": 89,
+    "humans": 984,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 400,
+    "ground": 89,
+    "humans": 984,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 450,
+    "ground": 88,
+    "humans": 983,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 500,
+    "ground": 88,
+    "humans": 983,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 550,
+    "ground": 88,
+    "humans": 983,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 600,
+    "ground": 88,
+    "humans": 983,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 650,
+    "ground": 88,
+    "humans": 983,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 700,
+    "ground": 88,
+    "humans": 983,
+    "bases": 2,
+    "methalox": 3
+   }
+  ],
+  "final": {
+   "ground": 88,
+   "humans": 983,
+   "bases": 2,
+   "stasis": 883,
+   "methalox": 3,
+   "outcome": null
+  },
+  "events": 80,
+  "requests": {
+   "sent": 15,
+   "delayed": 0
+  }
+ },
+ {
+  "seed": "BAL015",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "在「新曙光」病逝": 2,
+   "斷糧": 7,
+   "缺水": 1,
+   "居住艙嚴重超收，沒有加壓床位": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 67,
+    "humans": 1010,
+    "bases": 1,
+    "methalox": 987
+   },
+   {
+    "sol": 100,
+    "ground": 123,
+    "humans": 1010,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 150,
+    "ground": 122,
+    "humans": 1009,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 200,
+    "ground": 122,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 250,
+    "ground": 122,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 300,
+    "ground": 118,
+    "humans": 1004,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 114,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 113,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 113,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 113,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 113,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 113,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 113,
+    "humans": 998,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 111,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 111,
+   "humans": 996,
+   "bases": 2,
+   "stasis": 873,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 55,
+  "requests": {
+   "sent": 11,
+   "delayed": 0
+  }
+ },
+ {
+  "seed": "BAL016",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 686
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 27,
+   "在搶修覆土屏蔽時發生意外": 1,
+   "在搶修居住艙時發生意外": 1,
+   "缺水": 2,
+   "缺氧": 65
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 67,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 1584
+   },
+   {
+    "sol": 100,
+    "ground": 135,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 292
+   },
+   {
+    "sol": 150,
+    "ground": 135,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 200,
+    "ground": 134,
+    "humans": 998,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 250,
+    "ground": 132,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 131,
+    "humans": 995,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 131,
+    "humans": 995,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 125,
+    "humans": 989,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 124,
+    "humans": 988,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 124,
+    "humans": 988,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 123,
+    "humans": 986,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 108,
+    "humans": 971,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 49,
+    "humans": 912,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 49,
+    "humans": 912,
+    "bases": 2,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 49,
+   "humans": 912,
+   "bases": 2,
+   "stasis": 851,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 84,
+  "requests": {
+   "sent": 22,
+   "delayed": 6
+  }
+ },
+ {
+  "seed": "BAL017",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 2,
+   "在「新曙光」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 114,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 313
+   },
+   {
+    "sol": 100,
+    "ground": 114,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 150,
+    "ground": 114,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 200,
+    "ground": 114,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 250,
+    "ground": 114,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 300,
+    "ground": 114,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 114,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 114,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 114,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 113,
+    "humans": 1006,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 113,
+    "humans": 1006,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 113,
+    "humans": 1005,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 113,
+    "humans": 1005,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 113,
+    "humans": 1005,
+    "bases": 1,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 113,
+   "humans": 1005,
+   "bases": 1,
+   "stasis": 880,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 51,
+  "requests": {
+   "sent": 12,
+   "delayed": 0
+  }
+ },
+ {
+  "seed": "BAL018",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 8,
+   "在「新曙光」病逝": 1,
+   "在「遠望」病逝": 1,
+   "缺水": 6,
+   "在搶修覆土屏蔽時發生意外": 1,
+   "在搶修居住艙時發生意外": 1,
+   "斷糧": 20,
+   "缺氧": 42
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 42,
+    "humans": 1045,
+    "bases": 1,
+    "methalox": 1514
+   },
+   {
+    "sol": 100,
+    "ground": 35,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 1243
+   },
+   {
+    "sol": 150,
+    "ground": 70,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 19
+   },
+   {
+    "sol": 200,
+    "ground": 70,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 250,
+    "ground": 69,
+    "humans": 998,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 69,
+    "humans": 998,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 67,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 63,
+    "humans": 992,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 63,
+    "humans": 992,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 59,
+    "humans": 988,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 59,
+    "humans": 988,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 44,
+    "humans": 973,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 0,
+    "humans": 929,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 0,
+    "humans": 929,
+    "bases": 2,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 0,
+   "humans": 929,
+   "bases": 2,
+   "stasis": 917,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 71,
+  "requests": {
+   "sent": 10,
+   "delayed": 1
+  },
+  "wipedSol": 611
+ },
+ {
+  "seed": "BAL019",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 165
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 54,
+   "在搶修Sabatier 燃料廠時發生意外": 1,
+   "在搶修覆土屏蔽時發生意外": 1,
+   "缺水": 5,
+   "在搶修礦場與冶煉爐時發生意外": 1,
+   "在「新曙光」病逝": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 54,
+    "humans": 1010,
+    "bases": 1,
+    "methalox": 1265
+   },
+   {
+    "sol": 100,
+    "ground": 75,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 169
+   },
+   {
+    "sol": 150,
+    "ground": 99,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 200,
+    "ground": 97,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 250,
+    "ground": 93,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 93,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 93,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 91,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 91,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 88,
+    "humans": 996,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 87,
+    "humans": 995,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 87,
+    "humans": 995,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 87,
+    "humans": 995,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 37,
+    "humans": 944,
+    "bases": 2,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 37,
+   "humans": 944,
+   "bases": 2,
+   "stasis": 895,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 73,
+  "requests": {
+   "sent": 9,
+   "delayed": 4
+  }
+ },
+ {
+  "seed": "BAL020",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 497
+  },
+  "deaths": {
+   "電力不足，生命維持失效": 5,
+   "在搶修覆土屏蔽時發生意外": 1,
+   "斷糧": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 125,
+    "humans": 1007,
+    "bases": 1,
+    "methalox": 889
+   },
+   {
+    "sol": 100,
+    "ground": 133,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 150,
+    "ground": 133,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 200,
+    "ground": 133,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 250,
+    "ground": 133,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 300,
+    "ground": 129,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 350,
+    "ground": 128,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 400,
+    "ground": 128,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 450,
+    "ground": 128,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 500,
+    "ground": 127,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 550,
+    "ground": 127,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 600,
+    "ground": 126,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 650,
+    "ground": 125,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 3
+   },
+   {
+    "sol": 700,
+    "ground": 125,
+    "humans": 999,
+    "bases": 2,
+    "methalox": 3
+   }
+  ],
+  "final": {
+   "ground": 125,
+   "humans": 999,
+   "bases": 2,
+   "stasis": 862,
+   "methalox": 3,
+   "outcome": null
+  },
+  "events": 74,
+  "requests": {
+   "sent": 19,
+   "delayed": 1
+  }
+ }
+]

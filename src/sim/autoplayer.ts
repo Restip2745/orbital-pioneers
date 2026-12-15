@@ -1,0 +1,160 @@
+import { Game } from './game'
+import { baseAdvice, topSites } from './advisor'
+import { eventDef, resolveEvent } from './events'
+import { MILESTONES } from './saga'
+
+/**
+ * A plain-rules player for balance runs: it follows the game's own advice the
+ * way a careful first-time player would, never using hidden information.
+ *
+ * - probes the best-looking sites, founds the first outpost on the best one
+ * - answers every supply request it can (delays the rest), takes the first
+ *   available option on every event, sends rescues
+ * - follows each outpost's urgent shipping advice, then wakes colonists into free beds
+ * - founds another outpost every 60 sols while kits, landers and sleepers last (up to 4)
+ *
+ * It doesn't refit the ark, build the shipyard or manage hinterlands, so late
+ * milestones measure what outposts reach on their own (they run autonomously by default).
+ */
+
+export interface RunReport {
+  seed: string
+  sols: number
+  /** Sol each milestone was first reached. */
+  milestones: Record<string, number>
+  /** Deaths by cause (crew, colonists; robots excluded). */
+  deaths: Record<string, number>
+  /** Sol the ground population first fell to zero after an outpost stood, if it did. */
+  wipedSol?: number
+  /** Samples every `sampleEvery` sols. */
+  timeline: { sol: number; ground: number; humans: number; bases: number; methalox: number }[]
+  final: { ground: number; humans: number; bases: number; stasis: number; methalox: number; outcome: string | null }
+  events: number
+  requests: { sent: number; delayed: number }
+}
+
+export interface AutoOptions {
+  sols: number
+  sampleEvery?: number
+  /** Simulation step between decisions (seconds of game time). */
+  stepSec?: number
+}
+
+export function autoplay(seed: string, o: AutoOptions): RunReport {
+  const g = new Game({ seed, missionId: 'hibernation', arrivalIncDeg: 30 })
+  const solSec = g.solSeconds
+  const stepSec = o.stepSec ?? solSec / 4
+  const sampleEvery = o.sampleEvery ?? 50
+  const rep: RunReport = {
+    seed, sols: o.sols, milestones: {}, deaths: {}, timeline: [],
+    final: { ground: 0, humans: 0, bases: 0, stasis: 0, methalox: 0, outcome: null }, events: 0, requests: { sent: 0, delayed: 0 },
+  }
+
+  // Count deaths by cause: Game.kill (groups) and Game.removePerson (named people).
+  const gg = g as unknown as { kill(where: unknown, rate: number, cause: string): void; removePerson(id: number, cause: string): void }
+  const kill = gg.kill.bind(g)
+  gg.kill = (where, rate, cause) => {
+    const before = g.totalHumans()
+    kill(where, rate, cause)
+    const n = before - g.totalHumans()
+    if (n > 0) rep.deaths[cause] = (rep.deaths[cause] ?? 0) + n
+  }
+  const remove = gg.removePerson.bind(g)
+  gg.removePerson = (id, cause) => {
+    const p = g.person(id)
+    if (p && p.kind !== 'robot') rep.deaths[cause] = (rep.deaths[cause] ?? 0) + 1
+    remove(id, cause)
+  }
+  g.onEvent = (kind, data) => {
+    if (kind === 'milestone') {
+      const id = (data as { id: string }).id
+      rep.milestones[id] ??= Math.floor(g.sol)
+    }
+  }
+
+  let probed = false
+  let lastFound = -Infinity
+  let everBase = false
+  let nextSample = 0
+  const sol = () => g.sol
+
+  const firstOpen = (evId: number): number => {
+    const ev = g.state.events?.find(e => e.id === evId)
+    if (!ev) return 0
+    const base = g.state.bases.find(b => b.id === ev.baseId)
+    if (!base) return 0
+    const opts = eventDef(ev.defId)?.options(g, ev, base) ?? []
+    const i = opts.findIndex(x => !x.blocked)
+    return i < 0 ? 0 : i
+  }
+
+  const foundAt = (): boolean => {
+    for (const s of topSites(g, 8)) {
+      if (s.blockers.length || g.baseAt(s.col, s.row)) continue
+      if (g.state.missions.some(m => m.kind === 'outpost' && m.col === s.col && m.row === s.row)) continue
+      const r = g.foundOutpost(s.col, s.row, g.suggestBaseName(), 8, 2)
+      if (r.ok) return true
+    }
+    return false
+  }
+
+  while (sol() < o.sols && !g.state.outcome) {
+    // Decisions first.
+    for (const ev of [...(g.state.events ?? [])]) {
+      resolveEvent(g, ev.id, firstOpen(ev.id))
+      rep.events++
+    }
+    for (const req of [...(g.state.requests ?? [])]) {
+      const base = g.state.bases.find(b => b.id === req.baseId)
+      if (!base) { g.resolveRequest(req.id, 'later'); continue }
+      const r = req.kind === 'fuel' ? g.fuelRun(base.id) : g.transport(base.id, g.suggestTransport(base, req.kind, req.forBuildings))
+      if (r.ok) { g.resolveRequest(req.id, 'sent'); rep.requests.sent++ } else { g.resolveRequest(req.id, 'later'); rep.requests.delayed++ }
+    }
+    for (const st of [...(g.state.stranded ?? [])]) {
+      if (!g.state.missions.some(m => m.rescueId === st.id)) g.launchRescue(st.id)
+    }
+
+    // Survey, then the first outpost.
+    if (!probed && g.scannedFraction() > 0.3) {
+      for (const s of topSites(g, 3)) g.launchProbe(s.col, s.row)
+      probed = true
+    }
+    const outpostFlying = g.state.missions.some(m => m.kind === 'outpost')
+    if (probed && !g.state.bases.length && !outpostFlying && sol() > 3) {
+      if (foundAt()) lastFound = sol()
+    }
+
+    // Keep outposts supplied.
+    for (const b of g.state.bases) {
+      if (g.landersFree() < 1) break
+      const adv = baseAdvice(g, b).find(a => a.transport && (a.urgent || a.transport === 'people' || a.transport === 'robots'))
+      if (!adv?.transport) continue
+      if (adv.transport === 'fuel') g.fuelRun(b.id)
+      else g.transport(b.id, g.suggestTransport(b, adv.transport, adv.waitingIds ?? []))
+    }
+
+    // Expand.
+    if (g.state.bases.length && g.state.bases.length < 4 && sol() - lastFound > 60 && !outpostFlying
+      && g.state.ship.outpostKits > 0 && g.state.ship.stasis >= 8 && g.landersFree() > 0) {
+      if (foundAt()) lastFound = sol()
+    }
+
+    g.advance(stepSec)
+
+    const ground = g.groundPopulation()
+    if (g.state.bases.length) everBase = true
+    if (everBase && ground === 0 && rep.wipedSol === undefined) rep.wipedSol = Math.floor(sol())
+    if (sol() >= nextSample) {
+      rep.timeline.push({ sol: Math.floor(sol()), ground, humans: g.totalHumans(), bases: g.state.bases.length, methalox: Math.round(g.state.ship.stock.methalox) })
+      nextSample += sampleEvery
+    }
+  }
+  rep.final = {
+    ground: g.groundPopulation(), humans: g.totalHumans(), bases: g.state.bases.length, stasis: g.state.ship.stasis,
+    methalox: Math.round(g.state.ship.stock.methalox), outcome: g.state.outcome,
+  }
+  return rep
+}
+
+/** Milestones in story order, for reports. */
+export const MILESTONE_ORDER = MILESTONES.map(m => ({ id: m.id, name: m.name }))
