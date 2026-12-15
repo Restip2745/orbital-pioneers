@@ -18,7 +18,7 @@ export const STEPS: Step[] = [
     body: () => `艦長已經報告完現況。第一個目標是在船上資源耗盡前，讓地面殖民地<b>自給自足</b>。
       遊戲沒有終點，可以一直經營下去；長期的主線是在軌道上建造第二艘方舟（左側「主線」分頁）。<br><br>
       大致流程是：<b>從軌道掃描 → 找好地點 → 派探測器確認 → 建立前哨 → 運物資下去擴建</b>。
-      這份引導會一步步帶你做，完成條件達成時會自動進到下一步。隨時可以按「關閉」，之後從上方「引導」再打開。`,
+      這份引導會一步步帶你做，完成條件達成時會自動進到下一步。隨時可以按「關閉引導」，之後從上方「引導」再打開。`,
   },
   {
     title: '1. 從軌道掃描星球',
@@ -39,7 +39,7 @@ export const STEPS: Step[] = [
     title: '3. 選一個推薦地點',
     body: () => `點一下有金色編號的區域（右側面板沒選取時也會列出推薦地點，可以直接按「查看」）。<br><br>
       第一代方舟號靠<b>開採冰層</b>取水製氧、靠<b>太陽能</b>補電，所以好地點通常是：
-      <ul style="margin:6px 0 0 18px;padding:0">
+      <ul class="steps">
         <li><b>水冰多</b>：生命維持與燃料的源頭（最重要）</li>
         <li><b>中低緯度</b>：日照強，太陽能效率高</li>
         <li><b>金屬礦</b>：日後自產建材</li>
@@ -110,7 +110,7 @@ export const STEPS: Step[] = [
   {
     title: '接下來就靠你了',
     body: () => `基礎已經打好。接下來：
-      <ul style="margin:6px 0 0 18px;padding:0">
+      <ul class="steps">
         <li>持續擴建居住艙與屏蔽，讓人口成長；「主線」分頁列出接下來的里程碑</li>
         <li>方舟會老化，維修材料越來越要靠地面送上去；長期目標是軌道船塢與第二艘方舟</li>
         <li>有胚胎的話蓋人工子宮實驗室</li>
@@ -173,10 +173,10 @@ export class Tutorial {
         <h3>${st.title}</h3>
         <div class="tut-body">${st.body(this.game, this.view)}</div>
         <div class="tut-foot">
+          ${t.step === STEPS.length - 1 ? '' : '<button data-tut="close">關閉引導</button>'}
+          <span class="grow muted">${auto ? '完成後自動繼續' : ''}</span>
           <button data-tut="prev" ${t.step === 0 ? 'disabled' : ''}>上一步</button>
-          ${t.step < STEPS.length - 1 ? `<button data-tut="next" class="${auto ? '' : 'primary'}">${auto ? '跳過' : '下一步'}</button>` : ''}
-          <button data-tut="close">${t.step === STEPS.length - 1 ? '完成' : '關閉'}</button>
-          ${auto ? '<span class="muted" style="margin-left:auto">完成後自動繼續</span>' : ''}
+          ${t.step < STEPS.length - 1 ? `<button data-tut="next" class="${auto ? '' : 'primary'}">${auto ? '跳過這步' : '下一步'}</button>` : '<button data-tut="close" class="primary">完成</button>'}
         </div>`
     }
     this.el.hidden = !show
