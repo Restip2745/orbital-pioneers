@@ -1,6 +1,6 @@
 /**
  * Balance run: the auto-player on many seeds, summarised.
- *   npm run balance -- [seeds=20] [sols=700] [out=docs/balance] [strategy=eager|fuel-first|robots-first]
+ *   npm run balance -- [seeds=20] [sols=700] [out=docs/balance] [strategy=eager|fuel-first|robots-first|ark-landing]
  * Writes <out>/report.md (table) and <out>/runs.json (every run).
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ const [nSeeds = '20', nSols = '700', out = 'docs/balance', strategy = 'eager'] =
 const seeds = Array.from({ length: Number(nSeeds) }, (_, i) => `BAL${String(i + 1).padStart(3, '0')}`)
 const sols = Number(nSols)
 
-if (!['eager', 'fuel-first', 'robots-first'].includes(strategy)) throw new Error(`unknown strategy ${strategy}`)
+if (!['eager', 'fuel-first', 'robots-first', 'ark-landing'].includes(strategy)) throw new Error(`unknown strategy ${strategy}`)
 const runs: RunReport[] = []
 const t0 = Date.now()
 for (const s of seeds) {
@@ -53,6 +53,11 @@ for (const r of runs) for (const [k, v] of Object.entries(r.fuel.trips)) (tripsB
 lines.push('', '| Spent on | t per run (mean) | Trips per run (mean) |', '|---|---|---|')
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / runs.length
 for (const [k, v] of Object.entries(spentBy).sort((a, b) => mean(b[1]) - mean(a[1]))) lines.push(`| ${k} | ${f(mean(v))} | ${(mean(tripsBy[k] ?? [])).toFixed(1)} |`)
+const landed = runs.filter(r => r.arkLanded)
+if (strategy === 'ark-landing') {
+  lines.push('', '## Ark landing', '')
+  lines.push(`- Landed in ${pct(landed.length)} of runs${landed.length ? `, median sol ${f(median(landed.map(r => r.arkLanded!.sol)))}, median ${f(median(landed.map(r => r.arkLanded!.aboard)))} people aboard` : ''}`)
+}
 const causes: Record<string, number> = {}
 for (const r of runs) for (const [k, v] of Object.entries(r.deaths)) causes[k] = (causes[k] ?? 0) + v
 const total = Object.values(causes).reduce((a, b) => a + b, 0)

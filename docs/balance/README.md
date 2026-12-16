@@ -87,3 +87,10 @@ Changes:
 
 - Deaths fall by a half to four fifths under every strategy; overcrowding and starvation from broken habitats mostly go away.
 - The population ceiling (90–150 with ~850 sleepers still aboard) is now set by **fuel to bring people down**, not by parts or hands. The eager player spends its fuel on building cargo and runs dry; the careful players keep fuel by not sending people. Ground fuel can't refill the ark fast (lifting 1 t up costs ~2 t more), so this is the next decision: how many sleepers should a well-played colony get down in the first 700 sols?
+
+## 2026-12-16: landing the ark as the last resort (Jeff's idea)
+
+`ark-landing` strategy: fuel-first; once the ark is below 500 t of methalox it probes flat ground near the first outpost, and below 150 t it waits for its landers and lands the ark there (everyone aboard wakes on the ground; the ark base is run by hand from the manager's advice).
+
+- **As the game is, the ark can never land.** Deorbit and touchdown take 1.05 × orbital speed (~4.5 km/s); with the nuclear-thermal engine (Isp 900 s) that is 40 % of the ark's mass in hydrogen. Even with every cargo hold empty and nobody aboard, the lightest preset (3,500 t dry + 1,600 t hydrogen) needs ~2,150 t; the hibernation ark needs ~2,400 t with its sleepers. Every preset carries 1,600 t (the factory ark 2,400 t for 2,540 t needed), and hydrogen can't be made again. In 20 runs the ark landed 0 times (`ark-landing/`).
+- **Test with aerobraking** (not kept in the code): if the thin CO₂ air and a heat shield take most of the speed and the engine only does the last 35 % (~1.6 km/s, ~900 t of hydrogen), the ark landed in every run where its methalox got that low (5 of 20) and brought ~950–990 people down at once. Ground population in those runs: 600–980 at sol 700 instead of ~20–90. One run lost 384 people to thirst right after landing, so the ark base needs water ready nearby.

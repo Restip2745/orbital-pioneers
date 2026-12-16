@@ -2,6 +2,8 @@ import { FUEL_RUN_MIN_GAIN, Game } from './game'
 import { baseAdvice, topSites } from './advisor'
 import { eventDef, resolveEvent } from './events'
 import { MILESTONES } from './saga'
+import { arkLandingCheck, landArk } from './landing'
+import { TILE_COLS, TILE_ROWS } from './terrain'
 
 /**
  * A plain-rules player for balance runs: it follows the game's own advice the
@@ -34,6 +36,8 @@ export interface RunReport {
   strategy: Strategy
   /** Ark methalox spent by what the player did (t), and brought back up from the ground. */
   fuel: { spent: Record<string, number>; returned: number; trips: Record<string, number>; emptySol?: number }
+  /** ark-landing: sol the ark touched down, and how many were aboard (crew + sleepers). */
+  arkLanded?: { sol: number; aboard: number }
   /** Sol each fuel building was first finished at any outpost. */
   firstBuilt: Record<string, number>
 }
@@ -47,8 +51,12 @@ export interface RunReport {
  * robots-first: fuel-first, plus every robot aboard goes down early (a full
  *   lander of them whenever one is free) and the ark keeps building more from
  *   its own stock while there are 20 t of metal and 10 t of parts to spare.
+ * ark-landing: fuel-first until the ark's methalox falls below 150 t, then (the
+ *   last resort) land the ark itself on the best surveyed site and run it as a
+ *   base: everyone aboard wakes up on the ground. Sites near the first outpost
+ *   are probed in advance once the fuel is below 500 t.
  */
-export type Strategy = 'eager' | 'fuel-first' | 'robots-first'
+export type Strategy = 'eager' | 'fuel-first' | 'robots-first' | 'ark-landing'
 
 export interface AutoOptions {
   sols: number
@@ -70,7 +78,9 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     final: { ground: 0, humans: 0, bases: 0, stasis: 0, methalox: 0, outcome: null }, events: 0, requests: { sent: 0, delayed: 0 },
     strategy: o.strategy ?? 'eager', fuel: { spent: {}, returned: 0, trips: {} }, firstBuilt: {},
   }
-  const frugal = rep.strategy === 'fuel-first' || rep.strategy === 'robots-first'
+  const frugal = rep.strategy !== 'eager'
+  const arkLanding = rep.strategy === 'ark-landing'
+  let landingProbed = false
   const robotsFirst = rep.strategy === 'robots-first'
   /** Run a player action and book the ark fuel it cost. */
   const spend = <T extends { ok: boolean }>(label: string, act: () => T): T => {
@@ -139,6 +149,8 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   }
 
   while (sol() < o.sols && !g.state.outcome) {
+    // While the ark waits for its landers to come home before it lands, no new trips.
+    const holding = arkLanding && !g.state.ship.landed && g.state.ship.stock.methalox < 150
     // Decisions first.
     for (const ev of [...(g.state.events ?? [])]) {
       resolveEvent(g, ev.id, firstOpen(ev.id))
@@ -147,13 +159,13 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     for (const req of [...(g.state.requests ?? [])]) {
       const base = g.state.bases.find(b => b.id === req.baseId)
       if (!base) { g.resolveRequest(req.id, 'later'); continue }
-      const send = req.kind === 'fuel' || req.kind === 'life' || canSpend()
+      const send = !holding && (req.kind === 'fuel' || req.kind === 'life' || canSpend())
       const r = !send ? { ok: false } : req.kind === 'fuel'
         ? spend('fuel run', () => g.fuelRun(base.id))
         : spend(`request: ${req.kind}`, () => g.transport(base.id, g.suggestTransport(base, req.kind, req.forBuildings)))
       if (r.ok) { g.resolveRequest(req.id, 'sent'); rep.requests.sent++ } else { g.resolveRequest(req.id, 'later'); rep.requests.delayed++ }
     }
-    for (const st of [...(g.state.stranded ?? [])]) {
+    for (const st of holding ? [] : [...(g.state.stranded ?? [])]) {
       if (!g.state.missions.some(m => m.rescueId === st.id)) spend('rescue', () => g.launchRescue(st.id))
     }
 
@@ -168,18 +180,57 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     }
 
     // Fuel first: the first cargo brings what makes fuel on the ground.
-    if (frugal && !fuelKitSent && g.state.bases.length && g.landersFree() > 0) {
+    if (frugal && !holding && !fuelKitSent && g.state.bases.length && g.landersFree() > 0) {
       const b = g.state.bases[0]
       for (const id of FUEL_START) g.planBuilding(b.id, id)
       if (spend('fuel plant kit', () => g.transport(b.id, g.suggestTransport(b, 'build', FUEL_START))).ok) fuelKitSent = true
     }
     // Bring the surplus up whenever there is some.
-    if (frugal) {
+    if (frugal && !holding) {
       for (const b of g.state.bases) {
         if (g.landersFree() < 1 || g.state.ship.stock.methalox > g.caps().methaloxT - 30) break
         // An empty lander burns ~10 t going down: only worth it for a nearly full load.
         if (g.fuelExportable(b) >= FUEL_RUN_MIN && g.fuelRunGain(b) >= FUEL_RUN_MIN_GAIN) spend('fuel run', () => g.fuelRun(b.id))
       }
+    }
+
+    // Last resort: bring the ark down before its fuel is gone.
+    if (arkLanding && !g.state.ship.landed && g.state.bases.length) {
+      const sh = g.state.ship
+      const home = g.state.bases[0]
+      const near = (c: number, r: number) => Math.hypot(Math.min(Math.abs(c - home.col), TILE_COLS - Math.abs(c - home.col)), r - home.row)
+      if (sh.stock.methalox < 500 && !landingProbed) {
+        // Survey flat, firm ground near the first outpost so there is somewhere to land.
+        const cands: { c: number; r: number; d: number }[] = []
+        for (let r = 2; r < TILE_ROWS - 2; r++) for (let c = 0; c < TILE_COLS; c++) {
+          const d = near(c, r)
+          const v = g.tileView(c, r)
+          if (d >= 1 && d <= 6 && !v.surveyed && !g.baseAt(c, r) && (v.slopeDeg ?? 99) < 6 && !v.polarCap) cands.push({ c, r, d })
+        }
+        cands.sort((a, b) => a.d - b.d)
+        for (const x of cands.slice(0, Math.min(4, g.state.ship.probes))) spend('probe', () => g.launchProbe(x.c, x.r))
+        landingProbed = true
+      }
+      if (sh.stock.methalox < 150 && !g.state.missions.length) {
+        let best: { c: number; r: number; d: number } | null = null
+        for (let r = 2; r < TILE_ROWS - 2; r++) for (let c = 0; c < TILE_COLS; c++) {
+          if (!arkLandingCheck(g, c, r).ok) continue
+          const d = near(c, r)
+          if (!best || d < best.d) best = { c, r, d }
+        }
+        if (best) {
+          const aboard = sh.crew + sh.stasis
+          if (!landArk(g, best.c, best.r)) rep.arkLanded = { sol: Math.floor(sol()), aboard }
+        }
+      }
+    }
+    // The landed ark is run by hand: build what the advice says, keeping every crew busy.
+    for (const b of g.state.bases) {
+      if (g.isAuto(b)) continue
+      const queued = b.buildings.filter(x => !x.done).length
+      if (queued >= g.buildCrews(b) + 1) continue
+      const pick = baseAdvice(g, b).find(a => a.build && !g.canBuild(b, a.build))
+      if (pick?.build) g.queueBuilding(b.id, pick.build, true)
     }
 
     // Robots first: build them on the ark and send them down by the lander-load.
@@ -194,7 +245,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     }
 
     // Keep outposts supplied.
-    for (const b of g.state.bases) {
+    for (const b of holding ? [] : g.state.bases) {
       if (g.landersFree() < 1) break
       const adv = baseAdvice(g, b).find(a => a.transport && (a.urgent || a.transport === 'people' || a.transport === 'robots'))
       if (!adv?.transport) continue
