@@ -112,8 +112,10 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
     return { bases: g.state.bases.length, sol: Math.floor(g.sol) }
   })
   expect(loaded).toEqual({ bases: 1, sol })
-  // Time runs again after loading.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __op: Op }).__op.game.sol), { timeout: 15_000 }).toBeGreaterThan(sol)
+  // Time runs again after loading (once any decision the outpost brought up is out of the way).
+  const t0 = await page.evaluate(() => (window as unknown as { __op: Op }).__op.game.sol)
+  await fastForward(page, 0)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __op: Op }).__op.game.sol), { timeout: 30_000 }).toBeGreaterThan(t0)
 
   expect(errors).toEqual([])
 })
