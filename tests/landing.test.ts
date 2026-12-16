@@ -37,6 +37,16 @@ describe('landing the ark', () => {
     expect(arkLandingCheck(g, col, row).why).toContain('勘查')
   })
 
+  it('can land on the hydrogen it carries once the methalox and cargo are gone', () => {
+    const g = game('land3')
+    const { col, row } = flatSite(g)
+    const sh = g.state.ship
+    for (const k of Object.keys(sh.stock) as (keyof typeof sh.stock)[]) sh.stock[k] = 0
+    const c = arkLandingCheck(g, col, row)
+    expect(c.prop).toBeLessThan(sh.hydrogen)
+    expect(c.ok).toBe(true)
+  })
+
   it('becomes a ground base under direct command and gives up the orbit', () => {
     const g = game('land2')
     const { col, row } = flatSite(g)

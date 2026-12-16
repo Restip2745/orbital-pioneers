@@ -335,10 +335,13 @@
   "seed": "BAL003",
   "sols": 700,
   "milestones": {
-   "outpost": 3
+   "outpost": 3,
+   "arkLanded": 526,
+   "selfOutpost": 625
   },
   "deaths": {
-   "斷糧": 2
+   "斷糧": 2,
+   "居住艙嚴重超收，沒有加壓床位": 6
   },
   "timeline": [
    {
@@ -420,45 +423,45 @@
    },
    {
     "sol": 550,
-    "ground": 22,
-    "humans": 1010,
-    "bases": 3,
-    "methalox": 99
+    "ground": 987,
+    "humans": 987,
+    "bases": 4,
+    "methalox": 0
    },
    {
     "sol": 600,
-    "ground": 22,
-    "humans": 1010,
-    "bases": 3,
-    "methalox": 10
+    "ground": 987,
+    "humans": 987,
+    "bases": 4,
+    "methalox": 0
    },
    {
     "sol": 650,
-    "ground": 22,
-    "humans": 1010,
-    "bases": 3,
-    "methalox": 10
+    "ground": 981,
+    "humans": 981,
+    "bases": 4,
+    "methalox": 0
    },
    {
     "sol": 700,
-    "ground": 22,
-    "humans": 1010,
-    "bases": 3,
-    "methalox": 41
+    "ground": 981,
+    "humans": 981,
+    "bases": 4,
+    "methalox": 0
    }
   ],
   "final": {
-   "ground": 22,
-   "humans": 1010,
-   "bases": 3,
-   "stasis": 976,
-   "methalox": 41,
+   "ground": 981,
+   "humans": 981,
+   "bases": 4,
+   "stasis": 0,
+   "methalox": 0,
    "outcome": null
   },
-  "events": 109,
+  "events": 103,
   "requests": {
    "sent": 34,
-   "delayed": 387
+   "delayed": 285
   },
   "strategy": "ark-landing",
   "fuel": {
@@ -473,7 +476,7 @@
     "advice: build": 235.95987654565624,
     "fuel run": 84.85815320180993
    },
-   "returned": 338.5,
+   "returned": 269,
    "trips": {
     "probe": 7,
     "outpost": 3,
@@ -485,11 +488,15 @@
     "advice: build": 4,
     "fuel run": 20
    },
-   "emptySol": 555
+   "emptySol": 526
   },
   "firstBuilt": {
    "pad": 6,
    "sabatier": 10
+  },
+  "arkLanded": {
+   "sol": 526,
+   "aboard": 988
   }
  },
  {
@@ -1967,9 +1974,13 @@
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 146
+   "selfOutpost": 146,
+   "arkLanded": 366
   },
-  "deaths": {},
+  "deaths": {
+   "缺水": 384,
+   "在「新曙光」病逝": 1
+  },
   "timeline": [
    {
     "sol": 0,
@@ -2029,66 +2040,66 @@
    },
    {
     "sol": 400,
-    "ground": 64,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 101
+    "ground": 604,
+    "humans": 604,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 450,
-    "ground": 64,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 149
+    "ground": 604,
+    "humans": 604,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 500,
-    "ground": 64,
-    "humans": 1005,
-    "bases": 2,
-    "methalox": 149
+    "ground": 604,
+    "humans": 604,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 550,
-    "ground": 64,
-    "humans": 1004,
-    "bases": 2,
-    "methalox": 149
+    "ground": 604,
+    "humans": 604,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 600,
-    "ground": 64,
-    "humans": 1004,
-    "bases": 2,
-    "methalox": 134
+    "ground": 603,
+    "humans": 603,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 650,
-    "ground": 64,
-    "humans": 1004,
-    "bases": 2,
-    "methalox": 175
+    "ground": 603,
+    "humans": 603,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 700,
-    "ground": 64,
-    "humans": 1004,
-    "bases": 2,
-    "methalox": 151
+    "ground": 603,
+    "humans": 603,
+    "bases": 3,
+    "methalox": 0
    }
   ],
   "final": {
-   "ground": 64,
-   "humans": 1004,
-   "bases": 2,
-   "stasis": 928,
-   "methalox": 151,
+   "ground": 603,
+   "humans": 603,
+   "bases": 3,
+   "stasis": 0,
+   "methalox": 0,
    "outcome": null
   },
-  "events": 96,
+  "events": 86,
   "requests": {
    "sent": 34,
-   "delayed": 261
+   "delayed": 107
   },
   "strategy": "ark-landing",
   "fuel": {
@@ -2098,31 +2109,36 @@
     "request: build": 676.2275051430781,
     "fuel plant kit": 45.01377473062075,
     "advice: robots": 132.78937378648607,
-    "advice: life": 732.3809278789561,
+    "advice: life": 647.4577993365663,
     "request: life": 179.15431876033182,
     "advice: build": 286.89721141052723,
-    "fuel run": 75.66553362061885,
+    "fuel run": 50.443689080412696,
     "request: people": 81.86047599107894,
     "advice: people": 81.74037196945892
    },
-   "returned": 467.5,
+   "returned": 227.5,
    "trips": {
     "probe": 7,
     "outpost": 2,
     "request: build": 15,
     "fuel plant kit": 1,
     "advice: robots": 3,
-    "advice: life": 19,
+    "advice: life": 16,
     "request: life": 4,
     "advice: build": 8,
-    "fuel run": 21,
+    "fuel run": 14,
     "request: people": 2,
     "advice: people": 2
-   }
+   },
+   "emptySol": 366
   },
   "firstBuilt": {
    "pad": 6,
    "sabatier": 10
+  },
+  "arkLanded": {
+   "sol": 366,
+   "aboard": 942
   }
  },
  {
@@ -2621,10 +2637,12 @@
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 311
+   "selfOutpost": 311,
+   "arkLanded": 411
   },
   "deaths": {
-   "在「新曙光」病逝": 3
+   "在「新曙光」病逝": 2,
+   "居住艙嚴重超收，沒有加壓床位": 24
   },
   "timeline": [
    {
@@ -2692,59 +2710,59 @@
    },
    {
     "sol": 450,
-    "ground": 21,
-    "humans": 1009,
-    "bases": 3,
-    "methalox": 135
+    "ground": 982,
+    "humans": 982,
+    "bases": 4,
+    "methalox": 0
    },
    {
     "sol": 500,
-    "ground": 21,
-    "humans": 1009,
-    "bases": 3,
-    "methalox": 10
+    "ground": 969,
+    "humans": 969,
+    "bases": 4,
+    "methalox": 0
    },
    {
     "sol": 550,
-    "ground": 20,
-    "humans": 1007,
-    "bases": 3,
-    "methalox": 57
+    "ground": 969,
+    "humans": 969,
+    "bases": 4,
+    "methalox": 0
    },
    {
     "sol": 600,
-    "ground": 20,
-    "humans": 1007,
-    "bases": 3,
-    "methalox": 76
+    "ground": 969,
+    "humans": 969,
+    "bases": 4,
+    "methalox": 0
    },
    {
     "sol": 650,
-    "ground": 20,
-    "humans": 1007,
-    "bases": 3,
-    "methalox": 123
+    "ground": 969,
+    "humans": 969,
+    "bases": 4,
+    "methalox": 0
    },
    {
     "sol": 700,
-    "ground": 20,
-    "humans": 1007,
-    "bases": 3,
-    "methalox": 63
+    "ground": 958,
+    "humans": 958,
+    "bases": 4,
+    "methalox": 0
    }
   ],
   "final": {
-   "ground": 20,
-   "humans": 1007,
-   "bases": 3,
-   "stasis": 975,
-   "methalox": 63,
+   "ground": 958,
+   "humans": 958,
+   "bases": 4,
+   "stasis": 0,
+   "methalox": 0,
    "outcome": null
   },
-  "events": 144,
+  "events": 101,
   "requests": {
    "sent": 36,
-   "delayed": 233
+   "delayed": 92
   },
   "strategy": "ark-landing",
   "fuel": {
@@ -2754,38 +2772,45 @@
     "request: build": 700.6601992321891,
     "fuel plant kit": 48.77173764002282,
     "advice: robots": 143.94915210665795,
-    "advice: life": 559.3610352365507,
+    "advice: life": 509.3273984960424,
     "advice: build": 359.5419630496391,
     "request: life": 100.06727348101651,
-    "fuel run": 87.07103793350257
+    "fuel run": 79.49964333058932
    },
-   "returned": 541,
+   "returned": 256,
    "trips": {
     "probe": 7,
     "outpost": 3,
     "request: build": 16,
     "fuel plant kit": 1,
     "advice: robots": 3,
-    "advice: life": 12,
+    "advice: life": 11,
     "advice: build": 9,
     "request: life": 2,
-    "fuel run": 23
+    "fuel run": 21
    },
-   "emptySol": 499
+   "emptySol": 412
   },
   "firstBuilt": {
    "pad": 6,
    "sabatier": 10
+  },
+  "arkLanded": {
+   "sol": 411,
+   "aboard": 988
   }
  },
  {
   "seed": "BAL018",
   "sols": 700,
   "milestones": {
-   "outpost": 3
+   "outpost": 3,
+   "arkLanded": 608
   },
   "deaths": {
-   "在搶修登陸墊時發生意外": 1
+   "在搶修登陸墊時發生意外": 1,
+   "在「新曙光」病逝": 2,
+   "斷糧": 6
   },
   "timeline": [
    {
@@ -2881,31 +2906,31 @@
    },
    {
     "sol": 650,
-    "ground": 22,
-    "humans": 1009,
-    "bases": 3,
-    "methalox": 91
+    "ground": 982,
+    "humans": 982,
+    "bases": 4,
+    "methalox": 0
    },
    {
     "sol": 700,
-    "ground": 22,
-    "humans": 1009,
-    "bases": 3,
-    "methalox": 18
+    "ground": 975,
+    "humans": 975,
+    "bases": 4,
+    "methalox": 0
    }
   ],
   "final": {
-   "ground": 22,
-   "humans": 1009,
-   "bases": 3,
-   "stasis": 975,
-   "methalox": 18,
+   "ground": 975,
+   "humans": 975,
+   "bases": 4,
+   "stasis": 0,
+   "methalox": 0,
    "outcome": null
   },
-  "events": 134,
+  "events": 132,
   "requests": {
    "sent": 36,
-   "delayed": 249
+   "delayed": 210
   },
   "strategy": "ark-landing",
   "fuel": {
@@ -2920,7 +2945,7 @@
     "advice: build": 180.67612255153722,
     "fuel run": 95.47884520342734
    },
-   "returned": 281.49999999999994,
+   "returned": 241.49999999999994,
    "trips": {
     "probe": 7,
     "outpost": 3,
@@ -2932,11 +2957,15 @@
     "advice: build": 4,
     "fuel run": 23
    },
-   "emptySol": 694
+   "emptySol": 608
   },
   "firstBuilt": {
    "pad": 6,
    "sabatier": 11
+  },
+  "arkLanded": {
+   "sol": 608,
+   "aboard": 987
   }
  },
  {
@@ -2944,9 +2973,15 @@
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 220
+   "selfOutpost": 220,
+   "arkLanded": 269
   },
-  "deaths": {},
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 12,
+   "斷糧": 64,
+   "缺氧": 28,
+   "在搶修覆土屏蔽時發生意外": 1
+  },
   "timeline": [
    {
     "sol": 0,
@@ -2992,80 +3027,80 @@
    },
    {
     "sol": 300,
-    "ground": 93,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 60
+    "ground": 984,
+    "humans": 984,
+    "bases": 2,
+    "methalox": 0
    },
    {
     "sol": 350,
-    "ground": 93,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 11
+    "ground": 972,
+    "humans": 972,
+    "bases": 2,
+    "methalox": 0
    },
    {
     "sol": 400,
-    "ground": 93,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 11
+    "ground": 972,
+    "humans": 972,
+    "bases": 2,
+    "methalox": 0
    },
    {
     "sol": 450,
-    "ground": 93,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 26
+    "ground": 972,
+    "humans": 972,
+    "bases": 2,
+    "methalox": 0
    },
    {
     "sol": 500,
-    "ground": 93,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 26
+    "ground": 972,
+    "humans": 972,
+    "bases": 2,
+    "methalox": 0
    },
    {
     "sol": 550,
-    "ground": 93,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 71
+    "ground": 931,
+    "humans": 931,
+    "bases": 2,
+    "methalox": 0
    },
    {
     "sol": 600,
-    "ground": 93,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 71
+    "ground": 885,
+    "humans": 885,
+    "bases": 2,
+    "methalox": 0
    },
    {
     "sol": 650,
-    "ground": 93,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 71
+    "ground": 881,
+    "humans": 881,
+    "bases": 2,
+    "methalox": 0
    },
    {
     "sol": 700,
-    "ground": 93,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 85
+    "ground": 879,
+    "humans": 879,
+    "bases": 2,
+    "methalox": 0
    }
   ],
   "final": {
-   "ground": 93,
-   "humans": 1011,
-   "bases": 1,
-   "stasis": 906,
-   "methalox": 85,
+   "ground": 879,
+   "humans": 879,
+   "bases": 2,
+   "stasis": 0,
+   "methalox": 0,
    "outcome": null
   },
-  "events": 48,
+  "events": 67,
   "requests": {
    "sent": 14,
-   "delayed": 136
+   "delayed": 51
   },
   "strategy": "ark-landing",
   "fuel": {
@@ -3083,7 +3118,7 @@
     "request: people": 59.57468514029449,
     "fuel run": 13.420240567183441
    },
-   "returned": 190.5,
+   "returned": 69,
    "trips": {
     "probe": 7,
     "outpost": 1,
@@ -3098,11 +3133,15 @@
     "request: people": 1,
     "fuel run": 3
    },
-   "emptySol": 321
+   "emptySol": 269
   },
   "firstBuilt": {
    "pad": 6,
    "sabatier": 9
+  },
+  "arkLanded": {
+   "sol": 269,
+   "aboard": 918
   }
  },
  {
