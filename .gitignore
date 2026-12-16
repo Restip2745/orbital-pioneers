@@ -8,3 +8,4 @@ dist-portrait-bitmap
 dist-portrait-parts
 playwright-report/
 test-results/
+.scratch/
