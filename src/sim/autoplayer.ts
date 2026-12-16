@@ -44,8 +44,11 @@ export interface RunReport {
  *   mine in its first cargo, keep 600 t of methalox in reserve for anything but
  *   life support, and send empty landers down only for a nearly full load of
  *   ground-made fuel.
+ * robots-first: fuel-first, plus every robot aboard goes down early (a full
+ *   lander of them whenever one is free) and the ark keeps building more from
+ *   its own stock while there are 20 t of metal and 10 t of parts to spare.
  */
-export type Strategy = 'eager' | 'fuel-first'
+export type Strategy = 'eager' | 'fuel-first' | 'robots-first'
 
 export interface AutoOptions {
   sols: number
@@ -67,7 +70,8 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     final: { ground: 0, humans: 0, bases: 0, stasis: 0, methalox: 0, outcome: null }, events: 0, requests: { sent: 0, delayed: 0 },
     strategy: o.strategy ?? 'eager', fuel: { spent: {}, returned: 0, trips: {} }, firstBuilt: {},
   }
-  const frugal = rep.strategy === 'fuel-first'
+  const frugal = rep.strategy === 'fuel-first' || rep.strategy === 'robots-first'
+  const robotsFirst = rep.strategy === 'robots-first'
   /** Run a player action and book the ark fuel it cost. */
   const spend = <T extends { ok: boolean }>(label: string, act: () => T): T => {
     const before = g.state.ship.stock.methalox
@@ -175,6 +179,17 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
         if (g.landersFree() < 1 || g.state.ship.stock.methalox > g.caps().methaloxT - 30) break
         // An empty lander burns ~10 t going down: only worth it for a nearly full load.
         if (g.fuelExportable(b) >= FUEL_RUN_MIN && g.fuelRunGain(b) >= FUEL_RUN_MIN_GAIN) spend('fuel run', () => g.fuelRun(b.id))
+      }
+    }
+
+    // Robots first: build them on the ark and send them down by the lander-load.
+    if (robotsFirst && g.state.bases.length) {
+      const sh = g.state.ship
+      if (sh.stock.metals > 20 && sh.stock.parts > 10 && sh.fabQueue.filter(j => j.id === 'robot').length < 2) g.queueFab('product', 'robot')
+      const b = g.state.bases[0]
+      const per = Math.floor(g.tier.lander.payloadT / 1.5)
+      if (g.landersFree() > 0 && sh.robots >= Math.min(per, 8) && canSpend()) {
+        spend('robots', () => g.transport(b.id, { colonists: 0, crew: 0, robots: Math.min(sh.robots, per), embryos: 0, stock: {}, items: {} }))
       }
     }
 

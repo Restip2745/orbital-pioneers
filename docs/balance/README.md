@@ -4,6 +4,9 @@
 
 - [`eager/`](eager/report.md): answers every request and shipping suggestion while fuel lasts.
 - [`fuel-first/`](fuel-first/report.md): first cargo brings a landing pad, Sabatier plant and ice mine; keeps 600 t of methalox back for life support; empty fuel runs only for a nearly full load.
+- [`robots-first/`](robots-first/report.md): fuel-first, plus all robots go down early by the lander-load and the ark keeps building more.
+
+The reports in these folders are from after the manager rework below; the first two sections describe the runs before it.
 
 ## 2026-12-16: does an early fuel plant stop the ark running dry? (20 seeds × 700 sols)
 
@@ -39,3 +42,26 @@ Traced seed BAL003 sol by sol (outpost 新曙光, autonomous, fuel-first):
 - The manager's priorities feed it: every Sabatier plant (150 kW) causes a power shortfall, the answer is more solar or reactors, and extra Sabatiers are suggested whenever the ark has under 1,000 t of fuel (nearly always). Habitats for waiting sleepers come near the end of the list.
 - One mine, one chem plant and one fab make 0.16 t metal, 0.13 t polymer and 0.07 t parts a sol; a 12-bed habitat needs 6 / 6 / 2. Nothing ever suggests a second one.
 - Quick experiment (not kept): keeping a quarter of the workforce free and moving habitats up got the same outpost to 104 people by sol 50, but then it stopped building mines and solar, ran short of power and water, and fell to 7 people by sol 400. The manager's build order needs rebalancing as a whole, not one rule at a time.
+
+## 2026-12-16: outpost manager rework (Jeff chose a full rebalance)
+
+`baseAdvice` (the autonomous manager's build order) now keeps two budgets:
+
+- **Hands**: a facility that needs staff is only started while a quarter of the workforce (at least 3) stays free to build (`builderReserve`). When hands run out, beds and colonists come next.
+- **Power**: a facility that draws power is only started when the clear-sky surplus, counting what is already being built, covers it; otherwise solar or a reactor first. A base's first oxygen, water, food, metal, polymer and parts producers are exempt (`essential`), so a tight budget can't block them forever.
+
+And the order changed: beds for waiting sleepers right after the basics; a second or third mine / chem plant / fab when that material is under 10 t; at most 2 Sabatier plants (3 when the ark is below 300 t), and only with water to spare; colonists are only called down when air, water and food cover them, otherwise the producer comes first.
+
+20 seeds × 700 sols, before → after:
+
+| | eager before | eager after | fuel-first before | fuel-first after | robots-first after |
+|---|---|---|---|---|---|
+| Ground population at sol 700 (median) | 90 | 183 | 90 | 106 | 112 |
+| Peak ground population (median) | 118 | 196 | 100 | 117 | 113 |
+| Deaths, all runs | 548 | 528 | 201 | 186 | 108 |
+| Ark tanks ran dry | 20/20 | 20/20 | 5/20 | 12/20 | 3/20 |
+| First self-sufficient outpost | 11/20 | 20/20 | 9/20 | 19/20 | 20/20 |
+
+- The labour deadlock is gone: every run now reaches a self-sufficient outpost, and the eager player's colony doubles.
+- **Robots first** (Jeff's question): sending all 40 robots down early and building more on the ark cuts deaths by 40 % and saves fuel (dry in 3/20 runs instead of 12/20), but doesn't raise the population ceiling much. Robots are 0.6 of a person's labour, a lander carries 13 of them against 24 people, and the ark only has metal and parts for a few dozen more. More hands help the outpost build faster; what caps the population now is beds, which wait on parts (one fab makes 0.08 t a sol, and it needs electronics from the ark) and on the fuel to bring people down.
+- Most deaths left are overcrowding: habitats wear out without spare parts and people end up without beds. Parts supply is the next balance question.

@@ -1,13 +1,13 @@
 # Balance run
 
-20 seeds × 700 sols, auto-player strategy `eager` (src/sim/autoplayer.ts). 2026-12-16, 288 s.
+20 seeds × 700 sols, auto-player strategy `eager` (src/sim/autoplayer.ts). 2026-12-16, 281 s.
 
 ## Milestones
 
 | Milestone | Reached | Median sol | Fastest | Slowest |
 |---|---|---|---|---|
 | 第一座前哨 (`outpost`) | 100% | 3 | 3 | 3 |
-| 第一個自給哨站 (`selfOutpost`) | 55% | 322 | 124 | 686 |
+| 第一個自給哨站 (`selfOutpost`) | 100% | 125 | 51 | 369 |
 | 星球上的第一個孩子 (`born`) | 0% | — | — | — |
 | 第一座殖民鎮 (`town`) | 0% | — | — | — |
 | 地面電子自主 (`electronics`) | 0% | — | — | — |
@@ -19,60 +19,55 @@
 ## Survival
 
 - Ground population wiped out at some point: 0%
-- Ground population at the end (median): 90; humans alive incl. ship and stasis: 992
-- Outposts at the end (median): 2; ark methalox left (median): 2 t
-- Events answered per run (median): 81; supply requests sent / delayed (median): 17 / 1
+- Ground population at the end (median): 183; humans alive incl. ship and stasis: 997
+- Outposts at the end (median): 2; ark methalox left (median): 21 t
+- Events answered per run (median): 88; supply requests sent / delayed (median): 18 / 0
 
 ## Ark fuel (methalox)
 
 - Tanks ran dry (< 50 t) in 100% of runs, median sol 91
-- First landing pad / Sabatier plant finished (median sol): 5 / 15
-- Brought back up from the ground per run (median): 49 t
+- First landing pad / Sabatier plant finished (median sol): 5 / 630
+- Brought back up from the ground per run (median): 0 t
 
 | Spent on | t per run (mean) | Trips per run (mean) |
 |---|---|---|
-| advice: build | 989 | 26.6 |
-| request: build | 616 | 14.0 |
-| advice: people | 273 | 7.3 |
-| advice: life | 181 | 4.0 |
-| advice: robots | 137 | 2.9 |
-| outpost | 95 | 1.9 |
-| request: people | 54 | 1.4 |
-| request: life | 31 | 0.7 |
-| fuel run | 14 | 3.8 |
-| request: robots | 5 | 0.1 |
+| request: build | 718 | 15.9 |
+| advice: build | 665 | 14.0 |
+| advice: people | 606 | 14.4 |
+| advice: robots | 127 | 2.8 |
+| request: people | 109 | 2.5 |
+| outpost | 94 | 2.0 |
+| request: robots | 2 | 0.1 |
+| fuel run | 0 | 0.1 |
 | probe | 0 | 3.0 |
 
 ## Deaths by cause (all runs)
 
 | Cause | Deaths | Share |
 |---|---|---|
-| 缺氧 | 196 | 36% |
-| 居住艙嚴重超收，沒有加壓床位 | 135 | 25% |
-| 缺水 | 85 | 16% |
-| 斷糧 | 71 | 13% |
-| 在「遠望」病逝 | 18 | 3% |
-| 電力不足，生命維持失效 | 13 | 2% |
-| 在「新曙光」病逝 | 11 | 2% |
-| 在搶修覆土屏蔽時發生意外 | 5 | 1% |
-| 在搶修太陽能陣列時發生意外 | 4 | 1% |
-| 在搶修Sabatier 燃料廠時發生意外 | 3 | 1% |
-| 在搶修居住艙時發生意外 | 2 | 0% |
-| 在搶修冰層開採機時發生意外 | 1 | 0% |
-| 在搶修大氣處理機時發生意外 | 1 | 0% |
-| 在搶修機器人組裝廠時發生意外 | 1 | 0% |
-| 在搶修加壓溫室時發生意外 | 1 | 0% |
-| 在搶修礦場與冶煉爐時發生意外 | 1 | 0% |
+| 斷糧 | 258 | 49% |
+| 缺氧 | 152 | 29% |
+| 居住艙嚴重超收，沒有加壓床位 | 56 | 11% |
+| 缺水 | 30 | 6% |
+| 在「新曙光」病逝 | 12 | 2% |
+| 在「遠望」病逝 | 7 | 1% |
+| 在搶修居住艙時發生意外 | 3 | 1% |
+| 電力不足，生命維持失效 | 2 | 0% |
+| 在搶修太陽能陣列時發生意外 | 2 | 0% |
+| 在搶修大氣處理機時發生意外 | 2 | 0% |
+| 在搶修覆土屏蔽時發生意外 | 2 | 0% |
+| 在搶修製造廠時發生意外 | 1 | 0% |
+| 在搶修化工廠時發生意外 | 1 | 0% |
 
 ## Population over time (median of runs)
 
 | Sol | Ground | Humans | Outposts |
 |---|---|---|---|
 | 0 | 0 | 1012 | 0 |
-| 100 | 109 | 1007 | 2 |
-| 200 | 118 | 1006 | 2 |
-| 300 | 114 | 1003 | 2 |
-| 400 | 104 | 999 | 2 |
-| 500 | 96 | 998 | 2 |
-| 600 | 96 | 996 | 2 |
-| 700 | 90 | 992 | 2 |
+| 100 | 196 | 1007 | 2 |
+| 200 | 196 | 1006 | 2 |
+| 300 | 184 | 1001 | 2 |
+| 400 | 182 | 997 | 2 |
+| 500 | 182 | 997 | 2 |
+| 600 | 181 | 997 | 2 |
+| 700 | 183 | 997 | 2 |

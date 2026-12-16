@@ -1,6 +1,6 @@
 /**
  * Balance run: the auto-player on many seeds, summarised.
- *   npm run balance -- [seeds=20] [sols=700] [out=docs/balance] [strategy=eager|fuel-first]
+ *   npm run balance -- [seeds=20] [sols=700] [out=docs/balance] [strategy=eager|fuel-first|robots-first]
  * Writes <out>/report.md (table) and <out>/runs.json (every run).
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ const [nSeeds = '20', nSols = '700', out = 'docs/balance', strategy = 'eager'] =
 const seeds = Array.from({ length: Number(nSeeds) }, (_, i) => `BAL${String(i + 1).padStart(3, '0')}`)
 const sols = Number(nSols)
 
-if (strategy !== 'eager' && strategy !== 'fuel-first') throw new Error(`unknown strategy ${strategy}`)
+if (!['eager', 'fuel-first', 'robots-first'].includes(strategy)) throw new Error(`unknown strategy ${strategy}`)
 const runs: RunReport[] = []
 const t0 = Date.now()
 for (const s of seeds) {
