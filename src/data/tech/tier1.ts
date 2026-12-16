@@ -51,12 +51,12 @@ export const TIER1: TechTier = {
     {
       id: 'habitat', name: '居住艙', category: 'living',
       description: '充氣式加壓居住艙，含生命維持迴路。容納 12 人。',
-      cost: { metals: 6, polymers: 6, parts: 2 }, labor: 30, power: -10, staff: 0, housing: 12,
+      cost: { metals: 6, polymers: 6, parts: 2 }, labor: 30, power: -10, staff: 0, housing: 12, wear: 0.2,
     },
     {
       id: 'berm', name: '覆土屏蔽', category: 'living',
       description: '機器人把風化層堆在居住艙上，屏蔽 90% 地表輻射。保護 24 人。',
-      cost: { metals: 1 }, labor: 20, power: 0, staff: 0, shielding: 24,
+      cost: { metals: 1 }, labor: 20, power: 0, staff: 0, shielding: 24, wear: 0.2,
     },
     {
       id: 'solar', name: '太陽能陣列', category: 'energy', annex: true,
@@ -111,14 +111,14 @@ export const TIER1: TechTier = {
     },
     {
       id: 'fab', name: '製造廠', category: 'production',
-      description: '把金屬與聚合物加工成備用零件。',
+      description: '把金屬與聚合物加工成備用零件，每 sol 約 0.25 t。',
       cost: { metals: 6, polymers: 2, parts: 3 }, labor: 30, power: -40, staff: 2, requiresItem: 'electronics',
-      produces: { parts: 0.08 }, consumes: { metals: 0.08, polymers: 0.02 },
+      produces: { parts: 0.25 }, consumes: { metals: 0.2, polymers: 0.06 },
     },
     {
       id: 'pad', name: '登陸墊', category: 'logistics',
       description: '燒結風化層的降落場。消除登陸風險，並可為登陸艇加注地面燃料。',
-      cost: { metals: 2 }, labor: 15, power: 0, staff: 0, landingPad: true,
+      cost: { metals: 2 }, labor: 15, power: 0, staff: 0, landingPad: true, wear: 0.2,
     },
     {
       id: 'commtower', name: '地面中繼塔', category: 'logistics',

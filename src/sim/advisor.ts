@@ -115,7 +115,7 @@ export interface Advice {
   /** Suggest a transport preset. */
   transport?: 'build' | 'reactor' | 'people' | 'life' | 'robots' | 'embryos' | 'fuel'
   urgent?: boolean
-  /** A base's first producer of something it can't do without: built even on a tight power budget (it browns out the rest rather than wait forever). */
+  /** A base's first producer of something it can't do without: built even on a tight power or hands budget (it browns out the rest rather than wait forever). */
   essential?: boolean
   /** Names of buildings waiting on this delivery. */
   waitingFor?: string[]
@@ -162,7 +162,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   const add = (a: Advice) => {
     if (a.build) {
       const def = g.buildingDef(a.build)
-      if (!a.urgent && def.staff > 0 && freeHands - def.staff < reserve) { shortHands = true; return }
+      if (!a.urgent && !a.essential && def.staff > 0 && freeHands - def.staff < reserve) { shortHands = true; return }
       if (!a.urgent && !a.essential && (def.power ?? 0) < 0 && powerSpare + (def.power ?? 0) < 0) return
       const why = g.canBuild(b, a.build)
       if (why) {
@@ -229,6 +229,9 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   // 5. The basics of staying alive.
   if (!has('atmo')) add({ text: '建造大氣處理機', why: '前哨沒有製氧能力，氧氣庫存會先用完。', build: 'atmo', essential: true })
   if (!has('icemine')) add({ text: '建造冰層開採機', why: '水是生命維持、溫室與燃料廠的原料。', build: 'icemine', essential: true })
+  // Every lander trip after this costs the ark a third as much fuel.
+  if (!has('pad')) add({ text: '建造登陸墊', why: '消除登陸風險，並讓登陸艇能在地面加注回程燃料。', build: 'pad', essential: true })
+  if (!has('sabatier')) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧：登陸艇在地面加注回程燃料，每趟省下近 30 t 飛船燃料，盈餘還能送回飛船。', build: 'sabatier', essential: true })
   // 6. Beds for the people still asleep on the ark: more people means more hands.
   const room = r.housing - pop - g.incomingPeople(b.id)
   if (sh.stasis > 0 && plannedHousing - pop - g.incomingPeople(b.id) < 6) {
@@ -249,9 +252,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   if (!has('reactor') && r.powerGen < r.powerUse + 80) {
     add({ text: '建造小型核分裂堆', why: '太陽能撐不起後續的溫室與工廠，需要穩定的基載電力。', build: 'reactor' })
   }
-  // 8. Fuel on the ground, food, shielding.
-  if (!has('pad')) add({ text: '建造登陸墊', why: '消除登陸風險，並讓登陸艇能在地面加注回程燃料。', build: 'pad' })
-  if (!has('sabatier')) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧：登陸艇在地面加注回程燃料，每趟省下近 30 t 飛船燃料，盈餘還能送回飛船。', build: 'sabatier' })
+  // 8. Food, shielding, more fuel.
   if (!has('greenhouse')) add({ text: '建造加壓溫室', why: '自產食物，擺脫對飛船存糧的依賴。', build: 'greenhouse', essential: true })
   if (pop > plannedShield) add({ text: '建造覆土屏蔽', why: `${pop - Math.min(pop, r.shielding)} 人每 sol 承受未屏蔽的輻射，劑量會累積成致癌風險。`, build: 'berm' })
   // A second (third when the ark is nearly dry) fuel plant, if there is water to spare for it.

@@ -97,6 +97,8 @@ export interface BuildingDef {
   power: number
   /** Staff needed to run it. Robots count as staff unless humanOnly. */
   staff: number
+  /** How often it breaks down relative to a machine (1). Shells with no moving parts wear slower. */
+  wear?: number
   humanOnly?: boolean
   produces?: ResourceBag
   consumes?: ResourceBag

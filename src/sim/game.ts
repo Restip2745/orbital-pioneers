@@ -2253,7 +2253,7 @@ export class Game {
           x.broken = false
           this.log('info', `「${b.name}」的${this.buildingDef(x.def).name}已用 0.5 t 零件修復。`, { to: `b:${b.id}`, say: `${this.buildingDef(x.def).name}修好了，用掉 0.5 t 零件。` })
         }
-      } else if (x.def !== 'outpost' && this.rng.chance(0.0015 * dtSols)) {
+      } else if (x.def !== 'outpost' && this.rng.chance(0.0015 * (this.buildingDef(x.def).wear ?? 1) * dtSols)) {
         x.broken = true
         this.log('warn', `「${b.name}」的${this.buildingDef(x.def).name}故障，等待零件修復。`, { to: `b:${b.id}`, say: `${this.buildingDef(x.def).name}故障了，等零件來修。` })
       }

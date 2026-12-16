@@ -65,3 +65,25 @@ And the order changed: beds for waiting sleepers right after the basics; a secon
 - The labour deadlock is gone: every run now reaches a self-sufficient outpost, and the eager player's colony doubles.
 - **Robots first** (Jeff's question): sending all 40 robots down early and building more on the ark cuts deaths by 40 % and saves fuel (dry in 3/20 runs instead of 12/20), but doesn't raise the population ceiling much. Robots are 0.6 of a person's labour, a lander carries 13 of them against 24 people, and the ark only has metal and parts for a few dozen more. More hands help the outpost build faster; what caps the population now is beds, which wait on parts (one fab makes 0.08 t a sol, and it needs electronics from the ark) and on the fuel to bring people down.
 - Most deaths left are overcrowding: habitats wear out without spare parts and people end up without beds. Parts supply is the next balance question.
+
+## 2026-12-16: parts supply (Jeff: tune it for a more balanced game)
+
+Where parts came from and went: a ground fab made 0.08 t a sol (the ark's fab line makes 1 t a sol from the same metal and polymer), and every building, a habitat included, broke down at the same rate and took 0.5 t to repair. A broken habitat loses its beds, so overcrowding deaths followed parts shortages.
+
+Changes:
+
+- Ground fab: 0.25 t of parts a sol (uses 0.2 t metal and 0.06 t polymer), a quarter of the ark's line.
+- Shells with no machinery (habitat, regolith berm, landing pad) break down at a fifth of the machine rate (`BuildingDef.wear`).
+- The first landing pad and Sabatier plant now come right after air and water in the manager's order, and like the other first producers skip the hands and power checks: without them every lander trip costs the ark three times the fuel.
+
+20 seeds × 700 sols, after the manager rework → after these changes:
+
+| | eager | fuel-first | robots-first |
+|---|---|---|---|
+| Deaths, all runs | 528 → **171** | 186 → **40** | 108 → **65** |
+| Ground population at sol 700 (median) | 183 → 146 | 106 → 90 | 112 → 116 |
+| Ark tanks ran dry | 20/20 → 20/20 (median sol 129) | 12/20 → 5/20 | 3/20 → 1/20 |
+| First self-sufficient outpost | 20/20 → 20/20 | 19/20 → 19/20 | 20/20 → 19/20 |
+
+- Deaths fall by a half to four fifths under every strategy; overcrowding and starvation from broken habitats mostly go away.
+- The population ceiling (90–150 with ~850 sleepers still aboard) is now set by **fuel to bring people down**, not by parts or hands. The eager player spends its fuel on building cargo and runs dry; the careful players keep fuel by not sending people. Ground fuel can't refill the ark fast (lifting 1 t up costs ~2 t more), so this is the next decision: how many sleepers should a well-played colony get down in the first 700 sols?

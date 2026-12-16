@@ -4,11 +4,12 @@
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 123
+   "selfOutpost": 208
   },
   "deaths": {
-   "居住艙嚴重超收，沒有加壓床位": 20,
-   "斷糧": 24
+   "居住艙嚴重超收，沒有加壓床位": 1,
+   "在「新曙光」病逝": 1,
+   "在「遠望」病逝": 2
   },
   "timeline": [
    {
@@ -20,114 +21,114 @@
    },
    {
     "sol": 50,
-    "ground": 80,
-    "humans": 1010,
+    "ground": 7,
+    "humans": 1011,
     "bases": 1,
-    "methalox": 1487
+    "methalox": 2005
    },
    {
     "sol": 100,
-    "ground": 243,
-    "humans": 1005,
+    "ground": 135,
+    "humans": 1007,
     "bases": 2,
-    "methalox": 21
+    "methalox": 473
    },
    {
     "sol": 150,
-    "ground": 243,
-    "humans": 1004,
+    "ground": 220,
+    "humans": 1006,
     "bases": 2,
-    "methalox": 21
+    "methalox": 10
    },
    {
     "sol": 200,
-    "ground": 243,
+    "ground": 255,
     "humans": 1004,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 250,
-    "ground": 243,
+    "ground": 255,
     "humans": 1004,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 300,
-    "ground": 237,
-    "humans": 998,
+    "ground": 255,
+    "humans": 1003,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 350,
-    "ground": 231,
-    "humans": 992,
+    "ground": 254,
+    "humans": 1002,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 400,
-    "ground": 230,
-    "humans": 991,
+    "ground": 254,
+    "humans": 1002,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 450,
-    "ground": 204,
-    "humans": 965,
+    "ground": 254,
+    "humans": 1002,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 500,
-    "ground": 200,
-    "humans": 961,
+    "ground": 254,
+    "humans": 1002,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 550,
-    "ground": 199,
-    "humans": 959,
+    "ground": 254,
+    "humans": 1002,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 600,
-    "ground": 199,
-    "humans": 959,
+    "ground": 253,
+    "humans": 1001,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 650,
-    "ground": 199,
-    "humans": 959,
+    "ground": 253,
+    "humans": 1001,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    },
    {
     "sol": 700,
-    "ground": 199,
-    "humans": 959,
+    "ground": 252,
+    "humans": 999,
     "bases": 2,
-    "methalox": 21
+    "methalox": 3
    }
   ],
   "final": {
-   "ground": 199,
-   "humans": 959,
+   "ground": 252,
+   "humans": 999,
    "bases": 2,
-   "stasis": 748,
-   "methalox": 21,
+   "stasis": 735,
+   "methalox": 3,
    "outcome": null
   },
-  "events": 101,
+  "events": 104,
   "requests": {
-   "sent": 24,
+   "sent": 30,
    "delayed": 0
   },
   "strategy": "eager",
@@ -135,26 +136,33 @@
    "spent": {
     "probe": 0,
     "outpost": 78.84570427478229,
-    "request: build": 744.1415744281193,
-    "advice: robots": 76.92164173117567,
-    "advice: build": 666.8626067959881,
-    "advice: people": 530.4324592518346,
-    "request: people": 176.49930486259905
+    "request: build": 903.482179443632,
+    "advice: robots": 115.38246259676362,
+    "advice: build": 653.4145989972866,
+    "advice: life": 116.48192690739597,
+    "request: people": 78.2135122961688,
+    "request: life": 38.18595478792986,
+    "advice: people": 412.45919892386416,
+    "fuel run": 9.8951787956914
    },
-   "returned": 0,
+   "returned": 83,
    "trips": {
     "probe": 3,
     "outpost": 2,
-    "request: build": 19,
-    "advice: robots": 2,
-    "advice: build": 17,
-    "advice: people": 15,
-    "request: people": 5
+    "request: build": 24,
+    "advice: robots": 3,
+    "advice: build": 20,
+    "advice: life": 3,
+    "request: people": 4,
+    "request: life": 1,
+    "advice: people": 17,
+    "fuel run": 3
    },
-   "emptySol": 88
+   "emptySol": 122
   },
   "firstBuilt": {
-   "pad": 5
+   "pad": 5,
+   "sabatier": 15
   }
  },
  {
@@ -162,10 +170,500 @@
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 185
+   "selfOutpost": 224
   },
   "deaths": {
    "電力不足，生命維持失效": 1,
+   "在「遠望」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 7,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 1966
+   },
+   {
+    "sol": 100,
+    "ground": 15,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 1279
+   },
+   {
+    "sol": 150,
+    "ground": 22,
+    "humans": 1010,
+    "bases": 3,
+    "methalox": 851
+   },
+   {
+    "sol": 200,
+    "ground": 118,
+    "humans": 1006,
+    "bases": 3,
+    "methalox": 14
+   },
+   {
+    "sol": 250,
+    "ground": 129,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 129,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 129,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 129,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 129,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 129,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 129,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 129,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 129,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 128,
+    "humans": 1003,
+    "bases": 3,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 128,
+   "humans": 1003,
+   "bases": 3,
+   "stasis": 863,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 144,
+  "requests": {
+   "sent": 28,
+   "delayed": 1
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 131.03887299778307,
+    "request: build": 1051.3626143958443,
+    "advice: robots": 127.95789998407463,
+    "advice: build": 399.48396322168026,
+    "advice: life": 309.2784823438283,
+    "advice: people": 283.8384480306351,
+    "fuel run": 21.12667209400093
+   },
+   "returned": 90,
+   "trips": {
+    "probe": 3,
+    "outpost": 3,
+    "request: build": 25,
+    "advice: robots": 3,
+    "advice: build": 10,
+    "advice: life": 7,
+    "advice: people": 9,
+    "fuel run": 6
+   },
+   "emptySol": 192
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 19
+  }
+ },
+ {
+  "seed": "BAL003",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 123
+  },
+  "deaths": {
+   "在「遠望」病逝": 4,
+   "缺氧": 8
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1683
+   },
+   {
+    "sol": 100,
+    "ground": 86,
+    "humans": 1009,
+    "bases": 2,
+    "methalox": 119
+   },
+   {
+    "sol": 150,
+    "ground": 107,
+    "humans": 1008,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 200,
+    "ground": 107,
+    "humans": 1008,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 250,
+    "ground": 107,
+    "humans": 1008,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 300,
+    "ground": 98,
+    "humans": 999,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 97,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 97,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 97,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 97,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 97,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 97,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 97,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 96,
+    "humans": 997,
+    "bases": 3,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 96,
+   "humans": 997,
+   "bases": 3,
+   "stasis": 889,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 113,
+  "requests": {
+   "sent": 18,
+   "delayed": 0
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 178.18974336151854,
+    "request: build": 836.4668370600244,
+    "advice: robots": 232.63626554525223,
+    "advice: build": 541.3578823406998,
+    "advice: life": 180.84156064907506,
+    "request: life": 119.67710133686455,
+    "advice: people": 226.8022675126278,
+    "request: people": 54.163661673061256,
+    "fuel run": 4.242907660090481
+   },
+   "returned": 29,
+   "trips": {
+    "probe": 3,
+    "outpost": 3,
+    "request: build": 15,
+    "advice: robots": 4,
+    "advice: build": 10,
+    "advice: life": 3,
+    "request: life": 2,
+    "advice: people": 6,
+    "request: people": 1,
+    "fuel run": 1
+   },
+   "emptySol": 124
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 15
+  }
+ },
+ {
+  "seed": "BAL004",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 128
+  },
+  "deaths": {
+   "在「遠望」病逝": 4,
+   "在「新曙光」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 56,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1465
+   },
+   {
+    "sol": 100,
+    "ground": 171,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 31
+   },
+   {
+    "sol": 150,
+    "ground": 170,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 10
+   },
+   {
+    "sol": 200,
+    "ground": 169,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 250,
+    "ground": 168,
+    "humans": 1004,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 168,
+    "humans": 1004,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 168,
+    "humans": 1004,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 168,
+    "humans": 1004,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 167,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 167,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 167,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 167,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 166,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 166,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 166,
+   "humans": 1002,
+   "bases": 2,
+   "stasis": 824,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 110,
+  "requests": {
+   "sent": 18,
+   "delayed": 1
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 96.29711344923089,
+    "advice: robots": 141.17218994673863,
+    "request: build": 728.1829672823515,
+    "advice: life": 95.36183338434307,
+    "advice: build": 746.5456325563156,
+    "advice: people": 483.4001127631493,
+    "request: people": 86.69490478304937,
+    "fuel run": 11.223360778653824
+   },
+   "returned": 42.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 2,
+    "advice: robots": 3,
+    "request: build": 16,
+    "advice: life": 2,
+    "advice: build": 18,
+    "advice: people": 12,
+    "request: people": 2,
+    "fuel run": 3
+   },
+   "emptySol": 89
+  },
+  "firstBuilt": {
+   "pad": 4,
+   "sabatier": 12
+  }
+ },
+ {
+  "seed": "BAL005",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 343
+  },
+  "deaths": {
+   "在「赤岩」病逝": 1,
+   "斷糧": 5,
    "在「新曙光」病逝": 1
   },
   "timeline": [
@@ -181,150 +679,155 @@
     "ground": 7,
     "humans": 1011,
     "bases": 1,
-    "methalox": 2053
+    "methalox": 1876
    },
    {
     "sol": 100,
-    "ground": 208,
-    "humans": 1008,
+    "ground": 39,
+    "humans": 1010,
     "bases": 2,
-    "methalox": 207
+    "methalox": 1233
    },
    {
     "sol": 150,
-    "ground": 244,
-    "humans": 1008,
-    "bases": 2,
-    "methalox": 2
+    "ground": 189,
+    "humans": 1003,
+    "bases": 3,
+    "methalox": 15
    },
    {
     "sol": 200,
-    "ground": 244,
-    "humans": 1008,
-    "bases": 2,
+    "ground": 225,
+    "humans": 1003,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 250,
-    "ground": 243,
-    "humans": 1007,
-    "bases": 2,
+    "ground": 225,
+    "humans": 1003,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 300,
-    "ground": 243,
-    "humans": 1007,
-    "bases": 2,
+    "ground": 225,
+    "humans": 1003,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 350,
-    "ground": 243,
-    "humans": 1007,
-    "bases": 2,
+    "ground": 225,
+    "humans": 1003,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 400,
-    "ground": 243,
-    "humans": 1007,
-    "bases": 2,
+    "ground": 225,
+    "humans": 1003,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 450,
-    "ground": 243,
-    "humans": 1007,
-    "bases": 2,
+    "ground": 225,
+    "humans": 1003,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 500,
-    "ground": 243,
-    "humans": 1007,
-    "bases": 2,
+    "ground": 222,
+    "humans": 1000,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 550,
-    "ground": 243,
-    "humans": 1007,
-    "bases": 2,
+    "ground": 221,
+    "humans": 999,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 600,
-    "ground": 243,
-    "humans": 1007,
-    "bases": 2,
+    "ground": 220,
+    "humans": 998,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 650,
-    "ground": 243,
-    "humans": 1007,
-    "bases": 2,
+    "ground": 219,
+    "humans": 996,
+    "bases": 3,
     "methalox": 2
    },
    {
     "sol": 700,
-    "ground": 243,
-    "humans": 1004,
-    "bases": 2,
+    "ground": 219,
+    "humans": 996,
+    "bases": 3,
     "methalox": 2
    }
   ],
   "final": {
-   "ground": 243,
-   "humans": 1004,
-   "bases": 2,
-   "stasis": 749,
+   "ground": 219,
+   "humans": 996,
+   "bases": 3,
+   "stasis": 765,
    "methalox": 2,
    "outcome": null
   },
-  "events": 96,
+  "events": 116,
   "requests": {
-   "sent": 24,
-   "delayed": 1
+   "sent": 29,
+   "delayed": 2
   },
   "strategy": "eager",
   "fuel": {
    "spent": {
     "probe": 0,
-    "outpost": 87.35924866518872,
-    "request: build": 869.2497818325663,
-    "advice: robots": 127.95789998407463,
-    "advice: build": 522.9524453857802,
-    "advice: people": 629.5080826128751,
-    "request: robots": 42.652633328024876,
-    "request: people": 118.01075853981612
+    "outpost": 118.26855641217355,
+    "advice: robots": 189.83030962901637,
+    "request: build": 982.5202899727753,
+    "advice: build": 640.9906522871403,
+    "advice: life": 159.34060501551312,
+    "advice: people": 310.29779466245515,
+    "request: people": 70.73715498386866,
+    "fuel run": 9.8951787956914
    },
-   "returned": 0,
+   "returned": 84,
    "trips": {
     "probe": 3,
-    "outpost": 2,
-    "request: build": 20,
-    "advice: robots": 3,
-    "advice: build": 12,
-    "advice: people": 16,
-    "request: robots": 1,
-    "request: people": 3
+    "outpost": 3,
+    "advice: robots": 5,
+    "request: build": 26,
+    "advice: build": 19,
+    "advice: life": 4,
+    "advice: people": 15,
+    "request: people": 2,
+    "fuel run": 3
    },
-   "emptySol": 101
+   "emptySol": 140
   },
   "firstBuilt": {
-   "pad": 5
+   "pad": 5,
+   "sabatier": 16
   }
  },
  {
-  "seed": "BAL003",
+  "seed": "BAL006",
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 51
+   "selfOutpost": 228
   },
-  "deaths": {},
+  "deaths": {
+   "在「新曙光」病逝": 2
+  },
   "timeline": [
    {
     "sol": 0,
@@ -342,614 +845,141 @@
    },
    {
     "sol": 100,
-    "ground": 112,
-    "humans": 1010,
-    "bases": 2,
-    "methalox": 553
-   },
-   {
-    "sol": 150,
-    "ground": 170,
-    "humans": 1008,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 200,
-    "ground": 170,
-    "humans": 1008,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 250,
-    "ground": 170,
-    "humans": 1008,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 300,
-    "ground": 170,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 350,
-    "ground": 170,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 400,
-    "ground": 170,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 450,
-    "ground": 170,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 500,
-    "ground": 170,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 550,
-    "ground": 170,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 600,
-    "ground": 170,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 650,
-    "ground": 170,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 46
-   },
-   {
-    "sol": 700,
-    "ground": 170,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 46
-   }
-  ],
-  "final": {
-   "ground": 170,
-   "humans": 1007,
-   "bases": 2,
-   "stasis": 825,
-   "methalox": 46,
-   "outcome": null
-  },
-  "events": 92,
-  "requests": {
-   "sent": 17,
-   "delayed": 2
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 118.7931622410124,
-    "request: build": 886.8825969666724,
-    "advice: robots": 116.31813277262609,
-    "advice: build": 473.9704917936899,
-    "advice: people": 595.8709935313415,
-    "request: people": 108.32732334612251
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 2,
-    "request: build": 15,
-    "advice: robots": 2,
-    "advice: build": 8,
-    "advice: people": 11,
-    "request: people": 2
-   },
-   "emptySol": 104
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL004",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 127
-  },
-  "deaths": {
-   "在搶修製造廠時發生意外": 1
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
+    "ground": 16,
     "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 31,
-    "humans": 1010,
-    "bases": 1,
-    "methalox": 1834
-   },
-   {
-    "sol": 100,
-    "ground": 183,
-    "humans": 1008,
     "bases": 2,
-    "methalox": 70
+    "methalox": 1514
    },
    {
     "sol": 150,
-    "ground": 183,
-    "humans": 1008,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 200,
-    "ground": 182,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 250,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 300,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 350,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 400,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 450,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 500,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 550,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 600,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 650,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 700,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
-   }
-  ],
-  "final": {
-   "ground": 182,
-   "humans": 1006,
-   "bases": 2,
-   "stasis": 812,
-   "methalox": 22,
-   "outcome": null
-  },
-  "events": 83,
-  "requests": {
-   "sent": 17,
-   "delayed": 2
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 96.29711344923089,
-    "advice: robots": 188.22958659565165,
-    "request: build": 721.9477668497657,
-    "advice: people": 566.0421372650181,
-    "advice: build": 718.3313505988665,
-    "request: people": 86.69490478304942
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 2,
-    "advice: robots": 4,
-    "request: build": 15,
-    "advice: people": 13,
-    "advice: build": 15,
-    "request: people": 2
-   },
-   "emptySol": 100
-  },
-  "firstBuilt": {
-   "pad": 4,
-   "sabatier": 679
-  }
- },
- {
-  "seed": "BAL005",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 126
-  },
-  "deaths": {
-   "居住艙嚴重超收，沒有加壓床位": 18,
-   "在「遠望」病逝": 2,
-   "斷糧": 13
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
+    "ground": 24,
     "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 55,
-    "humans": 1009,
-    "bases": 1,
-    "methalox": 1640
-   },
-   {
-    "sol": 100,
-    "ground": 232,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 22
-   },
-   {
-    "sol": 150,
-    "ground": 231,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
+    "bases": 3,
+    "methalox": 1000
    },
    {
     "sol": 200,
-    "ground": 231,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 22
+    "ground": 24,
+    "humans": 1012,
+    "bases": 3,
+    "methalox": 970
    },
    {
     "sol": 250,
-    "ground": 230,
-    "humans": 1004,
-    "bases": 2,
-    "methalox": 22
+    "ground": 24,
+    "humans": 1012,
+    "bases": 3,
+    "methalox": 986
    },
    {
     "sol": 300,
-    "ground": 214,
-    "humans": 988,
-    "bases": 2,
-    "methalox": 22
+    "ground": 203,
+    "humans": 1003,
+    "bases": 3,
+    "methalox": 48
    },
    {
     "sol": 350,
-    "ground": 214,
-    "humans": 988,
-    "bases": 2,
-    "methalox": 22
+    "ground": 203,
+    "humans": 1003,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 400,
-    "ground": 214,
-    "humans": 987,
-    "bases": 2,
-    "methalox": 22
+    "ground": 202,
+    "humans": 1002,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 450,
-    "ground": 214,
-    "humans": 987,
-    "bases": 2,
-    "methalox": 22
+    "ground": 202,
+    "humans": 1002,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 500,
-    "ground": 214,
-    "humans": 987,
-    "bases": 2,
-    "methalox": 22
+    "ground": 202,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 550,
-    "ground": 210,
-    "humans": 983,
-    "bases": 2,
-    "methalox": 22
+    "ground": 202,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 600,
     "ground": 202,
-    "humans": 974,
-    "bases": 2,
-    "methalox": 22
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 650,
-    "ground": 200,
-    "humans": 972,
-    "bases": 2,
-    "methalox": 22
+    "ground": 201,
+    "humans": 1000,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 700,
-    "ground": 200,
-    "humans": 972,
-    "bases": 2,
-    "methalox": 22
+    "ground": 201,
+    "humans": 1000,
+    "bases": 3,
+    "methalox": 2
    }
   ],
   "final": {
-   "ground": 200,
-   "humans": 972,
-   "bases": 2,
-   "stasis": 760,
-   "methalox": 22,
+   "ground": 201,
+   "humans": 1000,
+   "bases": 3,
+   "stasis": 787,
+   "methalox": 2,
    "outcome": null
   },
-  "events": 102,
+  "events": 106,
   "requests": {
-   "sent": 21,
-   "delayed": 0
+   "sent": 30,
+   "delayed": 2
   },
   "strategy": "eager",
   "fuel": {
    "spent": {
     "probe": 0,
-    "outpost": 78.84570427478229,
-    "advice: robots": 153.84328346235134,
-    "request: build": 666.038008563014,
-    "advice: build": 666.9450666192855,
-    "request: people": 140.78714477359222,
-    "advice: people": 565.7872934398863
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 2,
-    "advice: robots": 4,
-    "request: build": 17,
-    "advice: build": 17,
-    "request: people": 4,
-    "advice: people": 16
-   },
-   "emptySol": 91
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL006",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 180
-  },
-  "deaths": {
-   "斷糧": 14,
-   "缺氧": 52,
-   "在搶修居住艙時發生意外": 1,
-   "在「新曙光」病逝": 2
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 79,
-    "humans": 1010,
-    "bases": 1,
-    "methalox": 1630
-   },
-   {
-    "sol": 100,
-    "ground": 229,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 150,
-    "ground": 229,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 200,
-    "ground": 229,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 250,
-    "ground": 215,
-    "humans": 992,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 300,
-    "ground": 163,
-    "humans": 939,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 350,
-    "ground": 162,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 400,
-    "ground": 162,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 450,
-    "ground": 162,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 500,
-    "ground": 161,
-    "humans": 937,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 550,
-    "ground": 160,
-    "humans": 936,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 600,
-    "ground": 160,
-    "humans": 936,
-    "bases": 2,
-    "methalox": 21
-   },
-   {
-    "sol": 650,
-    "ground": 184,
-    "humans": 936,
-    "bases": 2,
-    "methalox": 3
-   },
-   {
-    "sol": 700,
-    "ground": 184,
-    "humans": 936,
-    "bases": 2,
-    "methalox": 3
-   }
-  ],
-  "final": {
-   "ground": 184,
-   "humans": 936,
-   "bases": 2,
-   "stasis": 740,
-   "methalox": 3,
-   "outcome": null
-  },
-  "events": 60,
-  "requests": {
-   "sent": 18,
-   "delayed": 0
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 83.95198232759844,
-    "request: build": 627.6083125450734,
+    "outpost": 125.92797349139755,
+    "request: build": 950.4256749982596,
     "advice: robots": 122.92356129772315,
-    "advice: build": 797.3149245164747,
-    "advice: people": 608.294294957915,
-    "request: people": 112.90885398547499,
-    "fuel run": 6.867227871255849
+    "advice: build": 715.566177797571,
+    "advice: life": 198.52035558121247,
+    "request: life": 42.54826015307049,
+    "advice: people": 393.8647398734638,
+    "fuel run": 6.867227871255864,
+    "request: people": 4.091723273289944
    },
-   "returned": 0,
+   "returned": 226.5,
    "trips": {
     "probe": 3,
-    "outpost": 2,
-    "request: build": 15,
+    "outpost": 3,
+    "request: build": 26,
     "advice: robots": 3,
-    "advice: build": 20,
-    "advice: people": 17,
-    "request: people": 3,
-    "fuel run": 2
+    "advice: build": 19,
+    "advice: life": 7,
+    "request: life": 1,
+    "advice: people": 14,
+    "fuel run": 2,
+    "request: people": 1
    },
-   "emptySol": 99
+   "emptySol": 299
   },
   "firstBuilt": {
    "pad": 5,
-   "sabatier": 580
+   "sabatier": 16
   }
  },
  {
@@ -957,1439 +987,11 @@
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 121
+   "selfOutpost": 185
   },
   "deaths": {
-   "居住艙嚴重超收，沒有加壓床位": 8,
-   "缺氧": 8,
-   "在「遠望」病逝": 1,
-   "在「新曙光」病逝": 1
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 68,
-    "humans": 1012,
-    "bases": 1,
-    "methalox": 1729
-   },
-   {
-    "sol": 100,
-    "ground": 256,
-    "humans": 1000,
-    "bases": 2,
-    "methalox": 214
-   },
-   {
-    "sol": 150,
-    "ground": 288,
-    "humans": 1000,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 200,
-    "ground": 288,
-    "humans": 1000,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 250,
-    "ground": 288,
-    "humans": 1000,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 300,
-    "ground": 280,
-    "humans": 992,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 350,
-    "ground": 280,
-    "humans": 992,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 400,
-    "ground": 279,
-    "humans": 991,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 450,
-    "ground": 279,
-    "humans": 991,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 500,
-    "ground": 279,
-    "humans": 991,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 550,
-    "ground": 279,
-    "humans": 991,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 600,
-    "ground": 279,
-    "humans": 991,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 650,
-    "ground": 278,
-    "humans": 990,
-    "bases": 3,
-    "methalox": 26
-   },
-   {
-    "sol": 700,
-    "ground": 278,
-    "humans": 990,
-    "bases": 3,
-    "methalox": 26
-   }
-  ],
-  "final": {
-   "ground": 278,
-   "humans": 990,
-   "bases": 3,
-   "stasis": 700,
-   "methalox": 26,
-   "outcome": null
-  },
-  "events": 103,
-  "requests": {
-   "sent": 33,
-   "delayed": 3
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 99.95192858440484,
-    "request: build": 954.6124484990817,
-    "advice: robots": 96.99918264381094,
-    "advice: build": 362.1104983309362,
-    "advice: people": 593.48718447854,
-    "request: people": 118.43168976105471
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 3,
-    "request: build": 29,
-    "advice: robots": 3,
-    "advice: build": 11,
-    "advice: people": 20,
-    "request: people": 4
-   },
-   "emptySol": 124
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL008",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 112
-  },
-  "deaths": {
-   "在「新曙光」病逝": 1
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 56,
-    "humans": 1008,
-    "bases": 1,
-    "methalox": 1813
-   },
-   {
-    "sol": 100,
-    "ground": 244,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 150,
-    "ground": 244,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 200,
-    "ground": 244,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 250,
-    "ground": 244,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 300,
-    "ground": 244,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 350,
-    "ground": 244,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 400,
-    "ground": 244,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 450,
-    "ground": 243,
-    "humans": 1005,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 500,
-    "ground": 243,
-    "humans": 1005,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 550,
-    "ground": 243,
-    "humans": 1005,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 600,
-    "ground": 243,
-    "humans": 1005,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 650,
-    "ground": 243,
-    "humans": 1005,
-    "bases": 2,
-    "methalox": 2
-   },
-   {
-    "sol": 700,
-    "ground": 243,
-    "humans": 1005,
-    "bases": 2,
-    "methalox": 2
-   }
-  ],
-  "final": {
-   "ground": 243,
-   "humans": 1005,
-   "bases": 2,
-   "stasis": 750,
-   "methalox": 2,
-   "outcome": null
-  },
-  "events": 111,
-  "requests": {
-   "sent": 22,
-   "delayed": 2
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 75.68870372252991,
-    "advice: robots": 110.72239814049772,
-    "request: build": 752.6308988111643,
-    "advice: people": 610.0485479381595,
-    "advice: build": 747.5181790809751,
-    "request: people": 67.44410855552468
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 2,
-    "advice: robots": 3,
-    "request: build": 20,
-    "advice: people": 18,
-    "advice: build": 20,
-    "request: people": 2
-   },
-   "emptySol": 88
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL009",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 125
-  },
-  "deaths": {
-   "居住艙嚴重超收，沒有加壓床位": 1,
-   "在「新曙光」病逝": 1,
-   "在搶修太陽能陣列時發生意外": 1,
-   "在搶修居住艙時發生意外": 1
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 144,
-    "humans": 1003,
-    "bases": 1,
-    "methalox": 315
-   },
-   {
-    "sol": 100,
-    "ground": 168,
-    "humans": 1003,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 150,
-    "ground": 168,
-    "humans": 1003,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 200,
-    "ground": 168,
-    "humans": 1003,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 250,
-    "ground": 167,
-    "humans": 1001,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 300,
-    "ground": 166,
-    "humans": 1000,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 350,
-    "ground": 166,
-    "humans": 999,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 400,
-    "ground": 165,
-    "humans": 998,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 450,
-    "ground": 165,
-    "humans": 998,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 500,
-    "ground": 165,
-    "humans": 998,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 550,
-    "ground": 165,
-    "humans": 998,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 600,
-    "ground": 165,
-    "humans": 998,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 650,
-    "ground": 165,
-    "humans": 998,
-    "bases": 1,
-    "methalox": 40
-   },
-   {
-    "sol": 700,
-    "ground": 165,
-    "humans": 997,
-    "bases": 1,
-    "methalox": 40
-   }
-  ],
-  "final": {
-   "ground": 165,
-   "humans": 997,
-   "bases": 1,
-   "stasis": 820,
-   "methalox": 40,
-   "outcome": null
-  },
-  "events": 61,
-  "requests": {
-   "sent": 9,
-   "delayed": 0
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 58.303732965195195,
-    "advice: robots": 114.15920681400257,
-    "request: build": 347.72388997712477,
-    "advice: build": 1042.856893759268,
-    "request: people": 159.55711672281143,
-    "advice: people": 636.9693622028175
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 1,
-    "advice: robots": 2,
-    "request: build": 6,
-    "advice: build": 18,
-    "request: people": 3,
-    "advice: people": 12
-   },
-   "emptySol": 55
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL010",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 111
-  },
-  "deaths": {
-   "在「新曙光」病逝": 1,
-   "在搶修大氣處理機時發生意外": 1,
-   "斷糧": 6,
-   "在「遠望」病逝": 1,
-   "缺氧": 60
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 128,
-    "humans": 1021,
-    "bases": 1,
-    "methalox": 721
-   },
-   {
-    "sol": 100,
-    "ground": 183,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 150,
-    "ground": 183,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 200,
-    "ground": 183,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 250,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 300,
-    "ground": 182,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 350,
-    "ground": 177,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 400,
-    "ground": 114,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 450,
-    "ground": 114,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 500,
-    "ground": 114,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 550,
-    "ground": 114,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 600,
-    "ground": 114,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 650,
-    "ground": 114,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 5
-   },
-   {
-    "sol": 700,
-    "ground": 114,
-    "humans": 938,
-    "bases": 2,
-    "methalox": 5
-   }
-  ],
-  "final": {
-   "ground": 114,
-   "humans": 938,
-   "bases": 2,
-   "stasis": 812,
-   "methalox": 5,
-   "outcome": null
-  },
-  "events": 94,
-  "requests": {
-   "sent": 14,
-   "delayed": 0
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 106.20231522246033,
-    "request: build": 635.9565782617381,
-    "advice: robots": 103.88621219320407,
-    "advice: build": 634.3022189551261,
-    "advice: people": 674.9588184496228,
-    "request: people": 95.61441566014435
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 2,
-    "request: build": 12,
-    "advice: robots": 2,
-    "advice: build": 12,
-    "advice: people": 14,
-    "request: people": 2
-   },
-   "emptySol": 66
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL011",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 121
-  },
-  "deaths": {
-   "在搶修大氣處理機時發生意外": 1,
-   "在「遠望」病逝": 1,
-   "在「新曙光」病逝": 1
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 44,
-    "humans": 1011,
-    "bases": 1,
-    "methalox": 1458
-   },
-   {
-    "sol": 100,
-    "ground": 148,
-    "humans": 1010,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 150,
-    "ground": 148,
-    "humans": 1010,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 200,
-    "ground": 147,
-    "humans": 1009,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 250,
-    "ground": 147,
-    "humans": 1009,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 300,
-    "ground": 147,
-    "humans": 1009,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 350,
-    "ground": 147,
-    "humans": 1009,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 400,
-    "ground": 147,
-    "humans": 1009,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 450,
-    "ground": 147,
-    "humans": 1009,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 500,
-    "ground": 147,
-    "humans": 1009,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 550,
-    "ground": 146,
-    "humans": 1008,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 600,
-    "ground": 145,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 650,
-    "ground": 145,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 15
-   },
-   {
-    "sol": 700,
-    "ground": 145,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 15
-   }
-  ],
-  "final": {
-   "ground": 145,
-   "humans": 1007,
-   "bases": 2,
-   "stasis": 850,
-   "methalox": 15,
-   "outcome": null
-  },
-  "events": 103,
-  "requests": {
-   "sent": 13,
-   "delayed": 1
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 114.45449238873232,
-    "request: build": 684.6167334782589,
-    "advice: robots": 224.06585494830506,
-    "advice: build": 684.8934837542112,
-    "advice: people": 521.1428484615356,
-    "request: people": 52.10736608925481
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 2,
-    "request: build": 12,
-    "advice: robots": 4,
-    "advice: build": 12,
-    "advice: people": 10,
-    "request: people": 1
-   },
-   "emptySol": 75
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL012",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 129
-  },
-  "deaths": {},
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 67,
-    "humans": 1010,
-    "bases": 1,
-    "methalox": 987
-   },
-   {
-    "sol": 100,
-    "ground": 152,
-    "humans": 1010,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 150,
-    "ground": 152,
-    "humans": 1010,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 200,
-    "ground": 152,
-    "humans": 1010,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 250,
-    "ground": 152,
-    "humans": 1010,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 300,
-    "ground": 152,
-    "humans": 1010,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 350,
-    "ground": 152,
-    "humans": 1010,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 400,
-    "ground": 152,
-    "humans": 1009,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 450,
-    "ground": 152,
-    "humans": 1009,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 500,
-    "ground": 152,
-    "humans": 1009,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 550,
-    "ground": 152,
-    "humans": 1008,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 600,
-    "ground": 152,
-    "humans": 1008,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 650,
-    "ground": 152,
-    "humans": 1008,
-    "bases": 1,
-    "methalox": 1
-   },
-   {
-    "sol": 700,
-    "ground": 152,
-    "humans": 1008,
-    "bases": 1,
-    "methalox": 1
-   }
-  ],
-  "final": {
-   "ground": 152,
-   "humans": 1008,
-   "bases": 1,
-   "stasis": 844,
-   "methalox": 1,
-   "outcome": null
-  },
-  "events": 46,
-  "requests": {
-   "sent": 10,
-   "delayed": 0
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 68.87944452042939,
-    "request: build": 549.3803108159598,
-    "advice: robots": 67.53215179574045,
-    "advice: build": 892.3147584598728,
-    "advice: people": 631.8617040667162,
-    "request: people": 126.40313607562189
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 1,
-    "request: build": 8,
-    "advice: robots": 1,
-    "advice: build": 13,
-    "advice: people": 10,
-    "request: people": 2
-   },
-   "emptySol": 94
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL013",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 356
-  },
-  "deaths": {
-   "在「遠望」病逝": 1,
-   "在搶修居住艙時發生意外": 1,
-   "缺氧": 10
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 138,
-    "humans": 1040,
-    "bases": 1,
-    "methalox": 879
-   },
-   {
-    "sol": 100,
-    "ground": 205,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 92
-   },
-   {
-    "sol": 150,
-    "ground": 211,
-    "humans": 999,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 200,
-    "ground": 209,
-    "humans": 997,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 250,
-    "ground": 209,
-    "humans": 997,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 300,
-    "ground": 209,
-    "humans": 997,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 350,
-    "ground": 203,
-    "humans": 991,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 400,
-    "ground": 199,
-    "humans": 987,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 450,
-    "ground": 199,
-    "humans": 987,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 500,
-    "ground": 199,
-    "humans": 987,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 550,
-    "ground": 199,
-    "humans": 987,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 600,
-    "ground": 199,
-    "humans": 986,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 650,
-    "ground": 199,
-    "humans": 986,
-    "bases": 3,
-    "methalox": 3
-   },
-   {
-    "sol": 700,
-    "ground": 199,
-    "humans": 986,
-    "bases": 3,
-    "methalox": 3
-   }
-  ],
-  "final": {
-   "ground": 199,
-   "humans": 986,
-   "bases": 3,
-   "stasis": 775,
-   "methalox": 3,
-   "outcome": null
-  },
-  "events": 78,
-  "requests": {
-   "sent": 14,
-   "delayed": 2
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 135.9421043540118,
-    "request: build": 540.915946902571,
-    "advice: robots": 177.05249838198142,
-    "advice: build": 767.5161468313289,
-    "advice: people": 654.1631837989119,
-    "request: people": 81.01974783973901
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 3,
-    "request: build": 12,
-    "advice: robots": 4,
-    "advice: build": 17,
-    "advice: people": 16,
-    "request: people": 2
-   },
-   "emptySol": 123
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL014",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 127
-  },
-  "deaths": {
-   "斷糧": 8
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 104,
-    "humans": 1032,
-    "bases": 1,
-    "methalox": 1099
-   },
-   {
-    "sol": 100,
-    "ground": 196,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 150,
-    "ground": 196,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 200,
-    "ground": 196,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 250,
-    "ground": 196,
-    "humans": 1005,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 300,
-    "ground": 193,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 350,
-    "ground": 189,
-    "humans": 997,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 400,
-    "ground": 188,
-    "humans": 996,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 450,
-    "ground": 188,
-    "humans": 996,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 500,
-    "ground": 188,
-    "humans": 996,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 550,
-    "ground": 188,
-    "humans": 996,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 600,
-    "ground": 188,
-    "humans": 996,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 650,
-    "ground": 188,
-    "humans": 996,
-    "bases": 2,
-    "methalox": 37
-   },
-   {
-    "sol": 700,
-    "ground": 188,
-    "humans": 996,
-    "bases": 2,
-    "methalox": 37
-   }
-  ],
-  "final": {
-   "ground": 188,
-   "humans": 996,
-   "bases": 2,
-   "stasis": 796,
-   "methalox": 37,
-   "outcome": null
-  },
-  "events": 51,
-  "requests": {
-   "sent": 13,
-   "delayed": 0
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 96.29711344923089,
-    "request: build": 479.4279511034018,
-    "advice: robots": 141.17218994673885,
-    "advice: build": 863.9305328527419,
-    "advice: people": 653.1423300761853,
-    "request: people": 129.51236513780435
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 2,
-    "request: build": 10,
-    "advice: robots": 3,
-    "advice: build": 18,
-    "advice: people": 15,
-    "request: people": 3
-   },
-   "emptySol": 68
-  },
-  "firstBuilt": {
-   "pad": 5
-  }
- },
- {
-  "seed": "BAL015",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 139
-  },
-  "deaths": {
-   "居住艙嚴重超收，沒有加壓床位": 9,
-   "在「新曙光」病逝": 2,
-   "缺氧": 8
-  },
-  "timeline": [
-   {
-    "sol": 0,
-    "ground": 0,
-    "humans": 1012,
-    "bases": 0,
-    "methalox": 2400
-   },
-   {
-    "sol": 50,
-    "ground": 92,
-    "humans": 997,
-    "bases": 1,
-    "methalox": 1140
-   },
-   {
-    "sol": 100,
-    "ground": 196,
-    "humans": 995,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 150,
-    "ground": 195,
-    "humans": 994,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 200,
-    "ground": 195,
-    "humans": 994,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 250,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 300,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 350,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 400,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 450,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 500,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 550,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 600,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 650,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   },
-   {
-    "sol": 700,
-    "ground": 186,
-    "humans": 985,
-    "bases": 2,
-    "methalox": 41
-   }
-  ],
-  "final": {
-   "ground": 186,
-   "humans": 985,
-   "bases": 2,
-   "stasis": 787,
-   "methalox": 41,
-   "outcome": null
-  },
-  "events": 77,
-  "requests": {
-   "sent": 19,
-   "delayed": 0
-  },
-  "strategy": "eager",
-  "fuel": {
-   "spent": {
-    "probe": 0,
-    "outpost": 104.20520446748753,
-    "advice: robots": 101.91541459166365,
-    "request: build": 779.5436451857963,
-    "request: people": 189.0453288422887,
-    "advice: people": 567.2341203786872,
-    "advice: build": 570.0864751647305
-   },
-   "returned": 0,
-   "trips": {
-    "probe": 3,
-    "outpost": 2,
-    "advice: robots": 2,
-    "request: build": 15,
-    "request: people": 4,
-    "advice: people": 12,
-    "advice: build": 11
-   },
-   "emptySol": 91
-  },
-  "firstBuilt": {
-   "pad": 4
-  }
- },
- {
-  "seed": "BAL016",
-  "sols": 700,
-  "milestones": {
-   "outpost": 3,
-   "selfOutpost": 124
-  },
-  "deaths": {
-   "缺氧": 8,
-   "在「遠望」病逝": 1,
-   "斷糧": 49
+   "在「新曙光」病逝": 3,
+   "在「赤岩」病逝": 2
   },
   "timeline": [
    {
@@ -2404,149 +1006,161 @@
     "ground": 8,
     "humans": 1012,
     "bases": 1,
-    "methalox": 1995
+    "methalox": 1970
    },
    {
     "sol": 100,
-    "ground": 207,
-    "humans": 1019,
+    "ground": 16,
+    "humans": 1012,
     "bases": 2,
-    "methalox": 534
+    "methalox": 1569
    },
    {
     "sol": 150,
-    "ground": 275,
-    "humans": 1003,
+    "ground": 24,
+    "humans": 1012,
     "bases": 3,
-    "methalox": 21
+    "methalox": 1190
    },
    {
     "sol": 200,
-    "ground": 275,
-    "humans": 1003,
+    "ground": 24,
+    "humans": 1012,
     "bases": 3,
-    "methalox": 21
+    "methalox": 1222
    },
    {
     "sol": 250,
-    "ground": 275,
-    "humans": 1003,
+    "ground": 132,
+    "humans": 1010,
     "bases": 3,
-    "methalox": 21
+    "methalox": 868
    },
    {
     "sol": 300,
-    "ground": 267,
-    "humans": 995,
+    "ground": 166,
+    "humans": 1008,
     "bases": 3,
-    "methalox": 21
+    "methalox": 2
    },
    {
     "sol": 350,
-    "ground": 267,
-    "humans": 995,
+    "ground": 165,
+    "humans": 1007,
     "bases": 3,
-    "methalox": 21
+    "methalox": 2
    },
    {
     "sol": 400,
-    "ground": 267,
-    "humans": 995,
+    "ground": 164,
+    "humans": 1006,
     "bases": 3,
-    "methalox": 21
+    "methalox": 2
    },
    {
     "sol": 450,
-    "ground": 266,
-    "humans": 994,
+    "ground": 164,
+    "humans": 1006,
     "bases": 3,
-    "methalox": 21
+    "methalox": 2
    },
    {
     "sol": 500,
-    "ground": 266,
-    "humans": 994,
+    "ground": 163,
+    "humans": 1005,
     "bases": 3,
-    "methalox": 21
+    "methalox": 2
    },
    {
     "sol": 550,
-    "ground": 266,
-    "humans": 994,
+    "ground": 163,
+    "humans": 1005,
     "bases": 3,
-    "methalox": 21
+    "methalox": 2
    },
    {
     "sol": 600,
-    "ground": 266,
-    "humans": 994,
+    "ground": 163,
+    "humans": 1005,
     "bases": 3,
-    "methalox": 21
+    "methalox": 2
    },
    {
     "sol": 650,
-    "ground": 266,
-    "humans": 992,
+    "ground": 161,
+    "humans": 1003,
     "bases": 3,
-    "methalox": 21
+    "methalox": 2
    },
    {
     "sol": 700,
-    "ground": 217,
-    "humans": 943,
+    "ground": 161,
+    "humans": 1003,
     "bases": 3,
-    "methalox": 21
+    "methalox": 2
    }
   ],
   "final": {
-   "ground": 217,
-   "humans": 943,
+   "ground": 161,
+   "humans": 1003,
    "bases": 3,
-   "stasis": 714,
-   "methalox": 21,
+   "stasis": 830,
+   "methalox": 2,
    "outcome": null
   },
-  "events": 136,
+  "events": 111,
   "requests": {
-   "sent": 31,
-   "delayed": 1
+   "sent": 32,
+   "delayed": 5
   },
   "strategy": "eager",
   "fuel": {
    "spent": {
     "probe": 0,
-    "outpost": 102.34353157863276,
-    "request: build": 1008.3612052526216,
-    "advice: robots": 163.57296565022824,
-    "advice: build": 405.84933429918715,
-    "advice: people": 608.4945649263645,
-    "request: people": 30.414728836345603
+    "outpost": 99.95192858440487,
+    "request: build": 754.3636114721028,
+    "advice: robots": 97.36827588638516,
+    "advice: build": 1008.7717159563408,
+    "advice: life": 304.4320491293686,
+    "request: life": 7.873989174917369,
+    "advice: people": 247.93617679933686,
+    "request: people": 29.675589534735536,
+    "fuel run": 29.52745940594039
    },
-   "returned": 0,
+   "returned": 221.5,
    "trips": {
     "probe": 3,
     "outpost": 3,
-    "request: build": 30,
-    "advice: robots": 5,
-    "advice: build": 12,
-    "advice: people": 20,
-    "request: people": 1
+    "request: build": 26,
+    "advice: robots": 3,
+    "advice: build": 34,
+    "advice: life": 13,
+    "request: life": 1,
+    "advice: people": 11,
+    "request: people": 1,
+    "fuel run": 10
    },
-   "emptySol": 124
+   "emptySol": 269
   },
   "firstBuilt": {
-   "pad": 5
+   "pad": 5,
+   "sabatier": 15
   }
  },
  {
-  "seed": "BAL017",
+  "seed": "BAL008",
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 96
+   "selfOutpost": 244
   },
   "deaths": {
-   "在搶修化工廠時發生意外": 1,
+   "在「遠望」病逝": 2,
+   "在「赤岩」病逝": 2,
+   "在搶修冰層開採機時發生意外": 1,
+   "電力不足，生命維持失效": 1,
+   "在「新曙光」病逝": 1,
+   "斷糧": 2,
    "在搶修覆土屏蔽時發生意外": 1
   },
   "timeline": [
@@ -2559,151 +1173,490 @@
    },
    {
     "sol": 50,
-    "ground": 68,
-    "humans": 1010,
+    "ground": 8,
+    "humans": 1012,
     "bases": 1,
-    "methalox": 1399
+    "methalox": 1983
    },
    {
     "sol": 100,
-    "ground": 182,
-    "humans": 1008,
+    "ground": 51,
+    "humans": 1009,
     "bases": 2,
-    "methalox": 28
+    "methalox": 1208
    },
    {
     "sol": 150,
-    "ground": 181,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 28
+    "ground": 215,
+    "humans": 1003,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 200,
-    "ground": 181,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 28
+    "ground": 214,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 250,
-    "ground": 181,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 28
+    "ground": 212,
+    "humans": 999,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 300,
-    "ground": 181,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 28
+    "ground": 211,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 350,
-    "ground": 181,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 28
+    "ground": 210,
+    "humans": 997,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 400,
-    "ground": 181,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 28
+    "ground": 209,
+    "humans": 996,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 450,
-    "ground": 181,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 28
+    "ground": 208,
+    "humans": 995,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 500,
-    "ground": 181,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 28
+    "ground": 205,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 550,
-    "ground": 180,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 28
+    "ground": 205,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 600,
-    "ground": 180,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 28
+    "ground": 205,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 650,
-    "ground": 180,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 28
+    "ground": 205,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 0
    },
    {
     "sol": 700,
-    "ground": 180,
-    "humans": 1006,
-    "bases": 2,
-    "methalox": 28
+    "ground": 205,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 0
    }
   ],
   "final": {
-   "ground": 180,
-   "humans": 1006,
-   "bases": 2,
-   "stasis": 814,
-   "methalox": 28,
+   "ground": 205,
+   "humans": 992,
+   "bases": 3,
+   "stasis": 775,
+   "methalox": 0,
    "outcome": null
   },
-  "events": 103,
+  "events": 125,
   "requests": {
-   "sent": 23,
+   "sent": 26,
    "delayed": 1
   },
   "strategy": "eager",
   "fuel": {
    "spent": {
     "probe": 0,
-    "outpost": 98.17442483028833,
-    "request: build": 1025.531484495988,
-    "advice: robots": 143.94915210665795,
-    "advice: build": 438.756353895132,
-    "advice: people": 533.0813238751956,
-    "request: people": 88.83637148669504
+    "outpost": 113.53305558379492,
+    "advice: robots": 147.62986418733027,
+    "request: build": 729.2413566582851,
+    "advice: life": 141.63963001676757,
+    "advice: build": 608.7218097154365,
+    "advice: people": 542.3367577213681,
+    "request: life": 8.565813160525067,
+    "request: people": 67.12289056200495,
+    "fuel run": 16.060899675984412
    },
-   "returned": 0,
+   "returned": 49,
    "trips": {
     "probe": 3,
-    "outpost": 2,
+    "outpost": 3,
+    "advice: robots": 4,
     "request: build": 21,
-    "advice: robots": 3,
-    "advice: build": 9,
-    "advice: people": 12,
-    "request: people": 2
+    "advice: life": 6,
+    "advice: build": 17,
+    "advice: people": 16,
+    "request: life": 1,
+    "request: people": 2,
+    "fuel run": 5
    },
-   "emptySol": 87
+   "emptySol": 130
   },
   "firstBuilt": {
-   "pad": 5
+   "pad": 5,
+   "sabatier": 18
   }
  },
  {
-  "seed": "BAL018",
+  "seed": "BAL009",
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 91
+   "selfOutpost": 227
   },
   "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 2,
+   "電力不足，生命維持失效": 5,
+   "在「赤岩」病逝": 1,
+   "在搶修太陽能陣列時發生意外": 1,
+   "缺氧": 1,
+   "斷糧": 41
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 6,
+    "humans": 1010,
+    "bases": 1,
+    "methalox": 1623
+   },
+   {
+    "sol": 100,
+    "ground": 40,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 477
+   },
+   {
+    "sol": 150,
+    "ground": 71,
+    "humans": 1007,
+    "bases": 3,
+    "methalox": 28
+   },
+   {
+    "sol": 200,
+    "ground": 131,
+    "humans": 1005,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 250,
+    "ground": 129,
+    "humans": 1003,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 300,
+    "ground": 126,
+    "humans": 1000,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 350,
+    "ground": 125,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 400,
+    "ground": 124,
+    "humans": 997,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 450,
+    "ground": 123,
+    "humans": 996,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 500,
+    "ground": 123,
+    "humans": 996,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 550,
+    "ground": 107,
+    "humans": 980,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 600,
+    "ground": 89,
+    "humans": 961,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 650,
+    "ground": 83,
+    "humans": 954,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 700,
+    "ground": 82,
+    "humans": 953,
+    "bases": 3,
+    "methalox": 3
+   }
+  ],
+  "final": {
+   "ground": 82,
+   "humans": 953,
+   "bases": 3,
+   "stasis": 859,
+   "methalox": 3,
+   "outcome": null
+  },
+  "events": 110,
+  "requests": {
+   "sent": 20,
+   "delayed": 0
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 174.91119889558564,
+    "advice: robots": 228.31841362800526,
+    "request: build": 985.0428126173501,
+    "advice: build": 464.8909579912613,
+    "advice: life": 304.8092143149379,
+    "request: life": 11.192041674915345,
+    "advice: people": 88.10254392465727,
+    "request: people": 53.127413690546916,
+    "fuel run": 8.394031256186459
+   },
+   "returned": 31.50000000000003,
+   "trips": {
+    "probe": 3,
+    "outpost": 3,
+    "advice: robots": 4,
+    "request: build": 17,
+    "advice: build": 8,
+    "advice: life": 6,
+    "request: life": 1,
+    "advice: people": 8,
+    "request: people": 1,
+    "fuel run": 2
+   },
+   "emptySol": 124
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 15
+  }
+ },
+ {
+  "seed": "BAL010",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 167
+  },
+  "deaths": {
+   "在「遠望」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1822
+   },
+   {
+    "sol": 100,
+    "ground": 52,
+    "humans": 1012,
+    "bases": 2,
+    "methalox": 886
+   },
+   {
+    "sol": 150,
+    "ground": 136,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 34
+   },
+   {
+    "sol": 200,
+    "ground": 136,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 22
+   },
+   {
+    "sol": 250,
+    "ground": 147,
+    "humans": 1010,
+    "bases": 2,
+    "methalox": 4
+   },
+   {
+    "sol": 300,
+    "ground": 147,
+    "humans": 1010,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 147,
+    "humans": 1010,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 146,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 146,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 146,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 146,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 146,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 146,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 146,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 146,
+   "humans": 1008,
+   "bases": 2,
+   "stasis": 850,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 106,
+  "requests": {
+   "sent": 26,
+   "delayed": 0
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 106.20231522246036,
+    "request: build": 1013.8519853470782,
+    "advice: robots": 103.88621219320407,
+    "advice: build": 423.5519478168169,
+    "advice: life": 160.13065248699672,
+    "advice: people": 443.2681346206192,
+    "request: people": 95.61441566014429,
+    "fuel run": 67.49785970976578
+   },
+   "returned": 71.50000000000011,
+   "trips": {
+    "probe": 3,
+    "outpost": 2,
+    "request: build": 20,
+    "advice: robots": 2,
+    "advice: build": 8,
+    "advice: life": 3,
+    "advice: people": 11,
+    "request: people": 2,
+    "fuel run": 17
+   },
+   "emptySol": 116
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 15
+  }
+ },
+ {
+  "seed": "BAL011",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 155
+  },
+  "deaths": {
+   "在「遠望」病逝": 2,
    "在「新曙光」病逝": 2
   },
   "timeline": [
@@ -2716,141 +1669,1293 @@
    },
    {
     "sol": 50,
-    "ground": 140,
-    "humans": 1008,
+    "ground": 8,
+    "humans": 1012,
     "bases": 1,
-    "methalox": 521
+    "methalox": 1658
    },
    {
     "sol": 100,
-    "ground": 163,
-    "humans": 1006,
-    "bases": 1,
-    "methalox": 23
+    "ground": 40,
+    "humans": 1010,
+    "bases": 2,
+    "methalox": 624
    },
    {
     "sol": 150,
-    "ground": 163,
-    "humans": 1006,
-    "bases": 1,
-    "methalox": 23
+    "ground": 143,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 200,
-    "ground": 163,
+    "ground": 143,
     "humans": 1005,
-    "bases": 1,
-    "methalox": 23
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 250,
-    "ground": 162,
-    "humans": 1004,
-    "bases": 1,
-    "methalox": 23
+    "ground": 143,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 300,
-    "ground": 162,
-    "humans": 1004,
-    "bases": 1,
-    "methalox": 23
+    "ground": 143,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 350,
-    "ground": 162,
-    "humans": 1004,
-    "bases": 1,
-    "methalox": 23
+    "ground": 143,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 400,
-    "ground": 162,
-    "humans": 1004,
-    "bases": 1,
-    "methalox": 23
+    "ground": 143,
+    "humans": 1005,
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 450,
-    "ground": 162,
+    "ground": 142,
     "humans": 1004,
-    "bases": 1,
-    "methalox": 23
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 500,
-    "ground": 162,
+    "ground": 142,
     "humans": 1004,
-    "bases": 1,
-    "methalox": 23
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 550,
-    "ground": 162,
-    "humans": 1004,
-    "bases": 1,
-    "methalox": 23
+    "ground": 142,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 600,
-    "ground": 162,
-    "humans": 1003,
-    "bases": 1,
-    "methalox": 23
+    "ground": 141,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 650,
-    "ground": 162,
-    "humans": 1003,
-    "bases": 1,
-    "methalox": 23
+    "ground": 141,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 3
    },
    {
     "sol": 700,
-    "ground": 162,
-    "humans": 1003,
-    "bases": 1,
-    "methalox": 23
+    "ground": 140,
+    "humans": 1000,
+    "bases": 2,
+    "methalox": 3
    }
   ],
   "final": {
-   "ground": 162,
-   "humans": 1003,
-   "bases": 1,
-   "stasis": 829,
-   "methalox": 23,
+   "ground": 140,
+   "humans": 1000,
+   "bases": 2,
+   "stasis": 848,
+   "methalox": 3,
    "outcome": null
   },
-  "events": 53,
+  "events": 98,
   "requests": {
-   "sent": 12,
+   "sent": 21,
    "delayed": 0
   },
   "strategy": "eager",
   "fuel": {
    "spent": {
     "probe": 0,
-    "outpost": 57.22724619436622,
-    "request: build": 627.9429878357967,
-    "advice: robots": 56.016463737076265,
-    "advice: build": 854.3958139141881,
-    "advice: people": 625.4267682090327,
-    "request: people": 52.14195987374865
+    "outpost": 114.4544923887322,
+    "request: build": 920.5482565080044,
+    "advice: robots": 224.06585494830506,
+    "advice: build": 522.379098062022,
+    "request: life": 116.5301194583717,
+    "advice: life": 174.79517918755755,
+    "advice: people": 237.97255631489116,
+    "request: people": 103.79960676458148
    },
-   "returned": 0,
+   "returned": 22,
    "trips": {
     "probe": 3,
-    "outpost": 1,
-    "request: build": 11,
-    "advice: robots": 1,
-    "advice: build": 15,
-    "advice: people": 12,
-    "request: people": 1
+    "outpost": 2,
+    "request: build": 17,
+    "advice: robots": 4,
+    "advice: build": 10,
+    "request: life": 2,
+    "advice: life": 3,
+    "advice: people": 10,
+    "request: people": 2
    },
-   "emptySol": 59
+   "emptySol": 109
   },
   "firstBuilt": {
-   "pad": 5
+   "pad": 5,
+   "sabatier": 32
+  }
+ },
+ {
+  "seed": "BAL012",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 437
+  },
+  "deaths": {
+   "在「赤岩」病逝": 1,
+   "在「新曙光」病逝": 1,
+   "在「遠望」病逝": 1,
+   "缺水": 6,
+   "在搶修太陽能陣列時發生意外": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1782
+   },
+   {
+    "sol": 100,
+    "ground": 16,
+    "humans": 1012,
+    "bases": 2,
+    "methalox": 754
+   },
+   {
+    "sol": 150,
+    "ground": 24,
+    "humans": 1012,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 200,
+    "ground": 24,
+    "humans": 1011,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 250,
+    "ground": 23,
+    "humans": 1010,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 23,
+    "humans": 1010,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 22,
+    "humans": 1009,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 14,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 14,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 14,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 14,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 14,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 14,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 14,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 14,
+   "humans": 1001,
+   "bases": 3,
+   "stasis": 975,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 136,
+  "requests": {
+   "sent": 15,
+   "delayed": 0
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 206.63833356128816,
+    "request: build": 902.6311713232068,
+    "advice: robots": 334.1962919723579,
+    "advice: build": 343.5888469673332,
+    "advice: life": 484.8506970923844,
+    "request: life": 70.03426685587726
+   },
+   "returned": 17,
+   "trips": {
+    "probe": 3,
+    "outpost": 3,
+    "request: build": 14,
+    "advice: robots": 5,
+    "advice: build": 5,
+    "advice: life": 7,
+    "request: life": 1
+   },
+   "emptySol": 134
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 15
+  }
+ },
+ {
+  "seed": "BAL013",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 118
+  },
+  "deaths": {
+   "缺氧": 7,
+   "在「遠望」病逝": 1,
+   "在搶修太陽能陣列時發生意外": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 20,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1688
+   },
+   {
+    "sol": 100,
+    "ground": 170,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 129
+   },
+   {
+    "sol": 150,
+    "ground": 190,
+    "humans": 1005,
+    "bases": 3,
+    "methalox": 35
+   },
+   {
+    "sol": 200,
+    "ground": 202,
+    "humans": 1005,
+    "bases": 3,
+    "methalox": 7
+   },
+   {
+    "sol": 250,
+    "ground": 212,
+    "humans": 1003,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 205,
+    "humans": 996,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 205,
+    "humans": 996,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 205,
+    "humans": 994,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 204,
+    "humans": 993,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 203,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 203,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 203,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 203,
+    "humans": 991,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 203,
+    "humans": 991,
+    "bases": 3,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 203,
+   "humans": 991,
+   "bases": 3,
+   "stasis": 776,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 129,
+  "requests": {
+   "sent": 18,
+   "delayed": 0
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 135.94210435401186,
+    "request: build": 685.8658528780854,
+    "advice: robots": 177.05249838198142,
+    "advice: build": 695.354070586067,
+    "advice: life": 134.74106413781152,
+    "request: life": 45.013774730620526,
+    "advice: people": 503.35341414090686,
+    "request: people": 40.900211990134494,
+    "fuel run": 10.809361945802635
+   },
+   "returned": 59,
+   "trips": {
+    "probe": 3,
+    "outpost": 3,
+    "request: build": 16,
+    "advice: robots": 4,
+    "advice: build": 17,
+    "advice: life": 3,
+    "request: life": 1,
+    "advice: people": 15,
+    "request: people": 1,
+    "fuel run": 3
+   },
+   "emptySol": 124
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 16
+  }
+ },
+ {
+  "seed": "BAL014",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 202
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 5,
+   "電力不足，生命維持失效": 6,
+   "在「新曙光」病逝": 3,
+   "在「赤岩」病逝": 1,
+   "在搶修冰層開採機時發生意外": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 1782
+   },
+   {
+    "sol": 100,
+    "ground": 16,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 874
+   },
+   {
+    "sol": 150,
+    "ground": 131,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 5
+   },
+   {
+    "sol": 200,
+    "ground": 131,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 250,
+    "ground": 124,
+    "humans": 997,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 300,
+    "ground": 122,
+    "humans": 995,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 350,
+    "ground": 122,
+    "humans": 994,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 400,
+    "ground": 121,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 121,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 120,
+    "humans": 991,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 120,
+    "humans": 991,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 120,
+    "humans": 991,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 120,
+    "humans": 991,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 120,
+    "humans": 991,
+    "bases": 3,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 120,
+   "humans": 991,
+   "bases": 3,
+   "stasis": 859,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 117,
+  "requests": {
+   "sent": 25,
+   "delayed": 1
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 144.44567017384634,
+    "request: build": 909.803241419463,
+    "advice: robots": 188.22958659565188,
+    "advice: build": 430.5935223312021,
+    "advice: life": 283.45390658628753,
+    "request: life": 97.23239351411871,
+    "fuel run": 11.223360778653829,
+    "advice: people": 265.6652187363121,
+    "request: people": 87.22489681981915
+   },
+   "returned": 67,
+   "trips": {
+    "probe": 3,
+    "outpost": 3,
+    "request: build": 19,
+    "advice: robots": 4,
+    "advice: build": 9,
+    "advice: life": 9,
+    "request: life": 2,
+    "fuel run": 3,
+    "advice: people": 7,
+    "request: people": 2
+   },
+   "emptySol": 129
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 17
+  }
+ },
+ {
+  "seed": "BAL015",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 221
+  },
+  "deaths": {
+   "在「遠望」病逝": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 55,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 1142
+   },
+   {
+    "sol": 100,
+    "ground": 134,
+    "humans": 1008,
+    "bases": 2,
+    "methalox": 25
+   },
+   {
+    "sol": 150,
+    "ground": 146,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 200,
+    "ground": 146,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 250,
+    "ground": 146,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 300,
+    "ground": 146,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 350,
+    "ground": 146,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 400,
+    "ground": 146,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 450,
+    "ground": 146,
+    "humans": 1007,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 500,
+    "ground": 145,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 550,
+    "ground": 145,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 600,
+    "ground": 145,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 650,
+    "ground": 145,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 0
+   },
+   {
+    "sol": 700,
+    "ground": 145,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 0
+   }
+  ],
+  "final": {
+   "ground": 145,
+   "humans": 1006,
+   "bases": 2,
+   "stasis": 849,
+   "methalox": 0,
+   "outcome": null
+  },
+  "events": 105,
+  "requests": {
+   "sent": 19,
+   "delayed": 0
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 104.20520446748765,
+    "advice: robots": 152.87312188749524,
+    "request: build": 778.3006163960634,
+    "advice: life": 212.33576300781718,
+    "advice: build": 566.4947070145236,
+    "advice: people": 430.09512606650037,
+    "request: people": 94.13012901386014,
+    "request: robots": 50.9577072958316,
+    "request: life": 53.083940751954316
+   },
+   "returned": 42.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 2,
+    "advice: robots": 3,
+    "request: build": 15,
+    "advice: life": 4,
+    "advice: build": 15,
+    "advice: people": 10,
+    "request: people": 2,
+    "request: robots": 1,
+    "request: life": 1
+   },
+   "emptySol": 74
+  },
+  "firstBuilt": {
+   "pad": 4,
+   "sabatier": 12
+  }
+ },
+ {
+  "seed": "BAL016",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 142
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 3,
+   "斷糧": 5,
+   "在搶修礦場與冶煉爐時發生意外": 1,
+   "在「遠望」病逝": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1956
+   },
+   {
+    "sol": 100,
+    "ground": 108,
+    "humans": 1002,
+    "bases": 2,
+    "methalox": 1036
+   },
+   {
+    "sol": 150,
+    "ground": 177,
+    "humans": 999,
+    "bases": 3,
+    "methalox": 5
+   },
+   {
+    "sol": 200,
+    "ground": 177,
+    "humans": 999,
+    "bases": 3,
+    "methalox": 8
+   },
+   {
+    "sol": 250,
+    "ground": 177,
+    "humans": 999,
+    "bases": 3,
+    "methalox": 3
+   },
+   {
+    "sol": 300,
+    "ground": 177,
+    "humans": 999,
+    "bases": 3,
+    "methalox": 20
+   },
+   {
+    "sol": 350,
+    "ground": 213,
+    "humans": 998,
+    "bases": 3,
+    "methalox": 5
+   },
+   {
+    "sol": 400,
+    "ground": 208,
+    "humans": 993,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 450,
+    "ground": 208,
+    "humans": 993,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 500,
+    "ground": 208,
+    "humans": 993,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 550,
+    "ground": 208,
+    "humans": 993,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 600,
+    "ground": 207,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 650,
+    "ground": 206,
+    "humans": 990,
+    "bases": 3,
+    "methalox": 2
+   },
+   {
+    "sol": 700,
+    "ground": 205,
+    "humans": 989,
+    "bases": 3,
+    "methalox": 2
+   }
+  ],
+  "final": {
+   "ground": 205,
+   "humans": 989,
+   "bases": 3,
+   "stasis": 772,
+   "methalox": 2,
+   "outcome": null
+  },
+  "events": 122,
+  "requests": {
+   "sent": 31,
+   "delayed": 4
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 102.34353157863279,
+    "request: build": 733.4537150537292,
+    "advice: robots": 163.94794352420104,
+    "advice: build": 1004.6614235627555,
+    "advice: life": 154.83195792951278,
+    "advice: people": 234.42683182046062,
+    "request: people": 64.42924526283059,
+    "fuel run": 80.99522077813309
+   },
+   "returned": 171.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 3,
+    "request: build": 25,
+    "advice: robots": 5,
+    "advice: build": 32,
+    "advice: life": 7,
+    "advice: people": 13,
+    "request: people": 3,
+    "fuel run": 27
+   },
+   "emptySol": 139
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 13
+  }
+ },
+ {
+  "seed": "BAL017",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 138
+  },
+  "deaths": {
+   "在「新曙光」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 7,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 1714
+   },
+   {
+    "sol": 100,
+    "ground": 136,
+    "humans": 1006,
+    "bases": 2,
+    "methalox": 30
+   },
+   {
+    "sol": 150,
+    "ground": 136,
+    "humans": 1004,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 200,
+    "ground": 136,
+    "humans": 1004,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 250,
+    "ground": 136,
+    "humans": 1004,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 300,
+    "ground": 135,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 350,
+    "ground": 135,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 400,
+    "ground": 135,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 450,
+    "ground": 135,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 500,
+    "ground": 135,
+    "humans": 1003,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 550,
+    "ground": 135,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 600,
+    "ground": 135,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 650,
+    "ground": 135,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 1
+   },
+   {
+    "sol": 700,
+    "ground": 135,
+    "humans": 1001,
+    "bases": 2,
+    "methalox": 1
+   }
+  ],
+  "final": {
+   "ground": 135,
+   "humans": 1001,
+   "bases": 2,
+   "stasis": 854,
+   "methalox": 1,
+   "outcome": null
+  },
+  "events": 78,
+  "requests": {
+   "sent": 22,
+   "delayed": 1
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 98.17442483028844,
+    "request: build": 839.1200902517351,
+    "advice: robots": 143.94915210665795,
+    "advice: build": 595.0090222315238,
+    "request: life": 97.54347528004564,
+    "advice: life": 166.50559852783715,
+    "advice: people": 360.01451261857744,
+    "request: people": 88.4578017565496
+   },
+   "returned": 33.50000000000003,
+   "trips": {
+    "probe": 3,
+    "outpost": 2,
+    "request: build": 18,
+    "advice: robots": 3,
+    "advice: build": 13,
+    "request: life": 2,
+    "advice: life": 5,
+    "advice: people": 9,
+    "request: people": 2
+   },
+   "emptySol": 98
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 13
+  }
+ },
+ {
+  "seed": "BAL018",
+  "sols": 700,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 365
+  },
+  "deaths": {
+   "在「遠望」病逝": 3
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 2400
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 1646
+   },
+   {
+    "sol": 100,
+    "ground": 15,
+    "humans": 1011,
+    "bases": 2,
+    "methalox": 957
+   },
+   {
+    "sol": 150,
+    "ground": 22,
+    "humans": 1010,
+    "bases": 3,
+    "methalox": 62
+   },
+   {
+    "sol": 200,
+    "ground": 21,
+    "humans": 1009,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 250,
+    "ground": 21,
+    "humans": 1009,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 300,
+    "ground": 20,
+    "humans": 1008,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 350,
+    "ground": 20,
+    "humans": 1008,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 400,
+    "ground": 20,
+    "humans": 1008,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 450,
+    "ground": 20,
+    "humans": 1008,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 500,
+    "ground": 20,
+    "humans": 1008,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 550,
+    "ground": 19,
+    "humans": 1007,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 600,
+    "ground": 19,
+    "humans": 1007,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 650,
+    "ground": 19,
+    "humans": 1007,
+    "bases": 3,
+    "methalox": 0
+   },
+   {
+    "sol": 700,
+    "ground": 19,
+    "humans": 1007,
+    "bases": 3,
+    "methalox": 0
+   }
+  ],
+  "final": {
+   "ground": 19,
+   "humans": 1007,
+   "bases": 3,
+   "stasis": 976,
+   "methalox": 0,
+   "outcome": null
+  },
+  "events": 116,
+  "requests": {
+   "sent": 20,
+   "delayed": 0
+  },
+  "strategy": "eager",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 171.6817385830983,
+    "request: build": 768.5849750864837,
+    "advice: robots": 168.0493912112288,
+    "advice: build": 455.01587301091513,
+    "advice: life": 582.4776283693892,
+    "request: life": 116.35715053590195,
+    "fuel run": 20.75627069639733
+   },
+   "returned": 42.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 3,
+    "request: build": 16,
+    "advice: robots": 3,
+    "advice: build": 8,
+    "advice: life": 10,
+    "request: life": 2,
+    "fuel run": 5
+   },
+   "emptySol": 152
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 15
   }
  },
  {
@@ -2858,11 +2963,14 @@
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 78
+   "selfOutpost": 137
   },
   "deaths": {
-   "電力不足，生命維持失效": 1,
-   "缺氧": 6
+   "在「遠望」病逝": 1,
+   "在搶修小型核分裂堆時發生意外": 1,
+   "在搶修太陽能陣列時發生意外": 1,
+   "在搶修冰層開採機時發生意外": 1,
+   "在搶修覆土屏蔽時發生意外": 1
   },
   "timeline": [
    {
@@ -2874,141 +2982,144 @@
    },
    {
     "sol": 50,
-    "ground": 140,
-    "humans": 1010,
+    "ground": 8,
+    "humans": 1012,
     "bases": 1,
-    "methalox": 266
+    "methalox": 1742
    },
    {
     "sol": 100,
-    "ground": 157,
-    "humans": 1007,
+    "ground": 16,
+    "humans": 1012,
     "bases": 2,
-    "methalox": 12
+    "methalox": 805
    },
    {
     "sol": 150,
-    "ground": 157,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 12
+    "ground": 24,
+    "humans": 1012,
+    "bases": 3,
+    "methalox": 19
    },
    {
     "sol": 200,
-    "ground": 157,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 12
+    "ground": 24,
+    "humans": 1012,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 250,
-    "ground": 157,
-    "humans": 1007,
-    "bases": 2,
-    "methalox": 12
+    "ground": 24,
+    "humans": 1012,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 300,
-    "ground": 151,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 12
+    "ground": 23,
+    "humans": 1011,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 350,
-    "ground": 151,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 12
+    "ground": 23,
+    "humans": 1011,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 400,
-    "ground": 151,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 12
+    "ground": 23,
+    "humans": 1011,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 450,
-    "ground": 151,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 12
+    "ground": 23,
+    "humans": 1010,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 500,
-    "ground": 151,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 12
+    "ground": 22,
+    "humans": 1009,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 550,
-    "ground": 151,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 12
+    "ground": 21,
+    "humans": 1008,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 600,
-    "ground": 151,
-    "humans": 1001,
-    "bases": 2,
-    "methalox": 12
+    "ground": 20,
+    "humans": 1007,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 650,
-    "ground": 151,
-    "humans": 1000,
-    "bases": 2,
-    "methalox": 12
+    "ground": 20,
+    "humans": 1007,
+    "bases": 3,
+    "methalox": 3
    },
    {
     "sol": 700,
-    "ground": 151,
-    "humans": 1000,
-    "bases": 2,
-    "methalox": 12
+    "ground": 19,
+    "humans": 1006,
+    "bases": 3,
+    "methalox": 3
    }
   ],
   "final": {
-   "ground": 151,
-   "humans": 1000,
-   "bases": 2,
-   "stasis": 837,
-   "methalox": 12,
+   "ground": 19,
+   "humans": 1006,
+   "bases": 3,
+   "stasis": 975,
+   "methalox": 3,
    "outcome": null
   },
-  "events": 56,
+  "events": 125,
   "requests": {
-   "sent": 12,
+   "sent": 19,
    "delayed": 0
   },
   "strategy": "eager",
   "fuel": {
    "spent": {
     "probe": 0,
-    "outpost": 130.18379030249534,
-    "request: build": 583.6649064920721,
-    "advice: robots": 127.57429908109863,
-    "advice: build": 712.9167356440689,
-    "advice: people": 655.4333718812996,
-    "request: people": 177.7920942703845
+    "outpost": 195.275685453743,
+    "request: build": 992.5572728413763,
+    "advice: robots": 191.36144862164792,
+    "advice: build": 529.7565451468106,
+    "advice: life": 263.72264074678674,
+    "fuel run": 4.47341352239448,
+    "request: life": 66.21024853184633
    },
-   "returned": 0,
+   "returned": 33.5,
    "trips": {
     "probe": 3,
-    "outpost": 2,
-    "request: build": 9,
-    "advice: robots": 2,
-    "advice: build": 11,
-    "advice: people": 11,
-    "request: people": 3
+    "outpost": 3,
+    "request: build": 17,
+    "advice: robots": 3,
+    "advice: build": 9,
+    "advice: life": 4,
+    "fuel run": 1,
+    "request: life": 1
    },
-   "emptySol": 63
+   "emptySol": 146
   },
   "firstBuilt": {
-   "pad": 5
+   "pad": 5,
+   "sabatier": 15
   }
  },
  {
@@ -3016,13 +3127,14 @@
   "sols": 700,
   "milestones": {
    "outpost": 3,
-   "selfOutpost": 369
+   "selfOutpost": 275
   },
   "deaths": {
-   "在搶修太陽能陣列時發生意外": 1,
-   "缺水": 30,
-   "在搶修覆土屏蔽時發生意外": 1,
-   "斷糧": 144
+   "在「遠望」病逝": 2,
+   "在「新曙光」病逝": 2,
+   "在搶修大氣處理機時發生意外": 1,
+   "在「赤岩」病逝": 2,
+   "斷糧": 4
   },
   "timeline": [
    {
@@ -3034,141 +3146,146 @@
    },
    {
     "sol": 50,
-    "ground": 56,
-    "humans": 1011,
+    "ground": 8,
+    "humans": 1012,
     "bases": 1,
-    "methalox": 1658
+    "methalox": 1923
    },
    {
     "sol": 100,
-    "ground": 241,
-    "humans": 1004,
+    "ground": 111,
+    "humans": 1009,
     "bases": 2,
-    "methalox": 15
+    "methalox": 877
    },
    {
     "sol": 150,
-    "ground": 241,
-    "humans": 1004,
-    "bases": 2,
-    "methalox": 15
+    "ground": 191,
+    "humans": 1006,
+    "bases": 3,
+    "methalox": 12
    },
    {
     "sol": 200,
-    "ground": 240,
-    "humans": 1003,
-    "bases": 2,
-    "methalox": 15
+    "ground": 201,
+    "humans": 1004,
+    "bases": 3,
+    "methalox": 9
    },
    {
     "sol": 250,
-    "ground": 240,
-    "humans": 1003,
-    "bases": 2,
-    "methalox": 15
+    "ground": 199,
+    "humans": 1002,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 300,
-    "ground": 236,
-    "humans": 999,
-    "bases": 2,
-    "methalox": 15
+    "ground": 198,
+    "humans": 1001,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 350,
-    "ground": 93,
-    "humans": 856,
-    "bases": 2,
-    "methalox": 15
+    "ground": 197,
+    "humans": 1000,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 400,
-    "ground": 93,
-    "humans": 855,
-    "bases": 2,
-    "methalox": 15
+    "ground": 195,
+    "humans": 997,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 450,
-    "ground": 65,
-    "humans": 826,
-    "bases": 2,
-    "methalox": 15
+    "ground": 192,
+    "humans": 994,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 500,
-    "ground": 65,
-    "humans": 826,
-    "bases": 2,
-    "methalox": 15
+    "ground": 191,
+    "humans": 993,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 550,
-    "ground": 65,
-    "humans": 826,
-    "bases": 2,
-    "methalox": 15
+    "ground": 191,
+    "humans": 993,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 600,
-    "ground": 65,
-    "humans": 826,
-    "bases": 2,
-    "methalox": 15
+    "ground": 191,
+    "humans": 993,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 650,
-    "ground": 65,
-    "humans": 826,
-    "bases": 2,
-    "methalox": 15
+    "ground": 190,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 2
    },
    {
     "sol": 700,
-    "ground": 65,
-    "humans": 826,
-    "bases": 2,
-    "methalox": 15
+    "ground": 190,
+    "humans": 992,
+    "bases": 3,
+    "methalox": 2
    }
   ],
   "final": {
-   "ground": 65,
-   "humans": 826,
-   "bases": 2,
-   "stasis": 749,
-   "methalox": 15,
+   "ground": 190,
+   "humans": 992,
+   "bases": 3,
+   "stasis": 790,
+   "methalox": 2,
    "outcome": null
   },
-  "events": 78,
+  "events": 124,
   "requests": {
-   "sent": 24,
+   "sent": 28,
    "delayed": 0
   },
   "strategy": "eager",
   "fuel": {
    "spent": {
     "probe": 0,
-    "outpost": 80.45977762969119,
-    "request: build": 877.733692824904,
-    "advice: robots": 117.76569147998066,
-    "advice: build": 479.52836962682704,
-    "advice: people": 650.0918136124053,
-    "request: people": 71.88278440032559
+    "outpost": 120.68966644453675,
+    "request: build": 715.4313447083543,
+    "advice: robots": 193.7698882113001,
+    "advice: build": 564.1652543487417,
+    "advice: life": 170.10919086227403,
+    "advice: people": 405.18543955882353,
+    "request: people": 143.82126356188064,
+    "fuel run": 20.05011404267271
    },
-   "returned": 0,
+   "returned": 50.5,
    "trips": {
     "probe": 3,
-    "outpost": 2,
+    "outpost": 3,
     "request: build": 22,
-    "advice: robots": 3,
-    "advice: build": 12,
-    "advice: people": 18,
-    "request: people": 2
+    "advice: robots": 5,
+    "advice: build": 15,
+    "advice: life": 5,
+    "advice: people": 13,
+    "request: people": 4,
+    "fuel run": 6
    },
-   "emptySol": 93
+   "emptySol": 129
   },
   "firstBuilt": {
-   "pad": 4
+   "pad": 4,
+   "sabatier": 14
   }
  }
 ]
