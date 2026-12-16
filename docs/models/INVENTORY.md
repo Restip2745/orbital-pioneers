@@ -15,6 +15,7 @@
 | 施工鷹架 | `models.ts` `buildScaffold()` | 線框方塊 | 施工中 | 低 |
 | 行星 | `planetMesh.ts`、`scene.ts` | 程序化地形高度＋貼圖、大氣、沙塵層 | 全畫面 | 不換，本來就是程序生成 |
 | 星空、星雲、恆星 | `sky.ts` | 程序化點雲與 canvas 貼圖 | 背景 | 不換 |
+| 偵查隊人員與勘測車 | `fieldTeam.ts`（新增） | 已用 `crew.glb` 製作：太空人與六輪勘測車，偵查期間在登陸點附近走動搜索 | 畫成實際大小的 4.5 倍，地面視角約 150 到 500 m 高可見 | **已完成** |
 | 衛星（中繼、氣象） | 無 | 目前只有遊戲狀態，畫面上沒有模型 | — | 新增項目，小模型即可 |
 | 車隊、受困隊伍、發現物、基地標示 | `scene.ts` `makeMarker()` | SVG 圖示做的 sprite | 標籤 | 不換，屬於 UI |
 
@@ -32,3 +33,10 @@
 ```
 
 加 `-- --no-render` 只匯出 .glb，`-- --samples 48` 可加快預覽渲染。
+
+## 偵查隊人員：太空人與勘測車
+
+- 腳本：`tools/blender/crew.py`（共用工具在 `tools/blender/common.py`）
+- 輸出：`src/models/crew.glb`（兩個網格 `Astronaut` 約 1,600 三角形、`Rover` 約 2,100 三角形，共 105 KB）
+- 預覽：`docs/models/crew_closeup.png`、`crew_group.png`；遊戲內截圖 `crew_ingame_site.jpg`、`crew_ingame_close.jpg`
+- 遊戲裡由 `src/render/fieldTeam.ts` 負責：健康隊員和運作中的機器人在調查中心附近走走停停搜索，受傷隊員留在登陸艇旁，故障機器人停在原地傾斜不動；沙塵暴、提前召回或停留期滿時全員回到登陸艇旁。地面視角幾乎是正上方往下看，所以每個人物都加了一道順著太陽方向的假影子，讓人看得出是站著的小人。
