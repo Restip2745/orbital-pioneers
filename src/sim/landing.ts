@@ -1,7 +1,9 @@
 /**
- * Bringing the ark down. The ark was built for space, not for landing, but
- * on a small, low-gravity world its nuclear-thermal engine can just about
- * set it down, if it is light enough and has the hydrogen.
+ * Bringing the ark down. The ark was built for space, not for landing. Its
+ * heat shield and the thin CO₂ air take off most of the orbital speed; the
+ * nuclear-thermal engine does the rest (ARK_ENTRY_ENGINE_SHARE) and the
+ * touchdown, if the ark is light enough and has the hydrogen. Fully loaded on
+ * arrival it isn't: the methalox, cargo and people have to go down first.
  *
  * It is a one-way trip: the ark becomes a large ground base under the
  * player's direct command (its reactor, habitats, shielding and fab lines
@@ -21,6 +23,8 @@ export const LAND_MIN_CONDITION = 0.3
 export const ARK_MAX_SLOPE = 6
 /** Weakest ground that will carry it. */
 export const ARK_MIN_BEARING = 0.45
+/** Share of the orbital speed the engine has to kill; the heat shield and the air take the rest. */
+export const ARK_ENTRY_ENGINE_SHARE = 0.4
 
 export interface ArkLandingCheck {
   ok: boolean
@@ -40,13 +44,14 @@ export function arkLandingCheck(g: Game, col: number, row: number): ArkLandingCh
   const s = g.state
   const sh = s.ship
   const massT = g.shipMass()
-  // Deorbit and touchdown: nearly the whole orbital speed, the thin air helps little; 5 % for the hover and margins.
-  const dv = circularSpeed(g.planet, s.orbit.altKm) * 1.05
+  // Deorbit, entry behind the heat shield, then the engine for the last of the speed and the hover.
+  const dv = circularSpeed(g.planet, s.orbit.altKm) * ARK_ENTRY_ENGINE_SHARE
   const prop = massT * (1 - Math.exp(-dv / (g.tier.ship.isp * 9.81)))
   const i = row * TILE_COLS + col
   const tr = g.terrain.tiles[i]
   const known = s.surveyed[i] === 1
-  const risk = known ? 0.02 + (tr.slopeDeg > 4 ? 0.05 : 0) : 0.25
+  // Entry adds its own risk: a 3,000-tonne hull behind a shield it was never tested with.
+  const risk = known ? 0.04 + (tr.slopeDeg > 4 ? 0.05 : 0) : 0.25
   let why = ''
   if (sh.landed) why = '方舟已經降落了。'
   else if (g.baseAt(col, row)) why = '這個區域已經有哨站，方舟需要一片空地。'
@@ -60,6 +65,8 @@ export function arkLandingCheck(g: Game, col: number, row: number): ArkLandingCh
   const warn: string[] = []
   const people = sh.crew + sh.stasis
   const foodSols = sh.stock.food / Math.max(1e-6, people * 0.0006)
+  const waterSols = sh.stock.water / Math.max(1e-6, people * 0.0005)
+  if (people > 0 && waterSols < 60) warn.push(`方舟的水只夠 ${people} 人用 ${Math.floor(waterSols)} sol，降落點附近要先有冰層開採或哨站供水。`)
   if (people > 0 && foodSols < 60) warn.push(`方舟的存糧只夠 ${people} 人吃 ${Math.floor(foodSols)} sol，休眠者降落後全部醒來，要先在附近備好溫室或糧食。`)
   if (!s.ship.facilities.some(id => g.tier.orbital.find(o => o.id === id)?.robotEfficiency) && s.bases.length) warn.push('沒有通訊中繼衛星：降落後各哨站只能靠地面中繼塔和方舟基地聯絡。')
   return { ok: !why, why, dv, prop, massT, risk, warn }

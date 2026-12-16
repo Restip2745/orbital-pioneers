@@ -367,6 +367,29 @@ export class SceneView {
     this.renderer.render(this.scene, this.camera)
   }
 
+  /**
+   * A small JPEG of the current view for the save list. Rendered and read in the
+   * same task, so it works without preserveDrawingBuffer. Empty if the canvas can't be read.
+   */
+  snapshot(w = 192, h = 108): string {
+    try {
+      this.renderer.render(this.scene, this.camera)
+      const src = this.renderer.domElement
+      const c = document.createElement('canvas')
+      c.width = w
+      c.height = h
+      const ctx = c.getContext('2d')
+      if (!ctx || !src.width || !src.height) return ''
+      // Cover: crop the source to the thumbnail's aspect.
+      const scale = Math.max(w / src.width, h / src.height)
+      const sw = w / scale, sh = h / scale
+      ctx.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, w, h)
+      return c.toDataURL('image/jpeg', 0.7)
+    } catch {
+      return ''
+    }
+  }
+
   /** Where a followed unit is (world), how it is turned if it flies in orbit, and how big it is. */
   private focusPose(f: Focus, shipPos: THREE.Vector3): { point: THREE.Vector3; quat: THREE.Quaternion | null; planetFrame: boolean; sizeKm: number } | null {
     if (f.kind === 'ship') return { point: shipPos.clone(), quat: this.ship.group.quaternion, planetFrame: false, sizeKm: SHIP_KM }

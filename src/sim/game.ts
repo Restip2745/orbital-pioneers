@@ -1,4 +1,5 @@
 import type { BuildingDef, MissionProfile, PlanetArchetype, TechTier, ResourceBag } from '../data/types'
+import { SAVE_VERSION, migrateState } from '../save/migrate'
 import { getPlanet, getTier, MISSION_PROFILES } from '../data/registry'
 import { stepRecon, reconResearch, reconDock, reconPreview, missionTraits, findAt, findMul } from './recon'
 import { MODULE_MAP, fabLine, shipCaps, LINE_NAMES, type ShipCaps } from '../data/modules'
@@ -109,21 +110,13 @@ export class Game {
 
   constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number; blueprint?: Blueprint } | { load: GameState }) {
     if ('load' in opts) {
-      this.state = opts.load
+      // Old saves are upgraded here, so every load path gets the same fixes.
+      this.state = migrateState(opts.load)
     } else {
       const profile = MISSION_PROFILES.find(m => m.id === opts.missionId) ?? MISSION_PROFILES[0]
       this.state = Game.initialState(opts.seed, profile, opts.arrivalIncDeg, opts.blueprint)
     }
     const s = this.state
-    // Saves from before modular arks: fit the preset's modules.
-    if (!s.ship.modules) s.ship.modules = (MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]).modules
-    s.ship.modules = s.ship.modules.filter(id => MODULE_MAP.has(id))
-    // Saves from before endless play: the old victory is now a milestone, and the game goes on.
-    if (s.outcome === 'won') {
-      saga(s).done.standing ??= s.t
-      s.outcome = null
-      s.outcomeText = ''
-    }
     const sized = sizedPlanet(getPlanet(s.planetId), s.planetScale ?? 1)
     this.planet = s.planetName ? { ...sized, name: s.planetName } : sized
     this.tier = getTier(s.tierId)
@@ -154,7 +147,7 @@ export class Game {
     const p = sizedPlanet(getPlanet(planet), planetScale)
     const rng = new Rng(hashSeed(seed) ^ 0xabcdef)
     const s: GameState = {
-      version: 1,
+      version: SAVE_VERSION,
       seed,
       planetId: planet,
       planetScale,
@@ -1061,6 +1054,14 @@ export class Game {
     return Math.min(this.tier.lander.payloadT, surplus / (1 + this.ascentFuelPerTonne()))
   }
 
+  /**
+   * What an empty fuel run would add to the ark's tanks: the load it brings up
+   * minus the methalox the ark burns sending the empty lander down. Negative = a loss.
+   */
+  fuelRunGain(base: BaseState): number {
+    return this.fuelExportable(base) - this.landerEstimate(base.col, base.row, 0).descentProp
+  }
+
   private loadFuelUp(m: Mission): void {
     const base = this.state.bases.find(b => b.id === m.baseId)
     if (!base || (base.fuelExport === false && !m.fuelRun)) return
@@ -1148,8 +1149,8 @@ export class Game {
     if (!base) return fail('找不到基地。')
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     const can = this.fuelExportable(base)
-    if (can < 5) return fail(`「${base.name}」的燃料盈餘不足（可回送 ${can.toFixed(1)} t，至少要 5 t）。`)
     const est = this.landerEstimate(base.col, base.row, 0)
+    if (can - est.descentProp < FUEL_RUN_MIN_GAIN) return fail(`「${base.name}」只能回送 ${can.toFixed(1)} t，空載下降就要耗掉 ${est.descentProp.toFixed(1)} t，划不來。等盈餘多一點再派。`)
     if (!est.groundRefuel) return fail('基地沒有登陸墊或燃料不夠加注回程。')
     const wb = landingWindowBlock(this, base.col, base.row)
     if (wb) return fail(wb)
@@ -1733,7 +1734,7 @@ export class Game {
     const est = this.landerEstimate(b.col, b.row, kind === 'fuel' ? 0 : 10)
     if (s.ship.stock.methalox < est.descentProp + (est.groundRefuel ? 0 : est.ascentProp)) return false
     if (kind === 'fuel') {
-      if (this.landersFree() < 1 || this.fuelExportable(b) < 5) return false
+      if (this.landersFree() < 1 || this.fuelRunGain(b) < FUEL_RUN_MIN_GAIN) return false
     } else if (s.ship.stock.methalox < 150 && kind !== 'life') return false // keep fuel for a fuel run
     const p = this.suggestTransport(b, kind, forBuildings)
     if (kind !== 'fuel' && this.payloadMass(p) <= 0 && p.colonists === 0) return false
@@ -2252,7 +2253,7 @@ export class Game {
           x.broken = false
           this.log('info', `「${b.name}」的${this.buildingDef(x.def).name}已用 0.5 t 零件修復。`, { to: `b:${b.id}`, say: `${this.buildingDef(x.def).name}修好了，用掉 0.5 t 零件。` })
         }
-      } else if (x.def !== 'outpost' && this.rng.chance(0.0015 * dtSols)) {
+      } else if (x.def !== 'outpost' && this.rng.chance(0.0015 * (this.buildingDef(x.def).wear ?? 1) * dtSols)) {
         x.broken = true
         this.log('warn', `「${b.name}」的${this.buildingDef(x.def).name}故障，等待零件修復。`, { to: `b:${b.id}`, say: `${this.buildingDef(x.def).name}故障了，等零件來修。` })
       }
@@ -2579,6 +2580,9 @@ export class Game {
     return JSON.stringify(this.state)
   }
 }
+
+/** Smallest net gain (t of ark methalox) that makes an empty fuel run worth a lander trip. */
+export const FUEL_RUN_MIN_GAIN = 5
 
 /** Special items only the ship can make or carry (reactor cores, clean-room electronics). */
 export const ITEMS: Record<string, { name: string; massT: number; icon: string; tip: string }> = {

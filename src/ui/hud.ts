@@ -2,7 +2,7 @@ import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
 import { ROLE_INFO, FIND_INFO, reconRole, reconPreview, findAt } from '../sim/recon'
 import type { Game, UnitReport } from '../sim/game'
-import { ITEMS, RESEARCH, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
+import { FUEL_RUN_MIN_GAIN, ITEMS, RESEARCH, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
 import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
@@ -886,7 +886,8 @@ export class Hud {
           st('methalox', '基地甲烷液氧', `${f0(base.stock.methalox)} t`),
           st('lander', '可回送', `約 ${f1(g.fuelExportable(base))} t`, { tip: '扣掉登陸艇自己的回程燃料與基地保留量後，能載上去的燃料' }),
           st('flame', '下降耗用', `${f1(est.descentProp)} t`, { tip: '空載下降，由方舟號支付' }),
-        ]) + '<div class="hint">空載登陸艇下降後，在基地加注回程燃料並裝滿盈餘，返航時交給方舟號。每載 1 t 上去，基地要多燒約 2.5 t 讓它離開地面。</div>'
+          st('methalox', '淨得', `${f1(g.fuelRunGain(base))} t`, { cls: g.fuelRunGain(base) < FUEL_RUN_MIN_GAIN ? 'bad' : 'good', tip: '可回送扣掉下降耗用，方舟號實際多出的燃料' }),
+        ]) + '<div class="hint">空載登陸艇下降後，在基地加注回程燃料並裝滿盈餘，返航時交給方舟號。每載 1 t 上去，基地要多燒約 2 t 讓它離開地面。</div>'
         buttons = `<button data-action="reqno">不需要</button><button data-action="reqlater">稍後再說</button>
           <button class="primary" data-action="reqsend" ${g.landersFree() < 1 ? 'disabled' : ''}>派出空載登陸艇</button>`
       } else {
@@ -981,9 +982,10 @@ export class Hud {
     const g = this.game
     if (!g.hasBuilding(b, 'pad')) return ''
     const can = g.fuelExportable(b)
+    const gain = g.fuelRunGain(b)
     return `<div class="autorow ${b.fuelExport !== false ? 'on' : ''}" data-tip="燃料回送|開啟時，從這裡返航的登陸艇會把盈餘的地產甲烷液氧帶回方舟號。基地保留 10 t 加上下一趟的回程燃料。">
-        <span>${icon('methalox')} 燃料回送：<b>${b.fuelExport !== false ? '開' : '關'}</b> <span class="muted">（可回送 ${f1(can)} t）</span></span>
-        <span><button data-action="fuelexp">${b.fuelExport !== false ? '關閉' : '開啟'}</button><button data-action="fuelrun" ${can < 5 || g.landersFree() < 1 ? 'disabled' : ''} title="派空載登陸艇專程回收燃料">回收</button></span>
+        <span>${icon('methalox')} 燃料回送：<b>${b.fuelExport !== false ? '開' : '關'}</b> <span class="muted">（可回送 ${f1(can)} t，專程回收淨得 ${f1(gain)} t）</span></span>
+        <span><button data-action="fuelexp">${b.fuelExport !== false ? '關閉' : '開啟'}</button><button data-action="fuelrun" ${gain < FUEL_RUN_MIN_GAIN || g.landersFree() < 1 ? 'disabled' : ''} title="${gain < FUEL_RUN_MIN_GAIN ? '盈餘還不夠：空載下降耗掉的燃料比載回來的多' : '派空載登陸艇專程回收燃料'}">回收</button></span>
       </div>`
   }
 
@@ -1100,7 +1102,7 @@ export class Hud {
         ${next ? `<div class="stat link" data-action="lefttab" data-arg="saga" data-tip="${esc(next.name)}|${esc(next.goal)}"><b>${esc(next.name)}</b><span>下一個里程碑</span></div>` : ''}
       </div>
       <div class="actions">
-        <button data-action="save" title="存檔到瀏覽器">存檔</button>
+        <button data-action="save" title="快速存檔到最近用過的存檔位置（選單可選其他位置）">存檔</button>
         <button data-action="tutorial" class="${this.tutorial.enabled ? 'active' : ''}">引導</button>
         <button data-action="help">說明</button>
         <button data-action="music" class="${this.ctl.musicOn ? 'active' : ''}" title="背景音樂開關" aria-label="背景音樂">♪</button>
