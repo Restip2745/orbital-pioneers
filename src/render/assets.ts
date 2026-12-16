@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import crewUrl from '../models/crew.glb?url'
+import landerUrl from '../models/lander.glb?url'
 
 /**
  * Models made in Blender (tools/blender/*.py → src/models/*.glb).
@@ -10,7 +11,7 @@ import crewUrl from '../models/crew.glb?url'
  */
 const templates = new Map<string, THREE.Object3D>()
 
-const FILES = [crewUrl]
+const FILES = [crewUrl, landerUrl]
 
 export async function loadModels(): Promise<void> {
   const loader = new GLTFLoader()

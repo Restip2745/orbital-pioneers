@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { cloneModel } from './assets'
 
 /**
  * Procedural models. Everything is built from primitives so the game has no
@@ -188,9 +189,18 @@ function moduleMesh(id: string, len: number): THREE.Object3D {
   return o
 }
 
-/** Lander: capsule + legs. Base at y = 0, up along +Y. Height ≈ 1. */
+/**
+ * Lander. Base at y = 0, up along +Y, height ≈ 1, front window toward +Z.
+ * Uses the Blender model (tools/blender/lander.py) once loaded; the
+ * capsule-and-legs stand-in below is the fallback.
+ */
 export function buildLander(): THREE.Group {
   const g = new THREE.Group()
+  const model = cloneModel('Lander')
+  if (model) {
+    g.add(model)
+    return g
+  }
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.4, 0.6, 12), hull)
   body.position.y = 0.55
   g.add(body)
