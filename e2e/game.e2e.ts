@@ -38,7 +38,12 @@ async function fastForward(page: Page, seconds: number, until?: string) {
     st.events = []
     st.requests = []
     ;(g as unknown as { interrupted: boolean }).interrupted = false
-    while (op.hud.dialogOpen && op.hud.closeDialog()) { /* close all */ }
+    for (let i = 0; i < 5 && op.hud.dialogOpen; i++) {
+      // An event dialog only closes once answered: take its first open option.
+      document.querySelector<HTMLButtonElement>('[data-action="evopt"]:not([disabled])')?.click()
+      document.querySelector<HTMLButtonElement>('[data-action="evdone"]')?.click()
+      op.hud.closeDialog()
+    }
     op.hud.render(true)
   }, [seconds, until ?? ''] as const)
 }
