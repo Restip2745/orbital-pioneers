@@ -1,4 +1,4 @@
-import { Game } from './game'
+import { FUEL_RUN_MIN_GAIN, Game } from './game'
 import { baseAdvice, topSites } from './advisor'
 import { eventDef, resolveEvent } from './events'
 import { MILESTONES } from './saga'
@@ -31,11 +31,28 @@ export interface RunReport {
   final: { ground: number; humans: number; bases: number; stasis: number; methalox: number; outcome: string | null }
   events: number
   requests: { sent: number; delayed: number }
+  strategy: Strategy
+  /** Ark methalox spent by what the player did (t), and brought back up from the ground. */
+  fuel: { spent: Record<string, number>; returned: number; trips: Record<string, number>; emptySol?: number }
+  /** Sol each fuel building was first finished at any outpost. */
+  firstBuilt: Record<string, number>
 }
+
+/**
+ * eager: answer every request and shipping suggestion while fuel lasts.
+ * fuel-first: land the first outpost with a landing pad, Sabatier plant and ice
+ *   mine in its first cargo, keep 600 t of methalox in reserve for anything but
+ *   life support, and send empty landers down only for a nearly full load of
+ *   ground-made fuel.
+ */
+export type Strategy = 'eager' | 'fuel-first'
 
 export interface AutoOptions {
   sols: number
   sampleEvery?: number
+  strategy?: Strategy
+  /** fuel-first: smallest ground surplus (t) worth an empty lander trip. */
+  fuelRunMin?: number
   /** Simulation step between decisions (seconds of game time). */
   stepSec?: number
 }
@@ -48,7 +65,26 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   const rep: RunReport = {
     seed, sols: o.sols, milestones: {}, deaths: {}, timeline: [],
     final: { ground: 0, humans: 0, bases: 0, stasis: 0, methalox: 0, outcome: null }, events: 0, requests: { sent: 0, delayed: 0 },
+    strategy: o.strategy ?? 'eager', fuel: { spent: {}, returned: 0, trips: {} }, firstBuilt: {},
   }
+  const frugal = rep.strategy === 'fuel-first'
+  /** Run a player action and book the ark fuel it cost. */
+  const spend = <T extends { ok: boolean }>(label: string, act: () => T): T => {
+    const before = g.state.ship.stock.methalox
+    const r = act()
+    const used = before - g.state.ship.stock.methalox
+    if (r.ok) {
+      rep.fuel.spent[label] = (rep.fuel.spent[label] ?? 0) + used
+      rep.fuel.trips[label] = (rep.fuel.trips[label] ?? 0) + 1
+    }
+    return r
+  }
+  /** Fuel the frugal player keeps back for life support and fuel runs. */
+  const RESERVE = 600
+  const canSpend = () => !frugal || g.state.ship.stock.methalox > RESERVE
+  const FUEL_START = ['pad', 'sabatier', 'icemine', 'solar']
+  const FUEL_RUN_MIN = o.fuelRunMin ?? 18
+  let fuelKitSent = false
 
   // Count deaths by cause: Game.kill (groups) and Game.removePerson (named people).
   const gg = g as unknown as { kill(where: unknown, rate: number, cause: string): void; removePerson(id: number, cause: string): void }
@@ -92,7 +128,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     for (const s of topSites(g, 8)) {
       if (s.blockers.length || g.baseAt(s.col, s.row)) continue
       if (g.state.missions.some(m => m.kind === 'outpost' && m.col === s.col && m.row === s.row)) continue
-      const r = g.foundOutpost(s.col, s.row, g.suggestBaseName(), 8, 2)
+      const r = spend('outpost', () => g.foundOutpost(s.col, s.row, g.suggestBaseName(), 8, 2))
       if (r.ok) return true
     }
     return false
@@ -107,16 +143,19 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     for (const req of [...(g.state.requests ?? [])]) {
       const base = g.state.bases.find(b => b.id === req.baseId)
       if (!base) { g.resolveRequest(req.id, 'later'); continue }
-      const r = req.kind === 'fuel' ? g.fuelRun(base.id) : g.transport(base.id, g.suggestTransport(base, req.kind, req.forBuildings))
+      const send = req.kind === 'fuel' || req.kind === 'life' || canSpend()
+      const r = !send ? { ok: false } : req.kind === 'fuel'
+        ? spend('fuel run', () => g.fuelRun(base.id))
+        : spend(`request: ${req.kind}`, () => g.transport(base.id, g.suggestTransport(base, req.kind, req.forBuildings)))
       if (r.ok) { g.resolveRequest(req.id, 'sent'); rep.requests.sent++ } else { g.resolveRequest(req.id, 'later'); rep.requests.delayed++ }
     }
     for (const st of [...(g.state.stranded ?? [])]) {
-      if (!g.state.missions.some(m => m.rescueId === st.id)) g.launchRescue(st.id)
+      if (!g.state.missions.some(m => m.rescueId === st.id)) spend('rescue', () => g.launchRescue(st.id))
     }
 
     // Survey, then the first outpost.
     if (!probed && g.scannedFraction() > 0.3) {
-      for (const s of topSites(g, 3)) g.launchProbe(s.col, s.row)
+      for (const s of topSites(g, 3)) spend('probe', () => g.launchProbe(s.col, s.row))
       probed = true
     }
     const outpostFlying = g.state.missions.some(m => m.kind === 'outpost')
@@ -124,22 +163,46 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       if (foundAt()) lastFound = sol()
     }
 
+    // Fuel first: the first cargo brings what makes fuel on the ground.
+    if (frugal && !fuelKitSent && g.state.bases.length && g.landersFree() > 0) {
+      const b = g.state.bases[0]
+      for (const id of FUEL_START) g.planBuilding(b.id, id)
+      if (spend('fuel plant kit', () => g.transport(b.id, g.suggestTransport(b, 'build', FUEL_START))).ok) fuelKitSent = true
+    }
+    // Bring the surplus up whenever there is some.
+    if (frugal) {
+      for (const b of g.state.bases) {
+        if (g.landersFree() < 1 || g.state.ship.stock.methalox > g.caps().methaloxT - 30) break
+        // An empty lander burns ~10 t going down: only worth it for a nearly full load.
+        if (g.fuelExportable(b) >= FUEL_RUN_MIN && g.fuelRunGain(b) >= FUEL_RUN_MIN_GAIN) spend('fuel run', () => g.fuelRun(b.id))
+      }
+    }
+
     // Keep outposts supplied.
     for (const b of g.state.bases) {
       if (g.landersFree() < 1) break
       const adv = baseAdvice(g, b).find(a => a.transport && (a.urgent || a.transport === 'people' || a.transport === 'robots'))
       if (!adv?.transport) continue
-      if (adv.transport === 'fuel') g.fuelRun(b.id)
-      else g.transport(b.id, g.suggestTransport(b, adv.transport, adv.waitingIds ?? []))
+      if (adv.transport !== 'life' && adv.transport !== 'fuel' && !canSpend()) continue
+      if (adv.transport === 'fuel') spend('fuel run', () => g.fuelRun(b.id))
+      else spend(`advice: ${adv.transport}`, () => g.transport(b.id, g.suggestTransport(b, adv.transport!, adv.waitingIds ?? [])))
     }
 
     // Expand.
     if (g.state.bases.length && g.state.bases.length < 4 && sol() - lastFound > 60 && !outpostFlying
-      && g.state.ship.outpostKits > 0 && g.state.ship.stasis >= 8 && g.landersFree() > 0) {
+      && g.state.ship.outpostKits > 0 && g.state.ship.stasis >= 8 && g.landersFree() > 0 && (!frugal || g.state.ship.stock.methalox > RESERVE + 200)) {
       if (foundAt()) lastFound = sol()
     }
 
+    const before = g.state.ship.stock.methalox
     g.advance(stepSec)
+    // Anything that raised the ark's tanks during the step came up from the ground.
+    const gained = g.state.ship.stock.methalox - before
+    if (gained > 0) rep.fuel.returned += gained
+    if (rep.fuel.emptySol === undefined && g.state.ship.stock.methalox < 50) rep.fuel.emptySol = Math.floor(sol())
+    for (const id of ['pad', 'sabatier']) {
+      if (rep.firstBuilt[id] === undefined && g.state.bases.some(b => b.buildings.some(x => x.def === id && x.done))) rep.firstBuilt[id] = Math.floor(sol())
+    }
 
     const ground = g.groundPopulation()
     if (g.state.bases.length) everBase = true

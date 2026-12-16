@@ -1,6 +1,6 @@
 import { lockReason } from './hinterland'
 import type { Game, TileView } from './game'
-import { ITEMS, STOCK_NAMES } from './game'
+import { FUEL_RUN_MIN_GAIN, ITEMS, STOCK_NAMES } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import type { BaseState, Stock } from './state'
 
@@ -175,9 +175,11 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     add({ text: '加蓋居住艙', why: `${pop} 人擠在 ${r.housing} 人的空間裡，士氣和效率都在下降。`, build: 'habitat', urgent: true })
   }
   // The ship is running low on lander fuel and the base has some to spare.
+  // Only when the trip pays: an empty lander burns about 10 t going down.
   const exportable = g.fuelExportable(b)
-  if (sh.stock.methalox < 800 && exportable >= 8) {
-    out.push({ text: '派空載登陸艇回收燃料', why: `方舟號只剩 ${Math.round(sh.stock.methalox)} t 甲烷液氧，基地可回送約 ${Math.floor(exportable)} t。`, transport: 'fuel', urgent: sh.stock.methalox < 150 })
+  const gain = g.fuelRunGain(b)
+  if (sh.stock.methalox < 800 && gain >= FUEL_RUN_MIN_GAIN) {
+    out.push({ text: '派空載登陸艇回收燃料', why: `方舟號只剩 ${Math.round(sh.stock.methalox)} t 甲烷液氧，基地可回送約 ${Math.floor(exportable)} t，扣掉下降耗用淨得約 ${Math.floor(gain)} t。`, transport: 'fuel', urgent: sh.stock.methalox < 150 })
   }
   // Ship fuel is the colony's lifeline: add fuel plants while it is low.
   const fuelPlants = b.buildings.filter(x => x.def === 'sabatier').length

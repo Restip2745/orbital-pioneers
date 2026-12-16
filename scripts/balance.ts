@@ -1,21 +1,22 @@
 /**
  * Balance run: the auto-player on many seeds, summarised.
- *   npm run balance -- [seeds=20] [sols=700] [out=docs/balance]
+ *   npm run balance -- [seeds=20] [sols=700] [out=docs/balance] [strategy=eager|fuel-first]
  * Writes <out>/report.md (table) and <out>/runs.json (every run).
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { autoplay, MILESTONE_ORDER, type RunReport } from '../src/sim/autoplayer'
+import { autoplay, MILESTONE_ORDER, type RunReport, type Strategy } from '../src/sim/autoplayer'
 
-const [nSeeds = '20', nSols = '700', out = 'docs/balance'] = process.argv.slice(2).filter(a => a !== '--')
+const [nSeeds = '20', nSols = '700', out = 'docs/balance', strategy = 'eager'] = process.argv.slice(2).filter(a => a !== '--')
 const seeds = Array.from({ length: Number(nSeeds) }, (_, i) => `BAL${String(i + 1).padStart(3, '0')}`)
 const sols = Number(nSols)
 
+if (strategy !== 'eager' && strategy !== 'fuel-first') throw new Error(`unknown strategy ${strategy}`)
 const runs: RunReport[] = []
 const t0 = Date.now()
 for (const s of seeds) {
-  const r = autoplay(s, { sols })
+  const r = autoplay(s, { sols, strategy: strategy as Strategy })
   runs.push(r)
-  console.log(`${s}: ${Object.entries(r.milestones).map(([k, v]) => `${k}@${v}`).join(' ') || '—'} · ground ${r.final.ground} · humans ${r.final.humans}${r.wipedSol !== undefined ? ` · wiped @${r.wipedSol}` : ''}`)
+  console.log(`${s}: ${Object.entries(r.milestones).map(([k, v]) => `${k}@${v}`).join(' ') || '—'} · fuel empty ${r.fuel.emptySol ?? '—'} · sabatier ${r.firstBuilt.sabatier ?? '—'} · ground ${r.final.ground} · humans ${r.final.humans}${r.wipedSol !== undefined ? ` · wiped @${r.wipedSol}` : ''}`)
 }
 
 const median = (xs: number[]) => {
@@ -28,7 +29,7 @@ const f = (v: number) => (Number.isFinite(v) ? String(Math.round(v)) : '—')
 
 const lines: string[] = []
 lines.push(`# Balance run`, '')
-lines.push(`${runs.length} seeds × ${sols} sols, auto-player (src/sim/autoplayer.ts). ${new Date().toISOString().slice(0, 10)}, ${((Date.now() - t0) / 1000).toFixed(0)} s.`, '')
+lines.push(`${runs.length} seeds × ${sols} sols, auto-player strategy \`${strategy}\` (src/sim/autoplayer.ts). ${new Date().toISOString().slice(0, 10)}, ${((Date.now() - t0) / 1000).toFixed(0)} s.`, '')
 lines.push('## Milestones', '', '| Milestone | Reached | Median sol | Fastest | Slowest |', '|---|---|---|---|---|')
 for (const m of MILESTONE_ORDER) {
   const at = runs.map(r => r.milestones[m.id]).filter((v): v is number => v !== undefined)
@@ -40,6 +41,18 @@ lines.push(`- Ground population wiped out at some point: ${pct(wiped.length)}${w
 lines.push(`- Ground population at the end (median): ${f(median(runs.map(r => r.final.ground)))}; humans alive incl. ship and stasis: ${f(median(runs.map(r => r.final.humans)))}`)
 lines.push(`- Outposts at the end (median): ${f(median(runs.map(r => r.final.bases)))}; ark methalox left (median): ${f(median(runs.map(r => r.final.methalox)))} t`)
 lines.push(`- Events answered per run (median): ${f(median(runs.map(r => r.events)))}; supply requests sent / delayed (median): ${f(median(runs.map(r => r.requests.sent)))} / ${f(median(runs.map(r => r.requests.delayed)))}`)
+const empty = runs.filter(r => r.fuel.emptySol !== undefined)
+lines.push('', '## Ark fuel (methalox)', '')
+lines.push(`- Tanks ran dry (< 50 t) in ${pct(empty.length)} of runs${empty.length ? `, median sol ${f(median(empty.map(r => r.fuel.emptySol!)))}` : ''}`)
+lines.push(`- First landing pad / Sabatier plant finished (median sol): ${f(median(runs.map(r => r.firstBuilt.pad ?? NaN).filter(Number.isFinite)))} / ${f(median(runs.map(r => r.firstBuilt.sabatier ?? NaN).filter(Number.isFinite)))}`)
+lines.push(`- Brought back up from the ground per run (median): ${f(median(runs.map(r => r.fuel.returned)))} t`)
+const spentBy: Record<string, number[]> = {}
+for (const r of runs) for (const [k, v] of Object.entries(r.fuel.spent)) (spentBy[k] ??= []).push(v)
+const tripsBy: Record<string, number[]> = {}
+for (const r of runs) for (const [k, v] of Object.entries(r.fuel.trips)) (tripsBy[k] ??= []).push(v)
+lines.push('', '| Spent on | t per run (mean) | Trips per run (mean) |', '|---|---|---|')
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / runs.length
+for (const [k, v] of Object.entries(spentBy).sort((a, b) => mean(b[1]) - mean(a[1]))) lines.push(`| ${k} | ${f(mean(v))} | ${(mean(tripsBy[k] ?? [])).toFixed(1)} |`)
 const causes: Record<string, number> = {}
 for (const r of runs) for (const [k, v] of Object.entries(r.deaths)) causes[k] = (causes[k] ?? 0) + v
 const total = Object.values(causes).reduce((a, b) => a + b, 0)

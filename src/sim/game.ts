@@ -1054,6 +1054,14 @@ export class Game {
     return Math.min(this.tier.lander.payloadT, surplus / (1 + this.ascentFuelPerTonne()))
   }
 
+  /**
+   * What an empty fuel run would add to the ark's tanks: the load it brings up
+   * minus the methalox the ark burns sending the empty lander down. Negative = a loss.
+   */
+  fuelRunGain(base: BaseState): number {
+    return this.fuelExportable(base) - this.landerEstimate(base.col, base.row, 0).descentProp
+  }
+
   private loadFuelUp(m: Mission): void {
     const base = this.state.bases.find(b => b.id === m.baseId)
     if (!base || (base.fuelExport === false && !m.fuelRun)) return
@@ -1141,8 +1149,8 @@ export class Game {
     if (!base) return fail('找不到基地。')
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     const can = this.fuelExportable(base)
-    if (can < 5) return fail(`「${base.name}」的燃料盈餘不足（可回送 ${can.toFixed(1)} t，至少要 5 t）。`)
     const est = this.landerEstimate(base.col, base.row, 0)
+    if (can - est.descentProp < FUEL_RUN_MIN_GAIN) return fail(`「${base.name}」只能回送 ${can.toFixed(1)} t，空載下降就要耗掉 ${est.descentProp.toFixed(1)} t，划不來。等盈餘多一點再派。`)
     if (!est.groundRefuel) return fail('基地沒有登陸墊或燃料不夠加注回程。')
     const wb = landingWindowBlock(this, base.col, base.row)
     if (wb) return fail(wb)
@@ -1726,7 +1734,7 @@ export class Game {
     const est = this.landerEstimate(b.col, b.row, kind === 'fuel' ? 0 : 10)
     if (s.ship.stock.methalox < est.descentProp + (est.groundRefuel ? 0 : est.ascentProp)) return false
     if (kind === 'fuel') {
-      if (this.landersFree() < 1 || this.fuelExportable(b) < 5) return false
+      if (this.landersFree() < 1 || this.fuelRunGain(b) < FUEL_RUN_MIN_GAIN) return false
     } else if (s.ship.stock.methalox < 150 && kind !== 'life') return false // keep fuel for a fuel run
     const p = this.suggestTransport(b, kind, forBuildings)
     if (kind !== 'fuel' && this.payloadMass(p) <= 0 && p.colonists === 0) return false
@@ -2572,6 +2580,9 @@ export class Game {
     return JSON.stringify(this.state)
   }
 }
+
+/** Smallest net gain (t of ark methalox) that makes an empty fuel run worth a lander trip. */
+export const FUEL_RUN_MIN_GAIN = 5
 
 /** Special items only the ship can make or carry (reactor cores, clean-room electronics). */
 export const ITEMS: Record<string, { name: string; massT: number; icon: string; tip: string }> = {
