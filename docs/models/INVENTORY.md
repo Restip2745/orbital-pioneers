@@ -1,0 +1,42 @@
+# 暫用模型盤點
+
+遊戲的 3D 畫面用 Three.js（`three@0.171`）。目前所有模型都是在 `src/render/models.ts` 和 `src/render/scene.ts` 裡用基本幾何體（圓柱、方塊、球、圓錐）程序化拼出來的，沒有外部美術檔。
+要換成正式模型，最適合的格式是 **glTF 二進位（.glb）**：Three.js 有官方 `GLTFLoader`，材質會直接變成 `MeshStandardMaterial`，和現在的 PBR 材質一致。
+放在 `src/models/` 用 `import url from '../models/x.glb?url'` 載入，`npm run build:single` 的單檔版本也會把它內嵌進去。
+
+| 物件 | 程式位置 | 現況 | 在畫面上的大小 | 換模型的優先度 |
+|---|---|---|---|---|
+| 方舟本體（脊柱、指揮艙、旋轉居住環、燃料槽、反應爐、散熱翼、主引擎） | `models.ts` `buildShip()` | 約 40 個基本幾何體 | 軌道視角的主角，約 400 m | 高，但要配合模組系統與居住環旋轉，工作量最大 |
+| 方舟模組（14 種：休眠艙、胚胎庫、農業、3D 列印、組裝、甲烷液氧槽、氫槽、反應爐燃料、貨艙、機庫、醫療、實驗室、屏蔽、衛星酬載） | `models.ts` `buildModules()` / `moduleMesh()` | 每種 1 到 3 個基本幾何體 | 掛在脊柱上，4 欄 × 4 環 | 中，適合做成一組共用風格的套件 |
+| 登陸艇 | `models.ts` `buildLander()` | 已換成 `lander.glb`（舊的圓台＋圓錐留作讀取失敗時的備援） | 下降時近看約 25 m，也以 0.09 倍停靠在方舟上 | **已完成** |
+| 引擎火焰 | `models.ts` `buildFlame()` | 加法混色圓錐 | 下降時 | 低，之後改用 shader 比較好 |
+| 探測器 | `scene.ts` `buildProbe()` | 一個倒圓錐 | 約 3 m | 低 |
+| 地面建築（17 種：前哨、居住艙、護堤、太陽能、反應爐、整流天線、冰礦、大氣處理、溫室、薩巴蒂爾、礦場、化工、製造廠、降落場、孕育所、PFC 工廠等） | `models.ts` `buildBuilding()` | 每種 1 到 12 個基本幾何體 | 基地視角，每格約 1 × 1 單位 | 中高，數量多，可做成模組化建築套件 |
+| 施工鷹架 | `models.ts` `buildScaffold()` | 線框方塊 | 施工中 | 低 |
+| 行星 | `planetMesh.ts`、`scene.ts` | 程序化地形高度＋貼圖、大氣、沙塵層 | 全畫面 | 不換，本來就是程序生成 |
+| 星空、星雲、恆星 | `sky.ts` | 程序化點雲與 canvas 貼圖 | 背景 | 不換 |
+| 偵查隊人員與勘測車 | `fieldTeam.ts`（新增） | 已用 `crew.glb` 製作：太空人與六輪勘測車，偵查期間在登陸點附近走動搜索 | 畫成實際大小的 4.5 倍，地面視角約 150 到 500 m 高可見 | **已完成** |
+| 衛星（中繼、氣象） | 無 | 目前只有遊戲狀態，畫面上沒有模型 | — | 新增項目，小模型即可 |
+| 車隊、受困隊伍、發現物、基地標示 | `scene.ts` `makeMarker()` | SVG 圖示做的 sprite | 標籤 | 不換，屬於 UI |
+
+## 登陸艇（已接進遊戲）
+
+- 腳本：`tools/blender/lander.py`（Blender 5.3 無頭執行，完全可重現）
+- 輸出：`src/models/lander.glb`（約 10,400 個三角形、288 KB、11 種材質）
+- 預覽：`docs/models/lander_hero.png`、`lander_rear.png`、`lander_compare.png`（左邊是現在的暫用模型）
+- 規格和 `buildLander()` 相同：腳底 y = 0、向上 +Y、高約 1 單位、窗戶朝 +Z，所以之後可以直接替換。
+
+重新產生：
+
+```
+"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/lander.py
+```
+
+加 `-- --no-render` 只匯出 .glb，`-- --samples 48` 可加快預覽渲染。
+
+## 偵查隊人員：太空人與勘測車
+
+- 腳本：`tools/blender/crew.py`（共用工具在 `tools/blender/common.py`）
+- 輸出：`src/models/crew.glb`（兩個網格 `Astronaut` 約 1,600 三角形、`Rover` 約 2,100 三角形，共 105 KB）
+- 預覽：`docs/models/crew_closeup.png`、`crew_group.png`；遊戲內截圖 `crew_ingame_site.jpg`、`crew_ingame_close.jpg`
+- 遊戲裡由 `src/render/fieldTeam.ts` 負責：健康隊員和運作中的機器人在調查中心附近走走停停搜索，受傷隊員留在登陸艇旁，故障機器人停在原地傾斜不動；沙塵暴、提前召回或停留期滿時全員回到登陸艇旁。地面視角幾乎是正上方往下看，所以每個人物都加了一道順著太陽方向的假影子，讓人看得出是站著的小人。

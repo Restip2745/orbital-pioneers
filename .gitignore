@@ -9,3 +9,4 @@ dist-portrait-parts
 playwright-report/
 test-results/
 .scratch/
+__pycache__/

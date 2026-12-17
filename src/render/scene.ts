@@ -2,7 +2,7 @@ import { assessSite, topSites, type SiteAssessment } from '../sim/advisor'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Game } from '../sim/game'
-import { FIND_INFO } from '../sim/recon'
+import { FIND_INFO, surveyOrder } from '../sim/recon'
 import { yardProgress } from '../sim/shipyard'
 import { MODULE_MAP } from '../data/modules'
 import { Terrain, TILE_COLS, TILE_ROWS } from '../sim/terrain'
@@ -16,6 +16,8 @@ import {
 } from './planetMesh'
 import { buildBuilding, buildFlame, buildLander, buildSatellite, buildScaffold, buildShip, buildModules } from './models'
 import { buildNebula, buildStars, buildSun } from './sky'
+import { loadModels } from './assets'
+import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
 import { icon } from '../ui/icons'
 import { along, convoyPos } from '../sim/network'
 
@@ -59,6 +61,9 @@ interface MissionVisual {
   flame: THREE.Mesh
   marker: THREE.Sprite
   sizeKm: number
+  /** Recon: the team out on the ground, and the terrain face it stands on. */
+  team?: FieldTeam
+  ground?: { point: THREE.Vector3; normal: THREE.Vector3 }
 }
 
 /**
@@ -157,7 +162,7 @@ export class SceneView {
     onProgress?.(0, '測繪地形高度場…')
     this.heights = await sampleHeights(g.terrain, f => onProgress?.(f * 0.7, '測繪地形高度場…'))
     onProgress?.(0.75, '生成地表材質…')
-    await tick()
+    await Promise.all([loadModels(), tick()])
     const geo = buildPlanetGeometry(this.heights, g.planet.radiusKm)
     const { color, bump } = buildPlanetTextures(g.terrain, this.heights)
     onProgress?.(0.92, '組裝場景…')
@@ -336,7 +341,7 @@ export class SceneView {
 
     this.syncBases(realDt)
     this.syncAnnexes()
-    this.syncMissions(s.missions, rot)
+    this.syncMissions(s.missions, realDt)
     this.syncStranded()
     this.syncNetwork()
     this.syncFinds()
@@ -515,7 +520,9 @@ export class SceneView {
     const tc = -c.dot(d)
     if (tc < 0 || tc > len) return false
     const closest = c.clone().add(d.multiplyScalar(tc))
-    return closest.length() < 0.995
+    // Hidden if the line of sight dips below the surface. Low-lying sites sit
+    // under radius 0.995 themselves, so measure against the point's own radius.
+    return closest.length() < Math.min(0.995, p.length() - this.km(1))
   }
 
   tileWorld(col: number, row: number): THREE.Vector3 {
@@ -728,7 +735,7 @@ export class SceneView {
 
   // ── Missions (landers and probes) ──────────────────────────────────────
 
-  private syncMissions(missions: Mission[], rot: number): void {
+  private syncMissions(missions: Mission[], realDt: number): void {
     const g = this.game
     const live = new Set<number>()
     for (const m of missions) {
@@ -782,16 +789,81 @@ export class SceneView {
       v.marker.position.copy(v.obj.position)
       const wp = this.planetGroup.localToWorld(v.obj.position.clone())
       const dist = this.camera.position.distanceTo(wp)
-      v.marker.visible = this.pixels(this.km(v.sizeKm * 1.2), dist) < ICON_BELOW_PX && !this.occluded(wp.multiplyScalar(1 + this.km(0.02)))
+      const hidden = this.occluded(wp.multiplyScalar(1 + this.km(0.02)))
+      v.marker.visible = this.pixels(this.km(v.sizeKm * 1.2), dist) < ICON_BELOW_PX && !hidden
+      this.syncTeam(m, v, dist, hidden, realDt)
     }
     for (const [id, v] of this.missions) {
       if (!live.has(id)) {
         this.planetGroup.remove(v.obj)
         this.planetGroup.remove(v.marker)
+        if (v.team) this.planetGroup.remove(v.team.group)
         this.missions.delete(id)
       }
     }
-    void rot
+  }
+
+  /**
+   * Recon team figures searching near their lander. The group sits on the
+   * terrain face under the site, in metres; the search centre drifts toward
+   * the tile the team is surveying now.
+   */
+  private syncTeam(m: Mission, v: MissionVisual, camDist: number, hidden: boolean, realDt: number): void {
+    const out = m.kind === 'recon' && m.phase === 'surface'
+    if (!out) {
+      if (v.team) { this.planetGroup.remove(v.team.group); v.team.dispose(); v.team = undefined }
+      return
+    }
+    if (!v.team) {
+      v.team = new FieldTeam()
+      v.ground = this.tileGround(m.col, m.row)
+      const grp = v.team.group
+      grp.position.copy(v.ground.point)
+      grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.ground.normal)
+      grp.scale.setScalar(this.km(0.001))
+      grp.updateMatrix()
+      this.planetGroup.add(grp)
+    }
+    const grp = v.team.group
+    const toLocal = grp.matrix.clone().invert()
+    const local = (p: THREE.Vector3) => { const q = p.clone().applyMatrix4(toLocal); return new THREE.Vector2(q.x, q.z) }
+    // Search centre: the site itself, or a couple of hundred metres toward the outer tile being surveyed.
+    const order = surveyOrder(m.col, m.row)
+    const t = order[Math.min(order.length - 1, m.surveyIdx ?? 0)]
+    const centre = new THREE.Vector2()
+    if (t.ring > 0) {
+      const dir = local(this.tileSurface(t.col, t.row))
+      if (dir.lengthSq() > 0) centre.copy(dir.normalize().multiplyScalar(t.ring === 1 ? 150 : 250))
+    }
+    const p = m.payload
+    const g = this.game
+    v.team.sync({
+      people: Math.max(0, p.crew - (m.injured ?? 0)),
+      injured: Math.min(p.crew, m.injured ?? 0),
+      robots: Math.max(0, p.robots - (m.robotsDown ?? 0)),
+      robotsDown: Math.min(p.robots, m.robotsDown ?? 0),
+      gather: !!m.recalled || g.state.t >= m.phaseEnd || g.tileInStorm(m.col, m.row),
+    }, centre, local(v.obj.position))
+    // Only drawn once a figure would be a couple of pixels tall.
+    grp.visible = !hidden && this.pixels(this.km(FIGURE_HEIGHT_M / 1000), camDist) > 2
+    if (grp.visible) {
+      grp.updateMatrixWorld()
+      v.team.setSun(SUN_DIR.clone().transformDirection(grp.matrixWorld.clone().invert()))
+      v.team.update(realDt)
+    }
+  }
+
+  /** The terrain mesh face under a tile's centre: where to stand things that are flat on the ground. */
+  private tileGround(col: number, row: number): { point: THREE.Vector3; normal: THREE.Vector3 } {
+    const point = this.tileSurface(col, row)
+    const dir = point.clone().normalize()
+    let normal = dir.clone()
+    if (this.planetMesh) {
+      this.surfaceRay.set(dir.clone().multiplyScalar(1.2), dir.clone().negate())
+      const hit = this.surfaceRay.intersectObject(new THREE.Mesh(this.planetMesh.geometry, this.planetMesh.material))[0]
+      if (hit?.face) normal = hit.face.normal.clone().normalize()
+    }
+    return { point, normal }
   }
 
   /** SOS markers where crash survivors are waiting. */
