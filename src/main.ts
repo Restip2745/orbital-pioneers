@@ -763,6 +763,9 @@ async function startGame(g: Game): Promise<void> {
   const v = view
   const h = hud
   v.onPick = (tile, kind) => {
+    // Double-clicking an outpost looks at it from an angle, like picking it from the unit list.
+    const base = tile && kind === 'dbl' ? g.baseAt(tile.col, tile.row) : undefined
+    if (base) { h.focusUnit(`b:${base.id}`); return }
     v.select(tile)
     if (tile && kind === 'dbl') v.setFocus({ kind: 'tile', ...tile })
     // On a phone the region panel is a drawer: open it when a region is tapped.
@@ -860,7 +863,11 @@ window.addEventListener('keydown', e => {
   } else if (e.key === 'f' || e.key === 'F') {
     const k = view.currentFocus.kind
     if (k === 'planet') view.setFocus({ kind: 'ship' })
-    else if (k === 'ship' && view.selected) view.setFocus({ kind: 'tile', ...view.selected })
+    else if (k === 'ship' && view.selected) {
+      const b = game.baseAt(view.selected.col, view.selected.row)
+      if (b) hud.focusUnit(`b:${b.id}`)
+      else view.setFocus({ kind: 'tile', ...view.selected })
+    }
     else view.setFocus({ kind: 'planet' })
     hud.render(true)
   } else if (e.key === 'Escape') {

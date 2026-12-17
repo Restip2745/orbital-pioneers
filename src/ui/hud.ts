@@ -64,7 +64,7 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
 
 type LeftTab = 'status' | 'orbit' | 'fab' | 'requests' | 'saga'
 type BaseTab = 'overview' | 'build' | 'grow' | 'network'
-type Drawer = 'left' | 'right' | 'log' | 'missions'
+type Drawer = 'left' | 'right' | 'log' | 'missions' | 'units'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
 type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift'
@@ -95,6 +95,8 @@ const STOCK_ICON: Record<string, string> = { metals: 'metals', polymers: 'polyme
 export class Hud {
   private leftTab: LeftTab = 'status'
   private navOpen = false
+  /** The floating unit list is folded down to its header (desktop). */
+  private unitsFolded = false
   private baseTab: BaseTab = 'overview'
   private buildCat: BuildCategory = 'living'
   /** Hinterland region waiting for a second tap to confirm giving it up. */
@@ -144,6 +146,7 @@ export class Hud {
   private mapbar: HTMLElement
   private logEl: HTMLElement
   private missionsEl: HTMLElement
+  private unitsEl: HTMLElement
   readonly tutorial: Tutorial
 
   constructor(root: HTMLElement, private game: Game, private view: SceneView, private ctl: Controller) {
@@ -152,6 +155,7 @@ export class Hud {
       <div id="left" class="panel"></div>
       <div id="right" class="panel"></div>
       <div id="mapnav"></div>
+      <div id="units" class="panel"></div>
       <div id="log" class="panel"><div class="panel-head"><h2>事件日誌</h2></div><div class="entries"></div></div>
       <div id="missions" class="panel"><div class="panel-head"><h2>進行中的任務</h2></div><div class="list"></div></div>
       <nav id="dock"></nav>`
@@ -163,6 +167,7 @@ export class Hud {
     this.mapbar = root.querySelector('#mapnav')!
     this.logEl = root.querySelector('#log .entries')!
     this.missionsEl = root.querySelector('#missions .list')!
+    this.unitsEl = root.querySelector('#units')!
     this.orbitForm.alt = Math.round(game.state.orbit.altKm)
     this.orbitForm.inc = Math.round(game.state.orbit.inc / DEG)
     this.outpostForm.name = '新曙光'
@@ -207,6 +212,20 @@ export class Hud {
     if (d === 'log') this.lastLogLen = -1
     this.renderDock()
     if (d === 'right') this.renderRight(true)
+    this.shiftView()
+  }
+
+  /** Phone: keep what the camera looks at in the strip of map left above (or beside) an open drawer. */
+  private shiftView(): void {
+    requestAnimationFrame(() => {
+      const el = this.drawer ? this.root.querySelector<HTMLElement>(`#${this.drawer}`) : null
+      const r = el?.getBoundingClientRect()
+      if (!r || !r.width) { this.view.setViewShift(0, 0); return }
+      const W = window.innerWidth, H = window.innerHeight
+      // A drawer along the bottom covers the lower part; in landscape it sits on the right.
+      if (r.top > H * 0.25) this.view.setViewShift(0, Math.round((H - r.top) / 2))
+      else this.view.setViewShift(Math.round((W - r.left) / 2), 0)
+    })
   }
 
   private renderDock(): void {
@@ -217,6 +236,7 @@ export class Hud {
     const item = (k: Drawer, ic: string, label: string, badge = '') =>
       `<button data-action="drawer" data-arg="${k}" class="${this.drawer === k ? 'active' : ''}">${icon(ic)}<span>${label}</span>${badge ? `<i>${badge}</i>` : ''}</button>`
     this.set(this.dock, [
+      item('units', 'units', '單位'),
       item('left', 'ship', '方舟號'),
       item('right', base ? 'house' : 'target', base ? '基地' : sel ? '地區' : '地表'),
       item('missions', 'lander', '任務', g.state.missions.length ? String(g.state.missions.length) : ''),
@@ -283,9 +303,16 @@ export class Hud {
       case 'focus':
         if (arg === 'planet') this.view.setFocus({ kind: 'planet' })
         else if (arg === 'ship') { this.focusUnit('ship'); break }
-        else if (sel) this.view.setFocus({ kind: 'tile', ...sel })
+        else if (arg === 'topdown') this.view.toggleTopDown()
+        else if (sel) {
+          // An outpost is looked at from an angle; any other region from straight above.
+          const b = g.baseAt(sel.col, sel.row)
+          if (b) { this.focusUnit(`b:${b.id}`); break }
+          this.view.setFocus({ kind: 'tile', ...sel })
+        }
         this.renderMapbar()
         break
+      case 'unitsfold': this.unitsFolded = !this.unitsFolded; this.renderUnits(); break
       case 'orbit': this.run(g.setOrbit(this.orbitForm.alt, this.orbitForm.inc), '軌道機動已執行'); break
       case 'dlg': if (sel) this.openDialog(arg as DialogKind, sel.col, sel.row); break
       case 'dlgclose': this.closeDialog(); break
@@ -528,19 +555,13 @@ export class Hud {
         const b = g.state.bases.find(x => x.id === Number(arg))
         if (b) {
           this.baseTab = 'grow'
-          this.view.select({ col: b.col, row: b.row })
-          this.view.setFocus({ kind: 'tile', col: b.col, row: b.row })
-          this.render(true)
+          this.focusUnit(`b:${b.id}`)
         }
         break
       }
       case 'gotobase': {
         const b = g.state.bases.find(x => x.id === Number(arg))
-        if (b) {
-          this.view.select({ col: b.col, row: b.row })
-          this.view.setFocus({ kind: 'tile', col: b.col, row: b.row })
-          this.render(true)
-        }
+        if (b) this.focusUnit(`b:${b.id}`)
         break
       }
     }
@@ -1071,6 +1092,7 @@ export class Hud {
     this.renderMapbar()
     this.renderLog()
     this.renderMissions()
+    this.renderUnits()
     this.renderDock()
     this.tutorial.render()
     this.checkRequests()
@@ -1354,9 +1376,15 @@ export class Hud {
     if (this.set(this.right, `${head}<div class="panel-body">${body}</div>`)) this.right.querySelector('.panel-body')!.scrollTop = scroll
   }
 
-  /** Follow a unit with the camera and show its panel ('ship', 'sat:x', 'm:id', 'c:id'). */
+  /**
+   * Follow a unit with the camera and show its panel ('ship', 'sat:x', 'm:id',
+   * 'c:id', 'b:id'). An outpost's panel is its region's (tabs and all); the
+   * camera looks at it from an angle.
+   */
   focusUnit(key: string): void {
-    this.view.select(null)
+    const b = key.startsWith('b:') ? this.game.state.bases.find(x => x.id === Number(key.slice(2))) : undefined
+    if (key.startsWith('b:') && !b) return
+    this.view.select(b ? { col: b.col, row: b.row } : null)
     this.view.setFocus(key === 'ship' ? { kind: 'ship' } : { kind: 'unit', key })
     this.showDrawer('right')
     this.reportQueue = []
@@ -2176,6 +2204,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       `<button class="lyr ${cls} ${k === m ? 'active' : ''}" data-action="map" data-arg="${k}" data-tip="${l}|${tip}"><i class="sw sw-${k}"></i><span>${l}</span></button>`
     const cam = (k: string, ic: string, l: string, dis = false) =>
       `<button class="${f === k ? 'active' : ''}" data-action="focus" data-arg="${k}" data-tip="鏡頭|${l}" ${dis ? 'disabled' : ''}>${icon(ic)}</button>`
+    const tilt = this.view.oblique
+      ? `<button class="${this.view.topDown ? '' : 'active'}" data-action="focus" data-arg="topdown" data-tip="鏡頭|${this.view.topDown ? '改回斜角鏡頭' : '改成從正上方俯視'}（拖曳也可以調整角度）">${icon(this.view.topDown ? 'tilt' : 'topdown')}</button>`
+      : ''
     this.set(this.mapbar, `
       <div class="layers ${this.navOpen ? 'open' : ''}">
         <button class="lyr main" data-action="layers" data-tip="圖層|${cur[2]}（M 鍵切換）"><i class="sw sw-${m}"></i>${icon('layers')}<span>${cur[1]}</span></button>
@@ -2185,7 +2216,59 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         ${cam('planet', 'planet', '看整顆星球')}
         ${cam('ship', 'ship', '跟隨方舟號')}
         ${cam('tile', 'target', '拉近到選取的地區', !this.view.selected)}
+        ${tilt}
       </div>`)
+  }
+
+  /**
+   * Every unit the player can pick: the ark, satellites, outposts, landers in
+   * flight or on the ground, recon teams and convoys. Picking one focuses the
+   * camera on it and shows it in the right-hand panel.
+   */
+  private unitRows(): { title: string; rows: { key: string; ic: string; name: string; sub: string; cls?: string }[] }[] {
+    const g = this.game
+    const s = g.state
+    const sh = s.ship
+    const phases: Record<string, string> = { descent: '下降中', surface: '地面作業', hop: '跳躍飛行', ascent: '返航中' }
+    const kinds: Record<string, string> = { outpost: '建站隊', transport: '運輸', rescue: '救援', airlift: '空運' }
+    const flying = s.missions.filter(m => m.phase !== 'scheduled')
+    const held = (m: { stormHold?: boolean }) => (m.stormHold ? '沙塵暴中等待' : '')
+    return [
+      { title: '方舟', rows: sh.landed ? [] : [{ key: 'ship', ic: 'ship', name: g.tier.ship.name, sub: `軌道 ${f0(s.orbit.altKm)} km` }] },
+      { title: '衛星', rows: sh.facilities.map(id => ({ key: `sat:${id}`, ic: 'orbit', name: g.tier.orbital.find(o => o.id === id)?.name ?? id, sub: '運作中' })) },
+      { title: '哨站', rows: s.bases.map(b => ({
+        key: `b:${b.id}`, ic: 'house', name: b.name,
+        sub: `${levelDef(b).name} · ${g.basePopulation(b)} 人`,
+        cls: b.buildings.some(x => x.broken) ? 'warn' : '',
+      })) },
+      { title: '登陸艇', rows: flying.filter(m => m.kind !== 'recon' && m.kind !== 'probe').map(m => ({
+        key: `m:${m.id}`, ic: 'lander', name: `${kinds[m.kind] ?? '登陸艇'} → ${m.kind === 'outpost' && m.name ? m.name : g.tileName(m.col, m.row)}`,
+        sub: held(m) || phases[m.phase], cls: m.stormHold ? 'warn' : '',
+      })) },
+      { title: '偵查隊', rows: flying.filter(m => m.kind === 'recon').map(m => ({
+        key: `m:${m.id}`, ic: 'scan', name: `偵查隊 · ${g.tileName(m.col, m.row)}`,
+        sub: held(m) || (m.phase === 'surface' ? `已調查 ${m.surveyedN ?? 0} 區域${m.injured ? ` · ${m.injured} 傷` : ''}` : phases[m.phase]),
+        cls: m.stormHold || m.injured ? 'warn' : '',
+      })) },
+      { title: '車隊', rows: (s.convoys ?? []).map(c => ({
+        key: `c:${c.id}`, ic: 'person', name: c.kind === 'pioneer' ? `拓荒隊 → ${c.name ?? ''}` : `遷移 → ${s.bases.find(b => b.id === c.to)?.name ?? ''}`,
+        sub: c.held ? '沙塵暴中等待' : `${f0(c.done)} / ${f0(c.km)} km`, cls: c.held ? 'warn' : '',
+      })) },
+    ].filter(gr => gr.rows.length)
+  }
+
+  private renderUnits(): void {
+    const groups = this.unitRows()
+    const cur = this.focusKey()
+    const n = groups.reduce((a, gr) => a + gr.rows.length, 0)
+    const folded = this.unitsFolded && !this.phone
+    this.set(this.unitsEl, `
+      <button class="units-head" data-action="unitsfold" aria-expanded="${!folded}">${icon('units')}<b>單位</b><span class="muted">${n}</span><i>${folded ? '▾' : '▴'}</i></button>
+      ${folded ? '' : `<div class="units-body">${groups.map(gr => `
+        <div class="ugroup">${gr.title}</div>
+        ${gr.rows.map(r => `<button class="urow ${r.key === cur ? 'active' : ''} ${r.cls ?? ''}" data-action="focusunit" data-arg="${r.key}">${icon(r.ic)}<span><b>${esc(r.name)}</b><small>${esc(r.sub)}</small></span></button>`).join('')}`).join('')}
+      </div>`}`)
+    this.unitsEl.classList.toggle('folded', folded)
   }
 
   private renderLog(): void {
