@@ -19,12 +19,35 @@ export async function loadModels(): Promise<void> {
   const loader = new GLTFLoader()
   await Promise.all(FILES.map(async url => {
     try {
-      const gltf = await loader.loadAsync(url)
+      const gltf = await loader.parseAsync(await fetchBytes(url), '')
       for (const child of gltf.scene.children) templates.set(child.name, child)
     } catch (e) {
       console.warn('model failed to load', url, e)
     }
   }))
+}
+
+/**
+ * The single-file build inlines each .glb as a base64 data: URL. Some hosts
+ * (a sandboxed page with a strict connect-src) refuse to fetch() a data: URL,
+ * so decode those here and only fetch real URLs.
+ */
+async function fetchBytes(url: string): Promise<ArrayBuffer> {
+  if (url.startsWith('data:')) {
+    const comma = url.indexOf(',')
+    const meta = url.slice(5, comma)
+    const body = url.slice(comma + 1)
+    if (meta.endsWith(';base64')) {
+      const bin = atob(body)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      return bytes.buffer
+    }
+    return new TextEncoder().encode(decodeURIComponent(body)).buffer as ArrayBuffer
+  }
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`${res.status} ${url}`)
+  return res.arrayBuffer()
 }
 
 /** A fresh copy of a named model (geometry and materials are shared), or null. */

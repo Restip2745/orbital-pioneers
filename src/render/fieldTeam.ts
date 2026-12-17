@@ -45,6 +45,9 @@ interface Figure {
   step: number
   /** Index for spacing figures around the lander when gathered. */
   slot: number
+  /** Night only: suit or rover lamp, and the patch of ground it lights ahead. */
+  lamp: THREE.Sprite
+  pool: THREE.Mesh
 }
 
 /** At most this many of each shown, so a big team stays cheap to draw. */
@@ -61,6 +64,22 @@ export class FieldTeam {
   private gather = false
   /** Sun direction in the group's frame (+Y up). */
   private sun = new THREE.Vector3(0, 1, 0)
+  /** 0 by day, 1 at night: fades the work lamps in. */
+  private night = 0
+
+  /** How dark it is at the site (0 day, 1 night). */
+  setNight(k: number): void {
+    this.night = k
+  }
+
+  /** Where the team is now, on average (local metres): the scene hangs its floodlight over it. */
+  centroid(out: THREE.Vector2): THREE.Vector2 {
+    out.set(0, 0)
+    const live = this.figures.filter(f => f.mode !== 'down')
+    if (!live.length) return out.copy(this.lander)
+    for (const f of live) out.add(f.pos)
+    return out.divideScalar(live.length)
+  }
 
   /** The sun's direction in this group's local frame; drives the ground shadows. */
   setSun(dir: THREE.Vector3): void {
@@ -85,13 +104,13 @@ export class FieldTeam {
   private rebuild(people: number, injured: number, robots: number, down: number): void {
     // Keep figures that still fit so nobody teleports when the team changes.
     const old = { person: this.figures.filter(f => f.role === 'person'), robot: this.figures.filter(f => f.role === 'robot') }
-    for (const f of this.figures) this.group.remove(f.obj, f.shadow)
+    for (const f of this.figures) this.group.remove(f.obj, f.shadow, f.pool)
     this.figures = []
     const make = (role: Role, i: number, mode: Figure['mode']): void => {
       const prev = old[role][i]
       const obj = prev?.obj ?? makeFigure(role)
       const f: Figure = prev ?? {
-        obj, role, mode, slot: 0, shadow: new THREE.Mesh(shadowGeo, shadowMat),
+        obj, role, mode, slot: 0, shadow: new THREE.Mesh(shadowGeo, shadowMat), ...makeLamp(obj, role),
         // New figures step out of the lander.
         pos: this.lander.clone().add(new THREE.Vector2((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20)),
         target: new THREE.Vector2(), wait: Math.random() * 2, heading: Math.random() * Math.PI * 2, step: Math.random() * 10,
@@ -107,6 +126,7 @@ export class FieldTeam {
       }
       this.group.add(obj)
       this.group.add(f.shadow)
+      this.group.add(f.pool)
       this.figures.push(f)
     }
     for (let i = 0; i < people; i++) make('person', i, i < people - injured ? 'field' : 'lander')
@@ -133,6 +153,7 @@ export class FieldTeam {
     const d = new THREE.Vector2()
     for (const f of this.figures) {
       this.placeShadow(f)
+      this.placeLamp(f)
       if (f.mode === 'down') {
         f.obj.position.set(f.pos.x, 0, f.pos.y)
         continue
@@ -169,6 +190,18 @@ export class FieldTeam {
     }
   }
 
+  private placeLamp(f: Figure): void {
+    // A dead robot's lamp is out; everyone else works by lamplight after dark.
+    const on = f.mode === 'down' ? 0 : this.night
+    f.lamp.visible = f.pool.visible = on > 0.02
+    if (!f.lamp.visible) return
+    ;(f.lamp.material as THREE.SpriteMaterial).opacity = on
+    ;(f.pool.material as THREE.MeshBasicMaterial).opacity = 0.55 * on
+    // The pool sits a few metres ahead, where the figure is looking.
+    const ahead = (f.role === 'person' ? 4 : 6) * FIGURE_SCALE * 0.5
+    f.pool.position.set(f.pos.x + Math.sin(f.heading) * ahead, 0.08, f.pos.y + Math.cos(f.heading) * ahead)
+  }
+
   private placeShadow(f: Figure): void {
     const elev = Math.asin(Math.max(-1, Math.min(1, this.sun.y)))
     f.shadow.visible = elev > 0.03
@@ -184,13 +217,50 @@ export class FieldTeam {
   }
 
   dispose(): void {
-    for (const f of this.figures) this.group.remove(f.obj, f.shadow)
+    for (const f of this.figures) {
+      this.group.remove(f.obj, f.shadow, f.pool)
+      ;(f.lamp.material as THREE.Material).dispose()
+      ;(f.pool.material as THREE.Material).dispose()
+    }
     this.figures = []
   }
 }
 
 const shadowGeo = new THREE.CircleGeometry(0.5, 12)
 const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false })
+
+/** Soft round light, bright in the middle: lamp glare and lit ground. */
+let glowTex: THREE.Texture | undefined
+function lampTexture(): THREE.Texture {
+  if (glowTex) return glowTex
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const x = c.getContext('2d')!
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32)
+  g.addColorStop(0, 'rgba(255,255,255,1)')
+  g.addColorStop(0.35, 'rgba(255,255,255,0.45)')
+  g.addColorStop(1, 'rgba(255,255,255,0)')
+  x.fillStyle = g
+  x.fillRect(0, 0, 64, 64)
+  glowTex = new THREE.CanvasTexture(c)
+  return glowTex
+}
+const poolGeo = new THREE.CircleGeometry(0.5, 20).rotateX(-Math.PI / 2)
+
+/** A helmet or rover lamp on the figure, and the pool of light it throws on the ground. */
+function makeLamp(obj: THREE.Object3D, role: Role): { lamp: THREE.Sprite; pool: THREE.Mesh } {
+  const lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lampTexture(), color: 0xfff1d6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+  // Figure-local units are life-size metres (the figure is scaled by FIGURE_SCALE).
+  lamp.position.set(0, role === 'person' ? 1.6 : 0.9, role === 'person' ? 0.2 : 0.7)
+  lamp.scale.setScalar(role === 'person' ? 1.2 : 1.6)
+  lamp.visible = false
+  obj.add(lamp)
+  const pool = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({ map: lampTexture(), color: 0xffe2b0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+  const r = (role === 'person' ? 7 : 10) * FIGURE_SCALE * 0.5
+  pool.scale.set(r * 2, 1, r * 2)
+  pool.visible = false
+  return { lamp, pool }
+}
 
 const fallbackMat = new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 0.7 })
 

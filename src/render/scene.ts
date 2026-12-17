@@ -67,6 +67,8 @@ interface MissionVisual {
   /** Recon: the team out on the ground, and the terrain face it stands on. */
   team?: FieldTeam
   ground?: { point: THREE.Vector3; normal: THREE.Vector3 }
+  /** Night lamps on the lander (recon on the surface). */
+  lamps?: THREE.Group
 }
 
 /**
@@ -87,6 +89,14 @@ export class SceneView {
   private dust!: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
   private heights!: Float32Array
   private sunLight = new THREE.DirectionalLight(0xfff4e6, 2.6)
+  /**
+   * Work lights for a recon team after dark: a floodlight mast on the lander and
+   * one hung over the team. Always in the scene (dark by day) so turning them on
+   * never recompiles the materials; they go to the nearest team at night.
+   */
+  private siteFlood = new THREE.PointLight(0xffe0b8, 0, 0, 0)
+  private teamFlood = new THREE.PointLight(0xfff0dc, 0, 0, 0)
+  private nearestNightTeam: { dist: number; v: MissionVisual; night: number } | null = null
   private ship!: ReturnType<typeof buildShip>
   private shipMarker!: THREE.Sprite
   private orbitLine!: THREE.LineLoop
@@ -155,6 +165,7 @@ export class SceneView {
     this.scene.add(new THREE.AmbientLight(0x404858, 0.35))
     this.sunLight.position.copy(SUN_DIR).multiplyScalar(50)
     this.scene.add(this.sunLight)
+    this.scene.add(this.siteFlood, this.teamFlood)
     this.scene.add(buildStars())
     this.scene.add(buildNebula())
     this.scene.add(buildSun(SUN_DIR))
@@ -263,6 +274,8 @@ export class SceneView {
     const s = g.state
     const rot = planetRotation(g.planet, s.t) % (Math.PI * 2)
     this.planetGroup.rotation.y = rot
+    // Everything below reads world positions of things on the planet: use this frame's spin, not last frame's.
+    this.planetGroup.updateMatrixWorld()
 
     // Ship.
     const p = orbitPosition(g.planet, s.orbit, s.t)
@@ -362,6 +375,7 @@ export class SceneView {
     }
 
     this.updateCamera(shipPos, rot, realDt)
+    this.teamVisibility()
     // Fade the map overlay when close to the ground so the terrain reads.
     const camAlt = this.camera.position.length() - 1
     ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
@@ -753,6 +767,7 @@ export class SceneView {
   private syncMissions(missions: Mission[], realDt: number): void {
     const g = this.game
     const live = new Set<number>()
+    this.nearestNightTeam = null
     for (const m of missions) {
       // Still aboard the ship, waiting for a pass over the site.
       if (m.phase === 'scheduled') continue
@@ -808,6 +823,7 @@ export class SceneView {
       v.marker.visible = this.pixels(this.km(v.sizeKm * 1.2), dist) < ICON_BELOW_PX && !hidden
       this.syncTeam(m, v, dist, hidden, realDt)
     }
+    this.syncWorkLights()
     for (const [id, v] of this.missions) {
       if (!live.has(id)) {
         this.planetGroup.remove(v.obj)
@@ -827,8 +843,20 @@ export class SceneView {
     const out = m.kind === 'recon' && m.phase === 'surface'
     if (!out) {
       if (v.team) { this.planetGroup.remove(v.team.group); v.team.dispose(); v.team = undefined }
+      if (v.lamps) v.lamps.visible = false
       return
     }
+    // Dark at the site: lamps on the lander and the team, and the scene's floodlights come here if it is the nearest.
+    const up = this.planetGroup.localToWorld(v.obj.position.clone()).normalize()
+    const sunUp = up.dot(SUN_DIR)
+    const night = Math.min(1, Math.max(0, (0.1 - sunUp) / 0.15))
+    if (!v.lamps) {
+      v.lamps = landerLamps()
+      v.obj.add(v.lamps)
+    }
+    v.lamps.visible = night > 0.02
+    v.lamps.children.forEach(c => { ((c as THREE.Sprite).material as THREE.SpriteMaterial).opacity = night * (c.userData.k ?? 1) })
+    if (night > 0.02 && !hidden && (!this.nearestNightTeam || camDist < this.nearestNightTeam.dist)) this.nearestNightTeam = { dist: camDist, v, night }
     if (!v.team) {
       v.team = new FieldTeam()
       v.ground = this.tileGround(m.col, m.row)
@@ -859,13 +887,49 @@ export class SceneView {
       robotsDown: Math.min(p.robots, m.robotsDown ?? 0),
       gather: !!m.recalled || g.state.t >= m.phaseEnd || g.tileInStorm(m.col, m.row),
     }, centre, local(v.obj.position))
-    // Only drawn once a figure would be a couple of pixels tall.
-    grp.visible = !hidden && this.pixels(this.km(FIGURE_HEIGHT_M / 1000), camDist) > 2
-    if (grp.visible) {
-      grp.updateMatrixWorld()
-      v.team.setSun(SUN_DIR.clone().transformDirection(grp.matrixWorld.clone().invert()))
-      v.team.update(realDt)
+    // Figures keep walking even while off screen, so they never jump when the view comes back.
+    grp.updateMatrixWorld()
+    v.team.setSun(SUN_DIR.clone().transformDirection(grp.matrixWorld.clone().invert()))
+    v.team.setNight(night)
+    v.team.update(realDt)
+  }
+
+  /**
+   * Whether each recon team is drawn, decided after the camera has moved this
+   * frame: deciding it before, against last frame's camera, made the figures
+   * blink in and out whenever the camera follows a site across a fast-turning planet.
+   */
+  private teamVisibility(): void {
+    for (const v of this.missions.values()) {
+      if (!v.team) continue
+      const wp = this.planetGroup.localToWorld(v.obj.position.clone())
+      const dist = this.camera.position.distanceTo(wp)
+      const hidden = this.occluded(wp.multiplyScalar(1 + this.km(0.02)))
+      // Only drawn once a figure would be a couple of pixels tall.
+      v.team.group.visible = !hidden && this.pixels(this.km(FIGURE_HEIGHT_M / 1000), dist) > 2
     }
+  }
+
+  /** Floodlights over the nearest recon team that is working in the dark. */
+  private syncWorkLights(): void {
+    const n = this.nearestNightTeam
+    if (!n || !n.v.team) {
+      this.siteFlood.intensity = this.teamFlood.intensity = 0
+      return
+    }
+    const grp = n.v.team.group
+    grp.updateMatrixWorld()
+    const toWorld = (x: number, y: number, z: number) => grp.localToWorld(new THREE.Vector3(x, y, z))
+    // Lander mast: about 30 m up, lighting a couple of hundred metres round the lander.
+    const lander = grp.worldToLocal(this.planetGroup.localToWorld(n.v.obj.position.clone()))
+    this.siteFlood.position.copy(toWorld(lander.x, 30, lander.z))
+    this.siteFlood.distance = this.km(0.22)
+    this.siteFlood.intensity = 2.2 * n.night
+    // Over the team, wherever the search has taken them.
+    const c = n.v.team.centroid(new THREE.Vector2())
+    this.teamFlood.position.copy(toWorld(c.x, 25, c.y))
+    this.teamFlood.distance = this.km(0.15)
+    this.teamFlood.intensity = 1.6 * n.night
   }
 
   /** The terrain mesh face under a tile's centre: where to stand things that are flat on the ground. */
@@ -1599,5 +1663,23 @@ function buildProbe(): THREE.Group {
   body.rotation.x = Math.PI
   body.position.y = 0.5
   g.add(body)
+  return g
+}
+
+/** Lamp glows on a landed recon lander: a mast floodlight, cabin windows and beacon (lander units, 1 ≈ its height). */
+function landerLamps(): THREE.Group {
+  const g = new THREE.Group()
+  const add = (color: number, x: number, y: number, z: number, size: number, k = 1) => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
+    s.position.set(x, y, z)
+    s.scale.setScalar(size)
+    s.userData.k = k
+    g.add(s)
+  }
+  add(0xffe0b8, 0, 1.25, 0, 0.9, 0.8)
+  add(0xffc070, 0, 0.75, 0.42, 0.5, 0.8)
+  add(0xff4040, 0, 1.12, 0, 0.25, 0.9)
+  add(0xffe0b8, 0, 0.05, 0, 2.4, 0.18)
+  g.visible = false
   return g
 }
