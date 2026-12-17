@@ -274,6 +274,8 @@ export class SceneView {
     const s = g.state
     const rot = planetRotation(g.planet, s.t) % (Math.PI * 2)
     this.planetGroup.rotation.y = rot
+    // Everything below reads world positions of things on the planet: use this frame's spin, not last frame's.
+    this.planetGroup.updateMatrixWorld()
 
     // Ship.
     const p = orbitPosition(g.planet, s.orbit, s.t)
@@ -373,6 +375,7 @@ export class SceneView {
     }
 
     this.updateCamera(shipPos, rot, realDt)
+    this.teamVisibility()
     // Fade the map overlay when close to the ground so the terrain reads.
     const camAlt = this.camera.position.length() - 1
     ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
@@ -884,13 +887,26 @@ export class SceneView {
       robotsDown: Math.min(p.robots, m.robotsDown ?? 0),
       gather: !!m.recalled || g.state.t >= m.phaseEnd || g.tileInStorm(m.col, m.row),
     }, centre, local(v.obj.position))
-    // Only drawn once a figure would be a couple of pixels tall.
-    grp.visible = !hidden && this.pixels(this.km(FIGURE_HEIGHT_M / 1000), camDist) > 2
-    if (grp.visible) {
-      grp.updateMatrixWorld()
-      v.team.setSun(SUN_DIR.clone().transformDirection(grp.matrixWorld.clone().invert()))
-      v.team.setNight(night)
-      v.team.update(realDt)
+    // Figures keep walking even while off screen, so they never jump when the view comes back.
+    grp.updateMatrixWorld()
+    v.team.setSun(SUN_DIR.clone().transformDirection(grp.matrixWorld.clone().invert()))
+    v.team.setNight(night)
+    v.team.update(realDt)
+  }
+
+  /**
+   * Whether each recon team is drawn, decided after the camera has moved this
+   * frame: deciding it before, against last frame's camera, made the figures
+   * blink in and out whenever the camera follows a site across a fast-turning planet.
+   */
+  private teamVisibility(): void {
+    for (const v of this.missions.values()) {
+      if (!v.team) continue
+      const wp = this.planetGroup.localToWorld(v.obj.position.clone())
+      const dist = this.camera.position.distanceTo(wp)
+      const hidden = this.occluded(wp.multiplyScalar(1 + this.km(0.02)))
+      // Only drawn once a figure would be a couple of pixels tall.
+      v.team.group.visible = !hidden && this.pixels(this.km(FIGURE_HEIGHT_M / 1000), dist) > 2
     }
   }
 
