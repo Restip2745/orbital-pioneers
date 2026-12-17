@@ -1,7 +1,7 @@
 // Orbital Dawn service worker: lets the installed app start offline.
 // Pages: network first (so updates show up), falling back to the cache.
 // Other same-origin files: served from cache, refreshed in the background.
-const CACHE = 'orbital-dawn-v2'
+const CACHE = 'orbital-dawn-v3'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png']
 
 self.addEventListener('install', e => {
@@ -17,8 +17,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return
-  // Music streams with range requests: leave it to the browser's own cache.
-  if (/\.mp3$/.test(new URL(req.url).pathname)) return
+  // The menu music streams with range requests: leave that to the browser's own cache.
+  // The stage tracks are fetched whole (Web Audio), so they are cached like other files.
+  if (req.headers.has('range')) return
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req)

@@ -1,0 +1,183 @@
+/**
+ * The ark captain's opening briefing: a few pages, spoken by the captain, shown once when a
+ * new game starts (before the tutorial, if that is on). Where the briefing is up to lives in
+ * the save (`state.briefing`), so a reload mid-briefing picks it up again.
+ */
+import type { Game } from '../sim/game'
+import type { Person } from '../sim/roster'
+import { DEG } from '../sim/geo'
+import { icon } from './icons'
+import { talkingFace } from './faces'
+import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
+
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+const n0 = (v: number) => Math.round(v).toLocaleString()
+
+export interface BriefingPage {
+  title: string
+  /** What the captain says (HTML). */
+  say: string
+  /** Facts shown under the speech (HTML). */
+  body: string
+}
+
+const cell = (ic: string, label: string, value: string, cls = '') =>
+  `<div class="bf-cell ${cls}">${icon(ic)}<span><small>${label}</small><b>${value}</b></span></div>`
+const meter = (label: string, v: number, text: string) =>
+  `<div class="bf-meter"><span>${label}</span><div class="bar"><i style="width:${Math.max(2, Math.min(100, v * 100))}%"></i></div><b>${text}</b></div>`
+
+/** The captain, or whoever leads the awake crew. */
+export function captainOf(g: Game): Person | undefined {
+  const crew = g.peopleAt('ship')
+  return crew.find(p => /船長/.test(p.role)) ?? crew.find(p => /大副/.test(p.role)) ?? crew[0]
+}
+
+/** The briefing's pages, from the game as it stands (normally t = 0). */
+export function briefingPages(g: Game): BriefingPage[] {
+  const s = g.state
+  const sh = s.ship
+  const p = g.planet
+  const ship = g.tier.ship.name
+  const inc = Math.round(s.orbit.inc / DEG)
+  const sats = sh.facilities.map(id => g.tier.orbital.find(o => o.id === id)?.name ?? id)
+  const scanned = g.scannedFraction()
+  const surveyed = s.surveyed.filter(x => x === 1).length
+  const g0 = p.gravity / 9.81
+  const tempC = Math.round(p.temperatureK - 273.15)
+  const air = Object.entries(p.atmosphere).sort((a, b) => b[1] - a[1])[0]
+  const airName: Record<string, string> = { co2: 'CO₂', n2: '氮氣', o2: '氧氣', ar: '氬氣' }
+  const iceHint = p.terrain.polarCapLat < 90 ? `極區（緯度 ${p.terrain.polarCapLat}° 以上）看得到冰冠` : '沒看到明顯的冰冠'
+
+  return [
+    {
+      title: '抵達報告',
+      say: `指揮官，${esc(ship)}已經完成捕獲燒機，進入 ${esc(p.name)} 的 ${n0(s.orbit.altKm)} km 停泊軌道，傾角 ${inc}°。
+        航程結束，全船系統正常。${n0(sh.stasis)} 名休眠者${sh.embryos ? `和 ${n0(sh.embryos)} 個胚胎` : ''}都還在艙裡等著，
+        我和 ${sh.crew - 1} 名清醒船員聽候你的指揮。`,
+      body: `<div class="bf-grid">
+          ${cell('person', '清醒船員', `${sh.crew}`)}
+          ${cell('stasis', '休眠者', n0(sh.stasis))}
+          ${cell('embryo', '胚胎', n0(sh.embryos))}
+          ${cell('robot', '機器人', `${sh.robots}`)}
+          ${cell('lander', '登陸艇', `${sh.landers} 艘`)}
+          ${cell('probe', '探測器', `${sh.probes} 個`)}
+          ${cell('kit', '前哨套件', `${sh.outpostKits} 套`)}
+          ${cell('methalox', '甲烷液氧', `${n0(sh.stock.methalox)} t`)}
+          ${cell('dv', '剩餘 Δv', `${n0(g.shipDeltaV())} m/s`)}
+          ${cell('reactor', '反應爐燃料', `約 ${sh.reactorYears.toFixed(0)} 年`)}
+          ${cell('food', '船上食物', `${n0(sh.stock.food)} t`)}
+          ${cell('orbit', '已部署衛星', sats.length ? `${sats.length} 顆` : '無')}
+        </div>
+        ${sats.length ? `<div class="hint">機庫裡的${sats.map(esc).join('、')}已經釋放到軌道上。</div>` : ''}
+        <div class="hint">推進劑和物資都是從地球帶來的，用一點少一點。我們得趁還有餘裕的時候在地面站穩。</div>`,
+    },
+    {
+      title: `我們對 ${esc(p.name)} 的了解`,
+      say: `進場途中我們用望遠鏡看了它好幾個月，大的輪廓已經清楚：${esc(p.description)}
+        但是地表細節幾乎還是空白。哪裡有冰、哪裡平坦、地面撐不撐得住基地，現在都只是猜測。`,
+      body: `<h3>已經確定</h3>
+        <div class="bf-grid">
+          ${cell('planet', '半徑', `${n0(p.radiusKm)} km`)}
+          ${cell('mass', '表面重力', `${g0.toFixed(2)} g`)}
+          ${cell('clock', '一天（sol）', `${p.dayHours.toFixed(1)} 小時`)}
+          ${cell('temp', '平均氣溫', `${tempC} °C`)}
+          ${cell('oxygen', '大氣', `${p.pressureKPa} kPa · ${airName[air[0]] ?? air[0]} ${Math.round(air[1] * 100)}%`)}
+          ${cell('radiation', '地表輻射', `${p.surfaceRadiation} mSv/日`, 'warn')}
+          ${cell('sun', '日照', `地球的 ${Math.round(p.insolation * 100)}%`)}
+          ${cell('ice', '水冰', iceHint)}
+        </div>
+        <h3>目前的了解程度</h3>
+        ${meter('軌道測繪', scanned, `${Math.round(scanned * 100)}%`)}
+        ${meter('地面確認', surveyed ? Math.min(1, surveyed / 25) : 0, surveyed ? `${surveyed} 個區域` : '尚無')}
+        ${meter('天氣觀測', g.hasWeatherSat ? 0.6 : 0.05, g.hasWeatherSat ? '氣象衛星運作中' : '只能從軌道上看')}
+        <div class="hint">沒有全球磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍；稀薄的大氣仍會颳起區域性沙塵暴。</div>`,
+    },
+    {
+      title: '建議的第一步',
+      say: `我的建議是先別急著下去。讓方舟繞幾圈把星球測繪出來，挑幾個有希望的區域，
+        先派探測器或偵查隊確認地面，再決定在哪裡建第一座前哨。最後怎麼做，由你決定。`,
+      body: `<ol class="bf-steps">
+          <li>${icon('scan')}<span><b>從軌道測繪</b><small>把時間加快，方舟每繞一圈就照亮一條地表。</small></span></li>
+          <li>${icon('target')}<span><b>找候選區域</b><small>打開「登陸適性」地圖：冰多、平坦、中低緯度的區域最好。</small></span></li>
+          <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚地基、毒性與冰層深度。</small></span></li>
+          <li>${icon('house')}<span><b>建立前哨</b><small>選好區域後喚醒殖民者，派登陸艇建立第一座前哨。</small></span></li>
+        </ol>`,
+    },
+  ]
+}
+
+/** The briefing overlay. Time stays paused while it is up. */
+export class Briefing {
+  private el: HTMLElement | null = null
+  private anim: PortraitAnimator | null = null
+
+  constructor(private game: Game, private onDone: () => void) {}
+
+  get open(): boolean {
+    return !!this.el
+  }
+
+  show(): void {
+    const g = this.game
+    if (g.state.briefing === undefined) { this.onDone(); return }
+    this.el = document.createElement('div')
+    this.el.className = 'modal-bg briefing-bg'
+    document.body.appendChild(this.el)
+    this.el.addEventListener('click', e => {
+      const b = (e.target as HTMLElement).closest('[data-bf]') as HTMLElement | null
+      if (!b) return
+      const pages = briefingPages(g)
+      const i = g.state.briefing ?? 0
+      if (b.dataset.bf === 'prev') g.state.briefing = Math.max(0, i - 1)
+      else if (b.dataset.bf === 'next' && i < pages.length - 1) g.state.briefing = i + 1
+      else { this.close(); return }
+      this.render()
+    })
+    this.render()
+  }
+
+  private render(): void {
+    const g = this.game
+    const el = this.el
+    if (!el) return
+    const pages = briefingPages(g)
+    const i = Math.min(pages.length - 1, g.state.briefing ?? 0)
+    const pg = pages[i]
+    const cap = captainOf(g)
+    const last = i === pages.length - 1
+    const tut = !!g.state.tutorial?.enabled
+    el.innerHTML = `<div class="modal panel briefing">
+      <div class="bf-head"><span class="bf-tag num">艦長簡報 · ${i + 1} / ${pages.length}</span><h2>${pg.title}</h2></div>
+      <div class="bf-say">
+        ${cap ? `<div class="bf-face">${talkingFace(cap)}</div>` : ''}
+        <div class="bf-speech">
+          ${cap ? `<div class="bf-who"><b>${esc(cap.name)}</b> <span class="muted">${esc(cap.role)} · ${esc(g.tier.ship.name)}</span></div>` : ''}
+          <p>${pg.say}</p>
+        </div>
+      </div>
+      <div class="bf-body">${pg.body}</div>
+      <div class="foot">
+        ${last ? '' : '<button data-bf="skip" class="bf-skip">跳過簡報</button>'}
+        <span class="grow"></span>
+        <button data-bf="prev" ${i === 0 ? 'disabled' : ''}>上一步</button>
+        <button data-bf="next" class="primary">${last ? (tut ? '開始引導' : '開始指揮') : '下一步'}</button>
+      </div>
+    </div>`
+    this.anim?.destroy()
+    this.anim = null
+    const f = el.querySelector('.bf-face')
+    if (f) {
+      this.anim = animatePortrait(f)
+      this.anim.speakFor(Math.min(7000, 600 + pg.say.replace(/<[^>]*>/g, '').length * 45))
+    }
+  }
+
+  close(): void {
+    this.anim?.destroy()
+    this.anim = null
+    this.el?.remove()
+    this.el = null
+    delete this.game.state.briefing
+    this.onDone()
+  }
+}

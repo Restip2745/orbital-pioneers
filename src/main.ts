@@ -1,30 +1,124 @@
 import './ui/styles.css'
-import { Game } from './sim/game'
+import { Game, type UnitReport } from './sim/game'
 import * as net from './sim/network'
 import { SceneView } from './render/scene'
+import { Briefing } from './ui/briefing'
 import { Hud, SPEEDS, type Controller } from './ui/hud'
 import { MISSION_PROFILES, getTier } from './data/registry'
 import { MODULES, MODULE_MAP } from './data/modules'
 import { blueprintOf, blueprintStats, type Blueprint } from './sim/blueprint'
 import { icon } from './ui/icons'
-import type { GameState } from './sim/state'
+import { showDepart } from './ui/yard'
+import { ARK2_MODULES, ARK2_STOCK, boardArk, type DepartChoice } from './sim/shipyard'
+import { saga } from './sim/saga'
+import { MusicDirector } from './audio/music'
+import { stageFor } from './audio/stages'
+import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality } from './render/scene'
 
-const SAVE_KEY = 'orbital-pioneers-save-v1'
+/** Settings live in the same storage as saves (localStorage in the browser). */
+const store = { get: (k: string) => localBackend.get(k), set: (k: string, v: string) => localBackend.set(k, v) }
 
-/** localStorage can be missing or throw (sandboxed frames, private mode). */
-const store = {
-  get(k: string): string | null {
-    try { return localStorage.getItem(k) } catch { return null }
-  },
-  set(k: string, v: string): boolean {
-    try { localStorage.setItem(k, v); return true } catch { return false }
-  },
+const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
+
+// ── Saves ───────────────────────────────────────────────────────────────────
+
+/** Saves found from builds before slots are labelled by starting them once, off-screen. */
+const saves = new SaveStore(localBackend, st => {
+  const g = new Game({ load: st })
+  return { planet: g.planet.name, sol: g.sol, population: g.groundPopulation() }
+})
+/** The manual slot the top bar's 存檔 button writes to (the last one the player picked). */
+const LAST_SLOT_KEY = 'orbital-dawn-last-slot'
+/** Autosave every this many sols ('0' = off). */
+const AUTOSAVE_KEY = 'orbital-dawn-autosave'
+/** Autosaves at most this often in real time, however fast the clock runs. */
+const AUTOSAVE_MIN_MS = 90_000
+
+function autosaveEvery(): number {
+  const v = Number(store.get(AUTOSAVE_KEY) ?? '1')
+  return Number.isFinite(v) && v >= 0 ? v : 1
+}
+
+function slotName(m: Pick<SaveMeta, 'id' | 'kind' | 'gen'>): string {
+  if (m.kind === 'auto') return '自動存檔'
+  if (m.kind === 'archive') return `第 ${m.gen} 代留下的殖民地`
+  return `存檔 ${m.id.replace('slot', '')}`
+}
+
+function whenText(ms: number): string {
+  if (!ms) return '舊版存檔'
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const day = `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
+  return `${d.getFullYear() === new Date().getFullYear() ? day : `${d.getFullYear()}/${day}`} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function metaLine(m: SaveMeta): string {
+  return `${m.planet} · Sol ${m.sol} · 基地 ${m.bases} 座 · ${whenText(m.savedAt)}`
+}
+
+/** Write the running game to a slot. Returns false if storage refused it. */
+function writeSave(g: Game, id: string, kind: SlotKind): boolean {
+  const thumb = view?.snapshot() || undefined
+  return saves.write(id, kind, g.state, g.serialize(), { planet: g.planet.name, sol: g.sol, population: g.groundPopulation(), thumb })
+}
+
+let lastAutoSol = 0
+let lastAutoMs = 0
+/** A milestone asked for an autosave; taken after the sim step that raised it, not inside it. */
+let autoPending = false
+/** Autosave now (forced: leaving the page, a milestone) or when the interval has passed. */
+function autosave(force = false): void {
+  const g = game
+  if (!g || g.state.outcome) return
+  const every = autosaveEvery()
+  if (!every) return
+  const now = performance.now()
+  if (!force && (g.sol - lastAutoSol < every || now - lastAutoMs < AUTOSAVE_MIN_MS)) return
+  lastAutoSol = g.sol
+  lastAutoMs = now
+  const thumb = view?.snapshot() || undefined
+  saves.autosave(g.state, g.serialize(), { planet: g.planet.name, sol: g.sol, population: g.groundPopulation(), thumb })
+}
+// Closing the tab or switching away on a phone: keep the latest state.
+window.addEventListener('pagehide', () => autosave(true))
+document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(true) })
+
+/** Open a save. A broken one falls back to the newest readable save of the same game. */
+function openSave(id: string): boolean {
+  const r = saves.load(id, st => { new Game({ load: st }) })
+  if (!r.ok) {
+    alertBox(r.reason === 'newer' ? '這個存檔來自較新版本的遊戲，請更新後再讀取。' : '存檔損毀，也找不到可用的備份。')
+    return false
+  }
+  modalRoot.innerHTML = ''
+  music.fadeOut()
+  void startGame(new Game({ load: r.state })).then(() => {
+    if (r.fellBackFrom) hud?.toast(`「${slotName(r.fellBackFrom)}」已損毀，改為讀取「${slotName(r.meta)}」（Sol ${r.meta.sol}）。`, 'bad')
+  })
+  return true
+}
+
+/** A small confirm modal over everything (PR 9 dialog rules: 取消 backs out, verb+object confirms). */
+function confirmBox(title: string, text: string, yes: string, onYes: () => void): void {
+  const el = document.createElement('div')
+  el.className = 'modal-bg'
+  el.innerHTML = `<div class="modal panel sm">
+    <h1 class="modal-title warn">${title}</h1>
+    <p class="lead">${text}</p>
+    <div class="foot"><button id="cno">取消</button><button class="primary" id="cyes">${yes}</button></div>
+  </div>`
+  document.body.appendChild(el)
+  el.querySelector<HTMLButtonElement>('#cno')!.onclick = () => el.remove()
+  el.querySelector<HTMLButtonElement>('#cyes')!.onclick = () => { el.remove(); onYes() }
 }
 
 // ── Graphics quality ────────────────────────────────────────────────────────
 
 const QUALITY_KEY = 'orbital-dawn-quality'
+/** 'off' keeps time running at full speed while crew reports show. */
+const REPORT_SLOW_KEY = 'orbital-dawn-report-slow'
 type QualityPref = 'auto' | Quality
 /** Phones and small touch tablets get the battery-friendly mode by default. */
 function autoQuality(): Quality {
@@ -47,7 +141,7 @@ function applyQuality(): void {
 }
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
-const hudRoot = document.getElementById('hud')!
+let hudRoot = document.getElementById('hud')!
 const modalRoot = document.getElementById('modal-root')!
 
 let game: Game | null = null
@@ -57,15 +151,16 @@ let raf = 0
 
 const ctl: Controller = {
   speedIndex: 3,
-  autoSlow: true,
+  autoSlow: store.get(REPORT_SLOW_KEY) !== 'off',
   setSpeed(i: number) {
     this.speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, i))
     hud?.render()
   },
   save() {
     if (!game) return
-    if (store.set(SAVE_KEY, game.serialize())) hud?.toast('已存檔到這個瀏覽器。', 'good')
-    else hud?.toast('這個環境不允許存檔。', 'bad')
+    const n = Math.min(MANUAL_SLOTS, Math.max(1, Number(store.get(LAST_SLOT_KEY)) || 1))
+    if (writeSave(game, manualId(n), 'manual')) hud?.toast(`已存到存檔 ${n}。`, 'good')
+    else hud?.toast('存檔失敗：儲存空間不足或這個環境不允許存檔。', 'bad')
   },
   openMenu() {
     showMainMenu({ inGame: true })
@@ -73,6 +168,52 @@ const ctl: Controller = {
   openHelp() {
     showHelp()
   },
+  get musicOn() { return music.volume > 0 },
+  toggleMusic() {
+    if (music.volume > 0) { music.setVolume(0); hud?.toast('背景音樂已關閉。') }
+    else { music.setVolume(0.6); hud?.toast(`背景音樂：${score.current?.name ?? ''}`) }
+    hud?.render(true)
+  },
+  depart() {
+    if (!game?.state.yard?.complete) return
+    const g = game
+    const was = this.speedIndex
+    this.setSpeed(0)
+    showDepart(g, c => newRound(g, c), () => this.setSpeed(was))
+  },
+}
+
+/** The second ark leaves: this game ends, and the next one starts around a new star with the people aboard. */
+function newRound(old: Game, c: DepartChoice): void {
+  boardArk(old, c)
+  const sg = saga(old.state)
+  const history = [...(sg.history ?? []), {
+    planet: old.planet.name, seed: old.state.seed, sols: old.sol, population: old.groundPopulation(), colonies: old.state.bases.map(b => b.name),
+  }]
+  const y = old.state.yard!
+  const bp: Blueprint = {
+    modules: [...ARK2_MODULES],
+    stock: { ...ARK2_STOCK },
+    crew: c.crew, stasis: c.colonists, embryos: c.embryos, robots: c.robots,
+    probes: 8, outpostKits: 3,
+    items: { reactorCore: 4, electronics: 3 + Math.max(0, y.items.electronics ?? 0) },
+    sats: [],
+  }
+  // Save the colony left behind, then cross to the next star.
+  saves.write(archiveId(sg.gen ?? 1), 'archive', old.state, old.serialize(), { planet: old.planet.name, sol: old.sol, population: old.groundPopulation(), thumb: view?.snapshot() || undefined })
+  const g = new Game({ seed: Math.random().toString(36).slice(2, 8).toUpperCase(), missionId: 'hibernation', arrivalIncDeg: 25 + Math.round(Math.random() * 40), blueprint: bp })
+  g.state.saga = { done: {}, gen: (sg.gen ?? 1) + 1, history }
+  // A new world, named by the people who reach it.
+  const stars = ['凱倫', '薩爾', '米拉', '托勒', '維加', '伊歐', '赫蘭', '索拉']
+  const taken = new Set(history.map(h => h.planet))
+  const pick = stars.map(n => `${n} ${'bcde'[Math.floor(Math.random() * 4)]}`).filter(n => !taken.has(n))
+  g.state.planetName = pick[Math.floor(Math.random() * pick.length)] ?? `新世界 ${(sg.gen ?? 1) + 1}`
+  const g2 = new Game({ load: g.state })
+  g2.state.log = g2.state.log.map(e => ({ ...e, text: e.text.split(old.planet.name).join(g2.planet.name).split('阿登 b').join(g2.planet.name) }))
+  g.state.tutorial = { step: 0, enabled: false }
+  g.state.briefing = 0
+  g2.log('info', `第 ${(sg.gen ?? 1) + 1} 代方舟抵達新的星系。${old.planet.name}的殖民地留在身後，仍在繼續發展。`)
+  void startGame(g2)
 }
 
 // ── Menu music ──────────────────────────────────────────────────────────────
@@ -105,7 +246,9 @@ const music = (() => {
       store.set(MUSIC_KEY, String(v))
       cancelAnimationFrame(fade)
       el.volume = v
-      if (v > 0 && el.paused) void el.play().catch(() => {})
+      score.setVolume(v)
+      // In a game the menu track only plays while the pause menu is open.
+      if (v > 0 && el.paused && (!game || document.querySelector('.title-screen'))) void el.play().catch(() => {})
     },
     /** Start (or resume) with a short fade-in. Browsers only allow this after a click or key press. */
     play() {
@@ -120,6 +263,16 @@ const music = (() => {
     get playing() { return !el.paused },
   }
 })()
+
+/** The in-game soundtrack: one loop per story stage, crossfaded on milestones (src/audio). */
+const score = new MusicDirector('./music/', music.volume, e => console.warn('music:', e))
+// Any tap or key may be the first gesture that lets audio start (and resumes it on iOS after an interruption).
+for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => score.unlock(), { capture: true })
+
+/** Play the music of the stage the colony has reached. */
+function followStage(g: Game): void {
+  score.play(stageFor(saga(g.state).done))
+}
 
 // ── Main menu ───────────────────────────────────────────────────────────────
 
@@ -145,14 +298,10 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
   const inGame = o.inGame && !!game
   const prevSpeed = o.prevSpeed ?? ctl.speedIndex
   if (inGame) ctl.setSpeed(0)
-  const saved = store.get(SAVE_KEY)
-  const savedInfo = (() => {
-    if (!saved) return ''
-    try {
-      const st = JSON.parse(saved) as GameState
-      return `種子 ${st.seed} · 基地 ${st.bases.length} 座`
-    } catch { return '' }
-  })()
+  // The pause menu has its own music: the game's track steps aside until it closes.
+  if (inGame) score.duck(true)
+  const latest = saves.latest()
+  const anySave = saves.list().length > 0
   const item = (id: string, label: string, sub = '', primary = false) =>
     `<button class="ts-item ${primary ? 'primary' : ''}" data-menu="${id}"><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`
   modalRoot.innerHTML = `
@@ -163,10 +312,10 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
         <div class="ts-press">點一下或按任意鍵開始</div>
         <nav class="ts-menu">
           ${inGame ? item('resume', '返回遊戲', '', true) : ''}
-          ${!inGame && saved ? item('continue', '繼續任務', savedInfo, true) : ''}
-          ${item('new', '新任務', '選擇方舟配置與星球', !inGame && !saved)}
-          ${inGame ? item('save', '存檔') : ''}
-          ${inGame && saved ? item('load', '讀取存檔', savedInfo) : ''}
+          ${!inGame && latest ? item('continue', '繼續任務', `${esc(slotName(latest))} · ${esc(metaLine(latest))}`, true) : ''}
+          ${item('new', '新任務', '選擇方舟配置與星球', !inGame && !latest)}
+          ${inGame ? item('save', '存檔', '選擇存檔位置') : ''}
+          ${anySave ? item('load', '讀取存檔', `${saves.list().length} 個存檔`) : ''}
           ${item('settings', '設定')}
           ${item('help', '說明')}
           ${item('credits', '關於')}
@@ -202,6 +351,26 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
     panel.hidden = false
     root.querySelector<HTMLElement>('.ts-menu')!.hidden = true
   }
+  const row = (m: SaveMeta | undefined, title: string, buttons: string) => `
+    <div class="save-row ${m ? '' : 'empty'}">
+      <div class="save-thumb">${m?.thumb ? `<img src="${m.thumb}" alt="">` : ''}</div>
+      <div class="save-text"><b>${esc(title)}</b><small>${m ? esc(metaLine(m)) : '空的存檔位置'}</small></div>
+      <div class="save-btns">${buttons}</div>
+    </div>`
+  const savePanel = () => `<h2>存檔</h2><div class="save-list">${Array.from({ length: MANUAL_SLOTS }, (_, i) => {
+    const sid = manualId(i + 1)
+    const m = saves.meta(sid)
+    return row(m, `存檔 ${i + 1}`, `<button class="${m ? '' : 'primary'}" data-menu="saveto:${sid}">${m ? '覆蓋' : '存到這裡'}</button>`)
+  }).join('')}</div><p class="hint">遊戲每 ${autosaveEvery() || '—'} Sol 與離開時自動存檔（輪替 3 個），可在設定調整。</p>`
+  const loadPanel = () => {
+    const group = (kind: SlotKind, head: string) => {
+      const list = saves.list(kind)
+      if (!list.length) return ''
+      return `<h3>${head}</h3>${list.map(m => row(m, slotName(m),
+        `<button class="primary" data-menu="loadfrom:${m.id}">讀取</button>${kind === 'auto' ? '' : `<button data-menu="delete:${m.id}" aria-label="刪除">刪除</button>`}`)).join('')}`
+    }
+    return `<h2>讀取存檔</h2><div class="save-list">${group('manual', '手動存檔')}${group('auto', '自動存檔')}${group('archive', '留下的殖民地')}</div>`
+  }
   root.addEventListener('click', e => {
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-menu]')?.dataset.menu
     if (!id) return
@@ -211,20 +380,37 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
     } else if (id === 'resume') {
       modalRoot.innerHTML = ''
       music.fadeOut()
+      score.duck(false)
       ctl.setSpeed(prevSpeed)
     } else if (id === 'new') {
       showStart(inGame, prevSpeed)
     } else if (id === 'save') {
-      ctl.save()
-    } else if (id === 'continue' || id === 'load') {
-      try {
-        const state = JSON.parse(saved!) as GameState
-        modalRoot.innerHTML = ''
-        music.fadeOut()
-        void startGame(new Game({ load: state }))
-      } catch {
-        alertBox('存檔損毀，無法讀取。')
+      showPanel(savePanel())
+    } else if (id === 'continue') {
+      if (latest) openSave(latest.id)
+    } else if (id === 'load') {
+      showPanel(loadPanel())
+    } else if (id.startsWith('saveto:')) {
+      const sid = id.slice(7)
+      const doIt = () => {
+        if (!game) return
+        if (writeSave(game, sid, 'manual')) {
+          store.set(LAST_SLOT_KEY, sid.replace('slot', ''))
+          hud?.toast(`已存到${slotName({ id: sid, kind: 'manual', gen: 1 })}。`, 'good')
+        } else hud?.toast('存檔失敗：儲存空間不足或這個環境不允許存檔。', 'bad')
+        showPanel(savePanel())
       }
+      const prev = saves.meta(sid)
+      if (prev) confirmBox('覆蓋存檔？', `${esc(slotName(prev))}（${esc(metaLine(prev))}）會被目前的進度取代。`, '覆蓋存檔', doIt)
+      else doIt()
+    } else if (id.startsWith('loadfrom:')) {
+      const sid = id.slice(9)
+      if (inGame) confirmBox('讀取存檔？', '目前這一局從上次存檔之後的進度會遺失。', '讀取存檔', () => openSave(sid))
+      else openSave(sid)
+    } else if (id.startsWith('delete:')) {
+      const sid = id.slice(7)
+      const m = saves.meta(sid)
+      if (m) confirmBox('刪除存檔？', `${esc(slotName(m))}（${esc(metaLine(m))}）會永久刪除。`, '刪除存檔', () => { saves.remove(sid); showPanel(loadPanel()) })
     } else if (id === 'help') {
       showHelp(true)
     } else if (id === 'settings') {
@@ -234,10 +420,21 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
           <option value="high">高</option>
           <option value="low">省電（低解析度、30 fps）</option>
         </select></label>
+        <label class="ts-row"><span>自動存檔</span><select id="ts-auto">
+          <option value="1">每 1 Sol</option>
+          <option value="5">每 5 Sol</option>
+          <option value="0">關閉</option>
+        </select></label>
+        <label class="ts-row"><span>角色報告時放慢到 1 分/秒</span><input id="ts-slow" type="checkbox" ${ctl.autoSlow ? 'checked' : ''}></label>
         <label class="ts-row"><span>背景音樂音量</span><input id="ts-vol" type="range" min="0" max="100" value="${Math.round(music.volume * 100)}"><b id="ts-volv">${Math.round(music.volume * 100)}%</b></label>`)
       const qs = panel.querySelector<HTMLSelectElement>('#ts-quality')!
       qs.value = qualityPref()
       qs.onchange = () => { store.set(QUALITY_KEY, qs.value); applyQuality() }
+      const as = panel.querySelector<HTMLSelectElement>('#ts-auto')!
+      as.value = String(autosaveEvery())
+      as.onchange = () => store.set(AUTOSAVE_KEY, as.value)
+      const sl = panel.querySelector<HTMLInputElement>('#ts-slow')!
+      sl.onchange = () => { ctl.autoSlow = sl.checked; store.set(REPORT_SLOW_KEY, sl.checked ? 'on' : 'off') }
       const vs = panel.querySelector<HTMLInputElement>('#ts-vol')!
       vs.oninput = () => {
         const v = Number(vs.value) / 100
@@ -258,7 +455,6 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
 
 function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
   if (inGame) ctl.setSpeed(0)
-  const saved = store.get(SAVE_KEY)
   let profile = MISSION_PROFILES[0].id
   let custom: Blueprint | null = null
   const randomSeed = () => Math.random().toString(36).slice(2, 8).toUpperCase()
@@ -277,11 +473,11 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
           金屬 ${m.stock.metals} t · 零件 ${m.stock.parts} t</div>
           <div class="pmods">${m.modules.map(id => { const d = MODULE_MAP.get(id); return d ? `<i title="${d.name}">${icon(d.icon)}</i>` : '' }).join('')}</div>
         </div>`).join('')}</div>
-      <div class="row" style="justify-content:flex-end;margin-top:8px"><span class="hint" style="flex:1;margin:0">每種配置都是一份方舟藍圖：選好後可以再調整模組與運載。</span><button id="arkedit">${icon('ship')} 組裝方舟…</button></div>
+      <div class="row mt-2"><span class="hint grow">每種配置都是一份方舟藍圖：選好後可以再調整模組與運載。</span><button id="arkedit">${icon('ship')} 組裝方舟…</button></div>
       <div class="setup">
         <div>
           <h3>星球種子</h3>
-          <div class="row"><input id="seed" type="text" value="${randomSeed()}" style="flex:1"><button id="reseed">隨機</button></div>
+          <div class="row"><input id="seed" type="text" value="${randomSeed()}" class="grow"><button id="reseed">隨機</button></div>
           <div class="hint">同一個種子會產生同一顆星球的地貌與大小。<br><span id="psize"></span></div>
         </div>
         <div>
@@ -333,6 +529,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
     }
     const g = new Game({ seed, missionId: profile, arrivalIncDeg: inc, blueprint: custom ?? undefined })
     g.state.tutorial = { step: 0, enabled: tut }
+    g.state.briefing = 0
     void startGame(g)
   }
   q<HTMLButtonElement>('#back').onclick = () => showMainMenu({ inGame, prevSpeed })
@@ -343,7 +540,6 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
       modalRoot.querySelector('.profile.sel')?.classList.add('custom')
     })
   }
-  void saved
 }
 
 /** Refit the ark before departure: modules in the slots, what goes in the holds. */
@@ -383,7 +579,7 @@ function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint)
         ${meter('待機耗電', st.standbyKw, st.reactorKw, 'kW')}
         ${meter('散裝貨物', st.bulkT, st.caps.cargoT, 't')}
       </div>
-      <div class="ae-facts">Δv <b class="num">${n(st.deltaV)} m/s</b> · 反應爐 <b class="num">${st.reactorYears} 年</b> · 登陸艇 <b class="num">${st.landers}</b>（艙位 ${st.caps.bays}）· 列印線 ×${st.caps.print} · 組裝線 ×${st.caps.assembly}</div>
+      <div class="ae-facts">Δv <b class="num">${n(st.deltaV)} m/s</b> · 反應爐 <b class="num">${st.reactorYears} 年</b> · 機庫 <b class="num">${st.landers}</b> 艘登陸艇＋<b class="num">${bp.sats?.length ?? 0}</b> 顆衛星 / ${st.caps.bays} 艙位· 列印線 ×${st.caps.print} · 組裝線 ×${st.caps.assembly}</div>
       ${st.errors.length ? `<div class="card warnlist">${st.errors.map(e => `<div>${icon('risk')}${e}</div>`).join('')}</div>` : '<div class="hint good">這艘方舟可以出發。</div>'}`
   }
   const render = () => {
@@ -391,7 +587,7 @@ function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint)
     const order = bp.modules.map((id, i) => ({ id, i })).sort((a, b) => (MODULE_MAP.get(b.id)?.slots ?? 1) - (MODULE_MAP.get(a.id)?.slots ?? 1))
     const used = order.reduce((a, m) => a + (MODULE_MAP.get(m.id)?.slots ?? 1), 0)
     el.innerHTML = `<div class="modal panel arkedit">
-      <h1 style="font-size:22px">組裝方舟 <span class="muted" style="font-size:14px">藍圖：${preset.name}</span></h1>
+      <h1 class="modal-title">組裝方舟 <span class="muted modal-sub">藍圖：${preset.name}</span></h1>
       <div data-sum>${summary()}</div>
       <div class="ae-grid">
         <div>
@@ -401,11 +597,13 @@ function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint)
           <div class="ae-pal">${MODULES.map(d => `<button class="ae-mod" data-add="${d.id}" title="${d.description}">${icon(d.icon)}<span><b>${d.name}</b><small>${d.short}</small><small class="num">${d.slots} 格 · ${d.massT} t · ${d.kw} kW</small></span></button>`).join('')}</div>
         </div>
         <div>
+          <h3 class="first">機庫衛星 <span class="muted">（佔艙位，抵達即部署，每顆 30 t）</span></h3>
+          <div class="chips pick">${tier.orbital.map(o => `<button class="chip ${bp.sats?.includes(o.id) ? 'on' : ''}" data-sat="${o.id}" title="${o.description}">${icon('orbit')}${o.name}</button>`).join('')}</div>
           <h3>運載</h3>
           <div class="ae-load">${fields.map(([ic, label, key, get]) => `<label><span>${icon(ic)} ${label}</span><input type="number" min="0" value="${get()}" data-k="${key}"><small data-cap="${key}"></small></label>`).join('')}</div>
         </div>
       </div>
-      <div class="foot"><button data-reset>回到「${preset.name}」藍圖</button><span style="flex:1"></span><button data-cancel>取消</button><button class="primary" data-done>完成</button></div>
+      <div class="foot"><button data-reset>回到「${preset.name}」藍圖</button><span class="grow"></span><button data-cancel>取消</button><button class="primary" data-done>完成</button></div>
     </div>`
     caps()
   }
@@ -420,6 +618,7 @@ function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint)
     const t = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null
     if (!t) return
     if (t.dataset.add) { bp.modules.push(t.dataset.add); render() }
+    else if (t.dataset.sat) { const l = (bp.sats ??= []); const i = l.indexOf(t.dataset.sat); if (i >= 0) l.splice(i, 1); else l.push(t.dataset.sat); render() }
     else if (t.dataset.rm !== undefined) { bp.modules.splice(Number(t.dataset.rm), 1); render() }
     else if (t.hasAttribute('data-reset')) { bp = blueprintOf(preset); render() }
     else if (t.hasAttribute('data-cancel')) el.remove()
@@ -447,9 +646,9 @@ function showHelp(fromStart = false): void {
   const el = document.createElement('div')
   el.className = 'modal-bg'
   el.innerHTML = `<div class="modal panel help">
-    <h1 style="font-size:22px">說明</h1>
+    <h1 class="modal-title">說明</h1>
     <h3>操作</h3>
-    左鍵拖曳旋轉視角，滾輪縮放；點一下星球選取地區，雙擊拉近到那一格；點飛船或按「飛船」鏡頭可跟隨方舟號。<br>
+    左鍵拖曳旋轉視角，滾輪縮放；點一下星球選取地區，雙擊拉近到那個區域；點飛船或按「飛船」鏡頭可跟隨方舟號。<br>
     <kbd>空白鍵</kbd> 暫停／繼續 · <kbd>1</kbd>–<kbd>6</kbd> 時間倍率 · <kbd>M</kbd> 切換地圖模式 · <kbd>F</kbd> 切換鏡頭 · <kbd>Esc</kbd> 取消選取
     <h3>起手建議</h3>
     不確定怎麼開始？按上方「引導」會一步步帶你玩。<br>
@@ -459,8 +658,12 @@ function showHelp(fromStart = false): void {
     4. 建立前哨，接著運下建材、反應爐芯、機器人，蓋冰層開採機、大氣處理機、溫室。基地「概況」頁的「下一步建議」會告訴你目前最缺什麼。<br>
     5. 盡早蓋 Sabatier 燃料廠與登陸墊：地面加注回程燃料能讓登陸艇燃料消耗大減，盈餘還能隨返航的登陸艇送回方舟號。<br>
     基地預設自治，會自己蓋設施；缺東西時跳出請求，發生意外時跳出事件，讓你決定怎麼處理。<br>
+    哨站越蓋越大會升格（前哨 → 聚落 → 基地 → 殖民鎮），解鎖更高級的設施（例如機器人組裝廠、無塵電子廠），也能把鄰近區域納入腹地，在那裡採冰採礦運回哨站。見基地的「發展」分頁。<br>
     6. 用覆土屏蔽保護居民不受輻射；在軌道上建造通訊中繼、微波輸電衛星與反射鏡支援地面。<br>
-    7. 勝利條件：地面人口 500 人，且食物、水、氧氣、電力連續一個地球年自給自足。
+    7. 遊戲沒有結束畫面，可以一直玩下去。主線目標是在軌道上建造第二艘方舟（見左側「主線」分頁）：先建軌道船塢，從地面把材料送上去組裝，完工後可以出發開新一局，也可以留下。一路上有里程碑，例如第一個自給哨站、第一個在星球出生的孩子。<br>
+    8. 方舟會老化：船況一年年下降，維修材料越來越要靠地面。也可以讓方舟降落成為地面基地，但會失去軌道能力（不可逆）。<br>
+    9. 每座哨站對指揮部有自己的看法：答應請求、在事件中伸出援手會讓他們更信任你；拒絕、見死不救會讓他們不滿，甚至怠工、要求自治。他們也會記得你過去的決定。<br>
+    失敗條件：所有人類死亡，而且沒有還能培育的胚胎。
     <h3>硬科幻規則</h3>
     軌道週期依克卜勒定律計算；變軌 Δv 用 Hohmann 轉移與平面變更公式；所有推進劑消耗用火箭方程式。
     太陽能隨緯度、日夜與沙塵暴變化；輻射劑量以 mSv 累積；地球化以數十年到數百年的尺度緩慢進行。
@@ -474,13 +677,48 @@ function showHelp(fromStart = false): void {
   void prev
 }
 
+/** A milestone reached: a short card, time paused until it is closed. */
+const milestoneQueue: { id?: string; name: string; text: string }[] = []
+/** Modals that wait until no dialog, menu or other modal is up, so two never stack. */
+const waiting: (() => void)[] = []
+function waitTurn(show: () => void): void {
+  if (overlayBusy()) waiting.push(show)
+  else show()
+}
+function overlayBusy(): boolean {
+  return !!hud?.dialogOpen || !!document.querySelector('.modal-bg, .title-screen')
+}
+function showMilestone(m: { id?: string; name: string; text: string }): void {
+  if (document.querySelector('.milestone-bg')) { milestoneQueue.push(m); return }
+  const was = ctl.speedIndex
+  ctl.setSpeed(0)
+  const el = document.createElement('div')
+  el.className = 'modal-bg milestone-bg'
+  el.innerHTML = `<div class="modal panel milestone-card sm">
+    <div class="flag">${icon('flag')}</div>
+    <div class="eyebrow">里程碑</div>
+    <h1 class="modal-title good">${m.name}</h1>
+    <p class="lead">${m.text}</p>
+    <div class="foot center">${m.id === 'ark2' ? '<button id="msgo">準備出發…</button>' : ''}<button class="primary" id="msok">${m.id === 'ark2' ? '先留下' : '繼續'}</button></div>
+  </div>`
+  document.body.appendChild(el)
+  const go = el.querySelector<HTMLButtonElement>('#msgo')
+  if (go) go.onclick = () => { el.remove(); ctl.speedIndex = was; ctl.depart() }
+  el.querySelector<HTMLButtonElement>('#msok')!.onclick = () => {
+    el.remove()
+    const next = milestoneQueue.shift()
+    if (next) showMilestone(next)
+    else if (!document.querySelector('.modal-bg')) ctl.setSpeed(was)
+  }
+}
+
 function showOutcome(): void {
   if (!game?.state.outcome) return
   const won = game.state.outcome === 'won'
   const el = document.createElement('div')
   el.className = 'modal-bg'
-  el.innerHTML = `<div class="modal panel" style="width:min(560px,94vw)">
-    <h1 style="font-size:24px;color:${won ? 'var(--good)' : 'var(--bad)'}">${won ? '殖民成功' : '任務失敗'}</h1>
+  el.innerHTML = `<div class="modal panel sm">
+    <h1 class="modal-title ${won ? 'good' : 'bad'}">${won ? '殖民成功' : '任務失敗'}</h1>
     <p class="lead">${game.state.outcomeText}</p>
     <p class="hint">經過 ${Math.floor(game.sol)} 個 sol（地球 ${(game.state.t / 86400 / 365.25).toFixed(1)} 年）。</p>
     <div class="foot"><button id="cont">繼續觀看</button><button class="primary" id="again">新任務</button></div>
@@ -502,6 +740,10 @@ async function startGame(g: Game): Promise<void> {
   // Tear down the previous scene.
   view?.renderer.dispose()
   game = g
+  waiting.length = 0
+  lastAutoSol = g.sol
+  lastAutoMs = performance.now()
+  autoPending = false
   view = new SceneView(canvas, g, effectiveQuality())
   applyQuality()
   await view.init((f, text) => {
@@ -509,6 +751,13 @@ async function startGame(g: Game): Promise<void> {
     loading.querySelector('#lt')!.textContent = text
   })
   loading.remove()
+  // A fresh HUD root for each game, so the last game's HUD stops listening to clicks.
+  if (hud) {
+    const fresh = hudRoot.cloneNode(false) as HTMLElement
+    hudRoot.replaceWith(fresh)
+    hudRoot = fresh
+    hudRoot.hidden = false
+  }
   hud = new Hud(hudRoot, g, view, ctl)
   g.stopOnDecisions = true
   const v = view
@@ -520,14 +769,23 @@ async function startGame(g: Game): Promise<void> {
     if (tile && kind === 'click') h.showDrawer('right')
     h.render(true)
   }
-  v.onPickShip = () => {
-    v.setFocus({ kind: 'ship' })
-    h.render(true)
-  }
+  v.onPickUnit = key => h.focusUnit(key)
+  v.onPickShip = () => h.focusUnit('ship')
   // Handle for debugging and automated play-testing from the console.
-  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net }
+  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net, music: score }
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
+    if (kind === 'report') { h.onReport(data as UnitReport); return }
+    if (kind === 'milestone') {
+      followStage(g)
+      autoPending = true
+      const m = data as { id: string; name: string; text: string }
+      // The second ark asks a question (leave now or stay), so it stays a modal; it waits its turn.
+      // Every other milestone is a notice on the card slot and doesn't stop time.
+      if (m.id === 'ark2') waitTurn(() => showMilestone(m))
+      else h.queueMilestone(m)
+      return
+    }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }
@@ -558,14 +816,26 @@ async function startGame(g: Game): Promise<void> {
       uiTimer = 0
       h.render()
     }
-    if (g.state.outcome && !outcomeShown) {
+    if (uiTimer === 0) {
+      autosave(autoPending)
+      autoPending = false
+    }
+    if (uiTimer === 0 && waiting.length && !overlayBusy()) waiting.shift()!()
+    if (g.state.outcome && !outcomeShown && !overlayBusy()) {
       outcomeShown = true
       ctl.setSpeed(0)
       showOutcome()
     }
   }
   raf = requestAnimationFrame(frame)
-  if (g.state.t === 0 && !g.state.tutorial?.enabled) showHelp()
+  score.duck(false)
+  followStage(g)
+  // A new game opens with the captain's briefing (time paused); the tutorial, if on, follows it.
+  if (g.state.briefing !== undefined) {
+    const speed = ctl.speedIndex || 3
+    ctl.setSpeed(0)
+    new Briefing(g, () => { ctl.setSpeed(speed); h.render(true) }).show()
+  }
 }
 
 window.addEventListener('keydown', e => {
@@ -577,8 +847,10 @@ window.addEventListener('keydown', e => {
   if (hud.dialogOpen && e.key !== 'Escape') return
   if (e.code === 'Space') {
     e.preventDefault()
+    hud.cancelReportSlow()
     ctl.setSpeed(ctl.speedIndex === 0 ? 3 : 0)
   } else if (/^Digit[1-6]$/.test(e.code)) {
+    hud.cancelReportSlow()
     ctl.setSpeed(Number(e.code.slice(5)))
   } else if (e.key === 'm' || e.key === 'M') {
     const modes = ['terrain', 'site', 'ice', 'metal', 'temperature', 'survey'] as const

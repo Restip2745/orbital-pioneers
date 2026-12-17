@@ -3,16 +3,18 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Game } from '../sim/game'
 import { FIND_INFO, surveyOrder } from '../sim/recon'
+import { yardProgress } from '../sim/shipyard'
 import { MODULE_MAP } from '../data/modules'
 import { Terrain, TILE_COLS, TILE_ROWS } from '../sim/terrain'
-import { inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint } from '../sim/orbit'
+import { inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint, type Orbit } from '../sim/orbit'
 import { DEG, dirFromLatLon, latLonFromDir, type Vec3 } from '../sim/geo'
-import type { BaseState, Mission } from '../sim/state'
+import type { BaseState, BuildingState, Mission } from '../sim/state'
+import { annexName } from '../sim/hinterland'
 import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
   atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
-import { buildBuilding, buildFlame, buildLander, buildScaffold, buildShip, buildModules } from './models'
+import { buildBuilding, buildFlame, buildLander, buildSatellite, buildScaffold, buildShip, buildModules } from './models'
 import { buildNebula, buildStars, buildSun } from './sky'
 import { loadModels } from './assets'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
@@ -21,6 +23,17 @@ import { along, convoyPos } from '../sim/network'
 
 export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
+  /** A unit: 'sat:<facility>', 'm:<mission id>' or 'c:<convoy id>'. */
+  | { kind: 'unit'; key: string }
+
+/** Where each kind of satellite flies (planet radii are added in orbitPosition). */
+const SAT_ORBITS: Record<string, { altKm: number; incDeg: number; raanDeg: number; u0: number; color: string }> = {
+  relay: { altKm: 2600, incDeg: 2, raanDeg: 0, u0: 0, color: '#9fe3ff' },
+  weathersat: { altKm: 6500, incDeg: 8, raanDeg: 120, u0: 2, color: '#c6b6ff' },
+  powersat: { altKm: 1400, incDeg: 35, raanDeg: 240, u0: 4, color: '#ffd36b' },
+  mirror: { altKm: 4200, incDeg: 85, raanDeg: 60, u0: 1, color: '#ffe9a8' },
+}
+const SAT_KM = 0.03
 
 /** Sun direction in the inertial frame. */
 const SUN_DIR = new THREE.Vector3(1, 0.12, 0.35).normalize()
@@ -77,12 +90,20 @@ export class SceneView {
   private trackLine!: THREE.Line
   private beam!: THREE.Mesh
   private bases = new Map<number, BaseVisual>()
+  /** Hinterland regions: their own small cluster of facilities, a marker and the haul road. */
+  private annexVis = new Map<number, BaseVisual & { road?: THREE.Line; roadKey: string }>()
   private missions = new Map<number, MissionVisual>()
   private strandedMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private routeLines = new Map<number, { line: THREE.Line; key: string }>()
   private convoyMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private findMarks = new Map<string, THREE.Sprite>()
+  /** Best-landing-site badges (landing-site layer only), keyed by "col,row" and rank. */
+  private rankMarks = new Map<string, THREE.Sprite>()
   private shipMods: { key: string; group: THREE.Group } | null = null
+  private sats = new Map<string, { group: THREE.Group; marker: THREE.Sprite; line: THREE.Line; orbit: Orbit }>()
+  /** Last frame's pose of the followed unit (orbital frame), for the follow camera. */
+  private lastUnitQuat: THREE.Quaternion | null = null
+  private focusPoint: THREE.Vector3 | null = null
   private selection = new THREE.Group()
   private outlines = new Map<string, THREE.Line>()
   private nearGrid: { key: string; obj: THREE.LineSegments } | null = null
@@ -101,6 +122,7 @@ export class SceneView {
   selected: { col: number; row: number } | null = null
   onPick: (tile: { col: number; row: number } | null, button: 'click' | 'dbl') => void = () => {}
   onPickShip: () => void = () => {}
+  onPickUnit: (key: string) => void = () => {}
 
   /** 'low' is the phone/battery mode: lower resolution, no MSAA, 30 fps (see main loop). */
   quality: Quality
@@ -211,6 +233,8 @@ export class SceneView {
       this.controls.minDistance = 1.15
     } else if (f.kind === 'ship') {
       this.controls.minDistance = this.km(0.8)
+    } else if (f.kind === 'unit') {
+      this.controls.minDistance = this.km(unitSizeKm(f.key) * 1.5)
     } else {
       // Orbit around the planet's centre, so the floor is the surface.
       // Distance is from the planet's centre; the ground clamp in updateCamera keeps it above the surface.
@@ -245,6 +269,7 @@ export class SceneView {
     this.ship.group.lookAt(ahead)
     this.ship.ring.rotation.z += realDt * 0.4
     this.syncShipModules()
+    this.syncSatellites()
     const docked = Math.max(0, g.landersFree())
     this.ship.landers.forEach((l, i) => (l.visible = i < docked))
     this.shipMarker.position.copy(shipPos)
@@ -256,6 +281,14 @@ export class SceneView {
     this.beam.scale.set(half, alt, half)
     this.beam.position.copy(shipPos).multiplyScalar(1 - alt / 2 / shipPos.length())
     this.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), shipPos.clone().normalize())
+
+    // A landed ark is a base on the ground: nothing of it left in orbit.
+    const up = !s.ship.landed
+    this.ship.group.visible = up
+    this.orbitLine.visible = up
+    this.beam.visible = up
+    this.trackLine.visible = up
+    if (!up) this.shipMarker.visible = false
 
     // Orbit line (inertial) when the orbit changes.
     const key = `${s.orbit.altKm.toFixed(2)}:${s.orbit.inc.toFixed(4)}:${s.orbit.raan.toFixed(4)}`
@@ -307,11 +340,14 @@ export class SceneView {
     this.dust.visible = list.length > 0
 
     this.syncBases(realDt)
+    this.syncAnnexes()
     this.syncMissions(s.missions, realDt)
     this.syncStranded()
     this.syncNetwork()
     this.syncFinds()
+    this.syncRanks()
     this.syncOutlines()
+    this.stackPins()
 
     const now = performance.now()
     if (this.overlayDirty || now - this.lastOverlay > 700) {
@@ -325,16 +361,75 @@ export class SceneView {
     const camAlt = this.camera.position.length() - 1
     ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
     this.controls.update()
+    // Unit views: "up" is away from the planet, so the horizon doesn't roll as the unit goes round.
+    if (this.focusPoint) {
+      this.camera.up.copy(this.focusPoint).normalize()
+      this.camera.lookAt(this.controls.target)
+    } else if (this.camera.up.y !== 1) {
+      this.camera.up.set(0, 1, 0)
+      this.camera.lookAt(this.controls.target)
+    }
     this.renderer.render(this.scene, this.camera)
   }
 
+  /**
+   * A small JPEG of the current view for the save list. Rendered and read in the
+   * same task, so it works without preserveDrawingBuffer. Empty if the canvas can't be read.
+   */
+  snapshot(w = 192, h = 108): string {
+    try {
+      this.renderer.render(this.scene, this.camera)
+      const src = this.renderer.domElement
+      const c = document.createElement('canvas')
+      c.width = w
+      c.height = h
+      const ctx = c.getContext('2d')
+      if (!ctx || !src.width || !src.height) return ''
+      // Cover: crop the source to the thumbnail's aspect.
+      const scale = Math.max(w / src.width, h / src.height)
+      const sw = w / scale, sh = h / scale
+      ctx.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, w, h)
+      return c.toDataURL('image/jpeg', 0.7)
+    } catch {
+      return ''
+    }
+  }
+
+  /** Where a followed unit is (world), how it is turned if it flies in orbit, and how big it is. */
+  private focusPose(f: Focus, shipPos: THREE.Vector3): { point: THREE.Vector3; quat: THREE.Quaternion | null; planetFrame: boolean; sizeKm: number } | null {
+    if (f.kind === 'ship') return { point: shipPos.clone(), quat: this.ship.group.quaternion, planetFrame: false, sizeKm: SHIP_KM }
+    if (f.kind !== 'unit') return null
+    const [k, id] = f.key.split(':')
+    if (k === 'sat') {
+      const v = this.sats.get(id)
+      return v ? { point: v.group.position.clone(), quat: v.group.quaternion, planetFrame: false, sizeKm: SAT_KM * 4 } : null
+    }
+    if (k === 'm') {
+      const v = this.missions.get(Number(id))
+      return v ? { point: this.planetGroup.localToWorld(v.obj.position.clone()), quat: null, planetFrame: true, sizeKm: LANDER_KM * 3 } : null
+    }
+    if (k === 'c') {
+      const v = this.convoyMarks.get(Number(id))
+      return v ? { point: this.planetGroup.localToWorld(v.sprite.position.clone()), quat: null, planetFrame: true, sizeKm: 0.08 } : null
+    }
+    return null
+  }
+
   private updateCamera(shipPos: THREE.Vector3, rot: number, realDt: number): void {
-    const f = this.focus
+    let f = this.focus
     const controls = this.controls
+    let pose = this.focusPose(f, shipPos)
+    // The unit is gone (landed and packed up, convoy arrived): back to the ark.
+    if (f.kind === 'unit' && !pose) {
+      this.setFocus({ kind: 'ship' })
+      f = this.focus
+      pose = this.focusPose(f, shipPos)
+    }
     let point: THREE.Vector3
-    if (f.kind === 'ship') point = shipPos.clone()
+    if (pose) point = pose.point
     else if (f.kind === 'tile') point = this.tileWorld(f.col, f.row)
     else point = new THREE.Vector3()
+    this.focusPoint = pose ? point.clone() : null
 
     if (this.focusBlend < 1) {
       // Fly to a framing of the new focus.
@@ -348,9 +443,13 @@ export class SceneView {
       if (f.kind === 'tile') {
         // Straight above the site: eye, site and planet centre on one line.
         want = up.clone().multiplyScalar(point.length() + (f.height ?? 0.18))
-      } else if (f.kind === 'ship') {
-        const back = shipPos.clone().sub(new THREE.Vector3(...orbitPosition(this.game.planet, this.game.state.orbit, this.game.state.t + 30))).normalize()
-        want = point.clone().add(up.multiplyScalar(this.km(0.5))).add(back.multiplyScalar(this.km(1.2)))
+      } else if (pose) {
+        // Behind and a little above, in the unit's own frame.
+        const back = pose.quat ? new THREE.Vector3(0, 0, -1).applyQuaternion(pose.quat) : new THREE.Vector3(0, 1, 0).cross(up).normalize()
+        const dist = this.km(pose.sizeKm * 3.3)
+        // High satellites: look down past them so the planet fills the background.
+        const high = f.kind === 'unit' && f.key.startsWith('sat:')
+        want = point.clone().add(up.multiplyScalar(dist * (high ? 1.3 : 0.42))).add(back.multiplyScalar(dist * (high ? 0.5 : 1)))
       } else {
         const dir = this.camera.position.clone().normalize()
         want = dir.multiplyScalar(3.4)
@@ -371,6 +470,15 @@ export class SceneView {
         const dRot = rot - this.lastRot
         controls.target.set(0, 0, 0)
         this.camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), dRot)
+      } else if (pose) {
+        // Ride along in the unit's frame: its orbital frame in space (the view turns
+        // with it, so it holds still and the planet stays below at any time speed),
+        // the turning planet for anything on or over the ground.
+        const offset = this.camera.position.clone().sub(controls.target)
+        if (pose.quat && this.lastUnitQuat) offset.applyQuaternion(pose.quat.clone().multiply(this.lastUnitQuat.clone().invert()))
+        else if (pose.planetFrame) offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), rot - this.lastRot)
+        controls.target.copy(point)
+        this.camera.position.copy(point).add(offset)
       } else {
         const delta = point.clone().sub(this.lastFocusPoint)
         controls.target.add(delta)
@@ -379,6 +487,7 @@ export class SceneView {
       this.lastFocusPoint.copy(point)
     }
     this.lastRot = rot
+    this.lastUnitQuat = pose?.quat ? pose.quat.clone() : null
 
     // Never let the camera sink below the local surface.
     const camR = this.camera.position.length()
@@ -388,7 +497,7 @@ export class SceneView {
     const minR = f.kind === 'planet' ? 1.12 : ground + this.km(0.15)
     if (camR < minR) this.camera.position.setLength(minR)
     const d = this.camera.position.distanceTo(controls.target)
-    if (f.kind === 'ship') {
+    if (f.kind === 'ship' || f.kind === 'unit') {
       controls.rotateSpeed = 0.6
       controls.zoomSpeed = 0.8
     } else {
@@ -444,49 +553,7 @@ export class SceneView {
     for (const b of g.state.bases) {
       let v = this.bases.get(b.id)
       if (!v) v = this.createBaseVisual(b)
-      for (const x of b.buildings) {
-        let bv = v.buildings.get(x.uid)
-        if (!bv) {
-          const obj = buildBuilding(x.def)
-          // Each building gives off a little warm light of its own (windows, work lamps): no floodlight over the whole site.
-          const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffc890, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }))
-          glow.scale.setScalar(0.9)
-          glow.position.y = 0.25
-          glow.userData.glow = true
-          obj.add(glow)
-          const idx = v.buildings.size
-          const [ox, oz] = slot(idx)
-          obj.position.set(ox, 0, oz)
-          v.group.add(obj)
-          bv = { obj, def: x.def }
-          v.buildings.set(x.uid, bv)
-        }
-        if (!x.done) {
-          if (!bv.scaffold) {
-            bv.scaffold = buildScaffold()
-            bv.obj.add(bv.scaffold)
-          }
-          const p = Math.max(0.05, x.progress)
-          bv.obj.children.forEach(c => { if (c !== bv!.scaffold && !c.userData.glow) c.scale.y = p })
-        } else if (bv.scaffold) {
-          bv.obj.remove(bv.scaffold)
-          bv.scaffold = undefined
-          bv.obj.children.forEach(c => { if (!c.userData.glow) c.scale.y = 1 })
-        }
-        bv.obj.traverse(o => {
-          if (o.userData.plume) {
-            o.position.y = 1.3 + ((performance.now() / 1000) % 1.5) * 0.3
-            ;(o as THREE.Mesh).scale.setScalar(1 + ((performance.now() / 1000) % 1.5))
-          }
-        })
-      }
-      // Remove cancelled buildings.
-      for (const [uid, bv] of v.buildings) {
-        if (!b.buildings.some(x => x.uid === uid)) {
-          v.group.remove(bv.obj)
-          v.buildings.delete(uid)
-        }
-      }
+      this.syncBuildingSet(v, b.buildings.filter(x => x.annex === undefined))
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300)
       const broken = b.buildings.some(x => x.broken)
       ;(v.beacon.material as THREE.SpriteMaterial).color.set(broken ? 0xff5050 : 0x66ffcc)
@@ -500,6 +567,124 @@ export class SceneView {
       v.label.visible = small && !hidden
       v.beacon.visible = small && !hidden
       void realDt
+    }
+  }
+
+  /** Building models of one cluster (a base, or a hinterland region), with scaffolds while under construction. */
+  private syncBuildingSet(v: BaseVisual, list: BuildingState[]): void {
+    for (const x of list) {
+      let bv = v.buildings.get(x.uid)
+      if (!bv) {
+        const obj = buildBuilding(x.def)
+        // Each building gives off a little warm light of its own (windows, work lamps): no floodlight over the whole site.
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffc890, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }))
+        glow.scale.setScalar(0.9)
+        glow.position.y = 0.25
+        glow.userData.glow = true
+        obj.add(glow)
+        const idx = v.buildings.size
+        const [ox, oz] = slot(idx)
+        obj.position.set(ox, 0, oz)
+        v.group.add(obj)
+        bv = { obj, def: x.def }
+        v.buildings.set(x.uid, bv)
+      }
+      if (!x.done) {
+        if (!bv.scaffold) {
+          bv.scaffold = buildScaffold()
+          bv.obj.add(bv.scaffold)
+        }
+        const p = Math.max(0.05, x.progress)
+        bv.obj.children.forEach(c => { if (c !== bv!.scaffold && !c.userData.glow) c.scale.y = p })
+      } else if (bv.scaffold) {
+        bv.obj.remove(bv.scaffold)
+        bv.scaffold = undefined
+        bv.obj.children.forEach(c => { if (!c.userData.glow) c.scale.y = 1 })
+      }
+      bv.obj.traverse(o => {
+        if (o.userData.plume) {
+          o.position.y = 1.3 + ((performance.now() / 1000) % 1.5) * 0.3
+          ;(o as THREE.Mesh).scale.setScalar(1 + ((performance.now() / 1000) % 1.5))
+        }
+      })
+    }
+    // Remove cancelled buildings.
+    for (const [uid, bv] of v.buildings) {
+      if (!list.some(x => x.uid === uid)) {
+        v.group.remove(bv.obj)
+        v.buildings.delete(uid)
+      }
+    }
+  }
+
+  /** Hinterland regions: facilities at the region's centre, a marker, and the haul road back to the outpost. */
+  private syncAnnexes(): void {
+    const g = this.game
+    const live = new Set<number>()
+    for (const b of g.state.bases) {
+      for (const a of b.annexes ?? []) {
+        live.add(a.id)
+        let v = this.annexVis.get(a.id)
+        if (!v) {
+          const group = new THREE.Group()
+          const p = this.tileSurface(a.col, a.row)
+          group.position.copy(p)
+          group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize())
+          group.scale.setScalar(this.km(BUILDING_KM))
+          this.planetGroup.add(group)
+          const beacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x5ef0a8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false }))
+          beacon.scale.setScalar(0.022)
+          beacon.position.copy(p).multiplyScalar(1 + this.km(0.05))
+          this.planetGroup.add(beacon)
+          const label = makeMarker('target', annexName(b, a), '#5ef0a8')
+          label.position.copy(p).multiplyScalar(1 + this.km(0.05))
+          this.planetGroup.add(label)
+          v = { group, buildings: new Map(), beacon, label, roadKey: '' }
+          this.annexVis.set(a.id, v)
+        }
+        this.syncBuildingSet(v, b.buildings.filter(x => x.annex === a.id))
+        // Haul road: dashed while it is being built, amber while a storm stops it.
+        const key = `${a.done ? 1 : 0}${a.cut ? 1 : 0}${Math.round(a.progress * 20)}`
+        if (v.roadKey !== key) {
+          if (v.road) { this.planetGroup.remove(v.road); v.road.geometry.dispose() }
+          const n = 24
+          const pts: THREE.Vector3[] = []
+          for (let i = 0; i <= n; i++) {
+            const q = along(b.col, b.row, a.col, a.row, i / n)
+            const r0 = surfaceRadius(heightAt(this.heights, q.lat, q.lon), g.planet.radiusKm) + 0.003
+            pts.push(new THREE.Vector3(...dirFromLatLon(q.lat, q.lon)).multiplyScalar(r0))
+          }
+          const geo = new THREE.BufferGeometry().setFromPoints(pts)
+          const colors: number[] = []
+          const c = new THREE.Color(a.cut ? 0xffb060 : 0x5ef0a8)
+          const upto = a.done ? n : Math.round(n * a.progress)
+          for (let i = 0; i <= n; i++) {
+            const f = i <= upto ? 0.85 : 0.2
+            colors.push(c.r * f, c.g * f, c.b * f)
+          }
+          geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+          const road = new THREE.Line(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 }))
+          road.renderOrder = 3
+          this.planetGroup.add(road)
+          v.road = road
+          v.roadKey = key
+        }
+        const wpos = this.tileWorld(a.col, a.row)
+        const camD = this.camera.position.distanceTo(wpos)
+        const span = this.km(BUILDING_KM * 1.25 * (Math.ceil(Math.sqrt(v.buildings.size)) + 1))
+        const small = this.pixels(span, camD) < ICON_BELOW_PX * 4
+        const hidden = this.occluded(wpos.clone().multiplyScalar(1 + this.km(0.1)))
+        // From far out the region sits right next to its outpost: show it only once regions are far enough apart on screen.
+        const apart = this.pixels(this.km(a.km), camD) > 70
+        v.label.visible = small && !hidden && apart
+        v.beacon.visible = small && !hidden
+      }
+    }
+    for (const [id, v] of this.annexVis) {
+      if (live.has(id)) continue
+      this.planetGroup.remove(v.group, v.beacon, v.label)
+      if (v.road) { this.planetGroup.remove(v.road); v.road.geometry.dispose() }
+      this.annexVis.delete(id)
     }
   }
 
@@ -761,6 +946,53 @@ export class SceneView {
     for (const [id, v] of this.convoyMarks) if (!liveC.has(id)) { this.planetGroup.remove(v.sprite); this.convoyMarks.delete(id) }
   }
 
+  /** Satellites in their own orbits, each with a model, an icon label and a faint orbit line. */
+  private syncSatellites(): void {
+    const g = this.game
+    const s = g.state
+    const live = new Set(s.ship.facilities)
+    for (const id of live) {
+      let v = this.sats.get(id)
+      if (!v) {
+        const o = SAT_ORBITS[id] ?? { altKm: 3000, incDeg: 20, raanDeg: 30 * this.sats.size, u0: this.sats.size, color: '#9fe3ff' }
+        const orbit: Orbit = { altKm: o.altKm, inc: o.incDeg * DEG, raan: o.raanDeg * DEG, u0: o.u0 }
+        const group = buildSatellite(id)
+        group.scale.setScalar(this.km(SAT_KM * (id === 'shipyard' ? 3 : 1)))
+        this.scene.add(group)
+        const name = g.tier.orbital.find(x => x.id === id)?.name ?? id
+        const marker = makeMarker('orbit', name, o.color)
+        this.scene.add(marker)
+        const pts: THREE.Vector3[] = []
+        for (let i = 0; i <= 192; i++) pts.push(new THREE.Vector3(...orbitPositionAtU(g.planet, orbit, (i / 192) * Math.PI * 2)))
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: o.color, transparent: true, opacity: 0.18, depthWrite: false }))
+        this.scene.add(line)
+        v = { group, marker, line, orbit }
+        this.sats.set(id, v)
+      }
+      // The shipyard flies alongside the ark, a little behind it in the same orbit.
+      const yard = id === 'shipyard'
+      const p = new THREE.Vector3(...orbitPosition(g.planet, yard ? s.orbit : v.orbit, yard ? s.t - 25 : s.t))
+      const ahead = new THREE.Vector3(...orbitPosition(g.planet, yard ? s.orbit : v.orbit, (yard ? s.t - 25 : s.t) + 60))
+      if (yard) {
+        v.line.visible = false
+        const hull = v.group.getObjectByName('hull')
+        if (hull) hull.scale.y = Math.max(0.001, yardProgress(g))
+      }
+      v.group.position.copy(p)
+      v.group.up.copy(p).normalize()
+      v.group.lookAt(ahead)
+      v.marker.position.copy(p)
+      const dist = this.camera.position.distanceTo(p)
+      const followed = this.focus.kind === 'unit' && this.focus.key === `sat:${id}`
+      v.marker.visible = !followed && this.pixels(this.km(SAT_KM * 3), dist) < ICON_BELOW_PX * 2 && !this.occluded(p)
+    }
+    for (const [id, v] of this.sats) {
+      if (live.has(id)) continue
+      this.scene.remove(v.group, v.marker, v.line)
+      this.sats.delete(id)
+    }
+  }
+
   /** Rebuild the ark's module sections when a refit changes them. */
   private syncShipModules(): void {
     const ids = this.game.state.ship.modules ?? []
@@ -795,6 +1027,64 @@ export class SceneView {
     for (const [k, sp] of this.findMarks) if (!live.has(k)) { this.planetGroup.remove(sp); this.findMarks.delete(k) }
   }
 
+  /** Landing-site layer: the advisor's best sites as numbered landing badges. */
+  private syncRanks(): void {
+    const live = new Set<string>()
+    if (this.mapMode === 'site') {
+      this.recommended.forEach((r, i) => {
+        const k = `${r.col},${r.row}|${i + 1}|${r.grade}`
+        live.add(k)
+        let sp = this.rankMarks.get(k)
+        if (!sp) {
+          sp = makeMarker('target', `${r.grade} 級降落點`, '#ffd26a', String(i + 1))
+          sp.scale.multiplyScalar(0.85)
+          sp.position.copy(this.tileSurface(r.col, r.row)).multiplyScalar(1 + this.km(0.05))
+          this.planetGroup.add(sp)
+          this.rankMarks.set(k, sp)
+        }
+        sp.visible = !this.occluded(this.planetGroup.localToWorld(sp.position.clone()))
+      })
+    }
+    for (const [k, sp] of this.rankMarks) if (!live.has(k)) { this.planetGroup.remove(sp); this.rankMarks.delete(k) }
+  }
+
+  /**
+   * Several markers on one 區域 (a base, a find, a landing badge, a lander…)
+   * would draw on top of each other: stack them upward into a short column,
+   * icons aligned, each keeping its own label.
+   */
+  private stackPins(): void {
+    const s = this.game.state
+    const groups = new Map<string, THREE.Sprite[]>()
+    const add = (col: number, row: number, sp: THREE.Sprite | undefined) => {
+      if (!sp) return
+      sp.center.y = 0.5
+      if (!sp.visible) return
+      const k = `${col},${row}`
+      const list = groups.get(k)
+      if (list) list.push(sp)
+      else groups.set(k, [sp])
+    }
+    // Bottom to top: what is there now first, then what could be.
+    for (const b of s.bases) add(b.col, b.row, this.bases.get(b.id)?.label)
+    for (const b of s.bases) for (const a of b.annexes ?? []) add(a.col, a.row, this.annexVis.get(a.id)?.label)
+    for (const st of s.stranded ?? []) add(st.col, st.row, this.strandedMarks.get(st.id)?.sprite)
+    for (const m of s.missions) if (m.phase === 'surface') add(m.col, m.row, this.missions.get(m.id)?.marker)
+    for (const [k, sp] of this.findMarks) { const [c, r] = k.split(',').map(Number); add(c, r, sp) }
+    for (const [k, sp] of this.rankMarks) { const [c, r] = k.split('|')[0].split(',').map(Number); add(c, r, sp) }
+    for (const list of groups.values()) {
+      if (list.length < 2) continue
+      // Sprite heights differ (finds and badges are drawn smaller), so stack in screen units.
+      const h0 = list[0].scale.y
+      let below = 0
+      for (const sp of list) {
+        const h = sp.scale.y
+        sp.center.y = (h0 / 2 - below) / h
+        below += h * 1.08
+      }
+    }
+  }
+
   // ── Tile outlines (crisp at any zoom, unlike the overlay texture) ──────
 
   private syncOutlines(): void {
@@ -803,6 +1093,7 @@ export class SceneView {
     // Terrain view: only the selected tile is outlined.
     if (this.mapMode !== 'terrain') {
     for (const b of s.bases) want.set(`${b.col},${b.row}`, 0x64ffc8)
+    for (const b of s.bases) for (const a of b.annexes ?? []) want.set(`${a.col},${a.row}`, a.cut ? 0xffb060 : 0x2f9c72)
     for (const m of s.missions) if (!want.has(`${m.col},${m.row}`)) want.set(`${m.col},${m.row}`, 0xffd25a)
     for (const st of s.stranded ?? []) want.set(`${st.col},${st.row}`, 0xff5a4a)
     if (this.mapMode === 'site') for (const r of this.recommended) if (!want.has(`${r.col},${r.row}`)) want.set(`${r.col},${r.row}`, 0xffb43c)
@@ -937,19 +1228,6 @@ export class SceneView {
         }
       }
     }
-    // Recommended sites: numbered markers.
-    if (this.mapMode === 'site') {
-      ctx.font = `bold ${Math.round(ch * 0.5)}px sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      this.recommended.forEach((r, i) => {
-        const x = (r.col + 0.5) * cw, y = (r.row + 0.5) * ch
-        ctx.fillStyle = 'rgba(20,12,0,0.75)'
-        ctx.beginPath(); ctx.arc(x, y, ch * 0.33, 0, Math.PI * 2); ctx.fill()
-        ctx.fillStyle = '#ffd26a'
-        ctx.fillText(String(i + 1), x, y + 1)
-      })
-    }
     // Grid every tile, faint (data layers only: the plain terrain view stays clean).
     if (this.mapMode !== 'terrain') {
     ctx.strokeStyle = 'rgba(140,200,255,0.10)'
@@ -1005,7 +1283,7 @@ export class SceneView {
   private installPicking(): void {
     const ray = new THREE.Raycaster()
     let down: { x: number; y: number } | null = null
-    const pick = (e: MouseEvent): { col: number; row: number } | null | 'ship' => {
+    const pick = (e: MouseEvent): { col: number; row: number } | null | 'ship' | { unit: string } => {
       const rect = this.canvas.getBoundingClientRect()
       const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
       ray.setFromCamera(ndc, this.camera)
@@ -1013,6 +1291,17 @@ export class SceneView {
         const shipHit = ray.intersectObjects([this.shipMarker, this.ship.group], true)
         const planetHit = this.planetMesh ? ray.intersectObject(this.planetMesh) : []
         if (shipHit.length && (!planetHit.length || shipHit[0].distance < planetHit[0].distance)) return 'ship'
+        // Unit icons: satellites, landers, convoys.
+        const marks: [THREE.Object3D, string][] = [
+          ...[...this.sats].map(([id, v]) => [v.marker, `sat:${id}`] as [THREE.Object3D, string]),
+          ...[...this.missions].map(([id, v]) => [v.marker, `m:${id}`] as [THREE.Object3D, string]),
+          ...[...this.convoyMarks].map(([id, v]) => [v.sprite, `c:${id}`] as [THREE.Object3D, string]),
+        ].filter(([o]) => o.visible)
+        const uh = ray.intersectObjects(marks.map(m => m[0]), false)
+        if (uh.length && (!planetHit.length || uh[0].distance < planetHit[0].distance)) {
+          const key = marks.find(m => m[0] === uh[0].object)?.[1]
+          if (key) return { unit: key }
+        }
       }
       if (!this.planetMesh) return null
       const hit = ray.intersectObject(this.planetMesh)
@@ -1043,22 +1332,29 @@ export class SceneView {
         lastTap = dbl ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY }
         if (dbl) {
           if (r === 'ship') this.setFocus({ kind: 'ship' })
+          else if (r && 'unit' in r) this.onPickUnit(r.unit)
           else if (r) this.onPick(r, 'dbl')
           return
         }
       }
       if (r === 'ship') this.onPickShip()
+      else if (r && 'unit' in r) this.onPickUnit(r.unit)
       else this.onPick(r, 'click')
     })
     this.canvas.addEventListener('dblclick', e => {
       const r = pick(e)
       if (r === 'ship') this.setFocus({ kind: 'ship' })
+      else if (r && 'unit' in r) this.onPickUnit(r.unit)
       else if (r) this.onPick(r, 'dbl')
     })
   }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
+
+function unitSizeKm(key: string): number {
+  return key.startsWith('sat:') ? SAT_KM * 4 : key.startsWith('m:') ? LANDER_KM * 3 : 0.08
+}
 
 /**
  * A shell of dust above the ground: billowing, slowly churning clouds inside
@@ -1225,7 +1521,7 @@ const MISSION_MARK: Record<string, [string, string, string]> = {
  * Screen-space unit marker: a round icon badge with a name, drawn from the
  * same SVG icons as the HUD. Fixed pixel size at any distance.
  */
-function makeMarker(iconName: string, text: string, color: string): THREE.Sprite {
+function makeMarker(iconName: string, text: string, color: string, badge?: string): THREE.Sprite {
   const c = document.createElement('canvas')
   c.width = 320
   c.height = 64
@@ -1242,6 +1538,23 @@ function makeMarker(iconName: string, text: string, color: string): THREE.Sprite
     x.strokeStyle = color
     x.stroke()
     if (img) x.drawImage(img, 17, 17, 30, 30)
+    if (badge) {
+      // Small numbered disc on the badge's upper right, like a notification count.
+      x.beginPath()
+      x.arc(50, 15, 13, 0, Math.PI * 2)
+      x.fillStyle = color
+      x.fill()
+      x.lineWidth = 2.5
+      x.strokeStyle = 'rgba(6, 12, 22, 0.95)'
+      x.stroke()
+      x.font = 'bold 18px sans-serif'
+      x.textAlign = 'center'
+      x.textBaseline = 'middle'
+      x.fillStyle = '#1a1206'
+      x.fillText(badge, 50, 16)
+      x.textAlign = 'start'
+      x.textBaseline = 'alphabetic'
+    }
     x.font = '600 26px "Noto Sans TC", "Microsoft JhengHei", sans-serif'
     x.fillStyle = color
     x.shadowColor = 'rgba(0,0,0,0.9)'

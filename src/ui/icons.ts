@@ -3,6 +3,10 @@
  * Each entry is the inner SVG markup.
  */
 const P: Record<string, string> = {
+  flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
+  wrench: '<path d="M14.5 4.5a4.5 4.5 0 0 0-5.8 5.8L3.5 15.5a2 2 0 0 0 2.8 2.8l5.2-5.2a4.5 4.5 0 0 0 5.8-5.8l-2.8 2.8-2.2-.6-.6-2.2z"/>',
+  yard: '<path d="M3 20h18"/><path d="M5 20V8l7-4 7 4v12"/><path d="M9 20v-6h6v6"/><path d="M5 8h14"/>',
+  handshake: '<path d="M3 12l4-4 4 2 3-2 4 1 3 3"/><path d="M7 8v6l4 4 2-2 2 2 3-3-4-4"/>',
   reactor: '<circle cx="12" cy="12" r="2"/><ellipse cx="12" cy="12" rx="9" ry="3.6"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(120 12 12)"/>',
   fuel: '<rect x="5" y="4" width="10" height="16" rx="1.5"/><path d="M15 8h2.5a1.5 1.5 0 0 1 1.5 1.5V17a1.5 1.5 0 0 0 3 0V8l-3-3"/><path d="M7.5 8h5"/>',
   hydrogen: '<circle cx="12" cy="12" r="9"/><path d="M9 8v8M15 8v8M9 12h6"/>',

@@ -15,10 +15,10 @@ const anyBase = (g: Game, ids: string[]) => g.state.bases.some(b => ids.every(id
 export const STEPS: Step[] = [
   {
     title: '歡迎，指揮官',
-    body: () => `方舟號已經停在軌道上。你的目標是在船上資源耗盡前，讓地面殖民地<b>自給自足</b>：
-      地面人口 500 人，並連續一個地球年自產食物、水、氧氣與電力。<br><br>
+    body: () => `艦長已經報告完現況。第一個目標是在船上資源耗盡前，讓地面殖民地<b>自給自足</b>。
+      遊戲沒有終點，可以一直經營下去；長期的主線是在軌道上建造第二艘方舟（左側「主線」分頁）。<br><br>
       大致流程是：<b>從軌道掃描 → 找好地點 → 派探測器確認 → 建立前哨 → 運物資下去擴建</b>。
-      這份引導會一步步帶你做，完成條件達成時會自動進到下一步。隨時可以按「關閉」，之後從上方「引導」再打開。`,
+      這份引導會一步步帶你做，完成條件達成時會自動進到下一步。隨時可以按「關閉引導」，之後從上方「引導」再打開。`,
   },
   {
     title: '1. 從軌道掃描星球',
@@ -31,15 +31,15 @@ export const STEPS: Step[] = [
   {
     title: '2. 打開「登陸適性」地圖',
     body: () => `在畫面左下的浮動圖層按鈕選 <b>登陸適性</b>（或按 <kbd>M</kbd> 切換）。<br><br>
-      這張圖依照<b>你這艘船的科技</b>替每一格打分：越亮越適合，暗紅色是不能降落的地方。
+      這張圖依照<b>你這艘船的科技</b>替每個區域打分：越亮越適合，暗紅色是不能降落的地方。
       分數最高、彼此分散的 5 個地點會用<b>金色框和編號</b>標出來。`,
     done: (_g, v) => v.currentMapMode === 'site',
   },
   {
     title: '3. 選一個推薦地點',
-    body: () => `點一下有金色編號的格子（右側面板沒選取時也會列出推薦地點，可以直接按「查看」）。<br><br>
+    body: () => `點一下有金色編號的區域（右側面板沒選取時也會列出推薦地點，可以直接按「查看」）。<br><br>
       第一代方舟號靠<b>開採冰層</b>取水製氧、靠<b>太陽能</b>補電，所以好地點通常是：
-      <ul style="margin:6px 0 0 18px;padding:0">
+      <ul class="steps">
         <li><b>水冰多</b>：生命維持與燃料的源頭（最重要）</li>
         <li><b>中低緯度</b>：日照強，太陽能效率高</li>
         <li><b>金屬礦</b>：日後自產建材</li>
@@ -57,7 +57,7 @@ export const STEPS: Step[] = [
   {
     title: '4. 先確認地面狀況',
     body: () => `軌道只能估計，<b>地基承載力、土壤毒性、冰層深度</b>要到地面才知道。地基太軟的地方基地會下陷。<br><br>
-      在右側「行動」按 <b>投放探測器</b>（便宜、一次性），或派 <b>偵查隊</b>（由著陸點往外調查，人越多、停越久範圍越大，最多 25 格；還會累積研究點數，也可能找到熔岩管、冰脈等實地發現）。
+      在右側「行動」按 <b>投放探測器</b>（便宜、一次性），或派 <b>偵查隊</b>（由著陸點往外調查，人越多、停越久範圍越大，最多 25 個區域；還會累積研究點數，也可能找到熔岩管、冰脈等實地發現）。
       把時間加速，等任務完成。<br><br>
       <span class="muted">如果確認後評等掉到「不可」，就換下一個推薦地點。</span>`,
     done: g => g.state.surveyed.some(x => x === 1) || g.state.bases.length > 0,
@@ -110,8 +110,9 @@ export const STEPS: Step[] = [
   {
     title: '接下來就靠你了',
     body: () => `基礎已經打好。接下來：
-      <ul style="margin:6px 0 0 18px;padding:0">
-        <li>持續擴建居住艙與屏蔽，把人口推到 500</li>
+      <ul class="steps">
+        <li>持續擴建居住艙與屏蔽，讓人口成長；「主線」分頁列出接下來的里程碑</li>
+        <li>方舟會老化，維修材料越來越要靠地面送上去；長期目標是軌道船塢與第二艘方舟</li>
         <li>有胚胎的話蓋人工子宮實驗室</li>
         <li>在左側「模組與製造」建軌道設施支援地面（微波輸電、反射鏡）</li>
         <li>在其他推薦地點開第二座基地分散風險</li>
@@ -163,20 +164,22 @@ export class Tutorial {
     // Auto-advance past every step that is already done.
     while (t.enabled && t.step < STEPS.length - 1 && STEPS[t.step].done?.(this.game, this.view)) t.step++
     let html = ''
-    if (t.enabled) {
+    // The captain's briefing comes first; the guide waits until it is over.
+    const show = t.enabled && this.game.state.briefing === undefined
+    if (show) {
       const st = STEPS[t.step]
       const auto = !!st.done
       html = `<div class="tut-head"><b>新手引導</b><span class="muted num">${t.step + 1} / ${STEPS.length}</span></div>
         <h3>${st.title}</h3>
         <div class="tut-body">${st.body(this.game, this.view)}</div>
         <div class="tut-foot">
+          ${t.step === STEPS.length - 1 ? '' : '<button data-tut="close">關閉引導</button>'}
+          <span class="grow muted">${auto ? '完成後自動繼續' : ''}</span>
           <button data-tut="prev" ${t.step === 0 ? 'disabled' : ''}>上一步</button>
-          ${t.step < STEPS.length - 1 ? `<button data-tut="next" class="${auto ? '' : 'primary'}">${auto ? '跳過' : '下一步'}</button>` : ''}
-          <button data-tut="close">${t.step === STEPS.length - 1 ? '完成' : '關閉'}</button>
-          ${auto ? '<span class="muted" style="margin-left:auto">完成後自動繼續</span>' : ''}
+          ${t.step < STEPS.length - 1 ? `<button data-tut="next" class="${auto ? '' : 'primary'}">${auto ? '跳過這步' : '下一步'}</button>` : '<button data-tut="close" class="primary">完成</button>'}
         </div>`
     }
-    this.el.hidden = !t.enabled
+    this.el.hidden = !show
     if (html === this.last) return
     this.last = html
     this.el.innerHTML = html

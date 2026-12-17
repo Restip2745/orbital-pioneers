@@ -163,7 +163,7 @@ export function buildRoute(g: Game, fromId: number, toId: number): Result {
   for (const k of Object.keys(cost) as (keyof Stock)[]) a.stock[k] -= cost[k] ?? 0
   s.routes ??= []
   s.routes.push({ id: s.nextId++, a: a.id, b: b.id, km, labor, progress: 0, done: false, auto: true })
-  g.log('info', `「${a.name}」開始修建通往「${b.name}」的車隊路線（${Math.round(km)} km，兩端同時施工）。`)
+  g.log('info', `「${a.name}」開始修建通往「${b.name}」的車隊路線（${Math.round(km)} km，兩端同時施工）。`, { to: [`b:${a.id}`, `b:${b.id}`], say: `通往「${a.name}」與「${b.name}」之間的車隊路線開工了，全長 ${Math.round(km)} km，兩端同時施工。` })
   return ok()
 }
 
@@ -212,8 +212,22 @@ export function addRouteLabor(g: Game, r: Route, workerSols: number): void {
     r.done = true
     const s = g.state
     const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
-    g.log('good', `「${a?.name}」與「${b?.name}」之間的車隊路線通車！物資會自動調度，人員可以經路線遷移。`)
+    g.log('good', `「${a?.name}」與「${b?.name}」之間的車隊路線通車！物資會自動調度，人員可以經路線遷移。`, { to: [`b:${r.a}`, `b:${r.b}`], say: `「${a?.name}」—「${b?.name}」路線通車了！之後物資會自動調度，人員也能走這條路遷移。` })
   }
+}
+
+/** Logistics multiplier of a base (a depot doubles what its routes carry). */
+export function logisticsMul(g: Game, b: BaseState): number {
+  let m = 1
+  for (const x of b.buildings) if (x.done && !x.broken) m = Math.max(m, g.buildingDef(x.def).logistics ?? 1)
+  return m
+}
+
+/** Tonnes a finished route moves per sol. */
+export function routeCapacity(g: Game, r: Route): number {
+  const s = g.state
+  const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
+  return ROUTE.capacityT * Math.max(a ? logisticsMul(g, a) : 1, b ? logisticsMul(g, b) : 1)
 }
 
 /** Move goods along working routes so each end keeps what it needs. */
@@ -224,10 +238,10 @@ function stepRoutes(g: Game, dt: number): void {
     r.cut = routeCut(g, r)
     const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
     if (!a || !b) continue
-    if (r.done && r.cut !== wasCut) g.log(r.cut ? 'warn' : 'info', r.cut ? `沙塵暴切斷了「${a.name}」—「${b.name}」路線，車隊停駛。` : `「${a.name}」—「${b.name}」路線恢復通行。`)
+    if (r.done && r.cut !== wasCut) g.log(r.cut ? 'warn' : 'info', r.cut ? `沙塵暴切斷了「${a.name}」—「${b.name}」路線，車隊停駛。` : `「${a.name}」—「${b.name}」路線恢復通行。`, { to: [`b:${a.id}`, `b:${b.id}`] })
     const flow = emptyStock()
     if (r.done && !r.cut && r.auto !== false && dt > 0) {
-      let cap = ROUTE.capacityT * dt
+      let cap = routeCapacity(g, r) * dt
       // Life support first, then building materials, then fuel.
       for (const k of ['oxygen', 'water', 'food', 'parts', 'metals', 'polymers'] as (keyof Stock)[]) {
         if (cap <= 1e-9) break
@@ -273,10 +287,11 @@ export function pioneerPlan(g: Game, fromId: number, col: number, row: number, a
   const v = g.tileView(col, row)
   if (!b) why = '找不到出發基地。'
   else if (g.baseAt(col, row)) why = '那裡已經有基地了。'
+  else if (g.state.bases.some(b => b.annexes?.some(a => a.col === col && a.row === row))) why = '那裡是別的哨站的腹地。'
   else if (s.convoys?.some(c => c.kind === 'pioneer' && c.col === col && c.row === row)) why = '已經有拓荒隊在前往那裡。'
   else if (v.polarCap) why = '極冠上無法建站。'
   else if (km > OVERLAND.maxKm) why = `距離 ${Math.round(km)} km，超過拓荒隊的行程上限 ${OVERLAND.maxKm} km。`
-  else if (v.scan <= 0 && !v.surveyed) why = '那一格還沒有測繪，拓荒隊不知道路。'
+  else if (v.scan <= 0 && !v.surveyed) why = '那個區域還沒有測繪，拓荒隊不知道路。'
   else if (tr.slopeDeg > 15 && v.surveyed) why = '坡度太大，無法建站。'
   else if (adults < 2) why = '拓荒隊至少要 2 人。'
   else if (b.adults - adults < 2) why = `「${b.name}」至少要留 2 人。`
@@ -309,7 +324,7 @@ export function launchPioneers(g: Game, fromId: number, col: number, row: number
   }
   s.convoys ??= []
   s.convoys.push(c)
-  g.log('info', `「${b.name}」派出拓荒隊（${adults} 人${robots ? `、${robots} 台機器人` : ''}）前往 ${g.tileName(col, row)}，預計 ${plan.sols.toFixed(1)} sol 抵達，建立「${c.name}」。`)
+  g.log('info', `「${b.name}」派出拓荒隊（${adults} 人${robots ? `、${robots} 台機器人` : ''}）前往 ${g.tileName(col, row)}，預計 ${plan.sols.toFixed(1)} sol 抵達，建立「${c.name}」。`, { to: [`b:${b.id}`, `c:${c.id}`], say: `拓荒隊出發了：${adults} 人${robots ? `、${robots} 台機器人` : ''}，往 ${g.tileName(col, row)} 去建立「${c.name}」，預計 ${plan.sols.toFixed(1)} sol 抵達。` })
   return ok()
 }
 
@@ -331,11 +346,12 @@ export function migrate(g: Game, fromId: number, toId: number, adults: number, r
   a.adults -= adults
   a.robots -= robots
   s.convoys ??= []
+  const cid = s.nextId
   s.convoys.push({
     id: s.nextId++, kind: 'migrate', from: a.id, to: b.id, fromCol: a.col, fromRow: a.row, col: b.col, row: b.row,
     km: r.km, done: 0, speedKm: ROUTE.speedKm, adults, robots, stock: life, t0: s.t, supplyUntil: s.t + (sols + 2) * g.solSeconds + 6 * g.solSeconds,
   })
-  g.log('info', `${adults ? `${adults} 人` : ''}${adults && robots ? '與' : ''}${robots ? `${robots} 台機器人` : ''}搭車隊從「${a.name}」遷往「${b.name}」，約 ${sols.toFixed(1)} sol。`)
+  g.log('info', `${adults ? `${adults} 人` : ''}${adults && robots ? '與' : ''}${robots ? `${robots} 台機器人` : ''}搭車隊從「${a.name}」遷往「${b.name}」，約 ${sols.toFixed(1)} sol。`, { to: [`b:${a.id}`, `c:${cid}`], say: `遷移車隊出發：${adults ? `${adults} 人` : ''}${adults && robots ? '與' : ''}${robots ? `${robots} 台機器人` : ''}前往「${b.name}」，約 ${sols.toFixed(1)} sol。` })
   return ok()
 }
 
@@ -351,19 +367,21 @@ function stepConvoys(g: Game, dt: number): void {
     const onRoute = c.kind === 'migrate' ? routeBetween(g, c.from, c.to ?? -1) : undefined
     const blocked = stormAt(g, p.lat, p.lon) || (!!onRoute && !!onRoute.cut)
     if (blocked) {
-      if (!c.held) g.log('warn', `${c.kind === 'pioneer' ? `前往「${c.name}」的拓荒隊` : '遷移車隊'}遇上沙塵暴，停在原地等待。補給還能撐 ${Math.max(0, (c.supplyUntil - s.t) / g.solSeconds).toFixed(1)} sol。`)
+      if (!c.held) g.log('warn', `${c.kind === 'pioneer' ? `前往「${c.name}」的拓荒隊` : '遷移車隊'}遇上沙塵暴，停在原地等待。補給還能撐 ${Math.max(0, (c.supplyUntil - s.t) / g.solSeconds).toFixed(1)} sol。`, { to: `c:${c.id}`, say: `前面是沙塵暴，我們停車等待。補給還能撐 ${Math.max(0, (c.supplyUntil - s.t) / g.solSeconds).toFixed(1)} sol。` })
       c.held = true
     } else {
-      if (c.held) g.log('info', `${c.kind === 'pioneer' ? '拓荒隊' : '遷移車隊'}重新上路。`)
+      if (c.held) g.log('info', `${c.kind === 'pioneer' ? '拓荒隊' : '遷移車隊'}重新上路。`, { to: `c:${c.id}`, say: '沙塵暴過去了，重新上路。' })
       c.held = false
+      const half = c.done < c.km / 2
       c.done += c.speedKm * dt
+      if (half && c.done >= c.km / 2 && c.done < c.km) g.say(`c:${c.id}`, `已經走了一半，${Math.round(c.done)} / ${Math.round(c.km)} km。`)
     }
     // Out of supplies on the road: people start dying.
     if (s.t > c.supplyUntil && c.adults > 0) {
       const lost = Math.min(c.adults, g.roll(Math.min(1, 0.4 * dt)) ? 1 : 0)
       if (lost) {
         c.adults -= lost
-        g.log('bad', `${c.kind === 'pioneer' ? '拓荒隊' : '遷移車隊'}補給耗盡，有隊員罹難。`)
+        g.log('bad', `${c.kind === 'pioneer' ? '拓荒隊' : '遷移車隊'}補給耗盡，有隊員罹難。`, { to: `c:${c.id}` })
       }
     }
     if (c.adults + c.robots <= 0) {
@@ -379,13 +397,13 @@ function stepConvoys(g: Game, dt: number): void {
       b.adults += c.adults
       b.robots += c.robots
       for (const [k, v] of Object.entries(c.stock)) b.stock[k as keyof Stock] += v ?? 0
-      g.log('good', `遷移車隊抵達「${b.name}」：${c.adults} 人${c.robots ? `、${c.robots} 台機器人` : ''}。`)
+      g.log('good', `遷移車隊抵達「${b.name}」：${c.adults} 人${c.robots ? `、${c.robots} 台機器人` : ''}。`, { to: [`c:${c.id}`, `b:${b.id}`], say: `遷移車隊抵達「${b.name}」：${c.adults} 人${c.robots ? `、${c.robots} 台機器人` : ''}，歡迎新成員。` })
     } else {
       const b = g.foundBase(c.col, c.row, c.name ?? g.suggestBaseName(), c.adults, c.robots, c.stock)
       // The team surveyed the ground on arrival.
       s.surveyed[c.row * TILE_COLS + c.col] = 1
       s.scan[c.row * TILE_COLS + c.col] = 1
-      g.log('good', `拓荒隊抵達 ${g.tileName(c.col, c.row)}，「${b.name}」建立！專長：${baseSpecialty(g, b).name}。`)
+      g.log('good', `拓荒隊抵達 ${g.tileName(c.col, c.row)}，「${b.name}」建立！專長：${baseSpecialty(g, b).name}。`, { to: [`c:${c.id}`, ...(c.from !== undefined ? [`b:${c.from}`] : [])], say: `拓荒隊抵達 ${g.tileName(c.col, c.row)}，「${b.name}」建立了！` })
     }
   }
 }

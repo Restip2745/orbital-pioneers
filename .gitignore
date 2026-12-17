@@ -3,4 +3,10 @@ dist
 dist-single
 *.log
 .DS_Store
+dist-portrait
+dist-portrait-bitmap
+dist-portrait-parts
+playwright-report/
+test-results/
+.scratch/
 __pycache__/
