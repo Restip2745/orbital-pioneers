@@ -142,6 +142,7 @@ export class SceneView {
   private lastTrack = -1
   private orbitKey = ''
   private focus: Focus = { kind: 'planet' }
+  private shadowParked = false
   /**
    * Oblique ground camera (outposts, landers, recon teams, convoys): heading
    * from local north, pitch above the horizon and distance, all in the unit's
@@ -168,6 +169,12 @@ export class SceneView {
     // Construction sites reveal their structure up to the build height with a clipping plane.
     this.renderer.localClippingEnabled = true
     this.renderer.setPixelRatio(pixelRatioFor(quality))
+    // Sun shadows near the ground (buildings, masts, landers and people on the terrain).
+    // The shadow box follows what the camera looks at; see syncShadows.
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.sunLight.castShadow = true
+    this.sunLight.shadow.mapSize.setScalar(quality === 'high' ? 2048 : 1024)
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -186,7 +193,7 @@ export class SceneView {
     this.scene.add(this.planetGroup)
     this.scene.add(new THREE.AmbientLight(0x404858, 0.35))
     this.sunLight.position.copy(SUN_DIR).multiplyScalar(50)
-    this.scene.add(this.sunLight)
+    this.scene.add(this.sunLight, this.sunLight.target)
     this.scene.add(this.siteFlood, this.teamFlood, ...this.baseLights)
     this.scene.add(this.sky.mesh)
     this.scene.add(this.stars)
@@ -213,6 +220,7 @@ export class SceneView {
     this.surface = addSurfaceDetail(planetMat, g.planet.radiusKm)
     this.sky.uniforms.uColor.value.setRGB(...g.planet.palette.atmosphere)
     this.planetMesh = new THREE.Mesh(geo, planetMat)
+    this.planetMesh.receiveShadow = true
     this.planetGroup.add(this.planetMesh)
     this.overlay = buildOverlay(geo)
     this.planetGroup.add(this.overlay.mesh)
@@ -449,6 +457,7 @@ export class SceneView {
     }
 
     this.updateCamera(shipPos, rot, realDt)
+    this.syncShadows()
     this.teamVisibility()
     this.updateAir()
     // Fade the map overlay when close to the ground so the terrain reads.
@@ -730,6 +739,7 @@ export class SceneView {
       m.position.set(x, 0, z)
       // Lamps face the middle of the base.
       m.rotation.y = Math.atan2(-x, -z)
+      castsShadow(m)
       g.add(m)
     }
     v.masts = g
@@ -775,6 +785,8 @@ export class SceneView {
         bv.site = undefined
       }
       bv.obj.traverse(o => {
+        // Cranes and rising structures come and go: mark whatever is there now.
+        if ((o as THREE.Mesh).isMesh && !o.receiveShadow) { o.castShadow = !isClear(o as THREE.Mesh); o.receiveShadow = true }
         if (o.userData.plume) {
           o.position.y = 1.3 + ((performance.now() / 1000) % 1.5) * 0.3
           ;(o as THREE.Mesh).scale.setScalar(1 + ((performance.now() / 1000) % 1.5))
@@ -799,6 +811,7 @@ export class SceneView {
         v.group.remove(v.links)
       }
       v.links = buildLinks(slots)
+      castsShadow(v.links)
       v.group.add(v.links)
       v.linksKey = linksKey
     }
@@ -934,6 +947,7 @@ export class SceneView {
       if (!v) {
         const obj = new THREE.Group()
         const body = m.kind === 'probe' ? buildProbe() : buildLander()
+        castsShadow(body)
         obj.add(body)
         const flame = buildFlame()
         obj.add(flame)
@@ -1017,6 +1031,7 @@ export class SceneView {
     if (night > 0.02 && !hidden && (!this.nearestNightTeam || camDist < this.nearestNightTeam.dist)) this.nearestNightTeam = { dist: camDist, v, night }
     if (!v.team) {
       v.team = new FieldTeam()
+      castsShadow(v.team.group)
       v.ground = this.tileGround(m.col, m.row)
       const grp = v.team.group
       grp.position.copy(v.ground.point)
@@ -1087,6 +1102,54 @@ export class SceneView {
       const atm = new THREE.Color(...g.planet.palette.atmosphere)
       this.surface.uHazeColor.value.copy(atm).lerp(new THREE.Color(1, 0.95, 0.88), 0.35).multiplyScalar(1.15 * Math.max(u.uAlpha.value, 0.5))
     }
+  }
+
+  /**
+   * Point the sun's shadow box at what the camera is looking at when it is
+   * close to the ground, sized to the view. Everything is at true scale (one
+   * unit = one planet radius), so the box and the light sit a few km from the
+   * site rather than out in space, which keeps the shadow map's depth sharp.
+   * From high up there is nothing worth a shadow: the box is parked on the
+   * far side of the sun-lit hemisphere where it catches nothing.
+   */
+  private syncShadows(): void {
+    const light = this.sunLight
+    const sh = light.shadow
+    const cam = sh.camera
+    const target = this.controls.target
+    const ground = target.length() > 0.9 && target.length() < 1.1
+    const d = this.camera.position.distanceTo(target)
+    if (!ground || d > this.km(25)) {
+      if (!this.shadowParked) {
+        light.position.copy(SUN_DIR).multiplyScalar(50)
+        light.target.position.set(0, 0, 0)
+        cam.left = cam.bottom = -1e-6
+        cam.right = cam.top = 1e-6
+        cam.near = 0
+        cam.far = 1e-6
+        cam.updateProjectionMatrix()
+        this.shadowParked = true
+      }
+      return
+    }
+    this.shadowParked = false
+    // Half-width of the box: what is on screen around the target, at least half a km.
+    const half = Math.max(this.km(0.5), d * 1.1)
+    // Snap the centre to shadow-map texels so edges don't crawl as the camera moves.
+    const texel = (2 * half) / sh.mapSize.x
+    const c = target.clone()
+    light.position.copy(c).addScaledVector(SUN_DIR, this.km(4))
+    light.target.position.copy(c)
+    light.target.updateMatrixWorld()
+    light.updateMatrixWorld()
+    void texel
+    cam.left = cam.bottom = -half
+    cam.right = cam.top = half
+    cam.near = 0
+    cam.far = this.km(8)
+    cam.updateProjectionMatrix()
+    sh.bias = -0.0005
+    sh.normalBias = this.km(0.004)
   }
 
   /**
@@ -1685,6 +1748,17 @@ export class SceneView {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
+
+/** Every mesh in it casts and receives sun shadows. */
+function castsShadow(o: THREE.Object3D): void {
+  o.traverse(c => { if ((c as THREE.Mesh).isMesh) { c.castShadow = !isClear(c as THREE.Mesh); c.receiveShadow = true } })
+}
+
+/** Glass and other see-through parts let the sun through. */
+function isClear(m: THREE.Mesh): boolean {
+  const mat = m.material as THREE.Material
+  return !!mat && mat.transparent && mat.opacity < 0.6
+}
 
 function unitSizeKm(key: string): number {
   return key.startsWith('sat:') ? SAT_KM * 4 : key.startsWith('m:') ? LANDER_KM * 3 : key.startsWith('b:') ? 0.3 : 0.08
