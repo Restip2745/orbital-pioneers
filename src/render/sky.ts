@@ -23,7 +23,7 @@ export function buildStars(): THREE.Points {
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, depthWrite: false }))
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, depthWrite: false, transparent: true }))
   pts.rotation.z = 0.5
   return pts
 }
@@ -89,4 +89,74 @@ export function buildSun(dir: THREE.Vector3): THREE.Group {
   s.scale.setScalar(160)
   g.add(s)
   return g
+}
+
+/**
+ * The sky seen from low over the ground: a dome around the camera, coloured
+ * by the planet's air. Overhead it deepens toward the zenith, the horizon is
+ * pale, there is a halo round the sun and, as the sun sets, the glow round it
+ * turns cool (fine dust scatters blue forward). It fades out with height so
+ * space is black from orbit, and goes clear at night so the stars come back.
+ */
+export interface SkyDome {
+  mesh: THREE.Mesh
+  uniforms: {
+    uUp: { value: THREE.Vector3 }
+    uSun: { value: THREE.Vector3 }
+    uColor: { value: THREE.Color }
+    uAlpha: { value: number }
+  }
+}
+
+const SKY_VERT = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize((modelMatrix * vec4(position, 1.0)).xyz - cameraPosition);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const SKY_FRAG = /* glsl */ `
+  uniform vec3 uUp;
+  uniform vec3 uSun;
+  uniform vec3 uColor;
+  uniform float uAlpha;
+  varying vec3 vDir;
+  void main() {
+    vec3 d = normalize(vDir);
+    float elev = dot(d, uUp);
+    float sunElev = dot(uSun, uUp);
+    float day = smoothstep(-0.18, 0.12, sunElev);
+    float cosSun = max(dot(d, uSun), 0.0);
+    // Air colour: deeper overhead, pale and bright at the horizon.
+    vec3 zenith = uColor * 0.55;
+    vec3 horizon = mix(uColor, vec3(1.0, 0.95, 0.88), 0.35) * 1.15;
+    float t = pow(1.0 - clamp(elev, 0.0, 1.0), 3.0);
+    vec3 col = mix(zenith, horizon, t);
+    // Sun halo; near sunset it turns blue-white, the rest of the sky dims and reddens.
+    float low = 1.0 - smoothstep(0.0, 0.35, sunElev);
+    vec3 haloCol = mix(vec3(1.0, 0.92, 0.8), vec3(0.62, 0.78, 1.0), low);
+    col += haloCol * (pow(cosSun, 12.0) * 0.45 + pow(cosSun, 160.0) * 0.8);
+    col *= mix(1.0, 0.55, low * (1.0 - pow(cosSun, 4.0)));
+    // Brighter sky with the sun higher.
+    col *= 0.45 + 0.65 * smoothstep(-0.05, 0.6, sunElev);
+    float a = uAlpha * day * mix(0.85, 1.0, t);
+    gl_FragColor = vec4(col, a);
+  }
+`
+
+export function buildSkyDome(): SkyDome {
+  const uniforms: SkyDome['uniforms'] = {
+    uUp: { value: new THREE.Vector3(0, 1, 0) },
+    uSun: { value: new THREE.Vector3(1, 0, 0) },
+    uColor: { value: new THREE.Color(0.8, 0.6, 0.45) },
+    uAlpha: { value: 0 },
+  }
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 48, 24),
+    new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms, side: THREE.BackSide, transparent: true, depthWrite: false }),
+  )
+  mesh.renderOrder = -5
+  mesh.frustumCulled = false
+  return { mesh, uniforms }
 }

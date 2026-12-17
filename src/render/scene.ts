@@ -16,7 +16,8 @@ import {
 } from './planetMesh'
 import { ConstructionSite, buildLinks, type SiteSlot } from './baseSite'
 import { buildBuilding, buildFlame, buildLander, buildSatellite, buildShip, buildModules } from './models'
-import { buildNebula, buildStars, buildSun } from './sky'
+import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
+import { addSurfaceDetail, type SurfaceUniforms } from './surface'
 import { loadModels } from './assets'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
 import { icon } from '../ui/icons'
@@ -94,6 +95,10 @@ export class SceneView {
    * one hung over the team. Always in the scene (dark by day) so turning them on
    * never recompiles the materials; they go to the nearest team at night.
    */
+  /** Low-altitude sky and the terrain shader's haze, driven from the camera's height each frame. */
+  private sky = buildSkyDome()
+  private stars = buildStars()
+  private surface?: SurfaceUniforms
   private siteFlood = new THREE.PointLight(0xffe0b8, 0, 0, 0)
   private teamFlood = new THREE.PointLight(0xfff0dc, 0, 0, 0)
   private nearestNightTeam: { dist: number; v: MissionVisual; night: number } | null = null
@@ -166,7 +171,8 @@ export class SceneView {
     this.sunLight.position.copy(SUN_DIR).multiplyScalar(50)
     this.scene.add(this.sunLight)
     this.scene.add(this.siteFlood, this.teamFlood)
-    this.scene.add(buildStars())
+    this.scene.add(this.sky.mesh)
+    this.scene.add(this.stars)
     this.scene.add(buildNebula())
     this.scene.add(buildSun(SUN_DIR))
     this.installPicking()
@@ -186,7 +192,8 @@ export class SceneView {
     const planetMat = new THREE.MeshStandardMaterial({
       map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0,
     })
-    addSurfaceDetail(planetMat)
+    this.surface = addSurfaceDetail(planetMat, g.planet.radiusKm)
+    this.sky.uniforms.uColor.value.setRGB(...g.planet.palette.atmosphere)
     this.planetMesh = new THREE.Mesh(geo, planetMat)
     this.planetGroup.add(this.planetMesh)
     this.overlay = buildOverlay(geo)
@@ -376,6 +383,7 @@ export class SceneView {
 
     this.updateCamera(shipPos, rot, realDt)
     this.teamVisibility()
+    this.updateAir()
     // Fade the map overlay when close to the ground so the terrain reads.
     const camAlt = this.camera.position.length() - 1
     ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
@@ -892,6 +900,43 @@ export class SceneView {
     v.team.setSun(SUN_DIR.clone().transformDirection(grp.matrixWorld.clone().invert()))
     v.team.setNight(night)
     v.team.update(realDt)
+  }
+
+  /**
+   * Sky colour and terrain haze from the camera's height above the ground:
+   * nothing from orbit, a full sky and hazy horizon below a few tens of km.
+   */
+  private updateAir(): void {
+    const g = this.game
+    const c = this.camera.position
+    const up = c.clone().normalize()
+    const rot = this.planetGroup.rotation.y
+    const { lat, lon } = latLonFromDir(c.x, c.y, c.z)
+    const ground = surfaceRadius(heightAt(this.heights, lat, lon - rot), g.planet.radiusKm)
+    const altKm = Math.max(0, (c.length() - ground) * g.planet.radiusKm)
+    const air = atmosphereIntensity(g.state.climate.pressureKPa)
+    // Sky: full below ~15 km, gone by ~120 km.
+    const low = 1 - THREE.MathUtils.smoothstep(altKm, 15, 120)
+    const u = this.sky.uniforms
+    u.uUp.value.copy(up)
+    u.uSun.value.copy(SUN_DIR)
+    u.uAlpha.value = low * Math.min(1, 0.55 + 0.45 * air)
+    this.sky.mesh.visible = low > 0.001
+    this.sky.mesh.position.copy(c)
+    this.sky.mesh.scale.setScalar(3)
+    // Stars wash out under a lit sky.
+    const day = THREE.MathUtils.smoothstep(up.dot(SUN_DIR), -0.18, 0.12)
+    ;(this.stars.material as THREE.PointsMaterial).opacity = 1 - 0.95 * low * day
+    if (this.surface) {
+      // Haze: about half-way to clear at the horizon distance, thicker in denser air.
+      const horizonM = Math.sqrt(2 * g.planet.radiusKm * Math.max(altKm, 0.2)) * 1000
+      const hazeLow = 1 - THREE.MathUtils.smoothstep(altKm, 30, 200)
+      this.surface.uHazeDensity.value = hazeLow * (0.55 + 0.45 * air) * (0.7 / horizonM)
+      this.surface.uSunObj.value.copy(SUN_DIR).applyAxisAngle(new THREE.Vector3(0, 1, 0), -rot)
+      // The sky's horizon colour as it shows over black space (sky.ts: mix toward warm white, x1.15, times its opacity).
+      const atm = new THREE.Color(...g.planet.palette.atmosphere)
+      this.surface.uHazeColor.value.copy(atm).lerp(new THREE.Color(1, 0.95, 0.88), 0.35).multiplyScalar(1.15 * Math.max(u.uAlpha.value, 0.5))
+    }
   }
 
   /**
@@ -1502,36 +1547,6 @@ export type Quality = 'high' | 'low'
 function pixelRatioFor(q: Quality): number {
   const dpr = window.devicePixelRatio || 1
   return q === 'high' ? Math.min(2, dpr) : Math.min(1.25, dpr)
-}
-
-/**
- * Procedural close-up detail: the colour map is ~24 km per texel, so add
- * object-space noise (rocks, dunes, mottling) that only shows up close.
- */
-function addSurfaceDetail(mat: THREE.MeshStandardMaterial): void {
-  mat.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;')
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec3 vObjPos;
-        float dh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-        float dn(vec3 p) {
-          vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(mix(dh(i), dh(i + vec3(1,0,0)), f.x), mix(dh(i + vec3(0,1,0)), dh(i + vec3(1,1,0)), f.x), f.y),
-                     mix(mix(dh(i + vec3(0,0,1)), dh(i + vec3(1,0,1)), f.x), mix(dh(i + vec3(0,1,1)), dh(i + vec3(1,1,1)), f.x), f.y), f.z);
-        }`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        {
-          float d1 = dn(vObjPos * 90.0), d2 = dn(vObjPos * 260.0), d3 = dn(vObjPos * 800.0), d4 = dn(vObjPos * 2400.0);
-          // Two finer octaves (≈ 400 m and 130 m) for the true-scale close-ups around bases.
-          float d5 = dn(vObjPos * 9000.0), d6 = dn(vObjPos * 30000.0);
-          float d = d1 * 0.3 + d2 * 0.25 + d3 * 0.17 + d4 * 0.12 + d5 * 0.09 + d6 * 0.07;
-          float rocks = smoothstep(0.72, 0.8, d3) * 0.2 + smoothstep(0.75, 0.82, d6) * 0.15;
-          diffuseColor.rgb *= (0.55 + 0.9 * d) * (1.0 - rocks);
-        }`)
-  }
 }
 
 /** Spiral layout for buildings around the base centre, in footprint units. */
