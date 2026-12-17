@@ -327,6 +327,17 @@ const padMat = new THREE.MeshStandardMaterial({ color: 0x5a5550, roughness: 0.95
 const reactorGlow = new THREE.MeshBasicMaterial({ color: 0x66ccff })
 
 export function buildBuilding(def: string): THREE.Group {
+  // Blender kit (tools/blender/buildings.py); the primitives below are the fallback.
+  const model = cloneModel(`B_${def}`)
+  if (model) {
+    const g = new THREE.Group()
+    g.add(model)
+    return g
+  }
+  return buildBuildingProcedural(def)
+}
+
+function buildBuildingProcedural(def: string): THREE.Group {
   const g = new THREE.Group()
   const add = (m: THREE.Mesh, x = 0, y = 0, z = 0) => {
     m.position.set(x, y, z)
@@ -451,10 +462,3 @@ export function buildBuilding(def: string): THREE.Group {
   return g
 }
 
-/** Scaffolding cage shown while a building is under construction. */
-export function buildScaffold(): THREE.LineSegments {
-  const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.9, 0.6, 0.9, 2, 2, 2))
-  const m = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffcc55, transparent: true, opacity: 0.8 }))
-  m.position.y = 0.3
-  return m
-}
