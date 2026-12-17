@@ -25,7 +25,7 @@ import { along, convoyPos } from '../sim/network'
 
 export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
-  /** A unit: 'sat:<facility>', 'm:<mission id>' or 'c:<convoy id>'. */
+  /** A unit: 'sat:<facility>', 'm:<mission id>', 'c:<convoy id>' or 'b:<base id>'. */
   | { kind: 'unit'; key: string }
 
 /** Where each kind of satellite flies (planet radii are added in orbitPosition). */
@@ -133,6 +133,13 @@ export class SceneView {
   private lastTrack = -1
   private orbitKey = ''
   private focus: Focus = { kind: 'planet' }
+  /**
+   * Oblique ground camera (outposts, landers, recon teams, convoys): heading
+   * from local north, pitch above the horizon and distance, all in the unit's
+   * own frame so the view holds still while the planet turns. `goal` is where
+   * the player's drag and zoom are taking it; `cur` eases towards it.
+   */
+  private obl = { cur: { heading: 0, pitch: OBL_PITCH, dist: 0 }, goal: { heading: 0, pitch: OBL_PITCH, dist: 0 } }
   private focusBlend = 1
   private lastFocusPoint = new THREE.Vector3()
   private lastRot = 0
@@ -176,6 +183,7 @@ export class SceneView {
     this.scene.add(buildNebula())
     this.scene.add(buildSun(SUN_DIR))
     this.installPicking()
+    this.installObliqueInput()
   }
 
   /** Heavy setup: terrain sampling and textures. */
@@ -229,10 +237,31 @@ export class SceneView {
 
   resize(w: number, h: number): void {
     this.renderer.setSize(w, h, false)
+    this.size = { w, h }
     this.camera.aspect = w / h
     // Portrait screens: widen the vertical field so the planet still fits across.
     const aspect = w / h
     this.camera.fov = aspect >= 1 ? 45 : Math.min(80, (2 * Math.atan(Math.tan((45 * Math.PI) / 360) / aspect) * 180) / Math.PI * 0.8)
+    this.applyShift()
+  }
+
+  /**
+   * Move the middle of the view by (dx, dy) px, so what the camera looks at
+   * sits in the part of the screen a phone drawer leaves uncovered.
+   */
+  setViewShift(dx: number, dy: number): void {
+    this.shift = { dx, dy }
+    this.applyShift()
+  }
+
+  private size = { w: 0, h: 0 }
+  private shift = { dx: 0, dy: 0 }
+
+  private applyShift(): void {
+    const { w, h } = this.size
+    const { dx, dy } = this.shift
+    if (w && h && (dx || dy)) this.camera.setViewOffset(w, h, dx, dy, w, h)
+    else this.camera.clearViewOffset()
     this.camera.updateProjectionMatrix()
   }
 
@@ -258,6 +287,11 @@ export class SceneView {
       this.controls.minDistance = this.km(0.8)
     } else if (f.kind === 'unit') {
       this.controls.minDistance = this.km(unitSizeKm(f.key) * 1.5)
+      if (isOblique(f)) {
+        const d = this.km(obliqueDistKm(f.key, this.baseSpanKm(f.key)))
+        this.obl.goal = { heading: NaN, pitch: OBL_PITCH, dist: d }
+        this.obl.cur = { ...this.obl.goal }
+      }
     } else {
       // Orbit around the planet's centre, so the floor is the surface.
       // Distance is from the planet's centre; the ground clamp in updateCamera keeps it above the surface.
@@ -267,6 +301,29 @@ export class SceneView {
 
   get currentFocus(): Focus {
     return this.focus
+  }
+
+  /** The camera looks at its unit from an angle (outposts and units on or near the ground). */
+  get oblique(): boolean {
+    return isOblique(this.focus)
+  }
+
+  /** Oblique view: swing between the angled view and looking straight down. */
+  toggleTopDown(): void {
+    if (!this.oblique) return
+    this.obl.goal.pitch = this.obl.goal.pitch > 75 * DEG ? OBL_PITCH : OBL_MAX_PITCH
+  }
+
+  /** Looking (nearly) straight down in the oblique view. */
+  get topDown(): boolean {
+    return this.oblique && this.obl.goal.pitch > 75 * DEG
+  }
+
+  /** How far across an outpost's buildings spread (km), for framing it. */
+  private baseSpanKm(key: string): number {
+    if (!key.startsWith('b:')) return 0
+    const n = this.bases.get(Number(key.slice(2)))?.buildings.size ?? 4
+    return BUILDING_KM * 1.25 * (Math.ceil(Math.sqrt(n)) + 1)
   }
 
   select(tile: { col: number; row: number } | null): void {
@@ -387,7 +444,7 @@ export class SceneView {
     // Fade the map overlay when close to the ground so the terrain reads.
     const camAlt = this.camera.position.length() - 1
     ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
-    this.controls.update()
+    if (!this.oblique) this.controls.update()
     // Unit views: "up" is away from the planet, so the horizon doesn't roll as the unit goes round.
     if (this.focusPoint) {
       this.camera.up.copy(this.focusPoint).normalize()
@@ -439,7 +496,33 @@ export class SceneView {
       const v = this.convoyMarks.get(Number(id))
       return v ? { point: this.planetGroup.localToWorld(v.sprite.position.clone()), quat: null, planetFrame: true, sizeKm: 0.08 } : null
     }
+    if (k === 'b') {
+      const b = this.game.state.bases.find(x => x.id === Number(id))
+      if (!b) return null
+      // Aim a little above the ground, at the middle of the buildings.
+      const p = this.tileWorld(b.col, b.row)
+      return { point: p.add(p.clone().normalize().multiplyScalar(this.km(0.02))), quat: null, planetFrame: true, sizeKm: this.baseSpanKm(f.key) }
+    }
     return null
+  }
+
+  /**
+   * Where the oblique camera sits for a unit at `point`: `heading` from local
+   * north, `pitch` above the local horizon, `dist` away.
+   */
+  private obliqueEye(point: THREE.Vector3, o: { heading: number; pitch: number; dist: number }): THREE.Vector3 {
+    const { up, north, east } = localFrame(point)
+    const flat = north.multiplyScalar(-Math.cos(o.heading)).add(east.multiplyScalar(-Math.sin(o.heading)))
+    return point.clone().add(flat.multiplyScalar(Math.cos(o.pitch) * o.dist).add(up.multiplyScalar(Math.sin(o.pitch) * o.dist)))
+  }
+
+  /** The heading that looks at `point` from where `eye` is now (so a new view swings round the least). */
+  private headingFrom(point: THREE.Vector3, eye: THREE.Vector3): number {
+    const { up, north, east } = localFrame(point)
+    const d = eye.clone().sub(point)
+    d.addScaledVector(up, -d.dot(up))
+    if (d.lengthSq() < 1e-18) return 0
+    return Math.atan2(-d.dot(east), -d.dot(north))
   }
 
   private updateCamera(shipPos: THREE.Vector3, rot: number, realDt: number): void {
@@ -470,6 +553,13 @@ export class SceneView {
       if (f.kind === 'tile') {
         // Straight above the site: eye, site and planet centre on one line.
         want = up.clone().multiplyScalar(point.length() + (f.height ?? 0.18))
+      } else if (pose && isOblique(f)) {
+        // Angled view of the site, swinging round from where the camera comes from.
+        if (Number.isNaN(this.obl.goal.heading)) {
+          this.obl.goal.heading = this.headingFrom(point, from0(this.flyFrom, this.camera.position))
+          this.obl.cur.heading = this.obl.goal.heading
+        }
+        want = this.obliqueEye(point, this.obl.cur)
       } else if (pose) {
         // Behind and a little above, in the unit's own frame.
         const back = pose.quat ? new THREE.Vector3(0, 0, -1).applyQuaternion(pose.quat) : new THREE.Vector3(0, 1, 0).cross(up).normalize()
@@ -497,6 +587,17 @@ export class SceneView {
         const dRot = rot - this.lastRot
         controls.target.set(0, 0, 0)
         this.camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), dRot)
+      } else if (pose && isOblique(f)) {
+        // Ease towards where the player dragged and zoomed, in the site's own frame.
+        const c = this.obl.cur, gl = this.obl.goal
+        const k = 1 - Math.exp(-realDt * 10)
+        let dh = gl.heading - c.heading
+        dh = Math.atan2(Math.sin(dh), Math.cos(dh))
+        c.heading += dh * k
+        c.pitch += (gl.pitch - c.pitch) * k
+        c.dist *= Math.pow(gl.dist / c.dist, k)
+        controls.target.copy(point)
+        this.camera.position.copy(this.obliqueEye(point, c))
       } else if (pose) {
         // Ride along in the unit's frame: its orbital frame in space (the view turns
         // with it, so it holds still and the planet stays below at any time speed),
@@ -521,7 +622,7 @@ export class SceneView {
     const c = this.camera.position
     const { lat, lon } = latLonFromDir(c.x, c.y, c.z)
     const ground = surfaceRadius(heightAt(this.heights, lat, lon - rot), this.game.planet.radiusKm)
-    const minR = f.kind === 'planet' ? 1.12 : ground + this.km(0.15)
+    const minR = f.kind === 'planet' ? 1.12 : ground + this.km(isOblique(f) ? 0.03 : 0.15)
     if (camR < minR) this.camera.position.setLength(minR)
     const d = this.camera.position.distanceTo(controls.target)
     if (f.kind === 'ship' || f.kind === 'unit') {
@@ -535,7 +636,7 @@ export class SceneView {
       const step = 1 - Math.min(0.5, (0.16 * alt) / d) // each wheel notch: ~16 % of the altitude
       controls.zoomSpeed = Math.log(step) / Math.log(0.95)
     }
-    controls.enabled = this.focusBlend >= 1
+    controls.enabled = this.focusBlend >= 1 && !isOblique(f)
   }
 
   /** Is a world point hidden behind the planet from the camera? */
@@ -1404,6 +1505,66 @@ export class SceneView {
 
   // ── Picking ─────────────────────────────────────────────────────────────
 
+  /**
+   * Drag, wheel and pinch for the oblique view (OrbitControls turns about the
+   * planet's axis, which tips the horizon away from the poles). One finger or
+   * either mouse button: sideways turns round the site, up and down tilts.
+   * Wheel or pinch zooms; two fingers moving up or down tilt, twisting turns.
+   */
+  private installObliqueInput(): void {
+    const pts = new Map<number, { x: number; y: number }>()
+    let two: { d: number; a: number; y: number } | null = null
+    const pair = () => {
+      const [a, b] = [...pts.values()]
+      return { d: Math.hypot(b.x - a.x, b.y - a.y), a: Math.atan2(b.y - a.y, b.x - a.x), y: (a.y + b.y) / 2 }
+    }
+    const live = () => this.oblique && this.focusBlend >= 1
+    const tilt = (dy: number) => {
+      const g = this.obl.goal
+      g.pitch = Math.min(OBL_MAX_PITCH, Math.max(OBL_MIN_PITCH, g.pitch + dy))
+    }
+    const zoom = (f: number) => {
+      const g = this.obl.goal
+      g.dist = Math.min(this.km(OBL_MAX_KM), Math.max(this.km(OBL_MIN_KM), g.dist * f))
+    }
+    this.canvas.addEventListener('pointerdown', e => {
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      two = pts.size === 2 ? pair() : null
+    })
+    this.canvas.addEventListener('pointermove', e => {
+      const p = pts.get(e.pointerId)
+      if (!p) return
+      const dx = e.clientX - p.x, dy = e.clientY - p.y
+      p.x = e.clientX; p.y = e.clientY
+      if (!live()) return
+      const h = this.canvas.clientHeight || 800
+      if (pts.size === 1) {
+        this.obl.goal.heading -= (dx / h) * Math.PI * 1.2
+        tilt((dy / h) * Math.PI * 0.8)
+      } else if (pts.size === 2 && two) {
+        const n = pair()
+        if (n.d > 1 && two.d > 1) zoom(two.d / n.d)
+        let da = n.a - two.a
+        da = Math.atan2(Math.sin(da), Math.cos(da))
+        this.obl.goal.heading += da
+        tilt(((n.y - two.y) / h) * Math.PI * 0.8)
+        two = n
+      }
+    })
+    const up = (e: PointerEvent) => {
+      pts.delete(e.pointerId)
+      two = pts.size === 2 ? pair() : null
+    }
+    this.canvas.addEventListener('pointerup', up)
+    this.canvas.addEventListener('pointercancel', up)
+    this.canvas.addEventListener('wheel', e => {
+      if (!live()) return
+      e.preventDefault()
+      zoom(Math.exp(Math.max(-1, Math.min(1, e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)))))
+    }, { passive: false })
+    this.canvas.addEventListener('contextmenu', e => { if (this.oblique) e.preventDefault() })
+  }
+
   private installPicking(): void {
     const ray = new THREE.Raycaster()
     let down: { x: number; y: number } | null = null
@@ -1477,7 +1638,41 @@ export class SceneView {
 // ── Helpers ───────────────────────────────────────────────────────────────
 
 function unitSizeKm(key: string): number {
-  return key.startsWith('sat:') ? SAT_KM * 4 : key.startsWith('m:') ? LANDER_KM * 3 : 0.08
+  return key.startsWith('sat:') ? SAT_KM * 4 : key.startsWith('m:') ? LANDER_KM * 3 : key.startsWith('b:') ? 0.3 : 0.08
+}
+
+/** Oblique view: default tilt above the horizon, and how far it can be tilted and zoomed. */
+const OBL_PITCH = 35 * DEG
+const OBL_MIN_PITCH = 8 * DEG
+const OBL_MAX_PITCH = 88 * DEG
+const OBL_MIN_KM = 0.06
+const OBL_MAX_KM = 400
+
+/** Units seen at an angle: outposts and everything on or near the ground (not the ark or satellites). */
+function isOblique(f: Focus): boolean {
+  return f.kind === 'unit' && /^(b|m|c):/.test(f.key)
+}
+
+/** Opening distance of the oblique view: the whole outpost in frame, a lander or a convoy close up. */
+function obliqueDistKm(key: string, baseSpanKm: number): number {
+  if (key.startsWith('b:')) return Math.max(0.32, baseSpanKm * 2.2)
+  if (key.startsWith('m:')) return 0.28
+  return 0.5
+}
+
+/** Up, north and east at a point (world frame; the planet turns about +Y). */
+function localFrame(p: THREE.Vector3): { up: THREE.Vector3; north: THREE.Vector3; east: THREE.Vector3 } {
+  const up = p.clone().normalize()
+  let east = new THREE.Vector3(0, 1, 0).cross(up)
+  // At a pole any direction will do for north.
+  if (east.lengthSq() < 1e-10) east = new THREE.Vector3(1, 0, 0).cross(up)
+  east.normalize()
+  const north = up.clone().cross(east).normalize()
+  return { up, north, east }
+}
+
+function from0(f: { pos: THREE.Vector3 } | null | undefined, fallback: THREE.Vector3): THREE.Vector3 {
+  return f?.pos ?? fallback
 }
 
 /**

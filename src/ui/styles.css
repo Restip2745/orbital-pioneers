@@ -286,6 +286,24 @@ button.act.primary small { color: #bfe9ff; }
 .snap .sg { grid-template-columns: repeat(4, 1fr); }
 
 /* Floating map navigation (layer switcher + camera), over the main view */
+/* Unit list: a floating card at the top right of the map (Google-Maps-like), folds to its header. */
+#units { position: absolute; top: 66px; right: 362px; width: 232px; max-height: max(160px, calc(100vh - 440px)); display: flex; flex-direction: column; overflow: hidden; }
+#units .units-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 10px; border: 0; border-radius: 0; background: none; text-align: left; flex: none; }
+#units .units-head svg { width: 16px; height: 16px; color: var(--accent); }
+#units .units-head b { font-weight: 600; }
+#units .units-head i { margin-left: auto; font-style: normal; color: var(--muted); font-size: var(--fs-cap); }
+#units:not(.folded) .units-head { border-bottom: 1px solid var(--line); }
+#units .units-body { overflow-y: auto; padding: 2px 6px 8px; flex: 1; }
+#units .ugroup { font-size: var(--fs-cap); color: var(--muted); letter-spacing: 0.08em; padding: 8px 4px 3px; }
+#units .urow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 6px; margin: 1px 0; border: 1px solid transparent; border-radius: var(--r-m); background: none; text-align: left; min-height: 0; }
+#units .urow svg { flex: none; width: 18px; height: 18px; color: var(--muted); }
+#units .urow span { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+#units .urow b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#units .urow small { font-size: var(--fs-cap); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#units .urow:hover { background: rgba(255, 255, 255, 0.05); }
+#units .urow.active { border-color: var(--accent); background: rgba(80, 160, 255, 0.12); color: inherit; }
+#units .urow.active svg { color: var(--accent); }
+#units .urow.warn small { color: var(--warn); }
 #mapnav { position: absolute; left: 362px; right: 362px; bottom: 214px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-end; }
 #mapnav > * { pointer-events: auto; }
 #mapnav .layers { display: flex; align-items: flex-end; pointer-events: none !important; }
@@ -378,13 +396,16 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   #dock button i { position: absolute; top: 6px; left: calc(50% + 8px); min-width: 16px; height: 16px; border-radius: var(--r-m); background: var(--bad); color: #fff; font-style: normal; font-size: var(--fs-cap); line-height: 16px; padding: 0 4px; }
 
   /* Panels become bottom drawers above the dock; only the open one shows. */
-  #left, #right, #log, #missions {
+  #left, #right, #log, #missions, #units {
     display: none; position: absolute; left: 6px; right: 6px; width: auto; top: auto;
     bottom: calc(70px + env(safe-area-inset-bottom)); height: min(62dvh, calc(100dvh - 140px)); z-index: 3;
     border-radius: var(--r-l); animation: drawer .18s ease-out;
   }
   #hud[data-drawer='left'] #left, #hud[data-drawer='right'] #right,
-  #hud[data-drawer='log'] #log, #hud[data-drawer='missions'] #missions { display: flex; }
+  #hud[data-drawer='log'] #log, #hud[data-drawer='missions'] #missions, #hud[data-drawer='units'] #units { display: flex; }
+  #units { max-height: none; }
+  #units .units-head { pointer-events: none; }
+  #units .urow { padding: 8px; }
   #hud[data-drawer] #mapnav { display: none; }
 
   #mapnav { left: 8px; right: 8px; bottom: calc(74px + env(safe-area-inset-bottom)); }
@@ -414,7 +435,7 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
 @keyframes drawer { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 /* Phone in landscape: the drawer takes the right side instead of covering the planet. */
 @media (max-height: 500px) and (orientation: landscape) {
-  #left, #right, #log, #missions { left: auto; width: min(380px, 55vw); top: calc(56px + env(safe-area-inset-top)); height: auto; }
+  #left, #right, #log, #missions, #units { left: auto; width: min(380px, 55vw); top: calc(56px + env(safe-area-inset-top)); height: auto; }
   #dock { left: auto; right: 6px; width: min(380px, 55vw); }
   .dlg { width: min(560px, 100vw); }
   .dlg-art { height: 64px; }
@@ -423,6 +444,7 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
 /* Mid-size screens (small laptops, tablets in landscape): slimmer side panels. */
 @media (min-width: 821px) and (max-width: 1200px) and (min-height: 501px) {
   #left, #right, #missions { width: 300px; }
+  #units { right: 322px; width: 210px; }
   #log { right: 320px; }
   #mapnav { left: 322px; right: 322px; }
   #tutorial { left: 320px; width: 360px; }
