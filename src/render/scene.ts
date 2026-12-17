@@ -20,6 +20,7 @@ import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { addSurfaceDetail, type SurfaceUniforms } from './surface'
 import { loadModels } from './assets'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
+import { MAST_H, buildMast, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
 import { icon } from '../ui/icons'
 import { along, convoyPos } from '../sim/network'
 
@@ -58,7 +59,13 @@ interface BaseVisual {
   linksKey?: string
   beacon: THREE.Sprite
   label: THREE.Sprite
+  /** Floodlight masts round the base, rebuilt when the layout grows a ring. */
+  masts?: THREE.Group
+  mastRing?: number
 }
+
+/** Point lights the scene keeps for the outpost nearest the camera after dark (one per mast). */
+const BASE_LIGHTS = 5
 
 interface MissionVisual {
   obj: THREE.Group
@@ -102,6 +109,8 @@ export class SceneView {
   private siteFlood = new THREE.PointLight(0xffe0b8, 0, 0, 0)
   private teamFlood = new THREE.PointLight(0xfff0dc, 0, 0, 0)
   private nearestNightTeam: { dist: number; v: MissionVisual; night: number } | null = null
+  /** Floodlights on the masts of the darkest outpost near the camera; always in the scene so nothing recompiles. */
+  private baseLights = Array.from({ length: BASE_LIGHTS }, () => new THREE.PointLight(0xffe4c4, 0, 0, 0))
   private ship!: ReturnType<typeof buildShip>
   private shipMarker!: THREE.Sprite
   private orbitLine!: THREE.LineLoop
@@ -154,6 +163,7 @@ export class SceneView {
 
   constructor(private canvas: HTMLCanvasElement, private game: Game, quality: Quality = 'high') {
     this.quality = quality
+    installPlanetShadow()
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', logarithmicDepthBuffer: true, powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
     // Construction sites reveal their structure up to the build height with a clipping plane.
     this.renderer.localClippingEnabled = true
@@ -177,7 +187,7 @@ export class SceneView {
     this.scene.add(new THREE.AmbientLight(0x404858, 0.35))
     this.sunLight.position.copy(SUN_DIR).multiplyScalar(50)
     this.scene.add(this.sunLight)
-    this.scene.add(this.siteFlood, this.teamFlood)
+    this.scene.add(this.siteFlood, this.teamFlood, ...this.baseLights)
     this.scene.add(this.sky.mesh)
     this.scene.add(this.stars)
     this.scene.add(buildNebula())
@@ -678,10 +688,22 @@ export class SceneView {
 
   private syncBases(realDt: number): void {
     const g = this.game
+    let lit: { v: BaseVisual; night: number; dist: number; span: number } | null = null
     for (const b of g.state.bases) {
       let v = this.bases.get(b.id)
       if (!v) v = this.createBaseVisual(b)
       this.syncBuildingSet(v, b.buildings.filter(x => x.annex === undefined))
+      // Floodlight masts, and how dark it is there.
+      const ring = Math.ceil((Math.sqrt(Math.max(1, v.buildings.size)) - 1) / 2)
+      if (v.mastRing !== ring) this.buildMasts(v, ring)
+      const up = this.planetGroup.localToWorld(v.group.position.clone()).normalize()
+      const night = nightLevel(up.dot(SUN_DIR))
+      v.masts!.children.forEach(m => m.children.forEach(c => {
+        if (c.userData.glow) ((c as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 0.9 * night
+      }))
+      const d = this.camera.position.distanceTo(this.tileWorld(b.col, b.row))
+      const spanKm = BUILDING_KM * 1.25 * (2 * ring + 2)
+      if (night > 0.02 && d < this.km(60) && (!lit || d < lit.dist)) lit = { v, night, dist: d, span: spanKm }
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300)
       const broken = b.buildings.some(x => x.broken)
       ;(v.beacon.material as THREE.SpriteMaterial).color.set(broken ? 0xff5050 : 0x66ffcc)
@@ -696,6 +718,39 @@ export class SceneView {
       v.beacon.visible = small && !hidden
       void realDt
     }
+    this.syncBaseLights(lit)
+  }
+
+  /** Masts round the outside of the layout (and one in the middle), standing on the base's ground. */
+  private buildMasts(v: BaseVisual, ring: number): void {
+    if (v.masts) v.group.remove(v.masts)
+    const g = new THREE.Group()
+    for (const [x, z] of mastSpots(ring)) {
+      const m = buildMast(glowTexture())
+      m.position.set(x, 0, z)
+      // Lamps face the middle of the base.
+      m.rotation.y = Math.atan2(-x, -z)
+      g.add(m)
+    }
+    v.masts = g
+    v.mastRing = ring
+    v.group.add(g)
+  }
+
+  /** Hang the scene's floodlights on the masts of the outpost picked in syncBases (dark if none). */
+  private syncBaseLights(lit: { v: BaseVisual; night: number; span: number } | null): void {
+    setLensGlow(lit ? lit.night : 0)
+    const masts = lit?.v.masts?.children ?? []
+    lit?.v.group.updateMatrixWorld()
+    this.baseLights.forEach((l, i) => {
+      const m = masts[i]
+      if (!lit || !m) { l.intensity = 0; return }
+      l.position.copy(lit.v.group.localToWorld(new THREE.Vector3(m.position.x, MAST_H, m.position.z)))
+      // Corner masts throw light across the base; the middle one covers the core.
+      const reach = i === 0 ? Math.max(0.16, lit.span * 0.55) : Math.max(0.2, lit.span * 0.85)
+      l.distance = this.km(reach)
+      l.intensity = (i === 0 ? 1.25 : 1.0) * lit.night
+    })
   }
 
   /** Building models of one cluster (a base, or a hinterland region), the roads and pipes between them, and working sites while under construction. */
@@ -704,12 +759,6 @@ export class SceneView {
       let bv = v.buildings.get(x.uid)
       if (!bv) {
         const obj = buildBuilding(x.def)
-        // Each building gives off a little warm light of its own (windows, work lamps): no floodlight over the whole site.
-        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffc890, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }))
-        glow.scale.setScalar(0.9)
-        glow.position.y = 0.25
-        glow.userData.glow = true
-        obj.add(glow)
         const idx = v.buildings.size
         const [ox, oz] = slot(idx)
         obj.position.set(ox, 0, oz)
