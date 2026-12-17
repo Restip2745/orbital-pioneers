@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import { cloneModel } from './assets'
 
 /**
- * Procedural models. Everything is built from primitives so the game has no
- * external art dependency; each builder can later be swapped for a glTF.
+ * Models. Builders use the Blender-made glTF models (src/render/assets.ts)
+ * when they have loaded and fall back to these primitive stand-ins.
  */
 
 const hull = new THREE.MeshStandardMaterial({ color: 0xb8bec6, metalness: 0.75, roughness: 0.38 })
@@ -19,7 +19,44 @@ const engineGlow = new THREE.MeshBasicMaterial({ color: 0x66aaff, transparent: t
  * The colony ship. Nose along +Z, "up" along +Y. About 1 unit long; the
  * scene scales it down.
  */
-export function buildShip(): { group: THREE.Group; ring: THREE.Object3D; landers: THREE.Object3D[] } {
+export function buildShip(): ShipParts {
+  // The Blender ark (tools/blender/ark.py) when loaded; the primitives below otherwise.
+  const hullModel = cloneModel('ArkHull')
+  const ringModel = cloneModel('ArkRing')
+  if (!hullModel || !ringModel) return buildShipProcedural()
+  const g = new THREE.Group()
+  g.add(hullModel)
+  ringModel.position.z = 0.33
+  g.add(ringModel)
+  g.add(engineGlowDisc())
+  return { group: g, ring: ringModel, landers: dockLanders(g) }
+}
+
+type ShipParts = { group: THREE.Group; ring: THREE.Object3D; landers: THREE.Object3D[] }
+
+function engineGlowDisc(): THREE.Mesh {
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(0.055, 16), engineGlow)
+  glow.position.z = -0.515
+  glow.rotation.y = Math.PI
+  return glow
+}
+
+/** Up to three landers hang on the cradles just aft of the habitat ring. */
+function dockLanders(g: THREE.Group): THREE.Object3D[] {
+  const landers: THREE.Object3D[] = []
+  for (let i = 0; i < 3; i++) {
+    const l = buildLander()
+    l.scale.setScalar(0.09)
+    const a = (i / 3) * Math.PI * 2 + 0.5
+    l.position.set(Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0.05)
+    l.rotation.x = Math.PI / 2
+    g.add(l)
+    landers.push(l)
+  }
+  return landers
+}
+
+function buildShipProcedural(): ShipParts {
   const g = new THREE.Group()
   // Spine truss.
   const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 8), hullDark)
@@ -102,21 +139,8 @@ export function buildShip(): { group: THREE.Group; ring: THREE.Object3D; landers
   bell.rotation.x = Math.PI / 2
   bell.position.z = -0.47
   g.add(bell)
-  const glow = new THREE.Mesh(new THREE.CircleGeometry(0.055, 16), engineGlow)
-  glow.position.z = -0.515
-  glow.rotation.y = Math.PI
-  g.add(glow)
-  // Docked landers.
-  const landers: THREE.Object3D[] = []
-  for (let i = 0; i < 3; i++) {
-    const l = buildLander()
-    l.scale.setScalar(0.09)
-    const a = (i / 3) * Math.PI * 2 + 0.5
-    l.position.set(Math.cos(a) * 0.16, Math.sin(a) * 0.16, 0.05)
-    l.rotation.x = Math.PI / 2
-    g.add(l)
-    landers.push(l)
-  }
+  g.add(engineGlowDisc())
+  const landers = dockLanders(g)
   // Navigation lights.
   const red = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff3030 }))
   red.position.set(-0.47, 0, -0.26)
@@ -161,6 +185,9 @@ export function buildModules(ids: string[], slotsOf: (id: string) => number): TH
 }
 
 function moduleMesh(id: string, len: number): THREE.Object3D {
+  // Blender module kit (tools/blender/ark.py); satellite payloads share one model.
+  const model = cloneModel(`Mod_${id}`) ?? cloneModel('Mod_payload')
+  if (model) return model
   const o = new THREE.Group()
   const cyl = (r: number, mat: THREE.Material, sides = 12) => {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, sides), mat)
@@ -300,6 +327,17 @@ const padMat = new THREE.MeshStandardMaterial({ color: 0x5a5550, roughness: 0.95
 const reactorGlow = new THREE.MeshBasicMaterial({ color: 0x66ccff })
 
 export function buildBuilding(def: string): THREE.Group {
+  // Blender kit (tools/blender/buildings.py); the primitives below are the fallback.
+  const model = cloneModel(`B_${def}`)
+  if (model) {
+    const g = new THREE.Group()
+    g.add(model)
+    return g
+  }
+  return buildBuildingProcedural(def)
+}
+
+function buildBuildingProcedural(def: string): THREE.Group {
   const g = new THREE.Group()
   const add = (m: THREE.Mesh, x = 0, y = 0, z = 0) => {
     m.position.set(x, y, z)
@@ -424,10 +462,3 @@ export function buildBuilding(def: string): THREE.Group {
   return g
 }
 
-/** Scaffolding cage shown while a building is under construction. */
-export function buildScaffold(): THREE.LineSegments {
-  const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.9, 0.6, 0.9, 2, 2, 2))
-  const m = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffcc55, transparent: true, opacity: 0.8 }))
-  m.position.y = 0.3
-  return m
-}

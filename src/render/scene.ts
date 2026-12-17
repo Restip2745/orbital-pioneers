@@ -14,7 +14,8 @@ import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
   atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
-import { buildBuilding, buildFlame, buildLander, buildSatellite, buildScaffold, buildShip, buildModules } from './models'
+import { ConstructionSite, buildLinks, type SiteSlot } from './baseSite'
+import { buildBuilding, buildFlame, buildLander, buildSatellite, buildShip, buildModules } from './models'
 import { buildNebula, buildStars, buildSun } from './sky'
 import { loadModels } from './assets'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
@@ -51,7 +52,9 @@ const ICON_BELOW_PX = 14
 
 interface BaseVisual {
   group: THREE.Group
-  buildings: Map<number, { obj: THREE.Group; scaffold?: THREE.LineSegments; def: string }>
+  buildings: Map<number, { obj: THREE.Group; site?: ConstructionSite; def: string; x: number; z: number }>
+  links?: THREE.Group
+  linksKey?: string
   beacon: THREE.Sprite
   label: THREE.Sprite
 }
@@ -130,6 +133,8 @@ export class SceneView {
   constructor(private canvas: HTMLCanvasElement, private game: Game, quality: Quality = 'high') {
     this.quality = quality
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', logarithmicDepthBuffer: true, powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
+    // Construction sites reveal their structure up to the build height with a clipping plane.
+    this.renderer.localClippingEnabled = true
     this.renderer.setPixelRatio(pixelRatioFor(quality))
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
@@ -570,7 +575,7 @@ export class SceneView {
     }
   }
 
-  /** Building models of one cluster (a base, or a hinterland region), with scaffolds while under construction. */
+  /** Building models of one cluster (a base, or a hinterland region), the roads and pipes between them, and working sites while under construction. */
   private syncBuildingSet(v: BaseVisual, list: BuildingState[]): void {
     for (const x of list) {
       let bv = v.buildings.get(x.uid)
@@ -586,20 +591,16 @@ export class SceneView {
         const [ox, oz] = slot(idx)
         obj.position.set(ox, 0, oz)
         v.group.add(obj)
-        bv = { obj, def: x.def }
+        bv = { obj, def: x.def, x: ox, z: oz }
         v.buildings.set(x.uid, bv)
       }
       if (!x.done) {
-        if (!bv.scaffold) {
-          bv.scaffold = buildScaffold()
-          bv.obj.add(bv.scaffold)
-        }
-        const p = Math.max(0.05, x.progress)
-        bv.obj.children.forEach(c => { if (c !== bv!.scaffold && !c.userData.glow) c.scale.y = p })
-      } else if (bv.scaffold) {
-        bv.obj.remove(bv.scaffold)
-        bv.scaffold = undefined
-        bv.obj.children.forEach(c => { if (!c.userData.glow) c.scale.y = 1 })
+        // A working site: the structure rises from the ground with the progress, under a crane.
+        if (!bv.site) bv.site = new ConstructionSite(bv.obj)
+        bv.site.update(x.progress)
+      } else if (bv.site) {
+        bv.site.dispose()
+        bv.site = undefined
       }
       bv.obj.traverse(o => {
         if (o.userData.plume) {
@@ -611,9 +612,23 @@ export class SceneView {
     // Remove cancelled buildings.
     for (const [uid, bv] of v.buildings) {
       if (!list.some(x => x.uid === uid)) {
+        bv.site?.dispose()
         v.group.remove(bv.obj)
         v.buildings.delete(uid)
       }
+    }
+    // Roads between neighbours (graded from the start), then pipes and walkway tubes once both ends work.
+    const slots: SiteSlot[] = []
+    const done = new Map(list.map(x => [x.uid, x.done]))
+    for (const [uid, bv] of v.buildings) slots.push({ uid, def: bv.def, done: done.get(uid) ?? true, x: bv.x, z: bv.z })
+    const linksKey = slots.map(s => `${s.uid}${s.done ? 'd' : ''}`).join(',')
+    if (linksKey !== v.linksKey) {
+      if (v.links) {
+        v.group.remove(v.links)
+      }
+      v.links = buildLinks(slots)
+      v.group.add(v.links)
+      v.linksKey = linksKey
     }
   }
 
