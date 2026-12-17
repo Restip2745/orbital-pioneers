@@ -15,6 +15,22 @@ import * as THREE from 'three'
 let shadowInstalled = false
 
 /**
+ * Sharper logarithmic depth near the camera. Three's log depth stores
+ * log2(1 + w), which for our units (one unit = one planet radius) leaves only
+ * about 2 m of depth resolution at ground level: flat foundations and roads
+ * flickered against the terrain under them. Measuring w in millimetre-sized
+ * steps (×1e6, a unit is ~3,400 km) makes it relative everywhere: a few mm at
+ * a kilometre, still the full range out to the far plane.
+ */
+export function installDepthPrecision(far: number): void {
+  const K = 1e6
+  THREE.ShaderChunk.logdepthbuf_vertex = THREE.ShaderChunk.logdepthbuf_vertex.replace(
+    'vFragDepth = 1.0 + gl_Position.w;', `vFragDepth = 1.0 + gl_Position.w * ${K.toExponential()};`)
+  THREE.ShaderChunk.logdepthbuf_fragment = THREE.ShaderChunk.logdepthbuf_fragment.replace(
+    'log2( vFragDepth ) * logDepthBufFC * 0.5', `log2( vFragDepth ) * ${(1 / Math.log2(far * K + 1)).toFixed(10)}`)
+}
+
+/**
  * Patch the built-in lighting once so the sun is blocked by the planet (a unit
  * sphere at the origin): a cylinder of shadow behind it, softened at the edge
  * so dusk comes on gradually. Works in view space, so it needs no new uniforms.

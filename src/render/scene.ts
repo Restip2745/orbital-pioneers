@@ -20,7 +20,7 @@ import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { addSurfaceDetail, type SurfaceUniforms } from './surface'
 import { loadModels } from './assets'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
-import { MAST_H, buildMast, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
+import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
 import { icon } from '../ui/icons'
 import { along, convoyPos } from '../sim/network'
 
@@ -165,6 +165,7 @@ export class SceneView {
   constructor(private canvas: HTMLCanvasElement, private game: Game, quality: Quality = 'high') {
     this.quality = quality
     installPlanetShadow()
+    installDepthPrecision(5000)
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', logarithmicDepthBuffer: true, powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
     // Construction sites reveal their structure up to the build height with a clipping plane.
     this.renderer.localClippingEnabled = true
@@ -828,8 +829,7 @@ export class SceneView {
         if (!v) {
           const group = new THREE.Group()
           const p = this.tileSurface(a.col, a.row)
-          group.position.copy(p)
-          group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize())
+          this.placeOnGround(group, a.col, a.row)
           group.scale.setScalar(this.km(BUILDING_KM))
           this.planetGroup.add(group)
           const beacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x5ef0a8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false }))
@@ -891,8 +891,7 @@ export class SceneView {
   private createBaseVisual(b: BaseState): BaseVisual {
     const group = new THREE.Group()
     const p = this.tileSurface(b.col, b.row)
-    group.position.copy(p)
-    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize())
+    this.placeOnGround(group, b.col, b.row)
     group.scale.setScalar(this.km(BUILDING_KM))
     this.planetGroup.add(group)
     const beacon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x66ffcc, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false }))
@@ -1188,6 +1187,18 @@ export class SceneView {
     this.teamFlood.position.copy(toWorld(c.x, 25, c.y))
     this.teamFlood.distance = this.km(0.15)
     this.teamFlood.intensity = 1.6 * n.night
+  }
+
+  /**
+   * Stand a building cluster on the terrain face under a region's centre,
+   * tilted with it and lifted half a metre, so foundations and roads sit on the
+   * ground instead of sinking into it where the face slopes or lies higher
+   * than the height field's value at the centre.
+   */
+  private placeOnGround(group: THREE.Group, col: number, row: number): void {
+    const { point, normal } = this.tileGround(col, row)
+    group.position.copy(point).addScaledVector(normal, this.km(0.0005))
+    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal)
   }
 
   /** The terrain mesh face under a tile's centre: where to stand things that are flat on the ground. */
