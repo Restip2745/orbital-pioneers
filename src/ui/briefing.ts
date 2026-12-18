@@ -47,6 +47,9 @@ export function briefingPages(g: Game): BriefingPage[] {
   const air = Object.entries(p.atmosphere).sort((a, b) => b[1] - a[1])[0]
   const airName: Record<string, string> = { co2: 'CO₂', n2: '氮氣', o2: '氧氣', ar: '氬氣' }
   const iceHint = p.terrain.polarCapLat < 90 ? `極區（緯度 ${p.terrain.polarCapLat}° 以上）看得到冰冠` : '沒看到明顯的冰冠'
+  const ice = g.terrain.iceShell
+  const [shellMin, shellMax] = p.terrain.shellKm ?? [5, 30]
+  const airCell = p.pressureKPa < 0.001 ? '幾乎是真空' : `${p.pressureKPa} kPa · ${airName[air[0]] ?? air[0]} ${Math.round(air[1] * 100)}%`
 
   return [
     {
@@ -81,16 +84,18 @@ export function briefingPages(g: Game): BriefingPage[] {
           ${cell('mass', '表面重力', `${g0.toFixed(2)} g`)}
           ${cell('clock', '一天（sol）', `${p.dayHours.toFixed(1)} 小時`)}
           ${cell('temp', '平均氣溫', `${tempC} °C`)}
-          ${cell('oxygen', '大氣', `${p.pressureKPa} kPa · ${airName[air[0]] ?? air[0]} ${Math.round(air[1] * 100)}%`)}
+          ${cell('oxygen', '大氣', airCell)}
           ${cell('radiation', '地表輻射', `${p.surfaceRadiation} mSv/日`, 'warn')}
           ${cell('sun', '日照', `地球的 ${Math.round(p.insolation * 100)}%`)}
-          ${cell('ice', '水冰', iceHint)}
+          ${ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : cell('ice', '水冰', iceHint)}
         </div>
         <h3>目前的了解程度</h3>
         ${meter('軌道測繪', scanned, `${Math.round(scanned * 100)}%`)}
         ${meter('地面確認', surveyed ? Math.min(1, surveyed / 25) : 0, surveyed ? `${surveyed} 個區域` : '尚無')}
         ${meter('天氣觀測', g.hasWeatherSat ? 0.6 : 0.05, g.hasWeatherSat ? '氣象衛星運作中' : '只能從軌道上看')}
-        <div class="hint">沒有全球磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍；稀薄的大氣仍會颳起區域性沙塵暴。</div>`,
+        <div class="hint">${ice
+          ? `沒有大氣也沒有磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍。冰殼薄的地方會從裂縫噴出冰羽，落下的冰晶會蓋住太陽能板、擋住車隊；伴月的潮汐也會引發冰震。`
+          : `沒有全球磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍；稀薄的大氣仍會颳起區域性沙塵暴。`}</div>`,
     },
     {
       title: '建議的第一步',
@@ -98,8 +103,11 @@ export function briefingPages(g: Game): BriefingPage[] {
         先派探測器或偵查隊確認地面，再決定在哪裡建第一座前哨。最後怎麼做，由你決定。`,
       body: `<ol class="bf-steps">
           <li>${icon('scan')}<span><b>從軌道測繪</b><small>把時間加快，方舟每繞一圈就照亮一條地表。</small></span></li>
-          <li>${icon('target')}<span><b>找候選區域</b><small>打開「登陸適性」地圖：冰多、平坦、中低緯度的區域最好。</small></span></li>
-          <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚地基、毒性與冰層深度。</small></span></li>
+          ${ice
+            ? `<li>${icon('target')}<span><b>找候選區域</b><small>這裡到處都是水，缺的是電、金屬和碳。打開「冰殼」和「金屬」地圖：冰殼薄的暖區能用溫差發電，混沌地形和撞擊坑有金屬。</small></span></li>
+          <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚冰殼厚度、碳含量與地基。</small></span></li>`
+            : `<li>${icon('target')}<span><b>找候選區域</b><small>打開「登陸適性」地圖：冰多、平坦、中低緯度的區域最好。</small></span></li>
+          <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚地基、毒性與冰層深度。</small></span></li>`}
           <li>${icon('house')}<span><b>建立前哨</b><small>選好區域後喚醒殖民者，派登陸艇建立第一座前哨。</small></span></li>
         </ol>`,
     },
@@ -146,7 +154,7 @@ export class Briefing {
     const cap = captainOf(g)
     const last = i === pages.length - 1
     const tut = !!g.state.tutorial?.enabled
-    el.innerHTML = `<div class="modal panel briefing">
+    el.innerHTML = g.loc(`<div class="modal panel briefing">
       <div class="bf-head"><span class="bf-tag num">艦長簡報 · ${i + 1} / ${pages.length}</span><h2>${pg.title}</h2></div>
       <div class="bf-say">
         ${cap ? `<div class="bf-face">${talkingFace(cap)}</div>` : ''}
@@ -162,7 +170,7 @@ export class Briefing {
         <button data-bf="prev" ${i === 0 ? 'disabled' : ''}>上一步</button>
         <button data-bf="next" class="primary">${last ? (tut ? '開始引導' : '開始指揮') : '下一步'}</button>
       </div>
-    </div>`
+    </div>`)
     this.anim?.destroy()
     this.anim = null
     const f = el.querySelector('.bf-face')

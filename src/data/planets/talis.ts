@@ -60,7 +60,7 @@ export const TALIS: PlanetArchetype = {
     ['大氣處理機', '電解槽'], ['冰層開採機', '採冰機'], ['覆土屏蔽', '冰下掩埋'],
   ],
   // Carbon is scarce and water is the ground: a hydrolox lander, fuelled by electrolysing ice.
-  lander: { name: '冰原級登陸艇', isp: 450, payloadT: 18 },
+  lander: { name: '冰原級登陸艇', isp: 450 },
   storms: { globalChance: 0, radiusDeg: [6, 16], sols: [4, 25], driftDeg: [0, 0], atVents: true },
   buildings: {
     remove: ['pfc', 'deepdrill'],

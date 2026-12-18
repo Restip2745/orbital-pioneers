@@ -1,12 +1,13 @@
 /**
  * Balance run: the auto-player on many seeds, summarised.
  *   npm run balance -- [seeds=20] [sols=700] [out=docs/balance] [strategy=eager|fuel-first|robots-first|ark-landing|yard-early|yard-late|yard-robots]
+ *   (a 5th argument picks the planet archetype, e.g. ice-shell-ocean)
  * Writes <out>/report.md (table) and <out>/runs.json (every run).
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { autoplay, MILESTONE_ORDER, STRATEGIES, type RunReport, type Strategy } from '../src/sim/autoplayer'
 
-const [nSeeds = '20', nSols = '700', out = 'docs/balance', strategy = 'eager'] = process.argv.slice(2).filter(a => a !== '--')
+const [nSeeds = '20', nSols = '700', out = 'docs/balance', strategy = 'eager', planetId] = process.argv.slice(2).filter(a => a !== '--')
 const seeds = Array.from({ length: Number(nSeeds) }, (_, i) => `BAL${String(i + 1).padStart(3, '0')}`)
 const sols = Number(nSols)
 
@@ -14,7 +15,7 @@ if (!STRATEGIES.includes(strategy as Strategy)) throw new Error(`unknown strateg
 const runs: RunReport[] = []
 const t0 = Date.now()
 for (const s of seeds) {
-  const r = autoplay(s, { sols, strategy: strategy as Strategy })
+  const r = autoplay(s, { sols, planetId, strategy: strategy as Strategy })
   runs.push(r)
   if (r.yard) console.log(`  yard ${Math.round(r.yard.progress * 100)}% crew ${r.yard.crew} · from ark ${Math.round(r.yard.from.ark)} landers ${Math.round(r.yard.from.landers)} launch ${Math.round(r.yard.from.launch)} t · levels ${JSON.stringify(r.yard.levelAt)} · done ${JSON.stringify(r.yard.done)} · need ${JSON.stringify(r.yard.need)} · reactor ${r.yard.reactorYears} y`)
   console.log(`${s}: ${Object.entries(r.milestones).map(([k, v]) => `${k}@${v}`).join(' ') || '—'} · fuel empty ${r.fuel.emptySol ?? '—'} · sabatier ${r.firstBuilt.sabatier ?? '—'} · ground ${r.final.ground} · humans ${r.final.humans}${r.wipedSol !== undefined ? ` · wiped @${r.wipedSol}` : ''}`)
@@ -30,7 +31,7 @@ const f = (v: number) => (Number.isFinite(v) ? String(Math.round(v)) : '—')
 
 const lines: string[] = []
 lines.push(`# Balance run`, '')
-lines.push(`${runs.length} seeds × ${sols} sols, auto-player strategy \`${strategy}\` (src/sim/autoplayer.ts). ${new Date().toISOString().slice(0, 10)}, ${((Date.now() - t0) / 1000).toFixed(0)} s.`, '')
+lines.push(`${runs.length} seeds × ${sols} sols, auto-player strategy \`${strategy}\` (src/sim/autoplayer.ts)${planetId ? `, planet \`${planetId}\`` : ""}. ${new Date().toISOString().slice(0, 10)}, ${((Date.now() - t0) / 1000).toFixed(0)} s.`, '')
 lines.push('## Milestones', '', '| Milestone | Reached | Median sol | Fastest | Slowest |', '|---|---|---|---|---|')
 for (const m of MILESTONE_ORDER) {
   const at = runs.map(r => r.milestones[m.id]).filter((v): v is number => v !== undefined)

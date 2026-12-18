@@ -8,6 +8,7 @@ import type { PlanetArchetype } from '../types'
 export const ARDEN: PlanetArchetype = {
   id: 'cold-arid-rocky',
   name: '阿登 b',
+  tagline: '寒冷乾燥的岩質行星。水冰埋在地下要開採，靠太陽能過活，沙塵暴是日常。',
   description: '寒冷乾燥的岩質行星，大氣稀薄，以 CO₂ 為主，沒有全球磁場。極區與低窪盆地下埋有水冰。',
   radiusKm: 3900,
   gravity: 4.2,

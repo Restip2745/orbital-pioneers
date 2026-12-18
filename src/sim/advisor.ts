@@ -46,30 +46,45 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
   if ((v.radiation ?? 0) > c.maxRadiation) blockers.push('地表輻射超過居住艙耐受上限')
   if (v.bearing !== undefined && v.bearing < c.minBearing) blockers.push(`地基承載力只有 ${pct(v.bearing)}，會下陷`)
 
-  // Water: ice signal, discounted by depth once known.
-  const depthF = v.iceDepthM === undefined ? 0.8 : clamp01(8 / Math.max(1, v.iceDepthM))
-  const water = clamp01((v.ice ?? 0) * (0.4 + 0.6 * depthF) * 1.25)
-  factors.push({
-    label: '水源', value: water,
-    text: v.iceDepthM === undefined ? `水冰訊號 ${pct(v.ice ?? 0)}，冰層深度未知` : `水冰訊號 ${pct(v.ice ?? 0)}，冰層深 ${v.iceDepthM.toFixed(1)} m`,
-  })
-  // Solar: day/night-averaged sunlight falls with cos(latitude).
+  let score: number
   const solar = clamp01(Math.cos(v.lat))
-  factors.push({ label: '日照', value: solar, text: `緯度 ${Math.abs(v.lat * 57.3).toFixed(0)}°，太陽能約為赤道的 ${pct(solar)}` })
   const metal = v.metal ?? 0
-  factors.push({ label: '金屬礦', value: metal, text: `金屬礦豐度 ${pct(metal)}` })
   const flat = clamp01(1 - (v.slopeDeg ?? c.maxSlopeDeg) / c.maxSlopeDeg)
-  factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
-  const warm = clamp01(((v.temperatureK ?? 200) - 170) / 80)
-  factors.push({ label: '溫度', value: warm, text: `地表約 ${Math.round((v.temperatureK ?? 200) - 273.15)} °C，越冷越耗電保溫` })
+  if (g.terrain.iceShell) {
+    // Ice-shell world: water is the ground everywhere. What makes a site is warmth
+    // under a thin shell (steady power, a way down to the ocean), carbon and metal.
+    const shell = v.shellKm ?? 25
+    const heat = clamp01((14 - shell) / 10)
+    factors.push({ label: '冰殼', value: heat, text: v.shellKm === undefined ? '冰殼厚度未知' : `冰殼約 ${shell.toFixed(0)} km${shell <= 12 ? '，可以蓋溫差熱機' : '，太厚，底下的熱用不到'}` })
+    const carbon = v.carbon ?? 0
+    factors.push({ label: '碳', value: clamp01(carbon * 1.6), text: `鹽斑碳含量 ${pct(carbon)}` })
+    factors.push({ label: '金屬礦', value: clamp01(metal * 1.8), text: `金屬礦豐度 ${pct(metal)}` })
+    factors.push({ label: '日照', value: solar, text: `緯度 ${Math.abs(v.lat * 57.3).toFixed(0)}°，太陽能約為赤道的 ${pct(solar)}` })
+    factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
+    score = 0.3 * heat + 0.2 * clamp01(carbon * 1.6) + 0.2 * clamp01(metal * 1.8) + 0.1 * solar + 0.2 * flat + 0.1
+  } else {
+    // Water: ice signal, discounted by depth once known.
+    const depthF = v.iceDepthM === undefined ? 0.8 : clamp01(8 / Math.max(1, v.iceDepthM))
+    const water = clamp01((v.ice ?? 0) * (0.4 + 0.6 * depthF) * 1.25)
+    factors.push({
+      label: '水源', value: water,
+      text: v.iceDepthM === undefined ? `水冰訊號 ${pct(v.ice ?? 0)}，冰層深度未知` : `水冰訊號 ${pct(v.ice ?? 0)}，冰層深 ${v.iceDepthM.toFixed(1)} m`,
+    })
+    // Solar: day/night-averaged sunlight falls with cos(latitude).
+    factors.push({ label: '日照', value: solar, text: `緯度 ${Math.abs(v.lat * 57.3).toFixed(0)}°，太陽能約為赤道的 ${pct(solar)}` })
+    factors.push({ label: '金屬礦', value: metal, text: `金屬礦豐度 ${pct(metal)}` })
+    factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
+    const warm = clamp01(((v.temperatureK ?? 200) - 170) / 80)
+    factors.push({ label: '溫度', value: warm, text: `地表約 ${Math.round((v.temperatureK ?? 200) - 273.15)} °C，越冷越耗電保溫` })
 
-  let score = water * w.water + solar * w.solar + metal * w.metal + flat * w.flat + warm * w.warmth
+    score = water * w.water + solar * w.solar + metal * w.metal + flat * w.flat + warm * w.warmth
+  }
   if (v.toxicity !== undefined) {
     score -= 0.12 * v.toxicity
     factors.push({ label: '土壤毒性', value: 1 - v.toxicity, text: `過氯酸鹽 ${pct(v.toxicity)}，影響溫室與健康` })
   } else unknowns.push('土壤毒性')
   if (v.bearing === undefined) unknowns.push('地基承載力')
-  if (v.iceDepthM === undefined) unknowns.push('冰層深度')
+  if (v.iceDepthM === undefined && !g.terrain.iceShell) unknowns.push('冰層深度')
   // Orbital estimates are uncertain: shade the score toward the middle.
   if (!v.surveyed) score = score * (0.85 + 0.15 * v.scan)
   score = clamp01(score)
@@ -147,7 +162,9 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   const count = (id: string) => b.buildings.filter(x => x.def === id).length
   // Count what is already under construction so the same need isn't answered twice.
   const queued = b.buildings.filter(x => !x.done).map(x => g.buildingDef(x.def))
-  const plannedShield = r.shielding + queued.reduce((a, d) => a + (d.shielding ?? 0), 0)
+  // Broken shelters come back once there are parts to fix them: build more only if those aren't enough.
+  const brokenShield = b.buildings.filter(x => x.done && x.broken).reduce((a, x) => a + (g.buildingDef(x.def).shielding ?? 0), 0)
+  const plannedShield = r.shielding + brokenShield + queued.reduce((a, d) => a + (d.shielding ?? 0), 0)
   const plannedHousing = r.housing + queued.reduce((a, d) => a + (d.housing ?? 0), 0)
   const powerQueued = queued.some(d => (d.power ?? 0) > 0 || (d.solarPeakKw ?? 0) > 0)
   const pop = g.basePopulation(b)

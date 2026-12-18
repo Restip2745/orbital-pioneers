@@ -15,7 +15,7 @@ import {
   atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
 import { ConstructionSite, buildLinks, type SiteSlot } from './baseSite'
-import { buildBuilding, buildFlame, buildLander, buildSatellite, buildShip, buildModules } from './models'
+import { buildBuilding, buildFlame, buildLander, buildSatellite, buildShip, buildModules, setWorldStyle } from './models'
 import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { addSurfaceDetail, type SurfaceUniforms } from './surface'
 import { loadModels } from './assets'
@@ -24,7 +24,7 @@ import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpot
 import { icon } from '../ui/icons'
 import { along, convoyPos } from '../sim/network'
 
-export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey'
+export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
   /** A unit: 'sat:<facility>', 'm:<mission id>', 'c:<convoy id>' or 'b:<base id>'. */
   | { kind: 'unit'; key: string }
@@ -164,6 +164,7 @@ export class SceneView {
 
   constructor(private canvas: HTMLCanvasElement, private game: Game, quality: Quality = 'high') {
     this.quality = quality
+    setWorldStyle(game.planet.style)
     installPlanetShadow()
     installDepthPrecision(5000)
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', logarithmicDepthBuffer: true, powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
@@ -227,8 +228,15 @@ export class SceneView {
     this.planetGroup.add(this.overlay.mesh)
     this.planetGroup.add(this.selection)
     this.dust = buildDustLayer(1 + 22 / g.planet.radiusKm)
+    // Ice plumes: bright frost crystals instead of ochre dust.
+    if (g.terrain.iceShell) {
+      this.dust.material.uniforms.uColA.value.setRGB(0.62, 0.72, 0.82)
+      this.dust.material.uniforms.uColB.value.setRGB(0.92, 0.96, 1.0)
+    }
     this.planetGroup.add(this.dust)
     this.atmo = buildAtmosphere(g.planet.palette.atmosphere, g.state.climate.pressureKPa)
+    // No air, no limb glow.
+    this.atmo.visible = !g.planet.airless
     this.scene.add(this.atmo)
 
     this.ship = buildShip()
@@ -1078,9 +1086,9 @@ export class SceneView {
     const { lat, lon } = latLonFromDir(c.x, c.y, c.z)
     const ground = surfaceRadius(heightAt(this.heights, lat, lon - rot), g.planet.radiusKm)
     const altKm = Math.max(0, (c.length() - ground) * g.planet.radiusKm)
-    const air = atmosphereIntensity(g.state.climate.pressureKPa)
-    // Sky: full below ~15 km, gone by ~120 km.
-    const low = 1 - THREE.MathUtils.smoothstep(altKm, 15, 120)
+    const air = g.planet.airless ? 0 : atmosphereIntensity(g.state.climate.pressureKPa)
+    // Sky: full below ~15 km, gone by ~120 km. With no air the sky stays black.
+    const low = g.planet.airless ? 0 : 1 - THREE.MathUtils.smoothstep(altKm, 15, 120)
     const u = this.sky.uniforms
     u.uUp.value.copy(up)
     u.uSun.value.copy(SUN_DIR)
@@ -1095,7 +1103,7 @@ export class SceneView {
       // Haze: about half-way to clear at the horizon distance, thicker in denser air.
       const horizonM = Math.sqrt(2 * g.planet.radiusKm * Math.max(altKm, 0.2)) * 1000
       const hazeLow = 1 - THREE.MathUtils.smoothstep(altKm, 30, 200)
-      this.surface.uHazeDensity.value = hazeLow * (0.55 + 0.45 * air) * (0.7 / horizonM)
+      this.surface.uHazeDensity.value = g.planet.airless ? 0 : hazeLow * (0.55 + 0.45 * air) * (0.7 / horizonM)
       this.surface.uSunObj.value.copy(SUN_DIR).applyAxisAngle(new THREE.Vector3(0, 1, 0), -rot)
       // The sky's horizon colour as it shows over black space (sky.ts: mix toward warm white, x1.15, times its opacity).
       const atm = new THREE.Color(...g.planet.palette.atmosphere)
@@ -1566,6 +1574,8 @@ export class SceneView {
             c = a.grade === 'A' ? 'rgb(255,214,90)' : a.grade === 'B' ? 'rgb(150,210,120)' : a.grade === 'C' ? 'rgb(70,110,120)' : 'rgb(30,40,60)'
           } else if (this.mapMode === 'ice') c = ramp(v.ice ?? 0, [20, 40, 80], [120, 220, 255])
           else if (this.mapMode === 'metal') c = ramp(v.metal ?? 0, [40, 30, 20], [255, 190, 60])
+          else if (this.mapMode === 'shell') c = ramp(1 - ((v.shellKm ?? 40) - 3) / 30, [20, 30, 70], [255, 160, 90])
+          else if (this.mapMode === 'carbon') c = ramp(v.carbon ?? 0, [30, 25, 20], [230, 120, 80])
           else if (this.mapMode === 'temperature') c = ramp(((v.temperatureK ?? 200) - 150) / 150, [60, 80, 255], [255, 80, 40])
           else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
           ctx.fillStyle = c.replace('rgb', 'rgba').replace(')', `,${this.mapMode === 'survey' ? (v.surveyed ? 0.55 : 0.25) : 0.6})`)
@@ -1594,6 +1604,7 @@ export class SceneView {
       const ry = (r / Math.PI) * OVERLAY_H
       return { cx, cy, rx: Math.min(OVERLAY_W, rx), ry }
     }
+    const ice = g.terrain.iceShell
     for (const o of s.stormObs ?? []) {
       if (o.global) continue
       const now = g.predictStorm(o, s.t)
@@ -1601,12 +1612,12 @@ export class SceneView {
       const a = ell(now.lat, now.lon, now.radius)
       const b = ell(fut.lat, fut.lon, fut.radius)
       for (const dx of [-OVERLAY_W, 0, OVERLAY_W]) {
-        ctx.fillStyle = 'rgba(210,150,90,0.12)'
-        ctx.strokeStyle = 'rgba(255,190,120,0.75)'
+        ctx.fillStyle = ice ? 'rgba(170,210,240,0.12)' : 'rgba(210,150,90,0.12)'
+        ctx.strokeStyle = ice ? 'rgba(190,230,255,0.8)' : 'rgba(255,190,120,0.75)'
         ctx.lineWidth = 3
         ctx.setLineDash([])
         ctx.beginPath(); ctx.ellipse(a.cx + dx, a.cy, a.rx, a.ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
-        ctx.strokeStyle = 'rgba(255,190,120,0.45)'
+        ctx.strokeStyle = ice ? 'rgba(190,230,255,0.45)' : 'rgba(255,190,120,0.45)'
         ctx.lineWidth = 2
         ctx.setLineDash([10, 8])
         ctx.beginPath(); ctx.ellipse(b.cx + dx, b.cy, b.rx, b.ry, 0, 0, Math.PI * 2); ctx.stroke()
@@ -1824,6 +1835,8 @@ function buildDustLayer(radius: number): THREE.Mesh<THREE.SphereGeometry, THREE.
       uTime: { value: 0 },
       uSun: { value: new THREE.Vector3(1, 0, 0) },
       uMapDim: { value: 1 },
+      uColA: { value: new THREE.Color(0.55, 0.36, 0.22) },
+      uColB: { value: new THREE.Color(0.86, 0.64, 0.42) },
     },
     // The renderer uses a logarithmic depth buffer; custom shaders must write it too.
     vertexShader: `
@@ -1839,6 +1852,7 @@ function buildDustLayer(radius: number): THREE.Mesh<THREE.SphereGeometry, THREE.
     fragmentShader: `
       #include <logdepthbuf_pars_fragment>
       uniform vec4 uStorms[8]; uniform float uConf[8]; uniform int uCount; uniform float uTime; uniform vec3 uSun; uniform float uMapDim;
+      uniform vec3 uColA; uniform vec3 uColB;
       varying vec3 vPos; varying vec3 vWN;
       float h(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       float n3(vec3 p) {
@@ -1862,7 +1876,7 @@ function buildDustLayer(radius: number): THREE.Mesh<THREE.SphereGeometry, THREE.
         }
         if (dens <= 0.002) discard;
         float light = clamp(dot(normalize(vWN), normalize(uSun)) * 1.2 + 0.15, 0.05, 1.0);
-        vec3 col = mix(vec3(0.55, 0.36, 0.22), vec3(0.86, 0.64, 0.42), dens) * light;
+        vec3 col = mix(uColA, uColB, dens) * light;
         gl_FragColor = vec4(col, dens * 0.82 * uMapDim);
       }`,
   })

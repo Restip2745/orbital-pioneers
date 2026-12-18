@@ -87,6 +87,10 @@ export const STRATEGIES: Strategy[] = ['eager', 'fuel-first', 'robots-first', 'a
 
 export interface AutoOptions {
   sols: number
+  /** Planet archetype (default: Arden). */
+  planetId?: string
+  /** Called with the finished game, for inspection. */
+  inspect?: (g: Game) => void
   sampleEvery?: number
   strategy?: Strategy
   /** fuel-first: smallest ground surplus (t) worth an empty lander trip. */
@@ -96,7 +100,7 @@ export interface AutoOptions {
 }
 
 export function autoplay(seed: string, o: AutoOptions): RunReport {
-  const g = new Game({ seed, missionId: 'hibernation', arrivalIncDeg: 30 })
+  const g = new Game({ seed, missionId: 'hibernation', arrivalIncDeg: 30, planetId: o.planetId })
   const solSec = g.solSeconds
   const stepSec = o.stepSec ?? solSec / 4
   const sampleEvery = o.sampleEvery ?? 50
@@ -419,6 +423,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     ground: g.groundPopulation(), humans: g.totalHumans(), bases: g.state.bases.length, stasis: g.state.ship.stasis,
     methalox: Math.round(g.state.ship.stock.methalox), outcome: g.state.outcome,
   }
+  o.inspect?.(g)
   return rep
 }
 
