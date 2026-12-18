@@ -1,21 +1,22 @@
 /**
  * Balance run: the auto-player on many seeds, summarised.
- *   npm run balance -- [seeds=20] [sols=700] [out=docs/balance] [strategy=eager|fuel-first|robots-first|ark-landing]
+ *   npm run balance -- [seeds=20] [sols=700] [out=docs/balance] [strategy=eager|fuel-first|robots-first|ark-landing|yard-early|yard-late|yard-robots]
  * Writes <out>/report.md (table) and <out>/runs.json (every run).
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { autoplay, MILESTONE_ORDER, type RunReport, type Strategy } from '../src/sim/autoplayer'
+import { autoplay, MILESTONE_ORDER, STRATEGIES, type RunReport, type Strategy } from '../src/sim/autoplayer'
 
 const [nSeeds = '20', nSols = '700', out = 'docs/balance', strategy = 'eager'] = process.argv.slice(2).filter(a => a !== '--')
 const seeds = Array.from({ length: Number(nSeeds) }, (_, i) => `BAL${String(i + 1).padStart(3, '0')}`)
 const sols = Number(nSols)
 
-if (!['eager', 'fuel-first', 'robots-first', 'ark-landing'].includes(strategy)) throw new Error(`unknown strategy ${strategy}`)
+if (!STRATEGIES.includes(strategy as Strategy)) throw new Error(`unknown strategy ${strategy}`)
 const runs: RunReport[] = []
 const t0 = Date.now()
 for (const s of seeds) {
   const r = autoplay(s, { sols, strategy: strategy as Strategy })
   runs.push(r)
+  if (r.yard) console.log(`  yard ${Math.round(r.yard.progress * 100)}% crew ${r.yard.crew} · from ark ${Math.round(r.yard.from.ark)} landers ${Math.round(r.yard.from.landers)} launch ${Math.round(r.yard.from.launch)} t · levels ${JSON.stringify(r.yard.levelAt)} · done ${JSON.stringify(r.yard.done)} · need ${JSON.stringify(r.yard.need)} · reactor ${r.yard.reactorYears} y`)
   console.log(`${s}: ${Object.entries(r.milestones).map(([k, v]) => `${k}@${v}`).join(' ') || '—'} · fuel empty ${r.fuel.emptySol ?? '—'} · sabatier ${r.firstBuilt.sabatier ?? '—'} · ground ${r.final.ground} · humans ${r.final.humans}${r.wipedSol !== undefined ? ` · wiped @${r.wipedSol}` : ''}`)
 }
 
@@ -57,6 +58,25 @@ const landed = runs.filter(r => r.arkLanded)
 if (strategy === 'ark-landing') {
   lines.push('', '## Ark landing', '')
   lines.push(`- Landed in ${pct(landed.length)} of runs${landed.length ? `, median sol ${f(median(landed.map(r => r.arkLanded!.sol)))}, median ${f(median(landed.map(r => r.arkLanded!.aboard)))} people aboard` : ''}`)
+}
+const yr = runs.filter(r => r.yard)
+if (yr.length) {
+  lines.push('', '## Second ark', '')
+  lines.push(`- Yard progress at the end (median): ${f(median(yr.map(r => r.yard!.progress * 100)))}%; finished in ${pct(yr.filter(r => r.yard!.progress >= 1).length)} of runs`)
+  lines.push(`- Delivered per run (median): ark hold ${f(median(yr.map(r => r.yard!.from.ark)))} t, landers ${f(median(yr.map(r => r.yard!.from.landers)))} t, launch pad / mass driver ${f(median(yr.map(r => r.yard!.from.launch)))} t`)
+  for (const l of ['lv2', 'lv3', 'lv4']) {
+    const at = yr.map(r => r.yard!.levelAt[l]).filter((v): v is number => v !== undefined)
+    lines.push(`- An outpost reached ${l.toUpperCase()} in ${pct(at.length)} of runs${at.length ? `, median sol ${f(median(at))}` : ''}`)
+  }
+  lines.push('', '| Segment | Started | Median sol | Finished | Median sol |', '|---|---|---|---|---|')
+  for (const id of Object.keys(yr[0].yard!.started).length ? ['keel', 'shield', 'reactor', 'engine', 'habitat', 'propellant'] : ['keel', 'shield', 'reactor', 'engine', 'habitat', 'propellant']) {
+    const st = yr.map(r => r.yard!.started[id]).filter((v): v is number => v !== undefined)
+    const dn = yr.map(r => r.yard!.done[id]).filter((v): v is number => v !== undefined)
+    lines.push(`| ${id} | ${pct(st.length)} | ${f(median(st))} | ${pct(dn.length)} | ${f(median(dn))} |`)
+  }
+  const missing: Record<string, number> = {}
+  for (const r of yr) for (const k of Object.keys(r.yard!.need)) missing[k] = (missing[k] ?? 0) + 1
+  lines.push('', `Still missing at the end (runs): ${Object.entries(missing).map(([k, v]) => `${k} ${v}`).join(', ') || 'nothing'}`)
 }
 const causes: Record<string, number> = {}
 for (const r of runs) for (const [k, v] of Object.entries(r.deaths)) causes[k] = (causes[k] ?? 0) + v

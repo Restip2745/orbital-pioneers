@@ -4,6 +4,9 @@ import { eventDef, resolveEvent } from './events'
 import { MILESTONES } from './saga'
 import { arkLandingCheck, landArk } from './landing'
 import { TILE_COLS, TILE_ROWS } from './terrain'
+import { transferToYard, moveYardCrew, yardNeed, yardProgress, segments as arkSegments, YARD_FULL_CREW } from './shipyard'
+import { keepTarget } from './network'
+import { levelOf } from './hinterland'
 
 /**
  * A plain-rules player for balance runs: it follows the game's own advice the
@@ -15,8 +18,9 @@ import { TILE_COLS, TILE_ROWS } from './terrain'
  * - follows each outpost's urgent shipping advice, then wakes colonists into free beds
  * - founds another outpost every 60 sols while kits, landers and sleepers last (up to 4)
  *
- * It doesn't refit the ark, build the shipyard or manage hinterlands, so late
- * milestones measure what outposts reach on their own (they run autonomously by default).
+ * It doesn't refit the ark or manage hinterlands. Only the yard-* strategies
+ * build the shipyard; otherwise late milestones measure what outposts reach on
+ * their own (they run autonomously by default).
  */
 
 export interface RunReport {
@@ -40,6 +44,21 @@ export interface RunReport {
   arkLanded?: { sol: number; aboard: number }
   /** Sol each fuel building was first finished at any outpost. */
   firstBuilt: Record<string, number>
+  /** Shipyard strategies: how the second ark went. */
+  yard?: {
+    /** Sol each segment was started / finished. */
+    started: Record<string, number>
+    done: Record<string, number>
+    /** Tonnes delivered by route: ark hold, landers, launch facilities. */
+    from: { ark: number; landers: number; launch: number }
+    progress: number
+    crew: number
+    /** What was still missing at the end (t / units). */
+    need: Record<string, number>
+    /** Highest outpost level reached, sol each level was first reached. */
+    levelAt: Record<string, number>
+    reactorYears: number
+  }
 }
 
 /**
@@ -55,8 +74,16 @@ export interface RunReport {
  *   last resort) land the ark itself on the best surveyed site and run it as a
  *   base: everyone aboard wakes up on the ground. Sites near the first outpost
  *   are probed in advance once the fuel is below 500 t.
+ * yard-early / yard-late / yard-robots / yard-max: play for the second ark
+ *   (fuel-first underneath). The shipyard goes up at sol 20 (early) or once an
+ *   outpost is Lv3; grown outposts plan lab, clean room, launch pad and mass
+ *   driver and keep adding mines; crew moves into the yard; the ark makes
+ *   electronics and hands its hold over (late: only once the ground makes
+ *   electronics). yard-robots adds robots-first; yard-max also lifts parts and
+ *   polymers by lander on ark fuel and adds Sabatier plants at launch pads.
  */
-export type Strategy = 'eager' | 'fuel-first' | 'robots-first' | 'ark-landing'
+export type Strategy = 'eager' | 'fuel-first' | 'robots-first' | 'ark-landing' | 'yard-early' | 'yard-late' | 'yard-robots' | 'yard-max'
+export const STRATEGIES: Strategy[] = ['eager', 'fuel-first', 'robots-first', 'ark-landing', 'yard-early', 'yard-late', 'yard-robots', 'yard-max']
 
 export interface AutoOptions {
   sols: number
@@ -81,7 +108,14 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   const frugal = rep.strategy !== 'eager'
   const arkLanding = rep.strategy === 'ark-landing'
   let landingProbed = false
-  const robotsFirst = rep.strategy === 'robots-first'
+  const yardPlay = rep.strategy.startsWith('yard-')
+  const yardMax = rep.strategy === 'yard-max'
+  const robotsFirst = rep.strategy === 'robots-first' || rep.strategy === 'yard-robots' || yardMax
+  /** yard-max: an outpost already makes its own electronics. */
+  const hasCleanroom = () => g.state.bases.some(b => b.buildings.some(x => x.def === 'cleanroom' && x.done))
+  if (yardPlay) rep.yard = { started: {}, done: {}, from: { ark: 0, landers: 0, launch: 0 }, progress: 0, crew: 0, need: {}, levelAt: {}, reactorYears: 0 }
+  /** Facilities a player aiming for the second ark plans at every outpost (each starts once unlocked and paid for). */
+  const YARD_PLAN = ['mine', 'chem', 'fab', 'lab', 'mine', 'cleanroom', 'launchpad', 'massdriver']
   /** Run a player action and book the ark fuel it cost. */
   const spend = <T extends { ok: boolean }>(label: string, act: () => T): T => {
     const before = g.state.ship.stock.methalox
@@ -190,6 +224,9 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       for (const b of g.state.bases) {
         if (g.landersFree() < 1 || g.state.ship.stock.methalox > g.caps().methaloxT - 30) break
         // An empty lander burns ~10 t going down: only worth it for a nearly full load.
+        // Once the shipyard stands, ground fuel goes into launches unless the ark is getting low.
+        if (yardPlay && g.state.yard && g.state.ship.stock.methalox > 1500) break
+        if (yardMax && g.state.yard && g.state.ship.stock.methalox > 700 && b.buildings.some(x => x.def === 'launchpad' && x.done)) continue
         if (g.fuelExportable(b) >= FUEL_RUN_MIN && g.fuelRunGain(b) >= FUEL_RUN_MIN_GAIN) spend('fuel run', () => g.fuelRun(b.id))
       }
     }
@@ -236,11 +273,92 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     // Robots first: build them on the ark and send them down by the lander-load.
     if (robotsFirst && g.state.bases.length) {
       const sh = g.state.ship
-      if (sh.stock.metals > 20 && sh.stock.parts > 10 && sh.fabQueue.filter(j => j.id === 'robot').length < 2) g.queueFab('product', 'robot')
+      if (sh.stock.metals > 20 && sh.stock.parts > (yardMax && !hasCleanroom() ? 25 : 10) && sh.fabQueue.filter(j => j.id === 'robot').length < 2) g.queueFab('product', 'robot')
       const b = g.state.bases[0]
       const per = Math.floor(g.tier.lander.payloadT / 1.5)
       if (g.landersFree() > 0 && sh.robots >= Math.min(per, 8) && canSpend()) {
         spend('robots', () => g.transport(b.id, { colonists: 0, crew: 0, robots: Math.min(sh.robots, per), embryos: 0, stock: {}, items: {} }))
+      }
+    }
+
+    if (yardPlay && rep.yard) {
+      const s = g.state, sh = s.ship, yr = rep.yard
+      const home = s.bases[0]
+      // Build the shipyard: right away, or once the first outpost is a base (Lv3).
+      const want = rep.strategy !== 'yard-late' ? !!home && sol() > 20 : s.bases.some(b => levelOf(b) >= 3)
+      if (want && !s.yard && !sh.facilities.includes('shipyard') && !sh.fabQueue.some(j => j.id === 'shipyard')) g.queueFab('facility', 'shipyard')
+      // Outposts work towards launch facilities (planned once, they start when unlocked and paid for).
+      if (s.yard || sh.fabQueue.some(j => j.id === 'shipyard')) for (const b of s.bases) {
+        if (b.ark) continue
+        // Not before the outpost has grown: an early plan ties up the materials its beds need.
+        if (g.basePopulation(b) < 40) continue
+        for (const id of YARD_PLAN) if (!b.buildings.some(x => x.def === id && x.done) && !b.plan?.includes(id) && !b.buildings.some(x => x.def === id && !x.done)) {
+          if (id === 'mine') continue
+          if (g.canBuild(b, id).startsWith('需先達到') && id !== 'lab') continue
+          g.planBuilding(b.id, id)
+        }
+        // yard-max: rockets need fuel: up to 4 Sabatier plants (each with its own solar) at an outpost with a launch pad.
+        if (yardMax && b.buildings.some(x => x.def === 'launchpad' && x.done) && b.buildings.filter(x => x.def === 'sabatier').length < 4 && !b.plan?.includes('sabatier') && !g.canBuild(b, 'sabatier')) {
+          g.planBuilding(b.id, 'sabatier')
+          g.planBuilding(b.id, 'solar')
+        }
+        // Metal is what the second ark needs most: keep adding mines (and ice mines for the water) while output is thin.
+        if (levelOf(b) >= 2 && !b.plan?.some(id => id === 'mine' || id === 'icemine') && !b.buildings.some(x => !x.done && (x.def === 'mine' || x.def === 'icemine'))) {
+          const mines = b.buildings.filter(x => x.def === 'mine').length
+          // Only what the outpost can pay for itself: the ark's landers are not asked for it.
+          if (b.rates.net.metals < 1.5 && mines < 10 && !g.canBuild(b, 'mine')) g.planBuilding(b.id, 'mine')
+          else if (b.rates.net.water < 2 && b.buildings.filter(x => x.def === 'icemine').length < 8 && !g.canBuild(b, 'icemine')) g.planBuilding(b.id, 'icemine')
+        }
+      }
+      if (yardMax && !hasCleanroom() && sh.stock.parts < 3 && (sh.items.electronics ?? 0) < 2 && g.landersFree() > 0 && sh.stock.methalox > 400) {
+        const b = [...s.bases].sort((a, c) => c.stock.parts - a.stock.parts)[0]
+        const n = Math.floor(Math.min(10, (b?.stock.parts ?? 0) - keepTarget(g, b!, 'parts')))
+        if (b && n >= 4 && !s.missions.some(m => m.kind === 'transport' && m.baseId === b.id)) spend('uplift', () => g.launchUplift(b.id, { parts: n }))
+      }
+      if (s.yard) {
+        // Crew into the yard (the ark keeps 2), and the ark's spare stock over.
+        if (sh.crew > 2 && s.yard.crew < YARD_FULL_CREW) moveYardCrew(g, Math.min(sh.crew - 2, YARD_FULL_CREW - s.yard.crew))
+        // The early player hands the ark's whole hold over; the patient one only once the ground makes its own electronics.
+        const groundMade = s.bases.some(b => b.buildings.some(x => x.def === 'cleanroom' && x.done))
+        if (rep.strategy === 'yard-early' || groundMade) yr.from.ark += transferToYard(g).moved
+        // Ground-made electronics (a clean room) take over once one stands; until then the ark's fab line makes them.
+        const groundE = groundMade
+        const needE = (yardNeed(g).items.electronics ?? 0) + (groundE ? 0 : 6)
+        if (needE > sh.items.electronics && sh.stock.parts >= 3 && sh.stock.polymers >= 1.5 && sh.fabQueue.filter(j => j.id === 'electronics').length < 2) g.queueFab('product', 'electronics')
+        // Outposts waiting on electronics for a planned launch pad, clean room, … get some by the next lander.
+        for (const b of s.bases) {
+          if (g.landersFree() < 1 || holding) break
+          const wants = (b.plan ?? []).filter(id => g.buildingDef(id).requiresItem === 'electronics').length
+          if (!wants || (b.items.electronics ?? 0) >= wants || s.missions.some(m => m.kind === 'transport' && m.baseId === b.id)) continue
+          const n = Math.min(sh.items.electronics, wants + 1)
+          if (n < 1) continue
+          spend('electronics', () => g.transport(b.id, { colonists: 0, crew: 0, robots: 0, embryos: 0, stock: {}, items: { electronics: n } }))
+        }
+        // Landers lift spare metal and water from outposts that refuel them.
+        if (!holding && sh.stock.methalox > 300) {
+          const need = yardNeed(g).stock
+          for (const b of s.bases) {
+            if (g.landersFree() < 1) break
+            if (s.missions.some(m => m.kind === 'transport' && m.baseId === b.id)) continue
+            const bag: Partial<Record<'metals' | 'water' | 'polymers' | 'parts', number>> = {}
+            let room = g.tier.lander.payloadT
+            for (const k of (yardMax ? ['parts', 'polymers', 'metals', 'water'] : ['metals', 'parts', 'polymers', 'water']) as ('metals' | 'parts' | 'polymers' | 'water')[]) {
+              const n = Math.min(room, Math.max(0, b.stock[k] - keepTarget(g, b, k) - 2), Math.max(0, (need[k] ?? 0) - sh.stock[k]))
+              if (n >= 1) { bag[k] = Math.floor(n); room -= Math.floor(n) }
+            }
+            const mass = Object.values(bag).reduce((a, v) => a + (v ?? 0), 0)
+            if (mass < 12) continue
+            const e = g.upliftEstimate(b.id, bag)
+            // yard-max pays for the ascent from the ark's tanks when the load is parts and polymers (the mass driver can't carry them).
+            const fine = (bag.parts ?? 0) + (bag.polymers ?? 0) >= 12 && sh.stock.methalox > 900
+            if (e.why || !(e.groundRefuel || (yardMax && fine))) continue
+            if (spend('uplift', () => g.launchUplift(b.id, bag)).ok) yr.from.landers += mass
+          }
+        }
+      }
+      for (const b of s.bases) {
+        const lv = levelOf(b)
+        for (let l = 2; l <= lv; l++) yr.levelAt[`lv${l}`] ??= Math.floor(sol())
       }
     }
 
@@ -261,7 +379,17 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     }
 
     const before = g.state.ship.stock.methalox
+    const liftedBefore = g.state.yard?.lifted ?? 0
+    const arkBefore = rep.yard?.from.ark ?? 0
     g.advance(stepSec)
+    if (rep.yard && g.state.yard) {
+      rep.yard.from.launch += (g.state.yard.lifted - liftedBefore) - (rep.yard.from.ark - arkBefore)
+      for (const d of arkSegments(g)) {
+        const v = g.state.yard.segments[d.id]
+        if (v !== undefined) rep.yard.started[d.id] ??= Math.floor(sol())
+        if (v !== undefined && v >= 1) rep.yard.done[d.id] ??= Math.floor(sol())
+      }
+    }
     // Anything that raised the ark's tanks during the step came up from the ground.
     const gained = g.state.ship.stock.methalox - before
     if (gained > 0) rep.fuel.returned += gained
@@ -277,6 +405,15 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       rep.timeline.push({ sol: Math.floor(sol()), ground, humans: g.totalHumans(), bases: g.state.bases.length, methalox: Math.round(g.state.ship.stock.methalox) })
       nextSample += sampleEvery
     }
+  }
+  if (rep.yard) {
+    const y = g.state.yard
+    rep.yard.progress = yardProgress(g)
+    rep.yard.crew = y?.crew ?? 0
+    const n = yardNeed(g)
+    rep.yard.need = Object.fromEntries([...Object.entries(n.stock), ...Object.entries(n.items)].filter(([, v]) => (v ?? 0) > 0.5).map(([k, v]) => [k, Math.round(v as number)]))
+    if (!y) rep.yard.need = { shipyard: 1 }
+    rep.yard.reactorYears = Math.round(g.state.ship.reactorYears * 10) / 10
   }
   rep.final = {
     ground: g.groundPopulation(), humans: g.totalHumans(), bases: g.state.bases.length, stasis: g.state.ship.stasis,
