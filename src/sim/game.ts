@@ -17,7 +17,7 @@ import {
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
 import { LAND_ELEV, OFFLINE_ROBOT_EFF, contactFractions, inContact, landingWindowBlock, nextPass } from './comms'
 import {
-  addRouteLabor, baseSpecialty, hopDv, specialtyFor, keepTarget, linkedBases, networkLaborMul, routeBetween, routeSites, specialtyMul, stepNetwork, tileKm,
+  addRouteLabor, baseSpecialty, hopDv, specialtyFor, keepTarget, linkedBases, networkLaborMul, powerLinkKw, routeBetween, routeSites, specialtyMul, stepNetwork, tileKm,
 } from './network'
 import {
   argLat, circularSpeed, deltaV, hohmannDv, inertialToFixed, orbitPosition, period,
@@ -95,6 +95,12 @@ export interface TileView {
   flow?: number
   /** Methane-sea worlds: dune field 0–1 (radar shows the stripes from orbit). */
   dunes?: number
+  /** Tidally locked worlds: sine of the star's elevation (geometry: known exactly once scanned). */
+  sun?: number
+  /** Tidally locked worlds: steady terminator wind 0–1. */
+  wind?: number
+  /** Tidally locked worlds: in the twilight band where people can live. */
+  habitable?: boolean
 }
 
 export interface LanderEstimate {
@@ -401,6 +407,7 @@ export class Game {
         temperatureK: this.localTemperature(col, row), radiation: tr.radiation,
         iceDepthM: tr.iceDepthM, toxicity: tr.toxicity, bearing: tr.bearing, polarCap: tr.polarCap,
         shellKm: tr.shellKm, carbon: tr.carbon, liquid: tr.liquid, sea: tr.sea, shore: tr.shore, flow: tr.flow, dunes: tr.dunes,
+        sun: tr.sun, wind: tr.wind, habitable: tr.habitable,
       })
       return v
     }
@@ -419,13 +426,28 @@ export class Game {
     if (tr.carbon !== undefined) v.carbon = clamp01(tr.carbon + jitter(7) * 0.3)
     if (tr.sea !== undefined) { v.liquid = tr.liquid; v.sea = tr.sea; v.shore = tr.shore; v.dunes = tr.dunes }
     if (tr.flow !== undefined) v.flow = clamp01(tr.flow + jitter(8) * 0.3)
+    if (tr.sun !== undefined) { v.sun = tr.sun; v.habitable = tr.habitable }
+    if (tr.wind !== undefined) v.wind = clamp01(tr.wind + jitter(9) * 0.3)
     return v
   }
 
   localTemperature(col: number, row: number): number {
     const tr = this.tile(col, row)
-    const { lat } = Terrain.center(col, row)
-    return this.terrain.localTemperature(lat, tr.elevationKm, this.state.climate.temperatureK)
+    const { lat, lon } = Terrain.center(col, row)
+    return this.terrain.localTemperature(lat, tr.elevationKm, this.state.climate.temperatureK, lon)
+  }
+
+  /**
+   * Why people can't live here, or ''. On a tidally locked world only the
+   * twilight band will do: the day side bakes under a star that never sets,
+   * the night side never thaws.
+   */
+  uninhabitable(col: number, row: number): string {
+    const tr = this.tile(col, row)
+    if (tr.sun === undefined || tr.habitable) return ''
+    return this.terrain.zoneOf(tr.sun) === 'day'
+      ? `這裡是日面，地表約 ${Math.round(this.localTemperature(col, row) - 273.15)} °C，恆星永遠高掛、閃焰直射，居住艙撐不住。只有晨昏帶住得了人`
+      : `這裡是夜面，地表約 ${Math.round(this.localTemperature(col, row) - 273.15)} °C，永遠照不到恆星。只有晨昏帶住得了人`
   }
 
   /** Methane-sea worlds: open sea, where nothing lands and only floating platforms go. */
@@ -559,6 +581,8 @@ export class Game {
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     if (this.terrain.tiles[row * TILE_COLS + col].polarCap) return fail('極冠冰層太軟，無法承載基地。')
     if (this.liquid(col, row)) return fail('這裡是甲烷海，登陸套件沒辦法在海上展開。先在岸邊建站，再把海面納入腹地。')
+    const hab = this.uninhabitable(col, row)
+    if (hab) return fail(`${hab}。日面和夜面可以在晨昏帶建站後納入腹地。`)
     const wb = landingWindowBlock(this, col, row)
     if (wb) return fail(wb)
     if (colonists > s.ship.stasis) return fail('休眠艙中的人數不夠。')
@@ -2147,6 +2171,8 @@ export class Game {
       case 'heat': return 0.2 + 1.3 * (st.heat ?? 0)
       // Rain swells the rivers: a storm overhead runs the turbines harder.
       case 'flow': return (0.15 + 1.3 * (st.flow ?? 0)) * (this.solarFactor(site).inStorm ? 1.5 : 1)
+      // A gale is past the turbines' cut-out speed: most of them feather and stop.
+      case 'wind': return (0.25 + 1.1 * (st.wind ?? 0)) * (this.solarFactor(site).inStorm ? 0.4 : 1)
       default: return 1
     }
   }
@@ -2193,7 +2219,15 @@ export class Game {
     for (const id of this.state.ship.facilities) boost += this.tier.orbital.find(o => o.id === id)?.solarBoost ?? 0
     let inStorm = false
     for (const st of this.state.storms) if (angularDistance(lat, lon, st.lat, st.lon) < st.radius) inStorm = true
-    const dust = inStorm ? (this.state.unlocked.includes('stormWarning') ? 0.4 : 0.2) : 1
+    const mul = this.planet.storms?.solarMul ?? 0.2
+    const dust = inStorm ? Math.min(1, mul * (this.state.unlocked.includes('stormWarning') ? 2 : 1)) : 1
+    // Tidally locked: no night, the star always at the same height. Panels tilt to face it,
+    // but near the horizon the long path through the air eats the light.
+    if (this.planet.tidalLock) {
+      const sun = this.terrain.sunAtLatLon(lat, lon)
+      const f = this.planet.insolation * 0.75 * clamp01(sun + 0.03) ** 0.8 * Math.min(1, 0.4 + 3 * Math.max(0, sun)) * dust * (1 + boost)
+      return { factor: f, inStorm }
+    }
     // Day/night and sun-angle average ≈ 0.32·cos(lat).
     const f = this.planet.insolation * 0.32 * Math.max(0.05, Math.cos(lat)) * dust * (1 + boost)
     return { factor: f, inStorm }
@@ -2236,7 +2270,7 @@ export class Game {
       if (d.solarPeakKw) gen += site.annex
         ? d.solarPeakKw * this.solarFactor(site).factor * (specialtyFor(this.tile(site.col, site.row), Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1) * (1 - loss)
         : d.solarPeakKw * solar * specialtyMul(this, b, d.id)
-      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1) * (d.scalesWith === 'heat' || d.scalesWith === 'flow' ? this.groundFactor(d, site) * (site.annex ? 1 - loss : 1) : 1)
+      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1) * (scalesPower(d) ? this.groundFactor(d, site) * (site.annex ? 1 - loss : 1) : 1)
       if (d.power < 0) indUse += -d.power
     }
     if (defs.some(d => d.rectenna)) {
@@ -2254,6 +2288,9 @@ export class Game {
       s.ship.powerGen = kw
       s.ship.powerUse = Math.min(kw, indUse + this.basePopulation(b) * this.personKw)
     }
+    // Power lines along the convoy routes (tidally locked worlds): what came in, less what went out.
+    const lineKw = powerLinkKw(this, b)
+    gen = Math.max(0, gen + lineKw)
     const pop = this.basePopulation(b)
     const lifeUse = pop * this.personKw + b.robots * ROBOT.powerKw
     const lifeRatio = lifeUse === 0 ? 1 : Math.min(1, gen / lifeUse)
@@ -2271,7 +2308,7 @@ export class Game {
       const st = site.annex ? this.tile(site.col, site.row) : tr
       const spMul = site.annex ? specialtyFor(st, Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1 : specialtyMul(this, b, d.id)
       let f = (d.staff > 0 || d.power < 0 ? opRatio : 1) * spMul * (site.annex ? 1 - loss : 1)
-      if (d.scalesWith && d.scalesWith !== 'heat' && d.scalesWith !== 'flow') f *= this.groundFactor(d, site)
+      if (d.scalesWith && !scalesPower(d)) f *= this.groundFactor(d, site)
       if (d.drillKmPerSol && dtSols > 0) this.drill(b, d, f * dtSols)
       if (d.needsOcean) f *= !b.ocean || s.ocean?.choice === 'protect' ? 0 : s.ocean?.choice === 'study' ? 0.6 : 1
       if (d.robotSols || d.makesItems) works.set(d.id, (works.get(d.id) ?? 0) + f)
@@ -2301,6 +2338,7 @@ export class Game {
 
     b.rates = {
       powerGen: gen, powerUse: lifeUse + indUse, lifePower: lifeUse, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,
+      ...(lineKw ? { powerLink: lineKw } : {}),
     }
     if (dtSols <= 0) return
     stepWorkshops(this, b, works, dtSols)
@@ -2476,8 +2514,17 @@ export class Game {
       const sub = due ? subSatellitePoint(this.planet, s.orbit, s.t) : undefined
       // Plumes rise from vents where the shell is thin.
       const vent = !sub && P.atVents ? this.pickVent() : undefined
-      const lat = sub ? Math.max(-0.9, Math.min(0.9, sub.lat)) : vent ? vent.lat : Math.asin(this.rng.range(-0.8, 0.8))
-      const lon = sub ? sub.lon + this.rng.range(-5, 5) * DEG : vent ? vent.lon : this.rng.range(0, Math.PI * 2)
+      let lat = sub ? Math.max(-0.9, Math.min(0.9, sub.lat)) : vent ? vent.lat : Math.asin(this.rng.range(-0.8, 0.8))
+      let lon = sub ? sub.lon + this.rng.range(-5, 5) * DEG : vent ? vent.lon : this.rng.range(0, Math.PI * 2)
+      // Tidally locked: gales form where the night air spills over the terminator, and blow sunward.
+      let sunward = 0
+      const tl = this.planet.tidalLock
+      if (P.atTerminator && tl) {
+        const subLon = tl.substellarLonDeg * DEG
+        sunward = sub ? (Math.sin(sub.lon - subLon) >= 0 ? 1 : -1) : this.rng.chance(0.5) ? 1 : -1
+        if (!sub) lat = Math.asin(this.rng.range(-0.85, 0.85))
+        lon = (((subLon + sunward * this.rng.range(88, 102) * DEG) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+      }
       const [r0, r1] = P.radiusDeg ?? [20, 50]
       const maxRadius = global ? Math.PI : this.rng.range(r0, r1) * DEG
       const [s0, s1] = P.sols ?? [15, 60]
@@ -2487,7 +2534,7 @@ export class Game {
         id: s.nextId++, lat, lon, radius: global ? maxRadius : maxRadius * 0.35, maxRadius, global,
         startT: s.t, endT: s.t + sols * solS,
         // Prevailing winds carry storms east a few degrees a sol, with some north-south wander.
-        vLon: this.rng.range(d0, d1) * DEG, vLat: P.driftDeg ? 0 : this.rng.range(-1, 1) * DEG,
+        vLon: this.rng.range(d0, d1) * DEG * (sunward ? -sunward : 1), vLat: P.driftDeg ? 0 : this.rng.range(-1, 1) * DEG,
       })
     }
     this.observeStorms()
@@ -2804,6 +2851,11 @@ function descentPropFor(dry: number, dv: number, isp: number): number {
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v
+}
+
+/** Power plants whose output follows the ground (ocean heat, river runoff, wind). */
+export function scalesPower(d: BuildingDef): boolean {
+  return d.scalesWith === 'heat' || d.scalesWith === 'flow' || d.scalesWith === 'wind'
 }
 
 function fractHash(n: number): number {

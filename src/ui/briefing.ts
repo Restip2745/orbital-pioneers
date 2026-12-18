@@ -49,6 +49,7 @@ export function briefingPages(g: Game): BriefingPage[] {
   const iceHint = p.terrain.polarCapLat < 90 ? `極區（緯度 ${p.terrain.polarCapLat}° 以上）看得到冰冠` : '沒看到明顯的冰冠'
   const ice = g.terrain.iceShell
   const methane = g.terrain.methaneSea
+  const tidal = p.tidalLock
   const [shellMin, shellMax] = p.terrain.shellKm ?? [5, 30]
   const airCell = p.pressureKPa < 0.001 ? '幾乎是真空' : `${p.pressureKPa} kPa · ${airName[air[0]] ?? air[0]} ${Math.round(air[1] * 100)}%`
 
@@ -83,18 +84,20 @@ export function briefingPages(g: Game): BriefingPage[] {
         <div class="bf-grid">
           ${cell('planet', '半徑', `${n0(p.radiusKm)} km`)}
           ${cell('mass', '表面重力', `${g0.toFixed(2)} g`)}
-          ${cell('clock', '一天（sol）', `${p.dayHours.toFixed(1)} 小時`)}
-          ${cell('temp', '平均氣溫', `${tempC} °C`)}
+          ${tidal ? cell('clock', '公轉一圈（sol）', `${p.dayHours.toFixed(1)} 小時，恆星不動`) : cell('clock', '一天（sol）', `${p.dayHours.toFixed(1)} 小時`)}
+          ${tidal ? cell('temp', '氣溫', `日面 ${Math.round(tidal.substellarK - 273.15)} °C · 夜面 ${Math.round(tidal.nightK - 273.15)} °C`) : cell('temp', '平均氣溫', `${tempC} °C`)}
           ${cell('oxygen', '大氣', airCell)}
           ${cell('radiation', '地表輻射', `${p.surfaceRadiation} mSv/日`, p.surfaceRadiation > 0.1 ? 'warn' : undefined)}
           ${cell('sun', '日照', `地球的 ${Math.round(p.insolation * 100)}%`)}
-          ${ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : methane ? cell('fuel', '液體', '極區有甲烷海，赤道有沙丘') : cell('ice', '水冰', iceHint)}
+          ${tidal ? cell('ice', '水冰', '夜面整片冰川，日面幾乎沒有') : ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : methane ? cell('fuel', '液體', '極區有甲烷海，赤道有沙丘') : cell('ice', '水冰', iceHint)}
         </div>
         <h3>目前的了解程度</h3>
         ${meter('軌道測繪', scanned, `${Math.round(scanned * 100)}%`)}
         ${meter('地面確認', surveyed ? Math.min(1, surveyed / 25) : 0, surveyed ? `${surveyed} 個區域` : '尚無')}
         ${meter('天氣觀測', g.hasWeatherSat ? 0.6 : 0.05, g.hasWeatherSat ? '氣象衛星運作中' : '只能從軌道上看')}
-        <div class="hint">${methane
+        <div class="hint">${tidal
+          ? `它潮汐鎖定在紅矮星旁，一面永遠白天、一面永遠黑夜。日面恆星永不落下，地表約 ${Math.round(tidal.substellarK - 273.15)} °C，還有閃焰直射；夜面永遠照不到光，冰封在 ${Math.round(tidal.nightK - 273.15)} °C 的冰川下。只有中間寬約 ${tidal.bandDeg * 2}° 的晨昏帶住得了人：靠日面那側有陽光、缺水，靠夜面那側有冰、沒有陽光。夜面的冷空氣不停越過晨昏線吹向日面，風勢一強就成了暴風，會擋住登陸和車隊、吹斷輸電線。`
+          : methane
           ? `濃厚的大氣擋掉了幾乎所有輻射，地面上不用加壓衣，只要保暖服和氧氣面罩。但橘色霧霾吃掉了大半陽光，太陽能派不上用場；−179 °C 的冷空氣會一直帶走居住艙的熱，保溫很耗電。極區常下甲烷暴雨，河流會漲水、車隊會受阻。`
           : ice
           ? `沒有大氣也沒有磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍。冰殼薄的地方會從裂縫噴出冰羽，落下的冰晶會蓋住太陽能板、擋住車隊；伴月的潮汐也會引發冰震。`
@@ -106,7 +109,10 @@ export function briefingPages(g: Game): BriefingPage[] {
         先派探測器或偵查隊確認地面，再決定在哪裡建第一座前哨。最後怎麼做，由你決定。`,
       body: `<ol class="bf-steps">
           <li>${icon('scan')}<span><b>從軌道測繪</b><small>把時間加快，方舟每繞一圈就照亮一條地表。</small></span></li>
-          ${methane
+          ${tidal
+            ? `<li>${icon('target')}<span><b>找候選區域</b><small>打開「晨昏帶」地圖：只有綠色的晨昏帶能建站。靠日面那側適合發電，靠夜面那側適合採冰；之後用車隊路線和輸電線把兩邊連起來，再把日面、夜面納入腹地。</small></span></li>
+          <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚地基、冰層深度和常年風力。日面和夜面可以偵查，但不能建站。</small></span></li>`
+            : methane
             ? `<li>${icon('target')}<span><b>找候選區域</b><small>這裡燃料遍地，缺的是電和金屬。打開「河流」和「金屬」地圖：逕流大的河谷能蓋甲烷水力站，撞擊坑附近有隕鐵；靠海的區域之後還能蓋浮動平台。</small></span></li>
           <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚沙層厚度、地基和氰化物毒性。甲烷海上不能降落。</small></span></li>`
             : ice

@@ -142,6 +142,20 @@ export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { col
         // Fresh frost on the coldest, thickest ice: brighter and bluer.
         const fresh = Math.max(0, terrain.shellNorm(x, y, z) - 0.6) * 1.2
         c = mix(c, [225, 238, 250], fresh * (1 - halo))
+      } else if (terrain.tidal) {
+        // Day side: dark, sun-scorched rock with pale salt-crusted flats in the hollows.
+        // Night side: ice sheets, rough and bluish at the edge, smooth and bright further in.
+        const sun = terrain.sunAt(x, y, z)
+        const scorch = Math.max(0, Math.min(1, sun * 1.4))
+        c = mix(c, [c[0] * 0.78, c[1] * 0.62, c[2] * 0.55], scorch * 0.6)
+        if (t < -0.2 && sun > 0.15) c = mix(c, [222, 196, 168], Math.min(0.45, (-t - 0.2) * 1.2) * scorch)
+        const gl = terrain.glacierAt(x, y, z)
+        if (gl > 0) {
+          // Flow lines and crevasse fields: brighter, smoother ice further from the edge.
+          const crev = 0.82 + 0.3 * (terrain.albedo(x * 3, y * 3, z * 3) - 0.95)
+          const sheet: [number, number, number] = mix([120, 140, 165], ice, Math.min(1, -sun * 2))
+          c = mix(c, [sheet[0] * crev, sheet[1] * crev, sheet[2] * crev], Math.min(1, gl * 1.15))
+        } else if (sun < 0.1 && h < 0) c = mix(c, ice, 0.2 * Math.min(1, -h / relief + 0.2))
       } else if (terrain.isCap(lat, x, y, z)) {
         const edge = Math.min(1, (Math.abs(lat) * 57.3 - terrain.planet.terrain.polarCapLat + 6) / 6)
         c = mix(c, ice, 0.55 + 0.45 * Math.max(0, edge))

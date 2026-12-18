@@ -185,13 +185,20 @@ export function annexPlan(g: Game, b: BaseState, col: number, row: number): { km
   return { km, cost, labor: Math.round(road.labor + ANNEX_DEPOT_LABOR) }
 }
 
+/** How many regions out this outpost's haul roads reach (some worlds reach further: long roads across open ground). */
+export function annexRange(g: Game, b: BaseState): number {
+  const r = levelDef(b).range
+  return r > 0 ? r + (g.planet.annexRangeBonus ?? 0) : 0
+}
+
 /** Why this outpost can't take a region into its hinterland ('' = it can). */
 export function canAnnex(g: Game, b: BaseState, col: number, row: number): string {
   const lv = levelDef(b)
   if (lv.annexes < 1) return `升格為${LEVELS[1].name}後才能擴展腹地`
   const steps = regionSteps(b.col, b.row, col, row)
   if (steps === 0) return '這是哨站本身所在的區域'
-  if (steps > lv.range) return `超出腹地範圍（目前 ${lv.range} 個區域內）`
+  const range = annexRange(g, b)
+  if (steps > range) return `超出腹地範圍（目前 ${range} 個區域內）`
   if ((b.annexes?.length ?? 0) >= lv.annexes) return `${lv.name}最多經營 ${lv.annexes} 個腹地區域`
   if (g.baseAt(col, row)) return '那裡已經有哨站'
   const taken = annexAt(g, col, row)
@@ -203,7 +210,7 @@ export function canAnnex(g: Game, b: BaseState, col: number, row: number): strin
 
 /** Regions within reach that could join the hinterland, nearest first. */
 export function annexCandidates(g: Game, b: BaseState): { col: number; row: number; km: number; why: string }[] {
-  const range = Math.max(1, levelDef(b).range)
+  const range = Math.max(1, annexRange(g, b))
   const out: { col: number; row: number; km: number; why: string }[] = []
   for (let dr = -range; dr <= range; dr++) {
     const row = b.row + dr

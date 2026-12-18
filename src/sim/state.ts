@@ -92,8 +92,11 @@ export interface Cohort {
 }
 
 export interface BaseRates {
+  /** Generation, kW, including what came in over power lines (less what went out). */
   powerGen: number
   powerUse: number
+  /** Net power over the power lines, kW: positive in, negative out (tidally locked worlds). */
+  powerLink?: number
   /** Net change per sol for each stock. */
   net: Stock
   staffRatio: number
@@ -311,6 +314,8 @@ export interface Route {
   auto?: boolean
   /** Recent flow, t/sol (positive = a → b). */
   flow?: Partial<Stock>
+  /** Power sent along the route's power line, kW leaving the sender (positive = a → b). */
+  kw?: number
 }
 
 /** People on the move over the ground: migrants on a route, or a pioneer team heading out to found a new outpost. */
