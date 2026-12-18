@@ -15,6 +15,7 @@ import {
   atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
 import { ConstructionSite, buildLinks, type SiteSlot } from './baseSite'
+import { LandingDust } from './landingDust'
 import { buildBuilding, buildFlame, buildLander, buildSatellite, buildShip, buildModules, setWorldStyle } from './models'
 import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { addSurfaceDetail, type SurfaceUniforms } from './surface'
@@ -84,6 +85,12 @@ interface MissionVisual {
   ground?: { point: THREE.Vector3; normal: THREE.Vector3 }
   /** Night lamps on the lander (recon on the surface). */
   lamps?: THREE.Group
+  /** Dust the engine raises near the ground, and the tile it is anchored on. */
+  dust?: LandingDust
+  dustTile?: string
+  /** Last phase and ground strength seen, to catch touchdown and lift-off. */
+  dustPhase?: string
+  dustStrength?: number
 }
 
 /**
@@ -503,7 +510,7 @@ export class SceneView {
 
     this.syncBases(realDt)
     this.syncAnnexes()
-    this.syncMissions(s.missions, gameDt)
+    this.syncMissions(s.missions, gameDt, realDt)
     this.syncStranded()
     this.syncNetwork()
     this.syncFinds()
@@ -996,7 +1003,7 @@ export class SceneView {
 
   // ── Missions (landers and probes) ──────────────────────────────────────
 
-  private syncMissions(missions: Mission[], gameDt: number): void {
+  private syncMissions(missions: Mission[], gameDt: number, realDt: number): void {
     const g = this.game
     const live = new Set<number>()
     this.nearestNightTeam = null
@@ -1046,8 +1053,12 @@ export class SceneView {
       v.obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize())
       v.flame.visible = burning
       if (burning) v.flame.scale.set(1, 0.8 + Math.random() * 0.5, 1)
-      // Lander sits at the base pad, just off the buildings.
-      if (m.phase === 'surface' && m.kind !== 'probe') v.obj.position.add(pos.clone().normalize().cross(new THREE.Vector3(0, 1, 0)).setLength(this.km(0.15)))
+      // Lander sits at the base pad, just off the buildings; it comes down onto (and lifts off from) the pad itself.
+      if (m.kind !== 'probe') {
+        const pad = m.phase === 'surface' ? 1 : m.phase === 'descent' ? easeInOut(k) : m.phase === 'ascent' ? 1 - easeInOut(k) : 0
+        if (pad > 0) v.obj.position.add(site.clone().normalize().cross(new THREE.Vector3(0, 1, 0)).setLength(this.km(0.15) * pad))
+      }
+      if (m.kind !== 'probe') this.syncLandingDust(m, v, burning, k, realDt)
       // Icon marker while the craft is too small to see.
       v.marker.position.copy(v.obj.position)
       const wp = this.planetGroup.localToWorld(v.obj.position.clone())
@@ -1062,9 +1073,74 @@ export class SceneView {
         this.planetGroup.remove(v.obj)
         this.planetGroup.remove(v.marker)
         if (v.team) this.planetGroup.remove(v.team.group)
+        if (v.dust) { this.planetGroup.remove(v.dust.group); v.dust.dispose() }
         this.missions.delete(id)
       }
     }
+  }
+
+  /** Terrain faces under landing tiles (a ray cast per tile, not per frame). */
+  private dustGround = new Map<string, { point: THREE.Vector3; normal: THREE.Vector3 }>()
+
+  /**
+   * Dust blown off the ground by the engine as the lander comes down or lifts
+   * off. Anchored on the terrain face under whichever end of the flight is
+   * near the ground; strength rises as the engine gets within ~120 m of it.
+   */
+  private syncLandingDust(m: Mission, v: MissionVisual, burning: boolean, k: number, realDt: number): void {
+    // Which ground the craft is near: a hop starts at its origin, everything else touches the mission tile.
+    const tile = m.phase === 'hop' && m.hopFrom && k < 0.5 ? m.hopFrom : { col: m.col, row: m.row }
+    const key = `${tile.col},${tile.row}`
+    let strength = 0
+    let ground: { point: THREE.Vector3; normal: THREE.Vector3 } | null = null
+    if (burning && m.phase !== 'surface') {
+      ground = this.dustGround.get(key) ?? this.tileGround(tile.col, tile.row)
+      this.dustGround.set(key, ground)
+      const altM = Math.max(0, v.obj.position.length() - ground.point.length()) * this.game.planet.radiusKm * 1000
+      strength = THREE.MathUtils.clamp(1 - altM / 120, 0, 1) ** 1.5
+    }
+    // Touchdown, lift-off, or the engine first reaching the ground: a blast on the real clock.
+    const prevPhase = v.dustPhase
+    const kick = (prevPhase !== undefined && prevPhase !== m.phase && m.phase !== 'descent') || (strength > 0 && !(v.dustStrength! > 0))
+    v.dustPhase = m.phase
+    v.dustStrength = strength
+    if (strength <= 0 && !kick && !v.dust?.active) {
+      if (v.dust) v.dust.group.visible = false
+      return
+    }
+    if (!v.dust) {
+      const pal = this.game.planet.palette
+      // Lighter than the ground it lifts off, except on bright ice, where the spray shows as a grey-blue veil.
+      const color = this.game.planet.style === 'iceShell'
+        ? new THREE.Color(pal.low).lerp(new THREE.Color(pal.mid), 0.55)
+        : new THREE.Color(pal.mid).lerp(new THREE.Color(pal.high), 0.6)
+      v.dust = new LandingDust({
+        color,
+        pressureKPa: this.game.planet.airless ? 0 : this.game.state.climate.pressureKPa,
+        gravity: this.game.planet.gravity,
+      })
+      this.planetGroup.add(v.dust.group)
+    }
+    const grp = v.dust.group
+    // Re-anchor only once the last cloud has settled, so grains never jump.
+    if (v.dustTile !== key && !v.dust.active) {
+      ground ??= this.dustGround.get(key) ?? this.tileGround(tile.col, tile.row)
+      grp.position.copy(ground.point)
+      grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ground.normal)
+      grp.scale.setScalar(this.km(0.001))
+      grp.updateMatrix()
+      grp.updateMatrixWorld()
+      v.dustTile = key
+    }
+    if (kick && v.dustTile === key) v.dust.kick()
+    // Plume centre: straight under the craft, in the dust frame.
+    const under = v.obj.position.clone().applyMatrix4(grp.matrix.clone().invert())
+    const at = new THREE.Vector2(under.x, under.z)
+    const h = this.canvas.clientHeight || 800
+    const pxPerMetre = this.km(0.001) * (h / (2 * Math.tan((this.camera.fov * DEG) / 2)))
+    const up = this.planetGroup.localToWorld(grp.position.clone()).normalize()
+    const light = THREE.MathUtils.clamp((up.dot(SUN_DIR) + 0.05) / 0.25, 0, 1)
+    v.dust.update(realDt, v.dustTile === key ? strength : 0, at, pxPerMetre, light)
   }
 
   /**
