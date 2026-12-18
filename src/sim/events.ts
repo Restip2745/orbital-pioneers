@@ -157,7 +157,8 @@ export const EVENTS: EventDef[] = [
     create: (g, b) => {
       const p = g.pickOne(g.peopleAt(b.id).filter(x => /地質|工程/.test(x.role))) ?? g.pickOne(g.peopleAt(b.id))
       if (!p) return null
-      const ice = g.roll(0.5)
+      // There's no ice lens worth the name where the whole ground is ice.
+      const ice = !g.terrain.iceShell && g.roll(0.5)
       return { people: [p.id], vars: { ice: ice ? 1 : 0 } }
     },
     title: (_g, ev) => (ev.vars.ice ? '發現淺層冰透鏡' : '發現高品位礦脈'),
@@ -310,6 +311,102 @@ export const EVENTS: EventDef[] = [
     },
   },
 ]
+
+// ── Ice-shell worlds ──────────────────────────────────────────────────────
+
+const OCEAN_CHOICE = { protect: '保護海洋', study: '謹慎研究', exploit: '照樣開採' } as const
+
+EVENTS.push(
+  {
+    id: 'icequake',
+    art: 'impact',
+    // Tides flex the shell hardest where it is thin and cracked.
+    weight: (g, b) => {
+      if (!g.terrain.iceShell || b.buildings.filter(x => x.done && x.def !== 'outpost').length < 2) return 0
+      return 0.6 + 2.5 * (g.tile(b.col, b.row).heat ?? 0)
+    },
+    create: (g, b) => {
+      const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
+      const p = g.pickOne(g.peopleAt(b.id))
+      return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
+    },
+    title: () => '冰震',
+    text: (g, ev, b) => `伴月經過近點，潮汐把冰殼拉得吱嘎作響。「${b.name}」腳下的裂紋錯動了幾公分，${g.buildingDef(String(ev.vars.def)).name}的支架歪了，管線接頭在漏氣。${who(g, ev)}請示怎麼處理。`,
+    options: (g, ev, b) => {
+      const x = b.buildings.find(y => y.uid === ev.vars.uid)
+      const name = g.buildingDef(String(ev.vars.def)).name
+      return [
+        {
+          label: '立刻停工搶修', detail: '消耗 1.5 t 零件，兩天內建造人力減半。', blocked: b.stock.parts < 1.5 ? '基地零件不到 1.5 t。' : '', trust: 2,
+          resolve: () => { b.stock.parts -= 1.5; g.addLaborMod(b, 0.5, 2, '冰震搶修'); return `${nm(g, ev)}帶人重新校正支架、換掉漏氣的接頭，${name}恢復運轉。` },
+        },
+        {
+          label: '改用可撓接頭重建', detail: '消耗 3 t 零件與 1 t 聚合物，停機 4 sol，之後的冰震比較傷不到這座設施。',
+          blocked: b.stock.parts < 3 || b.stock.polymers < 1 ? '基地材料不足。' : '', trust: 4,
+          resolve: () => {
+            b.stock.parts -= 3; b.stock.polymers -= 1
+            if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 4 }
+            return `${name}拆下來改裝可撓接頭與滑動支座，四天後重新上線。`
+          },
+        },
+        {
+          label: '先停機，等裂縫穩定', detail: `${name}停機 12 sol。`,
+          resolve: () => { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 12 } return `${name}關機隔離，等冰殼安定下來再處理。` },
+        },
+      ]
+    },
+  },
+  {
+    id: 'ocean_life',
+    art: 'discovery',
+    followOnly: true,
+    weight: () => 0,
+    create: () => null,
+    title: () => '海水樣本裡的訊號',
+    text: (g, ev, b) => `「${b.name}」從 ${Number(ev.vars.km).toFixed(1)} km 深的鑽孔抽上第一批海水。${who(g, ev)}回報：樣本裡有不該存在的東西，硫化物和甲烷的比例偏離化學平衡，濾膜上還留著一層奈米級的有機膜。可能只是熱泉化學，也可能是活的。要怎麼處理這口鑽孔？`,
+    options: (g, ev, b) => [
+      {
+        label: OCEAN_CHOICE.protect, detail: '封住鑽孔，全星球都不開採海水。研究 +40，殖民者會記得這個決定。', trust: 5,
+        resolve: () => {
+          g.state.ocean!.choice = 'protect'
+          g.state.research += 40
+          remember(g, b, 6, '方舟下令封住通往海洋的鑽孔，保護海裡可能的生命', ev.people)
+          return `鑽孔灌入無菌冰塞封存。${nm(g, ev)}把樣本分成十份冷凍保存，「${b.name}」的人說，這是他們來到這裡後最驕傲的一天。`
+        },
+      },
+      {
+        label: OCEAN_CHOICE.study, detail: '只用無菌採樣，海水提取廠可以蓋，但要經過滅菌過濾，產量 −40%。研究 +25。', trust: 2,
+        resolve: () => {
+          g.state.ocean!.choice = 'study'
+          g.state.research += 25
+          return `鑽孔加裝無菌閥和紫外線滅菌段。${nm(g, ev)}開始每週取一次樣，抽上來的海水都會先滅菌再處理。`
+        },
+      },
+      {
+        label: OCEAN_CHOICE.exploit, detail: '照常開採，海水提取廠全速運轉。研究 +10，有些殖民者會不滿。', trust: -8,
+        resolve: () => {
+          g.state.ocean!.choice = 'exploit'
+          g.state.research += 10
+          remember(g, b, -6, '方舟決定照樣抽取可能有生命的海水', ev.people)
+          return `樣本歸檔，鑽孔照常運作。${nm(g, ev)}沒有再說什麼，但「${b.name}」的晚餐桌上安靜了好幾天。`
+        },
+      },
+    ],
+  },
+)
+
+/** The first borehole has broken through: the base reports what came up with the water. */
+export function startOceanEvent(g: Game, b: BaseState): void {
+  const s = g.state
+  const p = g.pickOne(g.peopleAt(b.id).filter(x => /化學|醫|生/.test(x.role))) ?? g.pickOne(g.peopleAt(b.id))
+  s.events ??= []
+  const ev: GameEvent = { id: s.nextId++, defId: 'ocean_life', baseId: b.id, t: s.t, people: p ? [p.id] : [], vars: { km: g.tile(b.col, b.row).shellKm ?? 0 } }
+  ev.people.forEach((id, i) => { ev.vars[`n${i}`] = g.person(id)?.name ?? '' })
+  s.events.push(ev)
+  g.log('warn', `「${b.name}」：海水樣本裡的訊號。`)
+  g.interrupted = true
+  g.onEvent('outpostEvent', ev)
+}
 
 EVENTS.push(
   {

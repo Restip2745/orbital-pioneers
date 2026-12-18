@@ -16,7 +16,7 @@ const fail = (msg: string): Result => ({ ok: false, msg })
 
 // ── Site specialities ─────────────────────────────────────────────────────
 
-export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general'
+export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general' | 'vent' | 'stain'
 
 export interface Specialty {
   id: SpecialtyId
@@ -48,6 +48,17 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
     desc: '低緯度平地，日照充足：太陽能 ×1.35、溫室 ×1.25。適合當網路的糧倉。',
     bonus: { solar: 1.35, greenhouse: 1.25 },
   },
+  // Ice-shell worlds.
+  vent: {
+    id: 'vent', name: '暖區', icon: 'power',
+    desc: '冰殼薄、底下的海洋近：溫差熱機 ×1.3、熔冰鑽探 ×1.5。冰震和冰羽也比較多。適合當網路的電廠。',
+    bonus: { thermal: 1.3, borehole: 1.5 },
+  },
+  stain: {
+    id: 'stain', name: '鹽斑帶', icon: 'polymers',
+    desc: '裂紋兩側的紅褐色鹽斑富含有機物和 CO₂ 霜：化工廠 ×1.5。冰殼世界少數能自產聚合物的地方。',
+    bonus: { chem: 1.5 },
+  },
   general: {
     id: 'general', name: '綜合', icon: 'house',
     desc: '沒有特別突出的資源，各種設施都能蓋，但沒有加成。',
@@ -56,7 +67,20 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
 }
 
 /** What a site is good at, from its ground truth (or the orbital estimate). */
-export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg'>, lat: number): Specialty {
+export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg' | 'shellKm' | 'carbon'>, lat: number): Specialty {
+  if (t.shellKm !== undefined) {
+    // Ice-shell world: water is everywhere, so what sets a site apart is metal, carbon and warmth.
+    const cands: [SpecialtyId, number][] = [
+      ['mining', t.metal / 0.4],
+      ['vent', Math.max(0, 14 - t.shellKm) / 10 / 0.4],
+      ['stain', (t.carbon ?? 0) / 0.45],
+      ['highland', t.elevationKm / 0.8],
+    ]
+    cands.sort((a, b) => b[1] - a[1])
+    if (cands[0][1] >= 1) return SPECIALTIES[cands[0][0]]
+    if (Math.abs(lat) <= 25 * DEG && t.slopeDeg <= 5) return SPECIALTIES.solar
+    return SPECIALTIES.general
+  }
   const iceScore = t.ice * Math.min(1, 8 / Math.max(1, t.iceDepthM ?? 20))
   const cands: [SpecialtyId, number][] = [
     ['mining', t.metal / 0.55],
@@ -77,7 +101,7 @@ export function baseSpecialty(g: Game, b: BaseState): Specialty {
 export function tileSpecialty(g: Game, col: number, row: number): { sp: Specialty; sure: boolean } | undefined {
   const v = g.tileView(col, row)
   if (v.metal === undefined || v.ice === undefined || v.elevationKm === undefined || v.slopeDeg === undefined) return undefined
-  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg }, v.lat), sure: v.surveyed }
+  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg, shellKm: v.shellKm, carbon: v.carbon }, v.lat), sure: v.surveyed }
 }
 
 /** Output multiplier a base's speciality gives a building. */

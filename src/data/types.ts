@@ -29,6 +29,36 @@ export interface TerrainParams {
   craters: number
   /** Latitude (deg) above which polar ice caps start. */
   polarCapLat: number
+  /** Ice-shell worlds: thinnest and thickest shell over the ocean, km. */
+  shellKm?: [number, number]
+}
+
+/** How a world's regional hazard behaves. Missing fields keep Arden's dust-storm values. */
+export interface StormParams {
+  /** Chance a storm sweeping the planet is global instead of regional. */
+  globalChance?: number
+  /** Radius range, degrees. */
+  radiusDeg?: [number, number]
+  /** Lifetime range, sols. */
+  sols?: [number, number]
+  /** Eastward drift range, degrees per sol (0 = fixed in place). */
+  driftDeg?: [number, number]
+  /** Storms start over thin-shell ground (vents) instead of anywhere. */
+  atVents?: boolean
+}
+
+/** What a planet changes in a tech tier's building list. */
+export interface PlanetBuildingRules {
+  /** Not offered on this world. */
+  remove?: string[]
+  /** Fields replaced on this world (name, description, rates...). */
+  patch?: Record<string, Partial<BuildingDef>>
+  /** Facilities only this world has. */
+  add?: BuildingDef[]
+  /** Orbital facilities not offered on this world. */
+  removeOrbital?: string[]
+  /** Fields replaced on orbital facilities. */
+  patchOrbital?: Record<string, Partial<OrbitalFacilityDef>>
 }
 
 export interface PlanetPalette {
@@ -36,6 +66,8 @@ export interface PlanetPalette {
   mid: string
   high: string
   ice: string
+  /** Salt and organic stains along cracks (ice-shell worlds). */
+  stain?: string
   atmosphere: [number, number, number]
 }
 
@@ -68,6 +100,22 @@ export interface PlanetArchetype {
   palette: PlanetPalette
   /** Probability per day of a regional dust storm starting. */
   dustStormChance: number
+  /** Terrain generator: a rocky crust (default) or an ice shell over a global ocean. */
+  style?: 'rocky' | 'iceShell'
+  /** No air to brake in: landers burn all the way down, the ark can't aerobrake. */
+  airless?: boolean
+  /**
+   * The game's text is written for Arden. On another world these words are
+   * swapped wherever text is shown (log, reports, panels): longest first,
+   * e.g. [['沙塵暴', '冰羽'], ['甲烷液氧', '氫氧推進劑']].
+   */
+  rename?: [string, string][]
+  /** Changes to the tier's lander for this world (a type built for it). */
+  lander?: Partial<LanderDef>
+  storms?: StormParams
+  buildings?: PlanetBuildingRules
+  /** Short line for the new-game picker. */
+  tagline?: string
 }
 
 export interface ResourceBag {
@@ -112,8 +160,14 @@ export interface BuildingDef {
   terraformKPerYear?: number
   /** Peak solar output, kW; scaled by latitude, dust and insolation. */
   solarPeakKw?: number
-  /** Output scales with the tile's ice (water) or metal richness. */
-  scalesWith?: 'ice' | 'metal'
+  /** Output scales with the tile's ice (water), metal, carbon richness, or ocean heat under a thin shell (power too). */
+  scalesWith?: 'ice' | 'metal' | 'carbon' | 'heat'
+  /** Ice-shell worlds: can only be put up where the shell is at most this thick, km. */
+  maxShellKm?: number
+  /** Melts a borehole down through the ice shell, km per sol at full staffing. */
+  drillKmPerSol?: number
+  /** Needs an open borehole to the ocean at this outpost. */
+  needsOcean?: boolean
   /** Receives beamed power from orbit. */
   rectenna?: boolean
   /** Allows ground refuelling of landers and removes landing risk. */
