@@ -228,17 +228,18 @@ export const RECIPES: Record<SfxId, Recipe> = {
     },
   },
   // Master alarm: lives at stake (stranded crew, a storm on a recon team).
-  // A rising servo whine and one hard latch, like a module locking on, with no echo (Jeff's pick).
+  // The module-install servo whine, without the latch, three times (Jeff's pick).
   alarm: {
-    len: 0.85, gain: 0.4, gap: 2, group: 'alert', render(o, sr) {
-      const lp = lowpass(900, sr)
-      let ph = 0
-      for (let i = 0; i < Math.round(0.55 * sr); i++) {
-        const t = i / sr
-        ph += (180 + 220 * t / 0.55) / sr
-        o[i] += 0.35 * lp((ph % 1) * 2 - 1) * Math.min(1, t / 0.05, (0.55 - t) / 0.05)
+    len: 1.85, gain: 0.4, gap: 2.5, group: 'alert', render(o, sr) {
+      for (let k = 0; k < 3; k++) {
+        const lp = lowpass(900, sr), i0 = Math.round(k * 0.62 * sr)
+        let ph = 0
+        for (let i = 0; i < Math.round(0.55 * sr); i++) {
+          const t = i / sr
+          ph += (180 + 220 * t / 0.55) / sr
+          o[i0 + i] += 0.35 * lp((ph % 1) * 2 - 1) * Math.min(1, t / 0.05, (0.55 - t) / 0.05)
+        }
       }
-      clunk(o, sr, 0.55, 0.9, 70)
     },
   },
   // A storm sighted: a gust of wind behind two amber beeps.
