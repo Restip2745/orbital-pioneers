@@ -751,3 +751,42 @@ ul.steps { margin: 6px 0 0 18px; padding: 0; }
   .save-thumb { width: 64px; }
   .save-btns { grid-column: 1 / -1; justify-content: flex-end; }
 }
+
+/* Painted dialog scenes (src/ui/scenes): a 3:1 stage that covers the art strip, layers in percent. */
+.dlg-art { position: relative; container-type: size; }
+.sc-stage { position: absolute; left: 50%; top: 50%; width: max(100cqw, 300cqh); aspect-ratio: 3; transform: translate(-50%, -50%); overflow: hidden; }
+.sc-plate { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.sc-part { position: absolute; }
+.sc-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; pointer-events: none; }
+/* slow camera drift over the whole scene, so parts stay on their spots in the plate */
+.sc-cam { position: absolute; inset: 0; animation: sc-drift 18s ease-in-out infinite alternate; }
+@keyframes sc-drift { from { transform: scale(1.02) translateX(0.6%); } to { transform: scale(1.06) translateX(-0.6%); } }
+/* lander: falls in on its engine, cuts it at touchdown, kicks up dust, waits, fades for the next loop */
+.sc-land { animation: sc-land 7s cubic-bezier(.2, .6, .35, 1) infinite; }
+@keyframes sc-land { 0% { transform: translateY(-115%); opacity: 0; } 6% { opacity: 1; } 50%, 90% { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } }
+.sc-flame { position: absolute; left: 50%; top: 84%; width: 16%; height: 34%; margin-left: -8%; border-radius: 50% 50% 45% 45% / 30% 30% 70% 70%;
+  background: radial-gradient(ellipse at 50% 12%, #fffbe0 0 14%, #ffcf6a 30%, rgba(255, 128, 40, .75) 55%, rgba(255, 90, 30, 0) 75%);
+  transform-origin: 50% 0; animation: sc-flicker .11s infinite alternate, sc-burn 7s linear infinite; filter: blur(.4px); }
+@keyframes sc-flicker { from { transform: scaleY(1) scaleX(1); } to { transform: scaleY(.78) scaleX(.92); } }
+@keyframes sc-burn { 0%, 46% { opacity: 1; } 51%, 100% { opacity: 0; } }
+.sc-puff { position: absolute; width: 30%; height: 16%; margin: -8% 0 0 -15%; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(214, 160, 112, .85), rgba(190, 130, 86, .45) 55%, rgba(190, 130, 86, 0)); opacity: 0; animation: sc-puff 7s ease-out infinite; }
+@keyframes sc-puff { 0%, 44% { opacity: 0; transform: scale(.3, .5); } 52% { opacity: .9; } 72%, 100% { opacity: 0; transform: scale(1.25, 1.1) translateY(-18%); } }
+.sc-glow { position: absolute; width: 4.2%; aspect-ratio: 1; margin: -2.1% 0 0 -2.1%; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 214, 140, .9), rgba(255, 190, 110, 0)); mix-blend-mode: screen; animation: sc-breathe 2.4s ease-in-out infinite alternate; }
+@keyframes sc-breathe { from { opacity: .25; } to { opacity: .95; } }
+/* storm */
+.sc-dim { filter: brightness(.62) sepia(.45) saturate(1.1) blur(.3px); }
+.sc-beacon { position: absolute; width: 2.6%; aspect-ratio: 1; margin: -1.3% 0 0 -1.3%; border-radius: 50%;
+  background: radial-gradient(closest-side, #ffd0c8, #ff3b2e 40%, rgba(255, 40, 30, 0)); animation: sc-blink 1.6s steps(1) infinite; }
+@keyframes sc-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: .1; } }
+.sc-dust { position: absolute; inset: 0; background-repeat: repeat-x; background-size: auto 100%; pointer-events: none; }
+.sc-dust-far { opacity: .55; animation: sc-wind 9s linear infinite; }
+.sc-dust-near { opacity: .8; top: 18%; bottom: -18%; animation: sc-wind-near 4.5s linear infinite; }
+/* one tile of the dust strip is 640x210, so a loop moves it by its height x 3.05 */
+@keyframes sc-wind { from { background-position-x: 0; } to { background-position-x: calc(-3.0476 * max(100cqw, 300cqh) / 3); } }
+@keyframes sc-wind-near { from { background-position-x: 0; } to { background-position-x: calc(-3.0476 * max(100cqw, 300cqh) / 3); } }
+@media (prefers-reduced-motion: reduce) {
+  .sc-stage * { animation: none !important; }
+  .sc-flame, .sc-puff { display: none; }
+}

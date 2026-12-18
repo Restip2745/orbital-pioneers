@@ -1,3 +1,4 @@
+import { paintedScene } from './scenes/index'
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
 import { ROLE_INFO, FIND_INFO, reconRole, reconPreview, findAt } from '../sim/recon'
@@ -2348,6 +2349,8 @@ const FACTOR_ICON: Record<string, string> = { 水源: 'ice', 日照: 'sun', 金�
 
 /** Animated SVG vignette for an action dialog. */
 function illustration(kind: string): string {
+  const painted = paintedScene(kind)
+  if (painted) return painted
   const sky = `<defs>
       <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#02050c"/><stop offset="1" stop-color="#1b1410"/></linearGradient>
       <linearGradient id="gnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5a3a"/><stop offset="1" stop-color="#3a2416"/></linearGradient>
