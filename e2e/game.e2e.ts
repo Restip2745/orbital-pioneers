@@ -104,7 +104,11 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
     const op = (window as unknown as { __op: { hud: { focusUnit(k: string): void }; game: { state: { bases: { id: number }[] } } } }).__op
     op.hud.focusUnit(`b:${op.game.state.bases[0].id}`)
   })
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __op: { ambience: { levels: { base: number } } } }).__op.ambience.levels.base), { timeout: 30_000 }).toBeGreaterThan(0)
+  // (The poll reports where the camera is, so a failure says why.)
+  await expect.poll(() => page.evaluate(() => {
+    const op = (window as unknown as { __op: { ambience: { levels: { base: number } }; view: { currentFocus: unknown; cameraAltKm: number } } }).__op
+    return { heard: op.ambience.levels.base > 0, focus: op.view.currentFocus, km: Math.round(op.view.cameraAltKm * 10) / 10, modal: !!document.querySelector('.title-screen, .modal-bg') }
+  }), { timeout: 30_000 }).toMatchObject({ heard: true })
   const sol = await page.evaluate(() => Math.floor((window as unknown as { __op: Op }).__op.game.sol))
 
   // Save to slot 2 from the pause menu.
