@@ -165,7 +165,7 @@ export const TIER1: TechTier = {
     },
     {
       id: 'launchpad', name: '重型發射場', category: 'logistics', minLevel: 3, requires: ['sabatier', 'pad'],
-      description: '可重複使用的重型甲烷液氧火箭，把貨物送上軌道船塢。每 sol 約 1.5 t，每送 1 t 要燒約 4 t 甲烷液氧（低重力讓這個比例還算可行）。也能送精密電子。',
+      description: '可重複使用的重型甲烷液氧火箭，把貨物送上軌道船塢。每 sol 約 1.5 t，每送 1 t 要燒約 4 t 甲烷液氧（低重力讓這個比例還算可行）。也能送精密電子；同一哨站有質量投射器時，火箭先送它送不了的聚合物、零件與精密電子。',
       cost: { metals: 30, polymers: 10, parts: 15 }, labor: 80, power: -80, staff: 4, requiresItem: 'electronics',
       launch: { tPerSol: 1.5, methaloxPerT: 4, items: true },
     },

@@ -45,7 +45,13 @@ const HUMAN_LABOR = 1
 const REVIVAL_SUCCESS = 0.97
 const GESTATION_DAYS = 270
 const ADULT_YEARS = 18
+/** Natural births per adult per Earth year at a settled outpost (a young colony, ~25 per 1,000). */
+export const BIRTHS_PER_ADULT_YEAR = 0.025
+/** A family waits for this much calm (sols of air, water, food and power in balance) before having children. */
+const BIRTH_SETTLED_SOLS = 60
 const WIN_POPULATION = 500
+/** Self-sufficient: every outpost's food, water and oxygen would last this long even if falling. */
+export const SELF_RESERVE_SOLS = 60
 const PASSENGER_MASS_T = 0.1
 
 /** Research unlocks: threshold → id, name, effect text. */
@@ -592,6 +598,7 @@ export class Game {
     const why = this.transportCheck(baseId, p)
     if (why) return fail(why)
     const s = this.state
+    if ((p.stock.food ?? 0) + (p.stock.water ?? 0) + (p.stock.oxygen ?? 0) > 0.5) s.lifeAidT = s.t
     const base = s.bases.find(b => b.id === baseId)!
     const sh = s.ship
     const mass = this.payloadMass(p)
@@ -1904,11 +1911,13 @@ export class Game {
     this.stepStorms(dtSols)
     stepNetwork(this, dtSols)
     stepAnnexes(this)
-    let allGood = s.bases.length > 0
+    // Self-sufficient means living without the ark: no life support shipped
+    // down, every outpost's air, water and food stores safe for a good while
+    // (a dip that the stores ride out doesn't count), and life support powered.
+    let allGood = s.bases.length > 0 && !(s.lifeAidT !== undefined && s.t - s.lifeAidT <= dtSols * this.solSeconds)
     for (const b of s.bases) {
       this.computeRates(b, dtSols)
-      const r = b.rates
-      if (r.net.food < 0 || r.net.oxygen < 0 || r.net.water < 0 || r.powerGen < r.powerUse) allGood = false
+      if (!this.selfSupporting(b)) allGood = false
     }
     this.stepClimate(dtSols)
     stepRecon(this, dtSols)
@@ -2166,7 +2175,7 @@ export class Game {
     const shielding = defs.reduce((a, d) => a + (d.shielding ?? 0), 0) + arkRoom + (findAt(this, b.col, b.row)?.kind === 'lavaTube' ? pop : 0)
 
     b.rates = {
-      powerGen: gen, powerUse: lifeUse + indUse, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,
+      powerGen: gen, powerUse: lifeUse + indUse, lifePower: lifeUse, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,
     }
     if (dtSols <= 0) return
     stepWorkshops(this, b, works, dtSols)
@@ -2281,11 +2290,29 @@ export class Game {
         }
       }
     }
+    // Natural births: once an outpost is settled (a 聚落 or larger, life support
+    // in balance for a while, a free bed), families start having children.
+    // They eat and need beds from day one but only join the workforce as adults.
+    if (b.adults >= 10 && (b.level ?? 1) >= 2 && (b.okSols ?? 0) >= BIRTH_SETTLED_SOLS && this.basePopulation(b) < b.rates.housing) {
+      b.birthCarry = (b.birthCarry ?? 0) + b.adults * BIRTHS_PER_ADULT_YEAR * dtSols / solsPerYear
+      const n = Math.min(Math.floor(b.birthCarry), b.rates.housing - this.basePopulation(b))
+      if (n >= 1) {
+        b.birthCarry -= n
+        const last = b.children[b.children.length - 1]
+        const first = !b.children.length && !b.adultsBorn
+        // Births within a month share a cohort (they come of age together).
+        if (last && s.t - last.t < 30 * this.solSeconds) last.count += n
+        else b.children.push({ t: s.t, count: n })
+        saga(s).born = (saga(s).born ?? 0) + n
+        if (first) this.log('good', `「${b.name}」有了第一個自然出生的孩子。`, { to: `b:${b.id}`, say: `「${b.name}」有孩子出生了！大家都說，這裡終於像個家了。` })
+      }
+    }
     const adultSec = ADULT_YEARS * solsPerYear * this.solSeconds
     for (const c of [...b.children]) {
       if (s.t - c.t >= adultSec) {
         b.children = b.children.filter(x => x !== c)
         b.adults += c.count
+        b.adultsBorn = (b.adultsBorn ?? 0) + c.count
         this.log('good', `「${b.name}」有 ${c.count} 名在這顆星球出生的孩子成年了。`, { to: `b:${b.id}` })
       }
     }
@@ -2515,6 +2542,17 @@ export class Game {
       s.outcomeText = '最後一名殖民者也離開了人世。方舟號在軌道上繼續靜靜運行。'
       this.log('bad', s.outcomeText)
     }
+  }
+
+  /** An outpost is living on its own: stores safe for SELF_RESERVE_SOLS, life support powered. Empty outposts don't count against it. */
+  selfSupporting(b: BaseState): boolean {
+    const r = b.rates
+    if (this.basePopulation(b) === 0) return true
+    for (const k of ['food', 'water', 'oxygen'] as (keyof Stock)[]) {
+      if (b.stock[k] <= 0) return false
+      if (r.net[k] < 0 && b.stock[k] / -r.net[k] < SELF_RESERVE_SOLS) return false
+    }
+    return r.powerGen >= (r.lifePower ?? r.powerUse)
   }
 
   winProgress(): { population: number; target: number; selfSols: number; targetSols: number } {

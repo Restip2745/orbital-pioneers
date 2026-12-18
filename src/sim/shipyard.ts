@@ -144,23 +144,12 @@ function stepLaunches(g: Game, dtSols: number): void {
     const ls = launchers(g, b)
     if (!ls.length) continue
     let flown = 0
+    // What a fuel-free launcher here can carry; rockets load the rest first.
+    const bulkOnly = new Set(ls.filter(l => !l.def.methaloxPerT).flatMap(l => (l.def.only ?? BULK) as (keyof Stock)[]))
     for (const l of ls) {
       let cap = l.def.tPerSol * l.staff * dtSols
-      const keys = (l.def.only ?? BULK) as (keyof Stock)[]
-      for (const k of keys) {
-        if (cap <= 0) break
-        const spare = Math.max(0, b.stock[k] - keepTarget(g, b, k))
-        let n = Math.min(cap, spare, need.stock[k] ?? 0)
-        if (l.def.methaloxPerT) n = Math.min(n, Math.max(0, b.stock.methalox - keepTarget(g, b, 'methalox')) / l.def.methaloxPerT)
-        if (n <= 0) continue
-        b.stock[k] -= n
-        if (l.def.methaloxPerT) b.stock.methalox -= n * l.def.methaloxPerT
-        y.stock[k] += n
-        need.stock[k] = (need.stock[k] ?? 0) - n
-        cap -= n
-        flown += n
-      }
-      // Electronics ride along in the rockets (0.2 t each), whole units only.
+      const keys = [...((l.def.only ?? BULK) as (keyof Stock)[])].sort((a, c) => Number(bulkOnly.has(a)) - Number(bulkOnly.has(c)))
+      // Electronics ride along in the rockets (0.2 t each), whole units only, ahead of bulk cargo.
       if (l.def.items && cap > 0) {
         for (const [k, v] of Object.entries(need.items)) {
           const spare = Math.floor((b.items[k] ?? 0) - 2)
@@ -174,6 +163,19 @@ function stepLaunches(g: Game, dtSols: number): void {
           flown += whole * 0.2
           cap -= whole * 0.2
         }
+      }
+      for (const k of keys) {
+        if (cap <= 0) break
+        const spare = Math.max(0, b.stock[k] - keepTarget(g, b, k))
+        let n = Math.min(cap, spare, need.stock[k] ?? 0)
+        if (l.def.methaloxPerT) n = Math.min(n, Math.max(0, b.stock.methalox - keepTarget(g, b, 'methalox')) / l.def.methaloxPerT)
+        if (n <= 0) continue
+        b.stock[k] -= n
+        if (l.def.methaloxPerT) b.stock.methalox -= n * l.def.methaloxPerT
+        y.stock[k] += n
+        need.stock[k] = (need.stock[k] ?? 0) - n
+        cap -= n
+        flown += n
       }
     }
     if (flown > 0) {
