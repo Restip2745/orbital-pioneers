@@ -50,7 +50,7 @@ export const MILESTONES: MilestoneDef[] = [
     check: g => g.state.bases.some(b => (b.okSols ?? 0) >= 30),
   },
   {
-    id: 'born', name: '星球上的第一個孩子', goal: '人工子宮培育出第一批新生兒。',
+    id: 'born', name: '星球上的第一個孩子', goal: '第一個在這顆星球出生的孩子：穩定的聚落會自然有孩子出生，人工子宮也能培育胚胎。',
     text: g => `第一批在 ${g.planet.name} 出生的孩子來到世上。他們從沒見過地球，這裡就是他們的家鄉。`,
     check: g => (g.state.saga?.born ?? 0) > 0,
   },
@@ -65,7 +65,7 @@ export const MILESTONES: MilestoneDef[] = [
     check: g => g.state.bases.some(b => b.buildings.some(x => x.def === 'cleanroom' && x.done)),
   },
   {
-    id: 'standing', name: '殖民地自立', goal: `地面 ${STANDING_POPULATION} 人，全殖民地連續一個地球年在食物、水、氧氣與電力上自給。`,
+    id: 'standing', name: '殖民地自立', goal: `地面 ${STANDING_POPULATION} 人，並連續一個地球年不靠方舟維生：方舟沒有運下食物、水或氧氣，每座有人的哨站存量都夠撐 60 sol，維生電力不斷。`,
     text: g => `殖民地已有 ${g.groundPopulation()} 人，並連續一年在食物、水、氧氣與電力上自給自足。人類在 ${g.planet.name} 站穩了腳步。`,
     check: g => g.groundPopulation() >= STANDING_POPULATION && g.state.selfSufficientSols >= yearSols(g),
   },

@@ -307,10 +307,13 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
           g.planBuilding(b.id, 'solar')
         }
         // Metal is what the second ark needs most: keep adding mines (and ice mines for the water) while output is thin.
-        if (levelOf(b) >= 2 && !b.plan?.some(id => id === 'mine' || id === 'icemine') && !b.buildings.some(x => !x.done && (x.def === 'mine' || x.def === 'icemine'))) {
+        if (levelOf(b) >= 2 && !b.plan?.some(id => ['mine', 'icemine', 'chem', 'fab'].includes(id)) && !b.buildings.some(x => !x.done && ['mine', 'icemine', 'chem', 'fab'].includes(x.def))) {
           const mines = b.buildings.filter(x => x.def === 'mine').length
           // Only what the outpost can pay for itself: the ark's landers are not asked for it.
           if (b.rates.net.metals < 1.5 && mines < 10 && !g.canBuild(b, 'mine')) g.planBuilding(b.id, 'mine')
+          // Polymers and parts only go up by rocket and run out last: more chem plants and fabs once there is metal.
+          else if (s.yard && b.rates.net.polymers < 0.6 && b.buildings.filter(x => x.def === 'chem').length < 8 && !g.canBuild(b, 'chem')) g.planBuilding(b.id, 'chem')
+          else if (s.yard && b.rates.net.parts < 0.5 && b.buildings.filter(x => x.def === 'fab').length < 5 && !g.canBuild(b, 'fab')) g.planBuilding(b.id, 'fab')
           else if (b.rates.net.water < 2 && b.buildings.filter(x => x.def === 'icemine').length < 8 && !g.canBuild(b, 'icemine')) g.planBuilding(b.id, 'icemine')
         }
       }
