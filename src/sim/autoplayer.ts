@@ -89,6 +89,8 @@ export interface AutoOptions {
   sols: number
   /** Planet archetype (default: Arden). */
   planetId?: string
+  /** Ark blueprint / mission profile (default: hibernation). */
+  missionId?: string
   /** Called with the finished game, for inspection. */
   inspect?: (g: Game) => void
   sampleEvery?: number
@@ -100,7 +102,7 @@ export interface AutoOptions {
 }
 
 export function autoplay(seed: string, o: AutoOptions): RunReport {
-  const g = new Game({ seed, missionId: 'hibernation', arrivalIncDeg: 30, planetId: o.planetId })
+  const g = new Game({ seed, missionId: o.missionId ?? 'hibernation', arrivalIncDeg: 30, planetId: o.planetId })
   const solSec = g.solSeconds
   const stepSec = o.stepSec ?? solSec / 4
   const sampleEvery = o.sampleEvery ?? 50
@@ -401,9 +403,11 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     const gained = g.state.ship.stock.methalox - before
     if (gained > 0) rep.fuel.returned += gained
     if (rep.fuel.emptySol === undefined && g.state.ship.stock.methalox < 50) rep.fuel.emptySol = Math.floor(sol())
-    for (const id of ['pad', 'sabatier']) {
+    for (const id of ['pad', 'sabatier', 'thermal', 'borehole', 'seawater']) {
       if (rep.firstBuilt[id] === undefined && g.state.bases.some(b => b.buildings.some(x => x.def === id && x.done))) rep.firstBuilt[id] = Math.floor(sol())
     }
+    // Ice worlds: the first borehole to break through to the ocean.
+    if (rep.firstBuilt.ocean === undefined && g.state.ocean) rep.firstBuilt.ocean = Math.floor(sol())
 
     const ground = g.groundPopulation()
     if (g.state.bases.length) everBase = true
