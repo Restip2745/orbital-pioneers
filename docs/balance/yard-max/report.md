@@ -1,84 +1,88 @@
 # Balance run
 
-20 seeds × 3000 sols, auto-player strategy `yard-max` (src/sim/autoplayer.ts). 2026-12-18, 557 s.
+20 seeds × 3000 sols, auto-player strategy `yard-max` (src/sim/autoplayer.ts). 2026-12-18, 637 s.
 
 ## Milestones
 
 | Milestone | Reached | Median sol | Fastest | Slowest |
 |---|---|---|---|---|
 | 第一座前哨 (`outpost`) | 100% | 3 | 3 | 3 |
-| 第一個自給哨站 (`selfOutpost`) | 100% | 194 | 88 | 1448 |
+| 第一個自給哨站 (`selfOutpost`) | 95% | 174 | 66 | 414 |
 | 星球上的第一個孩子 (`born`) | 0% | — | — | — |
 | 第一座殖民鎮 (`town`) | 95% | 33 | 27 | 111 |
-| 地面電子自主 (`electronics`) | 90% | 71 | 31 | 1232 |
+| 地面電子自主 (`electronics`) | 95% | 67 | 31 | 1382 |
 | 殖民地自立 (`standing`) | 0% | — | — | — |
 | 軌道船塢 (`shipyard`) | 100% | 117 | 117 | 118 |
-| 第二艘方舟 (`ark2`) | 55% | 2252 | 1700 | 2968 |
+| 第二艘方舟 (`ark2`) | 75% | 1594 | 1098 | 2647 |
 | 方舟落地 (`arkLanded`) | 0% | — | — | — |
 
 ## Survival
 
-- Ground population wiped out at some point: 15% (median sol 1474)
-- Ground population at the end (median): 221; humans alive incl. ship and stasis: 978
-- Outposts at the end (median): 2; ark methalox left (median): 764 t
-- Events answered per run (median): 272; supply requests sent / delayed (median): 124 / 654
+- Ground population wiped out at some point: 10% (median sol 1206)
+- Ground population at the end (median): 542; humans alive incl. ship and stasis: 966
+- Outposts at the end (median): 2; ark methalox left (median): 590 t
+- Events answered per run (median): 230; supply requests sent / delayed (median): 192 / 693
 
 ## Ark fuel (methalox)
 
-- Tanks ran dry (< 50 t) in 0% of runs
+- Tanks ran dry (< 50 t) in 10% of runs, median sol 2223
 - First landing pad / Sabatier plant finished (median sol): 6 / 8
-- Brought back up from the ground per run (median): 1297 t
+- Brought back up from the ground per run (median): 2447 t
 
 | Spent on | t per run (mean) | Trips per run (mean) |
 |---|---|---|
-| advice: build | 655 | 14.8 |
-| request: build | 509 | 11.3 |
-| fuel run | 410 | 109.0 |
-| advice: people | 353 | 15.3 |
-| advice: life | 295 | 7.0 |
-| robots | 160 | 3.2 |
-| request: people | 97 | 3.3 |
-| outpost | 85 | 1.8 |
-| request: life | 54 | 1.3 |
+| advice: people | 929 | 38.0 |
+| fuel run | 620 | 165.2 |
+| advice: build | 608 | 13.6 |
+| request: build | 465 | 10.7 |
+| advice: life | 299 | 7.0 |
+| request: people | 182 | 5.5 |
+| robots | 159 | 3.2 |
+| outpost | 72 | 1.6 |
+| request: life | 56 | 1.4 |
 | fuel plant kit | 48 | 1.0 |
-| advice: robots | 45 | 1.1 |
-| electronics | 25 | 1.1 |
-| request: robots | 8 | 0.2 |
-| uplift | 2 | 0.8 |
+| electronics | 43 | 1.4 |
+| advice: robots | 35 | 0.8 |
+| uplift | 17 | 3.1 |
+| request: robots | 13 | 0.3 |
 | probe | 0 | 3.0 |
 
 ## Second ark
 
-- Yard progress at the end (median): 100%; finished in 55% of runs
-- Delivered per run (median): ark hold 462 t, landers 0 t, launch pad / mass driver 2711 t
+- Yard progress at the end (median): 100%; finished in 75% of runs
+- Delivered per run (median): ark hold 471 t, landers 7 t, launch pad / mass driver 2729 t
 - An outpost reached LV2 in 100% of runs, median sol 8
-- An outpost reached LV3 in 100% of runs, median sol 32
+- An outpost reached LV3 in 100% of runs, median sol 30
 - An outpost reached LV4 in 95% of runs, median sol 33
 
 | Segment | Started | Median sol | Finished | Median sol |
 |---|---|---|---|---|
-| keel | 75% | 973 | 75% | 1045 |
-| shield | 65% | 1594 | 65% | 1642 |
-| reactor | 75% | 1159 | 75% | 1219 |
-| engine | 75% | 1334 | 75% | 1406 |
-| habitat | 55% | 2180 | 55% | 2252 |
-| propellant | 75% | 1447 | 75% | 1483 |
+| keel | 85% | 706 | 85% | 778 |
+| shield | 80% | 778 | 80% | 826 |
+| reactor | 85% | 945 | 85% | 1005 |
+| engine | 80% | 1010 | 80% | 1082 |
+| habitat | 75% | 898 | 75% | 970 |
+| propellant | 75% | 1558 | 75% | 1594 |
 
-Still missing at the end (runs): polymers 9, metals 3, parts 5, water 5, electronics 3
+Still missing at the end (runs): metals 4, parts 3, water 4, polymers 2, electronics 2
 
 ## Deaths by cause (all runs)
 
 | Cause | Deaths | Share |
 |---|---|---|
-| 斷糧 | 376 | 58% |
-| 電力不足，生命維持失效 | 104 | 16% |
-| 在「遠望」病逝 | 45 | 7% |
-| 在「新曙光」病逝 | 40 | 6% |
-| 居住艙嚴重超收，沒有加壓床位 | 38 | 6% |
-| 在搶修覆土屏蔽時發生意外 | 19 | 3% |
-| 缺水 | 14 | 2% |
-| 在搶修太陽能陣列時發生意外 | 8 | 1% |
-| 在搶修大氣處理機時發生意外 | 1 | 0% |
+| 斷糧 | 89 | 24% |
+| 在「新曙光」病逝 | 72 | 20% |
+| 電力不足，生命維持失效 | 51 | 14% |
+| 居住艙嚴重超收，沒有加壓床位 | 44 | 12% |
+| 缺水 | 43 | 12% |
+| 在「遠望」病逝 | 30 | 8% |
+| 缺氧 | 26 | 7% |
+| 在搶修覆土屏蔽時發生意外 | 7 | 2% |
+| 在搶修大氣處理機時發生意外 | 2 | 1% |
+| 在搶修太陽能陣列時發生意外 | 2 | 1% |
+| 在搶修製造廠時發生意外 | 1 | 0% |
+| 在搶修居住艙時發生意外 | 1 | 0% |
+| 在搶修登陸墊時發生意外 | 1 | 0% |
 
 ## Population over time (median of runs)
 
@@ -86,32 +90,32 @@ Still missing at the end (runs): polymers 9, metals 3, parts 5, water 5, electro
 |---|---|---|---|
 | 0 | 0 | 1012 | 0 |
 | 100 | 68 | 1010 | 1 |
-| 200 | 78 | 1000 | 1 |
-| 300 | 77 | 999 | 1 |
-| 400 | 77 | 998 | 1 |
-| 500 | 77 | 997 | 1 |
-| 600 | 77 | 997 | 1 |
-| 700 | 76 | 996 | 1 |
-| 800 | 75 | 995 | 1 |
-| 900 | 75 | 994 | 1 |
-| 1000 | 74 | 994 | 1 |
-| 1100 | 74 | 993 | 1 |
-| 1200 | 80 | 992 | 1 |
-| 1300 | 85 | 991 | 1 |
-| 1400 | 85 | 990 | 1 |
-| 1500 | 86 | 986 | 1 |
-| 1600 | 86 | 985 | 1 |
-| 1700 | 92 | 985 | 2 |
-| 1800 | 92 | 984 | 2 |
-| 1900 | 95 | 984 | 2 |
-| 2000 | 94 | 983 | 2 |
-| 2100 | 112 | 982 | 2 |
-| 2200 | 124 | 981 | 2 |
-| 2300 | 124 | 981 | 2 |
-| 2400 | 123 | 980 | 2 |
-| 2500 | 123 | 980 | 2 |
-| 2600 | 135 | 980 | 2 |
-| 2700 | 162 | 979 | 2 |
-| 2800 | 169 | 978 | 2 |
-| 2900 | 201 | 978 | 2 |
-| 3000 | 221 | 978 | 2 |
+| 200 | 68 | 999 | 1 |
+| 300 | 68 | 999 | 1 |
+| 400 | 68 | 998 | 1 |
+| 500 | 68 | 997 | 1 |
+| 600 | 79 | 995 | 1 |
+| 700 | 79 | 995 | 1 |
+| 800 | 86 | 994 | 1 |
+| 900 | 86 | 994 | 1 |
+| 1000 | 98 | 992 | 1 |
+| 1100 | 122 | 991 | 1 |
+| 1200 | 133 | 990 | 1 |
+| 1300 | 158 | 988 | 1 |
+| 1400 | 181 | 988 | 1 |
+| 1500 | 212 | 985 | 1 |
+| 1600 | 230 | 983 | 1 |
+| 1700 | 235 | 982 | 1 |
+| 1800 | 283 | 981 | 1 |
+| 1900 | 295 | 981 | 1 |
+| 2000 | 308 | 981 | 1 |
+| 2100 | 313 | 980 | 1 |
+| 2200 | 332 | 979 | 2 |
+| 2300 | 337 | 978 | 2 |
+| 2400 | 433 | 982 | 2 |
+| 2500 | 470 | 973 | 2 |
+| 2600 | 493 | 973 | 2 |
+| 2700 | 506 | 969 | 2 |
+| 2800 | 518 | 968 | 2 |
+| 2900 | 530 | 966 | 2 |
+| 3000 | 542 | 966 | 2 |

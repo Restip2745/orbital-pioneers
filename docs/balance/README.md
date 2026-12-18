@@ -125,8 +125,26 @@ Reading:
 - **The second ark is reachable by play; no numbers were changed.** About 3,240 t has to reach orbit; the mass drivers and launch pads carry ~85 % of it, the ark's own hold ~15 %. Landers barely help: the ground has no fuel to spare for their ascent.
 - **Building the yard first hurts.** The early yard drains the ark's metal and parts while the first outpost still needs beds, so the colony stalls (median 67 people) and only 2 of 20 finish. A Lv4 outpost with its own clean room comes first, the yard after.
 - **Planning the 'second ark' buildings too early stalls the colony too**: planned buildings reserve materials the outpost needs for habitats (a quick test with the plan from sol 20 kept the ground at ~20 people). The player waits for 40 people before planning them.
-- **What finishes last is polymers and parts, not metal or water.** The mass driver only takes metal and water; polymers (200 t), parts (220 t) and electronics go by rocket. The rockets lift in a fixed order (metal first), so they spend most of their 1.5 t/sol on metal that the mass driver would have carried anyway, and the 居住與休眠艙 (120 t polymers) usually finishes last. More Sabatier fuel (yard-max) didn't help: it's the rockets' cargo order, not their fuel.
+- **What finishes last is polymers and parts, not metal or water.** The mass driver only takes metal and water; polymers (200 t), parts (220 t) and electronics go by rocket, and the 居住與休眠艙 (120 t polymers) usually finishes last. (The next section shows the real limit was polymer production on the ground.)
 - **The failures that never finish** are colonies that didn't get going: 2 of 20 stayed at a handful of people (one ran out of electronics with its parts stuck on the ground and no clean room), 1 was wiped out late, 1 was still short of 60 t of polymers at sol 6000.
 - Never reached in any run: 星球上的第一個孩子 (the hibernation ark carries no embryos) and 殖民地自立 (500 people on the ground; the best runs reach 300–700 only after the ark is done).
 
-Possible tweak if wanted (not made): rockets load first what the mass driver can't carry (polymers, parts, electronics). That alone should move the last segment hundreds of sols earlier.
+## 2026-12-18: rockets load what the mass driver can't, and more chem plants (Jeff approved the cargo order)
+
+- **Game change**: at an outpost that also has a mass driver, the launch pad's rockets now load electronics, polymers and parts first, and metal and water only after (`stepLaunches`). Before, they lifted metal first, which the mass driver carries anyway.
+- On its own this made little difference: finished runs got ~170 sols faster (median), but no more runs finished (yard-robots 13 → 11 of 20, within the noise of these runs). The polymers simply weren't on the ground: chem plants make 0.15 t a sol and the fabs and buildings use most of it.
+- **Player change (auto-player only)**: once the yard stands, an outpost the player is growing for it keeps adding chem plants while polymers grow by under 0.6 t a sol (up to 8) and fabs while parts grow by under 0.5 t a sol (up to 5), paid from its own stock.
+
+20 seeds × 3000 sols, second ark finished (first section's runs → cargo order only → cargo order + chem plants):
+
+| | yard-early | yard-late | yard-robots | yard-max |
+|---|---|---|---|---|
+| Finished by sol 3000 | 2 → 2 → **6**/20 | 8 → 8 → **5**/20 | 13 → 11 → **14**/20 | 11 → 9 → **15**/20 |
+| Median sol finished | 2095 → 2095 → 1653 | 2021 → 2197 → 1386 | 2171 → 1997 → **1318** | 2252 → 2165 → 1594 |
+| Earth years (finished runs) | | 3.4–6.3 | 2.9–6.7 | 3.3–8.0 |
+| Ground population at sol 3000 (median) | 67 → 67 → 97 | 118 → 117 → 68 | 139 → 134 → 158 | 221 → 200 → **542** |
+
+- With enough polymers the second ark now takes **about 4 years** in a well-run game (yard-robots median sol 1318), and 3 of 4 runs finish within 9 years (yard-max).
+- yard-max's colony also grows much larger (median 542 on the ground): its extra Sabatier plants and chem plants come with solar and a busier economy that keeps waking sleepers.
+- yard-late got worse: its outposts are smaller when the yard goes up, and extra chem plants and fabs take hands and power they needed. Growing the economy for the ark pays off only once the colony stands (robots-first gets there fastest).
+- 殖民地自立 (500 people and a year self-sufficient) is still never reached, even in yard-max runs with 500+ people: the year-long self-sufficiency streak keeps breaking. Worth a look separately.
