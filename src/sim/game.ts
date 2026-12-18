@@ -8,7 +8,7 @@ import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terra
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
-import { maybeStartEvent, proposeBuilding, startFollowup, startOceanEvent } from './events'
+import { maybeStartEvent, proposeBuilding, startFollowup, startOceanEvent, startFuelWarning } from './events'
 import { createYard, stepYard } from './shipyard'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
@@ -1697,8 +1697,42 @@ export class Game {
     if (how === 'sent' && base && !this.isAuto(base)) for (const b of this.coverable(base, r.forBuildings)) this.planBuilding(r.baseId, b)
   }
 
+  /**
+   * Ark fuel warning lines. `trip` is an empty lander round trip to the outpost
+   * best placed to send fuel back up. `early` (a quarter of the tanks, at least
+   * ten such trips) leaves time to set up fuel runs; under `last` (two trips) a
+   * landing that is not a fuel run may leave every lander parked aboard with
+   * nothing to fly on.
+   */
+  arkFuelLines(): { early: number; last: number; trip: number; base?: BaseState } {
+    const s = this.state
+    const pads = s.bases.filter(b => this.hasBuilding(b, 'pad'))
+    const base = [...pads].sort((a, b) => b.stock.methalox - a.stock.methalox)[0] ?? s.bases[0]
+    if (!base) return { early: 0, last: 0, trip: 0 }
+    const trip = this.landerEstimate(base.col, base.row, 0).total
+    return { early: Math.max(0.25 * this.caps().methaloxT, 10 * trip), last: 2 * trip, trip, base }
+  }
+
+  /** Warn when the ark's tanks drop under each line, once per line; re-arm as they recover. */
+  private checkArkFuel(): void {
+    const s = this.state
+    if (s.ship.landed || !s.bases.length) return
+    const { early, last, trip, base } = this.arkFuelLines()
+    if (!base || trip <= 0) return
+    const fuel = s.ship.stock.methalox
+    let shown = s.fuelWarn ?? 0
+    if (shown >= 2 && fuel > last * 1.5) shown = 1
+    if (shown >= 1 && fuel > early * 1.2) shown = 0
+    s.fuelWarn = shown
+    const level = fuel < last ? 2 : fuel < early ? 1 : 0
+    if (level <= shown || s.events?.some(e => e.defId === 'ark_fuel')) return
+    s.fuelWarn = level
+    startFuelWarning(this, base, level, trip)
+  }
+
   private stepGovernors(): void {
     const s = this.state
+    this.checkArkFuel()
     for (const b of s.bases) {
       // Planned buildings start as soon as their materials are on hand.
       if (b.plan?.length) {

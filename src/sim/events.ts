@@ -1,4 +1,5 @@
 import type { Game } from './game'
+import { FUEL_RUN_MIN_GAIN } from './game'
 import type { BaseState, GameEvent, TransportPayload } from './state'
 import type { Person } from './roster'
 import { levelOf } from './hinterland'
@@ -357,6 +358,41 @@ EVENTS.push(
     },
   },
   {
+    id: 'ark_fuel',
+    art: 'flare',
+    followOnly: true,
+    weight: () => 0,
+    create: () => null,
+    title: (_g, ev) => Number(ev.vars.level) >= 2 ? '方舟燃料告急' : '方舟燃料偏低',
+    text: (g, ev, b) => {
+      const pad = g.hasBuilding(b, 'pad')
+      const trips = Math.floor(Number(ev.vars.fuel) / Number(ev.vars.trip))
+      const head = Number(ev.vars.level) >= 2
+        ? `${who(g, ev)}回報：方舟的甲烷液氧只剩 ${Math.round(Number(ev.vars.fuel))} t，只夠登陸艇空載往返「${b.name}」${trips} 趟。燃料一旦用完，停在船上的登陸艇就一艘也飛不下去，地面囤再多燃料也送不上來。`
+        : `${who(g, ev)}回報：方舟的甲烷液氧降到 ${Math.round(Number(ev.vars.fuel))} t，照現在的用法撐不了多久，大約只剩空載往返「${b.name}」${trips} 趟的量。趁還有餘裕，該讓地面開始把燃料送上來了。`
+      return head + (pad ? `「${b.name}」的登陸墊上現在有 ${Math.round(b.stock.methalox)} t。` : `目前還沒有哨站能從地面加注回程燃料，得先送下登陸墊和燃料廠。`)
+    },
+    options: (g, ev, b) => {
+      const gain = g.fuelRunGain(b)
+      const blocked = g.landersFree() < 1 ? '沒有可用的登陸艇。'
+        : !g.hasBuilding(b, 'pad') ? '沒有哨站蓋好登陸墊。'
+          : gain < FUEL_RUN_MIN_GAIN ? `「${b.name}」的燃料盈餘還不夠一趟。` : undefined
+      return [
+        {
+          label: '派空艇回收燃料', detail: `空載登陸艇下到「${b.name}」，把地面的燃料載回方舟。`, blocked,
+          resolve: () => {
+            const r = g.fuelRun(b.id)
+            return r.ok ? `${nm(g, ev)}把空艇排上下一個窗口，去「${b.name}」回收燃料。` : `派不出去：${r.msg ?? ''}`
+          },
+        },
+        {
+          label: '知道了', detail: '之後每一趟都要先算好燃料。',
+          resolve: () => `${nm(g, ev)}把剩餘燃料標成紅色，之後每一趟出發前都會先回報還剩幾趟。`,
+        },
+      ]
+    },
+  },
+  {
     id: 'ocean_life',
     art: 'discovery',
     followOnly: true,
@@ -394,6 +430,20 @@ EVENTS.push(
     ],
   },
 )
+
+/** The ark's tanks are running low (see Game.arkFuelLines): level 1 early, 2 last call. */
+export function startFuelWarning(g: Game, b: BaseState, level: number, trip: number): void {
+  const s = g.state
+  const p = g.pickOne((s.roster ?? []).filter(x => x.loc === 'ship' && x.kind === 'human' && /駕駛|領航/.test(x.role)))
+    ?? g.pickOne((s.roster ?? []).filter(x => x.loc === 'ship' && x.kind === 'human'))
+  s.events ??= []
+  const ev: GameEvent = { id: s.nextId++, defId: 'ark_fuel', baseId: b.id, t: s.t, people: p ? [p.id] : [], vars: { fuel: s.ship.stock.methalox, trip, level } }
+  ev.people.forEach((id, i) => { ev.vars[`n${i}`] = g.person(id)?.name ?? '' })
+  s.events.push(ev)
+  g.log('warn', `${level >= 2 ? '方舟燃料告急' : '方舟燃料偏低'}：剩 ${Math.round(s.ship.stock.methalox)} t。`)
+  g.interrupted = true
+  g.onEvent('outpostEvent', ev)
+}
 
 /** The first borehole has broken through: the base reports what came up with the water. */
 export function startOceanEvent(g: Game, b: BaseState): void {

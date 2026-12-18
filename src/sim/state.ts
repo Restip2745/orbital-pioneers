@@ -418,6 +418,8 @@ export interface GameState {
   planetName?: string
   /** Ice-shell worlds: when the ocean was first reached, where, and what the command decided about it. */
   ocean?: { t: number; baseId: number; choice?: 'protect' | 'study' | 'exploit' }
+  /** Low-fuel warnings already shown (1 = early, 2 = last); drops back as the ark's tanks recover. */
+  fuelWarn?: number
   /** Planet size relative to its archetype (radius; gravity scales with it). Missing = 1. */
   planetScale?: number
   tierId: string
