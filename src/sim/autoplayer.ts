@@ -139,7 +139,10 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   const RESERVE = 600
   const canSpend = () => !frugal || g.state.ship.stock.methalox > RESERVE
   /** The power plant to add next to a fuel plant: solar, or where the sun is no use (methane-sea worlds) a river dam or wind turbine. */
-  const powerFor = (b: { col: number; row: number }) => !g.hasBuildingDef('solar') || !g.buildingDef('solar').hidden ? 'solar'
+  const powerFor = (b: { col: number; row: number }) => g.planet.tidalLock
+    // Tidally locked: the sunward edge of the twilight band runs on solar, the nightward edge on wind.
+    ? (g.buildingDef('solar').solarPeakKw ?? 0) * g.solarFactor(b).factor >= g.buildingDef('wind').power * g.groundFactor(g.buildingDef('wind'), b) ? 'solar' : 'wind'
+    : !g.hasBuildingDef('solar') || !g.buildingDef('solar').hidden ? 'solar'
     : g.hasBuildingDef('hydro') && (g.tile(b.col, b.row).flow ?? 0) >= 0.3 ? 'hydro' : 'wind'
   const FUEL_START = ['pad', 'sabatier', 'icemine', 'solar']
   const FUEL_RUN_MIN = o.fuelRunMin ?? 18

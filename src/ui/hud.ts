@@ -25,7 +25,7 @@ import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
 import {
   OVERLAND, ROUTE, baseSpecialty, buildRoute, canBuildRoute, fmtBag, launchPioneers, migrate, pioneerOrigins, pioneerPlan,
-  routeBetween, routeCost, routesOf, tileKm, tileSpecialty,
+  lineEfficiency, routeBetween, routeCost, routesOf, tileKm, tileSpecialty,
 } from '../sim/network'
 import {
   ANNEX_SLOTS, CATEGORIES, LEVELS, abandonAnnex, annexAt, annexBuildings, annexCandidates, annexName, annexPlan, annexTitle, canAnnex,
@@ -1738,6 +1738,14 @@ export class Hud {
         ...(v.shellKm !== undefined || (g.terrain.iceShell && !v.surveyed) ? [
           st('depth', '冰殼厚度', val(v.shellKm, n => f1(n) + ' km'), { sub: err(v.shellKm, f0(e * 8) + ' km'), cls: v.shellKm !== undefined && v.shellKm <= 12 ? 'good' : '', tip: '軌道雷達測深。越薄越暖：12 km 內能蓋溫差熱機，15 km 內能鑽到海洋' }),
           st('polymers', '碳含量', val(v.carbon, pct), { sub: err(v.carbon, pct(e * 0.3)), tip: '鹽斑裡的有機物與 CO₂ 霜，決定化工廠產量' }),
+        ] : v.sun !== undefined ? [
+          st('sun', '恆星高度', `${f0(Math.asin(Math.max(-1, Math.min(1, v.sun))) * 57.3)}°`, {
+            cls: v.habitable ? 'good' : 'warn',
+            tip: v.habitable ? '晨昏帶：恆星永遠貼著地平線，住得了人' : v.sun > 0 ? '日面：恆星永不落下，太熱、閃焰直射，只能從晨昏帶納入腹地' : '夜面：永遠照不到恆星，只能從晨昏帶納入腹地',
+          }),
+          st('power', '常年風力', val(v.wind, pct), { sub: err(v.wind, pct(e * 0.3)), cls: (v.wind ?? 0) >= 0.6 ? 'good' : '', tip: '夜面冷空氣越過晨昏線的常年風，決定風力機的發電量' }),
+          st('ice', '水冰訊號', val(v.ice, pct), { sub: err(v.ice, pct(e * 0.35)), tip: '中子能譜儀量到的地下水冰含量。夜面整片是冰川' }),
+          st('depth', '冰層深度', v.iceDepthM === undefined ? unk : f1(v.iceDepthM) + ' m', { tip: '越淺越容易開採，需地面確認' }),
         ] : g.terrain.methaneSea ? [
           ...(v.liquid ? [st('water', '甲烷海', `${pct(v.sea ?? 1)} 海面`, { cls: 'warn', tip: '不能降落或建站。岸邊的哨站升格後，可以把海面納入腹地蓋浮動平台' })] : []),
           st('power', '河流逕流', val(v.flow, pct), { sub: err(v.flow, pct(e * 0.3)), cls: (v.flow ?? 0) >= 0.35 ? 'good' : '', tip: '甲烷雨匯成的河流，決定甲烷水力站的發電量' }),
@@ -1898,6 +1906,7 @@ export class Hud {
       return `<div class="card compact"><div class="title"><b>${icon('target')} 往「${esc(other?.name ?? '?')}」</b><span class="muted">${f0(r.km)} km · ${state}</span></div>
         ${!r.done ? `<div class="bar"><i style="width:${r.progress * 100}%"></i></div><div class="meta">兩端各派一支施工隊，共 ${r.labor} 工</div>` : `
         <div class="meta">${r.auto === false ? '自動調度已關閉' : flows ? `每 sol ${flows} t` : '兩端庫存平衡，目前沒有調度'}</div>
+        ${g.planet.powerLines ? `<div class="meta">${icon('power')} 輸電線：${r.cut ? '<span class="warn">跳脫</span>' : r.kw ? `${(r.kw ?? 0) * sign > 0 ? '送出' : '收到'} ${f0(Math.abs(r.kw) * ((r.kw ?? 0) * sign > 0 ? 1 : lineEfficiency(g, r)))} kW` : `待命（上限 ${g.planet.powerLines.kw} kW，損耗 ${pct(1 - lineEfficiency(g, r))}）`}</div>` : ''}
         <div class="row tight mt-1">
           <button data-action="routeauto" data-arg="${r.id}">${r.auto === false ? '開啟自動調度' : '暫停自動調度'}</button>
           ${other ? `<button data-action="movedlg" data-arg="${other.id}" ${r.cut ? 'disabled' : ''}>遷移人員</button>` : ''}
@@ -2013,6 +2022,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       <h3>電力與人力</h3>
       ${grid([
         st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true }),
+        ...(r.powerLink ? [st('power', '輸電線', `${r.powerLink > 0 ? '收到' : '送出'} ${f0(Math.abs(r.powerLink))} kW`, { tip: '沿車隊路線架設的輸電線：電力有餘的哨站自動送電給不足的一方（已算進發電）' })] : []),
         st('sun', '太陽能係數', pct(r.solarFactor), { tip: '隨緯度、晝夜與沙塵暴變化' }),
         st('staff', '設施人手', pct(r.staffRatio)),
         st('labor', '建造人力', `${f1(r.labor)} 工/sol`),
@@ -2095,7 +2105,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       const cls = l.level < lv.level ? 'past' : l.level === lv.level ? 'now' : ''
       return `<div class="lvstep ${cls}"><b>Lv${l.level} ${l.name}</b>
         <small>${l.level === 1 ? '登陸時的起點' : `${l.people} 人員與機器人 · ${l.buildings} 座設施${l.needs.length ? ` · ${l.needs.map(id => g.buildingDef(id).name).join('、')}` : ''}`}</small>
-        <small>${[l.level === 1 ? '基本設施：居住、能源、採冰採礦、溫室、化工、製造廠、登陸墊' : opens.length ? `解鎖 ${opens.join('、')}` : '', l.annexes ? `腹地 ${l.annexes} 區（${l.range} 區域內）` : ''].filter(Boolean).join(' · ') || '—'}</small></div>`
+        <small>${[l.level === 1 ? '基本設施：居住、能源、採冰採礦、溫室、化工、製造廠、登陸墊' : opens.length ? `解鎖 ${opens.join('、')}` : '', l.annexes ? `腹地 ${l.annexes} 區（${l.range + (g.planet.annexRangeBonus ?? 0)} 區域內）` : ''].filter(Boolean).join(' · ') || '—'}</small></div>`
     }).join('')
     const nextCard = next ? `<div class="card"><div class="title"><b>升格為「${next.def.name}」</b><span class="muted">${next.missing.length ? '' : '條件已達成'}</span></div>
       ${next.progress.map(p => `<div class="meta">${p.label} ${Math.min(p.have, p.need)} / ${p.need}</div><div class="bar"><i style="width:${Math.min(100, p.have / Math.max(1, p.need) * 100)}%"></i></div>`).join('')}
@@ -2217,6 +2227,10 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       ...(this.game.terrain.iceShell ? [
         ['shell', '冰殼', '軌道雷達測到的冰殼厚度：越亮越薄、越接近海洋。12 km 內能蓋溫差熱機。'],
         ['carbon', '碳', '光譜推估的鹽斑碳含量：越亮越多有機物和 CO₂ 霜。'],
+      ] as [MapMode, string, string][] : this.game.terrain.tidal ? [
+        ['sun', '晨昏帶', '恆星高度：綠色是住得了人的晨昏帶，橘黃是日面（越亮恆星越高），深藍是夜面。虛線是晨昏帶的邊界。'],
+        ['wind', '風', '夜面冷空氣越過晨昏線的常年風：越亮越強，能蓋風力機。'],
+        ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。夜面是冰川，日面幾乎沒有水。'],
       ] as [MapMode, string, string][] : this.game.terrain.methaneSea ? [
         ['flow', '河流', '雷達與紅外線推估的甲烷河逕流：越亮越多，能蓋甲烷水力站。深藍是甲烷海。'],
         ['carbon', '有機物', '沙丘與托林的有機物含量：越亮越多，決定化工廠產量。'],

@@ -70,23 +70,32 @@ export function buildNebula(): THREE.Mesh {
 }
 
 /** A distant sun disc + glow along the light direction. */
-export function buildSun(dir: THREE.Vector3): THREE.Group {
+export function buildSun(dir: THREE.Vector3, star?: { color: [number, number, number]; size: number }): THREE.Group {
   const g = new THREE.Group()
   const c = document.createElement('canvas')
   c.width = c.height = 256
   const x = c.getContext('2d')!
   const gr = x.createRadialGradient(128, 128, 0, 128, 128, 128)
-  gr.addColorStop(0, 'rgba(255,255,245,1)')
-  gr.addColorStop(0.06, 'rgba(255,250,230,1)')
-  gr.addColorStop(0.15, 'rgba(255,220,170,0.35)')
-  gr.addColorStop(1, 'rgba(255,200,150,0)')
+  if (star) {
+    // A red dwarf seen from close: a bigger, deep orange disc with a dim red glow.
+    const [r, gg, b] = star.color.map(v => Math.round(v * 255))
+    gr.addColorStop(0, 'rgba(255,236,210,1)')
+    gr.addColorStop(0.07, `rgba(${r},${Math.round(gg * 1.15)},${Math.round(b * 1.1)},1)`)
+    gr.addColorStop(0.18, `rgba(${r},${gg},${b},0.35)`)
+    gr.addColorStop(1, `rgba(${r},${Math.round(gg * 0.6)},${Math.round(b * 0.5)},0)`)
+  } else {
+    gr.addColorStop(0, 'rgba(255,255,245,1)')
+    gr.addColorStop(0.06, 'rgba(255,250,230,1)')
+    gr.addColorStop(0.15, 'rgba(255,220,170,0.35)')
+    gr.addColorStop(1, 'rgba(255,200,150,0)')
+  }
   x.fillStyle = gr
   x.fillRect(0, 0, 256, 256)
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, blending: THREE.AdditiveBlending, transparent: true }))
   s.position.copy(dir).multiplyScalar(800)
-  s.scale.setScalar(160)
+  s.scale.setScalar(160 * (star?.size ?? 1))
   g.add(s)
   return g
 }

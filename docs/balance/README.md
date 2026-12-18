@@ -219,3 +219,17 @@ Arden, yard-max, same 4000 sols (from `yard-max-6000`): selfOutpost 19/20 · 174
 - The first outpost stands on its own around sol 280–330 (Arden ~174, Talis ~250): heating costs 60% more power per person and the sun gives nothing, so every bed needs a reactor core, a river dam or wind turbines first.
 - The auto-player finds a river (甲烷水力站) at 8/10 first outposts; it never annexes the sea, so floating platforms are untested here (unit tests cover them).
 - Two runs end with a few dozen people on the ground and the sleepers still aboard (no ark2): colonies that never got enough power to grow. One run starved after sol 2000 (斷糧, overcrowding).
+
+## 洛溫 e (tidally locked world), 2026-12-18
+
+`npm run balance -- 10 3000 docs/balance/tidal-yard-max-hibernation yard-max tidally-locked` (report in `tidal-yard-max-hibernation/`).
+
+| Strategy | selfOutpost | born | town | electronics | standing | ark2 | wiped |
+|---|---|---|---|---|---|---|---|
+| yard-max-hibernation (10 × 3000) | 10/10 · 214 | 8/10 · 933 | 10/10 · 32 | 9/10 · 344 | 5/10 · 2449 | 3/10 · 1193 | 1/10 |
+
+**What it shows**
+
+- The hardest of the four worlds for the auto-player: the second ark in 3/10 runs (Seran 6/10, Talis 7/10). When it gets there it is as fast as anywhere (median sol 1193).
+- The auto-player plays this world with one hand tied: it never builds convoy routes (so no power lines), never annexes the day side for solar or the night side for ice. It lives only on what a band outpost has: weak solar at the sunward edge, wind and the reactor core elsewhere. The new mechanics are covered by unit tests (tests/tidalworld.test.ts), not by these runs; a player who joins a sunward and a nightward outpost should do better.
+- One run lost its ground population around sol 1400 after the ark's tanks ran dry at sol 1090.

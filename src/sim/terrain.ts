@@ -47,7 +47,16 @@ export interface TileTruth {
   flow?: number
   /** Methane-sea worlds: dark organic dune field 0–1. */
   dunes?: number
+  /** Tidally locked worlds: sine of the star's elevation, −1 (anti-stellar point) to 1 (star overhead); 0 on the terminator. */
+  sun?: number
+  /** Tidally locked worlds: steady terminator wind 0–1 (wind turbines). */
+  wind?: number
+  /** Tidally locked worlds: inside the twilight band where people can live. */
+  habitable?: boolean
 }
+
+/** Day side, twilight band or night side of a tidally locked world. */
+export type TidalZone = 'day' | 'band' | 'night'
 
 interface Crater {
   x: number; y: number; z: number
@@ -99,6 +108,58 @@ export class Terrain {
 
   get methaneSea(): boolean {
     return this.planet.style === 'methaneSea'
+  }
+
+  get tidal(): boolean {
+    return !!this.planet.tidalLock
+  }
+
+  // ── Tidally locked worlds ───────────────────────────────────────────────
+
+  /** Planet-fixed direction of the star (unit vector), or null if the world turns. */
+  get starDir(): [number, number, number] | null {
+    const t = this.planet.tidalLock
+    return t ? dirFromLatLon(0, t.substellarLonDeg * DEG) : null
+  }
+
+  /** Sine of the star's elevation at a direction: 1 overhead, 0 on the terminator, −1 at the anti-stellar point. */
+  sunAt(x: number, y: number, z: number): number {
+    const s = this.starDir
+    return s ? x * s[0] + y * s[1] + z * s[2] : 0
+  }
+
+  /** Sine of the star's elevation at a lat/lon. */
+  sunAtLatLon(lat: number, lon: number): number {
+    const [x, y, z] = dirFromLatLon(lat, lon)
+    return this.sunAt(x, y, z)
+  }
+
+  /** Sine of the band's edge elevation: within ±this of the terminator, people can live. */
+  get bandSin(): number {
+    return Math.sin((this.planet.tidalLock?.bandDeg ?? 90) * DEG)
+  }
+
+  zoneOf(sun: number): TidalZone {
+    const b = this.bandSin
+    return sun > b ? 'day' : sun < -b ? 'night' : 'band'
+  }
+
+  /**
+   * Glacier cover 0–1: on the night side the air's water froze out long ago
+   * into ice sheets kilometres thick; they thin toward the terminator and
+   * survive only in shadowed hollows past it.
+   */
+  glacierAt(x: number, y: number, z: number): number {
+    const sun = this.sunAt(x, y, z)
+    const lobe = 0.12 * this.n.fbm(x * 3 + 13, y * 3 - 7, z * 3 + 2, 3)
+    return smoothstep(0.06, -0.3, sun + lobe)
+  }
+
+  /** Steady wind 0–1: strongest across the terminator, where cold night air spills toward the day side. */
+  windAt(x: number, y: number, z: number): number {
+    const sun = this.sunAt(x, y, z)
+    const gap = 0.5 + 0.5 * this.n2.noise(x * 4 - 3, y * 4 + 11, z * 4)
+    return clamp01(Math.exp(-(((sun + 0.05) / 0.3) ** 2)) * (0.55 + 0.6 * gap))
   }
 
   /** Methane-sea worlds: elevation of the sea surface, km (−Infinity elsewhere). */
@@ -246,8 +307,17 @@ export class Terrain {
     return Math.abs(lat) > capLat + wobble
   }
 
-  /** Local climate temperature before terraforming, K. */
-  localTemperature(lat: number, elevKm: number, globalK: number): number {
+  /** Local climate temperature before terraforming, K (lon only matters on a tidally locked world). */
+  localTemperature(lat: number, elevKm: number, globalK: number, lon = 0): number {
+    const tl = this.planet.tidalLock
+    if (tl) {
+      // The star never moves: the day side bakes, the night side holds the cold. Air carries some heat across.
+      const sun = this.sunAtLatLon(lat, lon)
+      const k = sun >= 0
+        ? tl.terminatorK + (tl.substellarK - tl.terminatorK) * Math.pow(sun, 0.7)
+        : tl.nightK + (tl.terminatorK - tl.nightK) * Math.exp(sun * 4)
+      return k + (globalK - this.planet.temperatureK) - 1.2 * elevKm
+    }
     // A thick atmosphere evens out the climate: a few kelvin from equator to pole.
     if (this.methaneSea) return globalK + 1.5 - 4 * Math.sin(lat) ** 2 - 0.8 * elevKm
     return globalK + 22 - 60 * Math.sin(lat) ** 2 - 1.5 * elevKm
@@ -272,6 +342,7 @@ export class Terrain {
   private buildTiles(): void {
     if (this.iceShell) return this.buildIceTiles()
     if (this.methaneSea) return this.buildMethaneTiles()
+    if (this.tidal) return this.buildTidalTiles()
     const p = this.planet
     const capLat = p.terrain.polarCapLat
     for (let row = 0; row < TILE_ROWS; row++) {
@@ -314,7 +385,7 @@ export class Terrain {
         const toxicity = clamp01(0.45 + 0.9 * this.n.fbm(cx * 2.5 - 30, cy * 2.5, cz * 2.5, 3))
         const bearing = clamp01(0.6 + 1.1 * this.n2.fbm(cx * 3.3, cy * 3.3 - 20, cz * 3.3, 3) - (isCap ? 0.25 : 0))
         const radiation = p.surfaceRadiation * (1 + 0.035 * elev)
-        const temperatureK = this.localTemperature(lat, elev, p.temperatureK)
+        const temperatureK = this.localTemperature(lat, elev, p.temperatureK, lon)
 
         this.tiles.push({
           elevationKm: elev, slopeDeg, ice, iceDepthM, metal, toxicity, bearing,
@@ -437,6 +508,61 @@ export class Terrain {
         t.shore = near
         // Rivers end at the coast: the most runoff to tap there.
         if (near) t.flow = clamp01((t.flow ?? 0) * 1.35 + 0.1)
+      }
+    }
+  }
+
+  /**
+   * Tidally locked worlds: a rocky crust like Arden's, sorted by the star.
+   * The day side is dry, sun-scoured bare rock (ore shows at the surface);
+   * the night side lies under ice sheets; the band between has some of each,
+   * wetter toward the night and sunnier toward the day.
+   */
+  private buildTidalTiles(): void {
+    const p = this.planet
+    for (let row = 0; row < TILE_ROWS; row++) {
+      for (let col = 0; col < TILE_COLS; col++) {
+        const { lat, lon } = Terrain.center(col, row)
+        let sum = 0, glacier = 0, wind = 0
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+          const [x, y, z] = dirFromLatLon(lat + a * TILE_DEG * DEG * 0.33, lon + b * TILE_DEG * DEG * 0.33)
+          sum += this.elevationKm(x, y, z)
+          glacier += this.glacierAt(x, y, z)
+          wind += this.windAt(x, y, z)
+        }
+        const elev = sum / 9
+        glacier /= 9
+        wind /= 9
+        const stepRad = 20 / p.radiusKm
+        const [cx, cy, cz] = dirFromLatLon(lat, lon)
+        const h0 = this.elevationKm(cx, cy, cz)
+        let maxD = 0
+        for (const [dla, dlo] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const [x, y, z] = dirFromLatLon(lat + dla * stepRad, lon + dlo * stepRad / Math.max(0.2, Math.cos(lat)))
+          maxD = Math.max(maxD, Math.abs(this.elevationKm(x, y, z) - h0))
+        }
+        const rough = Math.abs(this.n2.noise(cx * 9, cy * 9, cz * 9))
+        const slopeDeg = Math.atan(maxD / 20) / DEG * 4 + rough * 9 + 4 * glacier * rough
+        const sun = this.sunAt(cx, cy, cz)
+        const basin = clamp01(-elev / (p.terrain.reliefKm * 0.3))
+        const iceNoise = 0.5 + 0.5 * this.n.noise(cx * 4 + 100, cy * 4, cz * 4)
+        // Past the terminator, frost and buried ice in the hollows; on the night side, the ice sheet itself.
+        const night = smoothstep(0.2, -0.2, sun)
+        const ice = clamp01(Math.max(0.95 * glacier, 0.05 + 0.55 * night + 0.35 * basin * night + 0.3 * (iceNoise - 0.5) - 0.25 * smoothstep(0, 0.4, sun)))
+        const iceDepthM = glacier > 0.6 ? 0.2 : Math.max(0.4, 45 * (1 - ice) * (0.6 + 0.8 * iceNoise))
+        const metalNoise = this.n2.fbm(cx * 3 + 50, cy * 3, cz * 3, 3)
+        const crater = this.craterProximity(cx, cy, cz)
+        // The ice sheets bury the rock; the day side's bare, wind-scoured rock shows its ore.
+        const metal = clamp01(0.3 + 0.9 * metalNoise + 0.35 * crater + 0.2 * smoothstep(-0.1, 0.5, sun) - 0.55 * glacier)
+        const toxicity = clamp01(0.4 + 0.25 * smoothstep(0, 0.6, sun) + 0.8 * this.n.fbm(cx * 2.5 - 30, cy * 2.5, cz * 2.5, 3))
+        const bearing = clamp01(0.62 + 1.1 * this.n2.fbm(cx * 3.3, cy * 3.3 - 20, cz * 3.3, 3) - 0.3 * glacier)
+        // The star's flares: the full dose under it, the planet itself for a shield on the night side.
+        const radiation = p.surfaceRadiation * (0.35 + 1.4 * Math.max(0, sun)) * (1 + 0.035 * elev)
+        this.tiles.push({
+          elevationKm: elev, slopeDeg, ice, iceDepthM, metal, toxicity, bearing, radiation,
+          temperatureK: this.localTemperature(lat, elev, p.temperatureK, lon), polarCap: false,
+          sun, wind, habitable: this.zoneOf(sun) === 'band',
+        })
       }
     }
   }

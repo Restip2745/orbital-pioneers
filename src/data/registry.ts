@@ -2,6 +2,7 @@ import type { PlanetArchetype, TechTier, MissionProfile } from './types'
 import { ARDEN } from './planets/arden'
 import { TALIS } from './planets/talis'
 import { SERAN } from './planets/seran'
+import { LOWEN } from './planets/lowen'
 import { TIER1 } from './tech/tier1'
 import { MISSIONS } from './missions'
 
@@ -13,6 +14,7 @@ export const PLANETS: Record<string, PlanetArchetype> = {
   [ARDEN.id]: ARDEN,
   [TALIS.id]: TALIS,
   [SERAN.id]: SERAN,
+  [LOWEN.id]: LOWEN,
 }
 
 /** The planet a new game starts on when none is chosen. */

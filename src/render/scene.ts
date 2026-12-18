@@ -24,7 +24,7 @@ import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpot
 import { icon } from '../ui/icons'
 import { along, convoyPos } from '../sim/network'
 
-export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow'
+export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow' | 'sun' | 'wind'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
   /** A unit: 'sat:<facility>', 'm:<mission id>', 'c:<convoy id>' or 'b:<base id>'. */
   | { kind: 'unit'; key: string }
@@ -38,8 +38,15 @@ const SAT_ORBITS: Record<string, { altKm: number; incDeg: number; raanDeg: numbe
 }
 const SAT_KM = 0.03
 
-/** Sun direction in the inertial frame. */
-const SUN_DIR = new THREE.Vector3(1, 0.12, 0.35).normalize()
+/** Where the sun stands in the inertial frame on a world that turns. */
+const SUN_BASE = new THREE.Vector3(1, 0.12, 0.35).normalize()
+/**
+ * Sun direction in the inertial frame, this frame. Fixed on a world that
+ * turns; on a tidally locked world it goes round with the planet (one orbit
+ * of the star per turn), so it stays put over the ground.
+ */
+const SUN_DIR = SUN_BASE.clone()
+const Y_AXIS = new THREE.Vector3(0, 1, 0)
 /**
  * True sizes, km per model unit. Everything is drawn at real scale (the world
  * unit is one planet radius); when a unit is too small to see, a screen-space
@@ -97,6 +104,7 @@ export class SceneView {
   private dust!: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
   private heights!: Float32Array
   private sunLight = new THREE.DirectionalLight(0xfff4e6, 2.6)
+  private sunSprite!: THREE.Group
   private ambient = new THREE.AmbientLight(0x404858, 0.35)
   /**
    * Work lights for a recon team after dark: a floodlight mast on the lander and
@@ -168,6 +176,7 @@ export class SceneView {
   constructor(private canvas: HTMLCanvasElement, private game: Game, quality: Quality = 'high') {
     this.quality = quality
     setWorldStyle(game.planet.style)
+    SUN_DIR.copy(SUN_BASE)
     installPlanetShadow()
     installDepthPrecision(5000)
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', logarithmicDepthBuffer: true, powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
@@ -203,7 +212,10 @@ export class SceneView {
     this.scene.add(this.sky.mesh)
     this.scene.add(this.stars)
     this.scene.add(buildNebula())
-    this.scene.add(buildSun(SUN_DIR))
+    const star = game.planet.palette.sunColor
+    this.sunSprite = buildSun(SUN_DIR, star ? { color: star, size: 2.6 } : undefined)
+    this.scene.add(this.sunSprite)
+    if (star) this.sunLight.color.setRGB(...star)
     this.installPicking()
     this.installObliqueInput()
   }
@@ -247,6 +259,12 @@ export class SceneView {
       this.sunLight.intensity = 2.1
       this.ambient.color.setRGB(0.55, 0.38, 0.22)
       this.ambient.intensity = 0.6
+    }
+    // Tidally locked: the night side never sees the star, but its ice sheets catch a little
+    // light scattered round the limb (and the player has to be able to read them).
+    if (g.terrain.tidal) {
+      this.ambient.color.setRGB(0.4, 0.48, 0.66)
+      this.ambient.intensity = 0.4
     }
     this.planetGroup.add(this.dust)
     this.atmo = buildAtmosphere(g.planet.palette.atmosphere, g.state.climate.pressureKPa)
@@ -394,6 +412,12 @@ export class SceneView {
     this.lastT = s.t
     const rot = planetRotation(g.planet, s.t) % (Math.PI * 2)
     this.planetGroup.rotation.y = rot
+    // Tidally locked: the star turns with the ground (it hangs still over the same place).
+    const star = g.terrain.starDir
+    if (star) {
+      SUN_DIR.set(...star).applyAxisAngle(Y_AXIS, rot)
+      this.sunSprite.children[0].position.copy(SUN_DIR).multiplyScalar(800)
+    }
     // Everything below reads world positions of things on the planet: use this frame's spin, not last frame's.
     this.planetGroup.updateMatrixWorld()
 
@@ -1159,8 +1183,9 @@ export class SceneView {
     const ground = target.length() > 0.9 && target.length() < 1.1
     const d = this.camera.position.distanceTo(target)
     if (!ground || d > this.km(25)) {
+      // The sun can move (tidally locked worlds): keep the light on it even with shadows parked.
+      light.position.copy(SUN_DIR).multiplyScalar(50)
       if (!this.shadowParked) {
-        light.position.copy(SUN_DIR).multiplyScalar(50)
         light.target.position.set(0, 0, 0)
         cam.left = cam.bottom = -1e-6
         cam.right = cam.top = 1e-6
@@ -1609,6 +1634,12 @@ export class SceneView {
           else if (this.mapMode === 'shell') c = ramp(1 - ((v.shellKm ?? 40) - 3) / 30, [20, 30, 70], [255, 160, 90])
           else if (this.mapMode === 'carbon') c = ramp(v.carbon ?? 0, [30, 25, 20], [230, 120, 80])
           else if (this.mapMode === 'flow') c = v.liquid ? 'rgb(10,30,60)' : ramp(v.flow ?? 0, [20, 30, 40], [120, 230, 255])
+          else if (this.mapMode === 'sun') {
+            const sun = v.sun ?? 0
+            c = v.habitable ? ramp(0.5 + sun * 1.9, [60, 150, 170], [150, 235, 140])
+              : sun > 0 ? ramp(sun, [200, 110, 50], [255, 220, 120]) : ramp(-sun, [40, 60, 120], [10, 15, 45])
+          }
+          else if (this.mapMode === 'wind') c = ramp(v.wind ?? 0, [25, 35, 45], [200, 245, 255])
           else if (this.mapMode === 'temperature') c = ramp(((v.temperatureK ?? 200) - 150) / 150, [60, 80, 255], [255, 80, 40])
           else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
           ctx.fillStyle = c.replace('rgb', 'rgba').replace(')', `,${this.mapMode === 'survey' ? (v.surveyed ? 0.55 : 0.25) : 0.6})`)
@@ -1628,6 +1659,7 @@ export class SceneView {
     for (let r = 0; r <= TILE_ROWS; r++) { ctx.moveTo(0, r * ch); ctx.lineTo(OVERLAY_W, r * ch) }
     ctx.stroke()
     }
+    if (g.terrain.tidal) this.drawTwilightBand(ctx)
     // Dust storms (as observed) and where they are forecast to be.
     const ahead = g.hasWeatherSat ? 3 : 1
     const ell = (lat: number, lon: number, r: number) => {
@@ -1668,6 +1700,42 @@ export class SceneView {
     }
     ctx.setLineDash([])
     this.overlay.texture.needsUpdate = true
+  }
+
+  /**
+   * Tidally locked worlds: the terminator and the edges of the twilight band
+   * where people can live. Each is a small circle round the substellar point:
+   * where cos(lat)·cos(lon − lon₀) equals the sine of the star's elevation.
+   */
+  private drawTwilightBand(ctx: CanvasRenderingContext2D): void {
+    const t = this.game.terrain
+    const sub = (this.game.planet.tidalLock?.substellarLonDeg ?? 0) * DEG
+    const edge = t.bandSin
+    const curve = (k: number, style: string, width: number, dash: number[]) => {
+      ctx.strokeStyle = style
+      ctx.lineWidth = width
+      ctx.setLineDash(dash)
+      for (const side of [1, -1]) {
+        ctx.beginPath()
+        let lastX: number | null = null
+        for (let j = 0; j <= 180; j++) {
+          const lat = Math.PI / 2 - (j / 180) * Math.PI
+          const cl = Math.cos(lat)
+          if (Math.abs(k) > cl - 1e-6) { lastX = null; continue }
+          const lon = sub + side * Math.acos(k / cl)
+          const x = ((((lon / (Math.PI * 2)) % 1) + 1) % 1) * OVERLAY_W
+          const y = (j / 180) * OVERLAY_H
+          if (lastX === null || Math.abs(x - lastX) > OVERLAY_W / 2) ctx.moveTo(x, y)
+          else ctx.lineTo(x, y)
+          lastX = x
+        }
+        ctx.stroke()
+      }
+    }
+    curve(edge, 'rgba(255,200,120,0.55)', 2, [12, 8])
+    curve(-edge, 'rgba(140,190,255,0.55)', 2, [12, 8])
+    curve(0, 'rgba(255,255,255,0.25)', 1, [])
+    ctx.setLineDash([])
   }
 
   // ── Picking ─────────────────────────────────────────────────────────────
