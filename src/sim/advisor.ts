@@ -2,6 +2,7 @@ import { lockReason } from './hinterland'
 import type { Game, TileView } from './game'
 import { FUEL_RUN_MIN_GAIN, ITEMS, PERSON, STOCK_NAMES } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
+import { specialtyMul } from './network'
 import type { BaseState, Stock } from './state'
 
 export interface SiteFactor {
@@ -194,8 +195,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   const unlockedEarly = (id: string) => !lockReason(g, b, g.buildingDef(id))
   const add = (a: Advice) => {
     if (a.build) {
-      // Facilities this world doesn't have (e.g. no greenhouse-gas factory on an airless ice world).
-      if (!g.hasBuildingDef(a.build)) return
+      // Facilities this world doesn't have (e.g. no greenhouse-gas factory on an airless ice world), or doesn't offer.
+      if (!g.hasBuildingDef(a.build) || g.buildingDef(a.build).hidden) return
       const def = g.buildingDef(a.build)
       if (!a.urgent && !a.essential && def.staff > 0 && freeHands - def.staff < reserve) { shortHands = true; return }
       if (!a.urgent && !a.essential && (def.power ?? 0) < 0 && powerSpare + (def.power ?? 0) < 0) return
@@ -229,26 +230,41 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     }
     out.push(a)
   }
-  // Ice-shell worlds: under a thin shell the ocean's warmth is the cheapest steady power.
-  const heatOk = g.hasBuildingDef('thermal') && !g.canBuild(b, 'thermal').includes('冰殼太厚')
+  /**
+   * Power: whatever this world and this site do best. Every power plant the world offers
+   * is rated by the kilowatts it would give here per tonne it costs: solar by today's
+   * sunlight, heat engines and river dams by the ground, a reactor only if a core is
+   * within reach. So an outpost on a sunless methane world never asks for solar panels,
+   * and one on a thin ice shell reaches for a heat engine first.
+   */
+  const coreAvail = (sh.items.reactorCore ?? 0) + (b.items.reactorCore ?? 0) > 0
+  const powerPick = (): { id: string; kw: number } | undefined => {
+    let best: { id: string; kw: number; score: number } | undefined
+    for (const d of g.tier.buildings) {
+      if (d.hidden || d.onSea || !(d.power > 0 || d.solarPeakKw)) continue
+      if (d.requiresItem && (b.items[d.requiresItem] ?? 0) + (sh.items[d.requiresItem] ?? 0) < 1) continue
+      const why = g.canBuild(b, d.id)
+      // Short of materials or of the item is fine (the ark can ship them); anything else rules it out here.
+      if (why && !why.includes('不足') && !(d.requiresItem && why.includes(ITEMS[d.requiresItem]?.name ?? d.requiresItem))) continue
+      const kw = d.solarPeakKw ? d.solarPeakKw * g.solarFactor(b).factor * specialtyMul(g, b, d.id)
+        : d.scalesWith === 'heat' || d.scalesWith === 'flow' ? d.power * g.groundFactor(d, b) * specialtyMul(g, b, d.id) : d.power
+      if (kw < 5) continue
+      const c = g.buildingCost(d)
+      const score = kw / ((c.metals ?? 0) + (c.polymers ?? 0) + (c.parts ?? 0) + (d.requiresItem ? 2 : 0) + 1)
+      if (!best || score > best.score) best = { id: d.id, kw, score }
+    }
+    return best
+  }
   const power = (urgent: boolean, why: string) => {
-    if (heatOk && (g.tile(b.col, b.row).heat ?? 0) >= 0.25) {
-      add({ text: `建造${g.buildingDef('thermal').name}`, why: `${why}這裡冰殼薄，溫差熱機日夜都能穩定發電。`, build: 'thermal', urgent })
-      return
-    }
-    // Methane-sea worlds: rivers where there are any, otherwise reactor cores, then slow wind turbines.
-    if (g.hasBuildingDef('hydro') && (g.tile(b.col, b.row).flow ?? 0) >= 0.3 && !g.canBuild(b, 'hydro').includes('甲烷海')) {
-      add({ text: `建造${g.buildingDef('hydro').name}`, why: `${why}這裡的河流逕流夠大，水力站日夜都能發電。`, build: 'hydro', urgent })
-      return
-    }
-    const coreAvail = (sh.items.reactorCore ?? 0) + (b.items.reactorCore ?? 0) > 0
-    if (!coreAvail && g.hasBuildingDef('wind') && g.buildingDef('solar').hidden) {
-      add({ text: `建造${g.buildingDef('wind').name}`, why: `${why}這裡陽光太弱，風力機雖然小，到哪都能蓋。`, build: 'wind', urgent })
-      return
-    }
-    add(coreAvail
-      ? { text: '建造小型核分裂堆', why: `${why}核分裂堆提供 ${g.buildingDef('reactor').power} kW 穩定電力，不受夜晚與沙塵暴影響。`, build: 'reactor', urgent }
-      : { text: '加蓋太陽能陣列', why: `${why}電力不足時工業設施會降載，生命維持也可能失效。`, build: 'solar', urgent })
+    const p = powerPick()
+    if (!p) return
+    const d = g.buildingDef(p.id)
+    const how = d.solarPeakKw ? `${d.name}在這裡平均約 ${Math.round(p.kw)} kW（只在白天發電）。`
+      : d.requiresItem ? `${d.name}提供 ${d.power} kW 穩定電力，不受夜晚與${g.loc('沙塵暴')}影響。`
+        : d.scalesWith === 'heat' ? `這裡冰殼薄，${d.name}日夜都能穩定發電，約 ${Math.round(p.kw)} kW。`
+          : d.scalesWith === 'flow' ? `這裡的河流逕流夠大，${d.name}日夜都能發電，約 ${Math.round(p.kw)} kW。`
+            : `${d.name}約 ${Math.round(p.kw)} kW，在這裡是最划算的電源。`
+    add({ text: `建造${d.name}`, why: `${why}${how}`, build: p.id, urgent })
   }
 
   // 1. Life support running out: ship it down now.
@@ -299,8 +315,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   if (b.robots < 6 && sh.robots > 0) out.push({ text: '運送機器人', why: '機器人不需生命維持，是早期最划算的勞動力。', transport: 'robots' })
   // 7. Headroom before the next load: keep a margin so new facilities don't brown out the base.
   if (!r.inStorm && !powerQueued && powerSpare < 40) power(false, '電力餘裕不多了。')
-  if (!has('reactor') && r.powerGen < r.powerUse + 80) {
-    add({ text: '建造小型核分裂堆', why: '太陽能撐不起後續的溫室與工廠，需要穩定的基載電力。', build: 'reactor' })
+  if (!has('reactor') && coreAvail && r.powerGen < r.powerUse + 80) {
+    add({ text: '建造小型核分裂堆', why: '現有電源撐不起後續的溫室與工廠，需要穩定的基載電力。', build: 'reactor' })
   }
   // 8. Food, shielding, more fuel.
   if (!has('greenhouse')) add({ text: '建造加壓溫室', why: '自產食物，擺脫對飛船存糧的依賴。', build: 'greenhouse', essential: true })

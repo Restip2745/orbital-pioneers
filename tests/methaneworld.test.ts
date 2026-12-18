@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Game } from '../src/sim/game'
-import { assessSite } from '../src/sim/advisor'
+import { assessSite, baseAdvice } from '../src/sim/advisor'
 import { eventDef } from '../src/sim/events'
 import { canAnnex, startAnnex } from '../src/sim/hinterland'
 import { specialtyFor } from '../src/sim/network'
@@ -167,6 +167,23 @@ describe('methane-sea world', () => {
     for (const id of ['habitat', 'icemine', 'chem']) b.buildings.push({ uid: g.state.nextId++, def: id, progress: 1, done: true, broken: false })
     expect(eventDef('flood')!.weight(g, b)).toBeGreaterThan(0)
     expect(eventDef('impact')!.weight(g, b)).toBe(0)
+  })
+
+  it('a self-governing outpost picks power this world can use, never solar panels', () => {
+    for (const seed of ['MS1', 'MS3', 'MS4']) {
+      const g = world(seed)
+      const { col, row } = coast(g)
+      const b = g.foundBase(col, row, '自治港', 30, 4, rich)
+      g.state.ship.items.reactorCore = 0
+      b.items = {}
+      const power = baseAdvice(g, b).filter(a => a.build && g.buildingDef(a.build).power > 0 || a.build === 'solar')
+      expect(power.length).toBeGreaterThan(0)
+      for (const a of power) expect(['hydro', 'wind']).toContain(a.build)
+      // Left to run itself, it never queues a solar array.
+      g.stopOnDecisions = false
+      for (let i = 0; i < 60; i++) { g.advance(g.solSeconds); g.state.events = []; g.state.requests = [] }
+      expect(b.buildings.filter(x => x.def === 'solar').length).toBe(1)
+    }
   })
 
   it('survives a save and load', () => {
