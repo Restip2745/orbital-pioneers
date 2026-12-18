@@ -1737,6 +1737,12 @@ export class Hud {
         ...(v.shellKm !== undefined || (g.terrain.iceShell && !v.surveyed) ? [
           st('depth', '冰殼厚度', val(v.shellKm, n => f1(n) + ' km'), { sub: err(v.shellKm, f0(e * 8) + ' km'), cls: v.shellKm !== undefined && v.shellKm <= 12 ? 'good' : '', tip: '軌道雷達測深。越薄越暖：12 km 內能蓋溫差熱機，15 km 內能鑽到海洋' }),
           st('polymers', '碳含量', val(v.carbon, pct), { sub: err(v.carbon, pct(e * 0.3)), tip: '鹽斑裡的有機物與 CO₂ 霜，決定化工廠產量' }),
+        ] : g.terrain.methaneSea ? [
+          ...(v.liquid ? [st('water', '甲烷海', `${pct(v.sea ?? 1)} 海面`, { cls: 'warn', tip: '不能降落或建站。岸邊的哨站升格後，可以把海面納入腹地蓋浮動平台' })] : []),
+          st('power', '河流逕流', val(v.flow, pct), { sub: err(v.flow, pct(e * 0.3)), cls: (v.flow ?? 0) >= 0.35 ? 'good' : '', tip: '甲烷雨匯成的河流，決定甲烷水力站的發電量' }),
+          st('polymers', '有機物', val(v.carbon, pct), { sub: err(v.carbon, pct(e * 0.3)), tip: '沙丘的有機砂與霧霾落下的托林，決定化工廠產量' }),
+          st('ice', '裸露冰岩', val(v.ice, pct), { sub: err(v.ice, pct(e * 0.35)), tip: '水冰基岩露在地表的程度，決定冰岩採掘機產量' }),
+          st('depth', '砂層厚度', v.iceDepthM === undefined ? unk : f1(v.iceDepthM) + ' m', { tip: '冰岩上覆蓋的有機砂，越薄越好採，需地面確認' }),
         ] : [
           st('ice', '水冰訊號', val(v.ice, pct), { sub: err(v.ice, pct(e * 0.35)), tip: '中子能譜儀量到的地下水冰含量' }),
           st('depth', '冰層深度', v.iceDepthM === undefined ? unk : f1(v.iceDepthM) + ' m', { tip: '越淺越容易開採，需地面確認' }),
@@ -1954,7 +1960,7 @@ export class Hud {
     if (!powerOk) warnings.push('電力不足：工業降載，生命維持也可能失效。')
     if (pop > g.crowdLimit(b)) warnings.push(`嚴重超收（上限 ${g.crowdLimit(b)} 人），超出的人沒有維生空間，會有人死亡。`)
     else if (pop > r.housing) warnings.push(`居住艙超收 ${pop - r.housing} 人：效率下降、衝突變多，應該加蓋居住艙。`)
-    if (pop > r.shielding && pop > 0) warnings.push(`${pop - Math.min(pop, r.shielding)} 人沒有覆土屏蔽。`)
+    if (pop > r.shielding && pop > 0 && g.tile(b.col, b.row).radiation > 0.05) warnings.push(`${pop - Math.min(pop, r.shielding)} 人沒有覆土屏蔽。`)
     if (r.inStorm) warnings.push('沙塵暴中，太陽能大幅下降。')
     for (const k of ['oxygen', 'food', 'water'] as (keyof Stock)[]) {
       if (r.net[k] < 0) warnings.push(`${STOCK_NAMES[k]}淨消耗中，約可撐 ${f0(b.stock[k] / -r.net[k])} sol。`)
@@ -2210,6 +2216,10 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       ...(this.game.terrain.iceShell ? [
         ['shell', '冰殼', '軌道雷達測到的冰殼厚度：越亮越薄、越接近海洋。12 km 內能蓋溫差熱機。'],
         ['carbon', '碳', '光譜推估的鹽斑碳含量：越亮越多有機物和 CO₂ 霜。'],
+      ] as [MapMode, string, string][] : this.game.terrain.methaneSea ? [
+        ['flow', '河流', '雷達與紅外線推估的甲烷河逕流：越亮越多，能蓋甲烷水力站。深藍是甲烷海。'],
+        ['carbon', '有機物', '沙丘與托林的有機物含量：越亮越多，決定化工廠產量。'],
+        ['ice', '冰岩', '裸露的水冰基岩：越亮越多。沙丘區的冰埋在砂下。'],
       ] as [MapMode, string, string][] : [
         ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。'],
       ] as [MapMode, string, string][]),
@@ -2334,7 +2344,7 @@ function gradeClass(a: SiteAssessment): string {
   return a.blockers.length ? 'bad' : a.grade === 'A' || a.grade === 'B' ? 'good' : a.grade === 'C' ? '' : 'warn'
 }
 
-const FACTOR_ICON: Record<string, string> = { 水源: 'ice', 日照: 'sun', 金屬礦: 'metal', 平坦度: 'slope', 溫度: 'temp', 土壤毒性: 'toxic' }
+const FACTOR_ICON: Record<string, string> = { 水源: 'ice', 日照: 'sun', 金屬礦: 'metal', 平坦度: 'slope', 溫度: 'temp', 土壤毒性: 'toxic', 冰殼: 'depth', 碳: 'polymers', 河流: 'power', 海岸: 'fuel', 有機物: 'polymers', 冰岩: 'ice' }
 
 /** Animated SVG vignette for an action dialog. */
 function illustration(kind: string): string {

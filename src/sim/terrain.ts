@@ -37,6 +37,16 @@ export interface TileTruth {
   heat?: number
   /** Ice-shell worlds: chaos terrain (brine welled up and refroze) 0–1. */
   chaos?: number
+  /** Methane-sea worlds: share of the region under liquid hydrocarbons, 0–1. */
+  sea?: number
+  /** Methane-sea worlds: the region is open sea (no landing, floating platforms only). */
+  liquid?: boolean
+  /** Methane-sea worlds: land on the coast (a sea next door or inside it). */
+  shore?: boolean
+  /** Methane-sea worlds: river runoff from methane rain, 0–1 (hydro power). */
+  flow?: number
+  /** Methane-sea worlds: dark organic dune field 0–1. */
+  dunes?: number
 }
 
 interface Crater {
@@ -61,6 +71,8 @@ export class Terrain {
   readonly tiles: TileTruth[] = []
   /** Dichotomy axis: one hemisphere is lowland, like Mars. */
   private dich: [number, number, number]
+  /** Methane-sea worlds: the sea surface in normalised height (seas fill everything below it). */
+  private seaH = -Infinity
 
   constructor(readonly planet: PlanetArchetype, seedText: string | number) {
     this.seed = hashSeed(seedText)
@@ -77,11 +89,74 @@ export class Terrain {
       const r = (0.012 + 0.16 * Math.pow(rng.next(), 4)) * (i < 2 ? 3 : 1)
       this.craters.push({ x, y, z, r, cosR: Math.cos(r * 1.4), depth: 0.25 + 0.5 * rng.next() })
     }
+    if (this.methaneSea) this.seaH = this.findSeaLevel(rng)
     this.buildTiles()
   }
 
   get iceShell(): boolean {
     return this.planet.style === 'iceShell'
+  }
+
+  get methaneSea(): boolean {
+    return this.planet.style === 'methaneSea'
+  }
+
+  /** Methane-sea worlds: elevation of the sea surface, km (−Infinity elsewhere). */
+  get seaLevelKm(): number {
+    return this.seaH * this.planet.terrain.reliefKm * 0.5
+  }
+
+  // ── Methane-sea worlds ──────────────────────────────────────────────────
+
+  /** How far toward the polar lowlands, 0–1: the north sinks deeper than the south, so most seas lie there. */
+  private polar(y: number): number {
+    const lat = Math.abs(Math.asin(Math.max(-1, Math.min(1, y)))) / DEG
+    return smoothstep(40, 85, lat) * (y > 0 ? 1 : 0.55)
+  }
+
+  /** Bedrock height (water ice under organic sand), normalised, before the seas fill in. */
+  private methaneFloor(x: number, y: number, z: number): number {
+    const t = this.planet.terrain
+    const f = t.frequency
+    const base = this.n.fbm(x * f + 11, y * f + 7, z * f + 3, t.octaves)
+    // Bright, rugged water-ice uplands: ridged chains where a second field is high.
+    const mask = smoothstep(0.05, 0.35, this.n.noise(x * 0.8 + 40, y * 0.8, z * 0.8))
+    const ridge = this.n2.ridged(x * f * 1.9, y * f * 1.9, z * f * 1.9, 5)
+    let h = base + 0.9 * (ridge - 0.45) * mask * 2 - 0.5 * this.polar(y)
+    for (const c of this.craters) {
+      const dot = x * c.x + y * c.y + z * c.z
+      if (dot < c.cosR) continue
+      const ang = Math.acos(Math.min(1, dot)) / c.r
+      // Few craters survive the rain and the sand; those that do are shallow.
+      if (ang < 1) h -= 0.4 * c.depth * (1 - ang * ang) * Math.min(1, c.r * 12)
+      h += 0.25 * c.depth * Math.exp(-(((ang - 1) / 0.18) ** 2)) * Math.min(1, c.r * 12)
+    }
+    return h
+  }
+
+  /** The sea surface that drowns `seaCover` of the planet, from a fixed sample of directions. */
+  private findSeaLevel(rng: Rng): number {
+    const n = 6000
+    const hs: number[] = []
+    for (let i = 0; i < n; i++) {
+      const y = rng.range(-1, 1), a = rng.range(0, Math.PI * 2), r = Math.sqrt(1 - y * y)
+      hs.push(this.methaneFloor(r * Math.cos(a), y, r * Math.sin(a)))
+    }
+    hs.sort((a, b) => a - b)
+    return hs[Math.floor(n * (this.planet.terrain.seaCover ?? 0.08))]
+  }
+
+  /** Depth of liquid at a direction, normalised (0 = dry land). */
+  seaDepth(x: number, y: number, z: number): number {
+    return Math.max(0, this.seaH - this.methaneFloor(x, y, z))
+  }
+
+  /** Linear dunes in the dry low latitudes, 0–1: wind-blown organic sand that covers the ice. */
+  dunesAt(x: number, y: number, z: number): number {
+    const lat = Math.abs(Math.asin(Math.max(-1, Math.min(1, y)))) / DEG
+    const belt = smoothstep(38, 18, lat)
+    const field = smoothstep(-0.1, 0.25, this.n2.fbm(x * 2.4 + 5, y * 2.4 - 9, z * 2.4 + 2, 3))
+    return belt * field * (1 - smoothstep(-0.1, 0.5, this.methaneFloor(x, y, z) - this.seaH - 0.6))
   }
 
   /** Ice-shell worlds: 0 = thinnest shell, 1 = thickest. Broad warm and cold provinces. */
@@ -134,6 +209,7 @@ export class Terrain {
   /** Normalised height in roughly [-1, 1] for a unit direction. */
   height(x: number, y: number, z: number): number {
     if (this.iceShell) return this.iceHeight(x, y, z)
+    if (this.methaneSea) return Math.max(this.seaH, this.methaneFloor(x, y, z))
     const t = this.planet.terrain
     const f = t.frequency
     const base = this.n.fbm(x * f + 11, y * f + 7, z * f + 3, t.octaves)
@@ -172,6 +248,8 @@ export class Terrain {
 
   /** Local climate temperature before terraforming, K. */
   localTemperature(lat: number, elevKm: number, globalK: number): number {
+    // A thick atmosphere evens out the climate: a few kelvin from equator to pole.
+    if (this.methaneSea) return globalK + 1.5 - 4 * Math.sin(lat) ** 2 - 0.8 * elevKm
     return globalK + 22 - 60 * Math.sin(lat) ** 2 - 1.5 * elevKm
   }
 
@@ -193,6 +271,7 @@ export class Terrain {
 
   private buildTiles(): void {
     if (this.iceShell) return this.buildIceTiles()
+    if (this.methaneSea) return this.buildMethaneTiles()
     const p = this.planet
     const capLat = p.terrain.polarCapLat
     for (let row = 0; row < TILE_ROWS; row++) {
@@ -289,6 +368,75 @@ export class Terrain {
           radiation: p.surfaceRadiation, temperatureK: this.localTemperature(lat, elev, p.temperatureK), polarCap: false,
           shellKm: shell, carbon, heat, chaos,
         })
+      }
+    }
+  }
+
+  /** Methane-sea worlds: water ice is the bedrock, organics are the sand; fuel is everywhere, metal and sunlight are not. */
+  private buildMethaneTiles(): void {
+    const p = this.planet
+    for (let row = 0; row < TILE_ROWS; row++) {
+      for (let col = 0; col < TILE_COLS; col++) {
+        const { lat, lon } = Terrain.center(col, row)
+        let sum = 0, wet = 0, dunes = 0, floor = 0
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+          const [x, y, z] = dirFromLatLon(lat + a * TILE_DEG * DEG * 0.33, lon + b * TILE_DEG * DEG * 0.33)
+          sum += this.elevationKm(x, y, z)
+          floor += this.methaneFloor(x, y, z)
+          if (this.seaDepth(x, y, z) > 0) wet++
+          dunes += this.dunesAt(x, y, z)
+        }
+        const elev = sum / 9
+        const sea = wet / 9
+        dunes /= 9
+        const stepRad = 20 / p.radiusKm
+        const [cx, cy, cz] = dirFromLatLon(lat, lon)
+        const h0 = this.elevationKm(cx, cy, cz)
+        let maxD = 0
+        for (const [dla, dlo] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const [x, y, z] = dirFromLatLon(lat + dla * stepRad, lon + dlo * stepRad / Math.max(0.2, Math.cos(lat)))
+          maxD = Math.max(maxD, Math.abs(this.elevationKm(x, y, z) - h0))
+        }
+        const rough = Math.abs(this.n2.noise(cx * 9, cy * 9, cz * 9))
+        const slopeDeg = Math.atan(maxD / 20) / DEG * 4 + rough * 6 + 3 * dunes
+        // Height above the sea, 0–1 of the relief: the uplands are bare ice, the lowlands sand and mud.
+        const above = clamp01((floor / 9 - this.seaH) / 1.2)
+        const upland = smoothstep(0.35, 0.8, above)
+        const absLat = Math.abs(lat / DEG)
+        // Methane rain falls mostly at high latitudes and on the uplands; it runs off in rivers toward the seas.
+        const rain = 0.3 + 0.7 * smoothstep(25, 65, absLat)
+        const rNoise = 0.5 + 0.5 * this.n.noise(cx * 5 - 31, cy * 5 + 7, cz * 5)
+        const flow = clamp01(rain * (0.3 + 0.9 * Math.min(1, slopeDeg / 4)) * (0.35 + 0.9 * rNoise) * (1 - 0.8 * dunes) * (1 - sea))
+        const crater = this.craterProximity(cx, cy, cz)
+        const metal = clamp01(0.1 + 0.8 * crater + 0.4 * this.n2.fbm(cx * 3 + 50, cy * 3, cz * 3, 3) + 0.1 * upland)
+        const cNoise = this.n.fbm(cx * 3.5 - 8, cy * 3.5 + 21, cz * 3.5, 3)
+        const carbon = clamp01(0.3 + 0.6 * dunes + 0.25 * sea + 0.25 * cNoise - 0.25 * upland)
+        const ice = clamp01(0.45 + 0.45 * upland - 0.4 * dunes + 0.15 * cNoise)
+        const iceDepthM = 0.4 + 9 * dunes + 3 * (1 - upland) * (1 - dunes)
+        // Tholin dust settling out of the haze: nitriles and cyanides, worst in the dune sand.
+        const toxicity = clamp01(0.35 + 0.35 * dunes + 0.6 * this.n.fbm(cx * 2.5 - 30, cy * 2.5, cz * 2.5, 3))
+        const bearing = clamp01(0.75 + 0.6 * this.n2.fbm(cx * 3.3, cy * 3.3 - 20, cz * 3.3, 3) - 0.35 * dunes - 0.6 * sea + 0.15 * upland)
+        this.tiles.push({
+          elevationKm: elev, slopeDeg, ice, iceDepthM, metal, toxicity, bearing,
+          radiation: p.surfaceRadiation, temperatureK: this.localTemperature(lat, elev, p.temperatureK), polarCap: false,
+          carbon, sea, liquid: sea >= 0.55, shore: false, flow, dunes,
+        })
+      }
+    }
+    // Coasts: dry regions with some sea in them, or open sea next door.
+    for (let row = 0; row < TILE_ROWS; row++) {
+      for (let col = 0; col < TILE_COLS; col++) {
+        const t = this.tiles[Terrain.index(col, row)]
+        if (t.liquid) continue
+        let near = (t.sea ?? 0) > 0
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const r = row + dr
+          if (r < 0 || r >= TILE_ROWS) continue
+          if (this.tiles[Terrain.index((col + dc + TILE_COLS) % TILE_COLS, r)].liquid) near = true
+        }
+        t.shore = near
+        // Rivers end at the coast: the most runoff to tap there.
+        if (near) t.flow = clamp01((t.flow ?? 0) * 1.35 + 0.1)
       }
     }
   }

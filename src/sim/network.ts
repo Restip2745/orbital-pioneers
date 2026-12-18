@@ -16,7 +16,7 @@ const fail = (msg: string): Result => ({ ok: false, msg })
 
 // ── Site specialities ─────────────────────────────────────────────────────
 
-export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general' | 'vent' | 'stain'
+export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general' | 'vent' | 'stain' | 'coast' | 'river' | 'dunes'
 
 export interface Specialty {
   id: SpecialtyId
@@ -59,6 +59,22 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
     desc: '裂紋兩側的紅褐色鹽斑富含有機物和 CO₂ 霜：化工廠 ×1.5。冰殼世界少數能自產聚合物的地方。',
     bonus: { chem: 1.5 },
   },
+  // Methane-sea worlds.
+  coast: {
+    id: 'coast', name: '海岸', icon: 'fuel',
+    desc: '甲烷海就在旁邊：甲烷燃料廠 ×1.25、甲烷水力站 ×1.2，海面可以納入腹地蓋浮動平台。適合當網路的燃料站。',
+    bonus: { sabatier: 1.25, hydro: 1.2 },
+  },
+  river: {
+    id: 'river', name: '河谷', icon: 'power',
+    desc: '甲烷雨的逕流在這裡匯集：甲烷水力站 ×1.35。暴雨時發電更多，但洪水也常來。適合當網路的電廠。',
+    bonus: { hydro: 1.35 },
+  },
+  dunes: {
+    id: 'dunes', name: '沙丘帶', icon: 'polymers',
+    desc: '暗色的有機砂堆成長條沙丘：化工廠 ×1.4。冰岩埋在砂下，採水比較吃力，地面也比較軟。',
+    bonus: { chem: 1.4 },
+  },
   general: {
     id: 'general', name: '綜合', icon: 'house',
     desc: '沒有特別突出的資源，各種設施都能蓋，但沒有加成。',
@@ -67,7 +83,20 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
 }
 
 /** What a site is good at, from its ground truth (or the orbital estimate). */
-export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg' | 'shellKm' | 'carbon'>, lat: number): Specialty {
+export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg' | 'shellKm' | 'carbon' | 'shore' | 'flow' | 'dunes'>, lat: number): Specialty {
+  if (t.flow !== undefined) {
+    // Methane-sea world: no sun to farm, fuel everywhere; coasts, rivers, sand, ore and bare ice set sites apart.
+    const cands: [SpecialtyId, number][] = [
+      ['mining', t.metal / 0.35],
+      ['river', t.flow / 0.6],
+      ['coast', t.shore ? 1.05 : 0],
+      ['dunes', (t.dunes ?? 0) / 0.45],
+      ['ice', t.ice * Math.min(1, 3 / Math.max(0.5, t.iceDepthM)) / 0.5],
+    ]
+    cands.sort((a, b) => b[1] - a[1])
+    if (cands[0][1] >= 1) return SPECIALTIES[cands[0][0]]
+    return SPECIALTIES.general
+  }
   if (t.shellKm !== undefined) {
     // Ice-shell world: water is everywhere, so what sets a site apart is metal, carbon and warmth.
     const cands: [SpecialtyId, number][] = [
@@ -101,7 +130,7 @@ export function baseSpecialty(g: Game, b: BaseState): Specialty {
 export function tileSpecialty(g: Game, col: number, row: number): { sp: Specialty; sure: boolean } | undefined {
   const v = g.tileView(col, row)
   if (v.metal === undefined || v.ice === undefined || v.elevationKm === undefined || v.slopeDeg === undefined) return undefined
-  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg, shellKm: v.shellKm, carbon: v.carbon }, v.lat), sure: v.surveyed }
+  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg, shellKm: v.shellKm, carbon: v.carbon, shore: v.shore, flow: v.flow, dunes: v.dunes }, v.lat), sure: v.surveyed }
 }
 
 /** Output multiplier a base's speciality gives a building. */
@@ -314,6 +343,7 @@ export function pioneerPlan(g: Game, fromId: number, col: number, row: number, a
   else if (g.state.bases.some(b => b.annexes?.some(a => a.col === col && a.row === row))) why = '那裡是別的哨站的腹地。'
   else if (s.convoys?.some(c => c.kind === 'pioneer' && c.col === col && c.row === row)) why = '已經有拓荒隊在前往那裡。'
   else if (v.polarCap) why = '極冠上無法建站。'
+  else if (tr.liquid) why = '那裡是甲烷海，拓荒隊沒辦法在海上建站。'
   else if (km > OVERLAND.maxKm) why = `距離 ${Math.round(km)} km，超過拓荒隊的行程上限 ${OVERLAND.maxKm} km。`
   else if (v.scan <= 0 && !v.surveyed) why = '那個區域還沒有測繪，拓荒隊不知道路。'
   else if (tr.slopeDeg > 15 && v.surveyed) why = '坡度太大，無法建站。'

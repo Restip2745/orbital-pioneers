@@ -2,6 +2,7 @@ import { lockReason } from './hinterland'
 import type { Game, TileView } from './game'
 import { FUEL_RUN_MIN_GAIN, ITEMS, PERSON, STOCK_NAMES } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
+import { specialtyMul } from './network'
 import type { BaseState, Stock } from './state'
 
 export interface SiteFactor {
@@ -42,6 +43,7 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
   const factors: SiteFactor[] = []
 
   if (v.polarCap) blockers.push('極冠冰層太軟，無法承載基地')
+  if (v.liquid) blockers.push('這裡是甲烷海，只能從岸邊的哨站把海面納入腹地')
   if ((v.slopeDeg ?? 0) > c.maxSlopeDeg) blockers.push(`坡度約 ${v.slopeDeg!.toFixed(0)}°，超過登陸艇上限 ${c.maxSlopeDeg}°`)
   if ((v.radiation ?? 0) > c.maxRadiation) blockers.push('地表輻射超過居住艙耐受上限')
   if (v.bearing !== undefined && v.bearing < c.minBearing) blockers.push(`地基承載力只有 ${pct(v.bearing)}，會下陷`)
@@ -62,6 +64,20 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
     factors.push({ label: '日照', value: solar, text: `緯度 ${Math.abs(v.lat * 57.3).toFixed(0)}°，太陽能約為赤道的 ${pct(solar)}` })
     factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
     score = 0.3 * heat + 0.2 * clamp01(carbon * 1.6) + 0.2 * clamp01(metal * 1.8) + 0.1 * solar + 0.2 * flat + 0.1
+  } else if (g.terrain.methaneSea) {
+    // Methane-sea world: the sun is no help and fuel is everywhere. What makes a site is
+    // power from the rivers, a coast for platforms and fuel, organics, scarce metal and bare ice.
+    const flow = v.flow ?? 0
+    factors.push({ label: '河流', value: clamp01(flow * 1.4), text: `逕流 ${pct(flow)}${flow >= 0.35 ? '，甲烷水力站能穩定發電' : '，水力發電不多'}` })
+    factors.push({ label: '海岸', value: v.shore ? 1 : 0, text: v.shore ? '靠海，可把海面納入腹地蓋浮動平台' : '離海還遠' })
+    const carbon = v.carbon ?? 0
+    factors.push({ label: '有機物', value: clamp01(carbon * 1.5), text: `有機物 ${pct(carbon)}` })
+    factors.push({ label: '金屬礦', value: clamp01(metal * 2.2), text: `金屬礦豐度 ${pct(metal)}` })
+    const depthF = v.iceDepthM === undefined ? 0.7 : clamp01(3 / Math.max(0.5, v.iceDepthM))
+    const water = clamp01((v.ice ?? 0) * (0.4 + 0.6 * depthF) * 1.8)
+    factors.push({ label: '冰岩', value: water, text: v.iceDepthM === undefined ? `裸露冰岩 ${pct(v.ice ?? 0)}，砂層厚度未知` : `裸露冰岩 ${pct(v.ice ?? 0)}，砂層 ${v.iceDepthM.toFixed(1)} m` })
+    factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
+    score = 0.25 * clamp01(flow * 1.4) + 0.12 * (v.shore ? 1 : 0) + 0.12 * clamp01(carbon * 1.5) + 0.2 * clamp01(metal * 2.2) + 0.16 * water + 0.15 * flat + 0.05
   } else {
     // Water: ice signal, discounted by depth once known.
     const depthF = v.iceDepthM === undefined ? 0.8 : clamp01(8 / Math.max(1, v.iceDepthM))
@@ -179,8 +195,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   const unlockedEarly = (id: string) => !lockReason(g, b, g.buildingDef(id))
   const add = (a: Advice) => {
     if (a.build) {
-      // Facilities this world doesn't have (e.g. no greenhouse-gas factory on an airless ice world).
-      if (!g.hasBuildingDef(a.build)) return
+      // Facilities this world doesn't have (e.g. no greenhouse-gas factory on an airless ice world), or doesn't offer.
+      if (!g.hasBuildingDef(a.build) || g.buildingDef(a.build).hidden) return
       const def = g.buildingDef(a.build)
       if (!a.urgent && !a.essential && def.staff > 0 && freeHands - def.staff < reserve) { shortHands = true; return }
       if (!a.urgent && !a.essential && (def.power ?? 0) < 0 && powerSpare + (def.power ?? 0) < 0) return
@@ -214,17 +230,41 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     }
     out.push(a)
   }
-  // Ice-shell worlds: under a thin shell the ocean's warmth is the cheapest steady power.
-  const heatOk = g.hasBuildingDef('thermal') && !g.canBuild(b, 'thermal').includes('冰殼太厚')
-  const power = (urgent: boolean, why: string) => {
-    if (heatOk && (g.tile(b.col, b.row).heat ?? 0) >= 0.25) {
-      add({ text: `建造${g.buildingDef('thermal').name}`, why: `${why}這裡冰殼薄，溫差熱機日夜都能穩定發電。`, build: 'thermal', urgent })
-      return
+  /**
+   * Power: whatever this world and this site do best. Every power plant the world offers
+   * is rated by the kilowatts it would give here per tonne it costs: solar by today's
+   * sunlight, heat engines and river dams by the ground, a reactor only if a core is
+   * within reach. So an outpost on a sunless methane world never asks for solar panels,
+   * and one on a thin ice shell reaches for a heat engine first.
+   */
+  const coreAvail = (sh.items.reactorCore ?? 0) + (b.items.reactorCore ?? 0) > 0
+  const powerPick = (): { id: string; kw: number } | undefined => {
+    let best: { id: string; kw: number; score: number } | undefined
+    for (const d of g.tier.buildings) {
+      if (d.hidden || d.onSea || !(d.power > 0 || d.solarPeakKw)) continue
+      if (d.requiresItem && (b.items[d.requiresItem] ?? 0) + (sh.items[d.requiresItem] ?? 0) < 1) continue
+      const why = g.canBuild(b, d.id)
+      // Short of materials or of the item is fine (the ark can ship them); anything else rules it out here.
+      if (why && !why.includes('不足') && !(d.requiresItem && why.includes(ITEMS[d.requiresItem]?.name ?? d.requiresItem))) continue
+      const kw = d.solarPeakKw ? d.solarPeakKw * g.solarFactor(b).factor * specialtyMul(g, b, d.id)
+        : d.scalesWith === 'heat' || d.scalesWith === 'flow' ? d.power * g.groundFactor(d, b) * specialtyMul(g, b, d.id) : d.power
+      if (kw < 5) continue
+      const c = g.buildingCost(d)
+      const score = kw / ((c.metals ?? 0) + (c.polymers ?? 0) + (c.parts ?? 0) + (d.requiresItem ? 2 : 0) + 1)
+      if (!best || score > best.score) best = { id: d.id, kw, score }
     }
-    const coreAvail = (sh.items.reactorCore ?? 0) + (b.items.reactorCore ?? 0) > 0
-    add(coreAvail
-      ? { text: '建造小型核分裂堆', why: `${why}核分裂堆提供 100 kW 穩定電力，不受夜晚與沙塵暴影響。`, build: 'reactor', urgent }
-      : { text: '加蓋太陽能陣列', why: `${why}電力不足時工業設施會降載，生命維持也可能失效。`, build: 'solar', urgent })
+    return best
+  }
+  const power = (urgent: boolean, why: string) => {
+    const p = powerPick()
+    if (!p) return
+    const d = g.buildingDef(p.id)
+    const how = d.solarPeakKw ? `${d.name}在這裡平均約 ${Math.round(p.kw)} kW（只在白天發電）。`
+      : d.requiresItem ? `${d.name}提供 ${d.power} kW 穩定電力，不受夜晚與${g.loc('沙塵暴')}影響。`
+        : d.scalesWith === 'heat' ? `這裡冰殼薄，${d.name}日夜都能穩定發電，約 ${Math.round(p.kw)} kW。`
+          : d.scalesWith === 'flow' ? `這裡的河流逕流夠大，${d.name}日夜都能發電，約 ${Math.round(p.kw)} kW。`
+            : `${d.name}約 ${Math.round(p.kw)} kW，在這裡是最划算的電源。`
+    add({ text: `建造${d.name}`, why: `${why}${how}`, build: p.id, urgent })
   }
 
   // 1. Life support running out: ship it down now.
@@ -275,8 +315,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   if (b.robots < 6 && sh.robots > 0) out.push({ text: '運送機器人', why: '機器人不需生命維持，是早期最划算的勞動力。', transport: 'robots' })
   // 7. Headroom before the next load: keep a margin so new facilities don't brown out the base.
   if (!r.inStorm && !powerQueued && powerSpare < 40) power(false, '電力餘裕不多了。')
-  if (!has('reactor') && r.powerGen < r.powerUse + 80) {
-    add({ text: '建造小型核分裂堆', why: '太陽能撐不起後續的溫室與工廠，需要穩定的基載電力。', build: 'reactor' })
+  if (!has('reactor') && coreAvail && r.powerGen < r.powerUse + 80) {
+    add({ text: '建造小型核分裂堆', why: '現有電源撐不起後續的溫室與工廠，需要穩定的基載電力。', build: 'reactor' })
   }
   // 8. Food, shielding, more fuel.
   if (!has('greenhouse')) add({ text: '建造加壓溫室', why: '自產食物，擺脫對飛船存糧的依賴。', build: 'greenhouse', essential: true })

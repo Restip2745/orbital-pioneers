@@ -203,3 +203,19 @@ Arden, yard-max, same 4000 sols (from `yard-max-6000`): selfOutpost 19/20 · 174
 - Ark blueprints: 種子方舟 is the best here (ark2 9/10 at sol 877, selfOutpost at sol 90). 軌道工廠 builds the shipyard first (sol 69) but has too few people (6/10). 機械先遣 is the weakest (5/10; in the other half the ground stays at a handful of people with ~280 sleepers still aboard). 快速殖民 has no printer or assembly line, so it can never build the shipyard or a 殖民鎮 unless the player refits the ark; the auto-player never refits.
 - The ocean comes too late to matter: the first breakthrough is around sol 1200, after the ark2 median. 謹慎研究 and 照樣開採 give identical milestones (the 海水提取廠 goes up around sol 1300 in 8/10 runs); only 殖民地自立 comes ~150 sols sooner.
 - 第一座殖民鎮 and 地面電子自主 only happen under yard-* strategies, because the others don't build the level facilities (same on Arden).
+
+## 瑟蘭 d (methane-sea world), 2026-12-18
+
+`npm run balance -- 10 3000 docs/balance/methane-yard-max-hibernation yard-max methane-sea` (report in `methane-yard-max-hibernation/`), plus a quick 6 × 1500-sol fuel-first check.
+
+| Strategy | selfOutpost | born | town | electronics | standing | ark2 | wiped |
+|---|---|---|---|---|---|---|---|
+| yard-max-hibernation (10 × 3000) | 7/10 · 331 | 5/10 · 881 | 10/10 · 40 | 8/10 · 58 | 5/10 · 2394 | 6/10 · 1161 | 1/10 |
+| fuel-first-hibernation (6 × 1500) | 6/6 · 278 | 2/6 · 844 | — | — | 3/6 · 1066 | — | 0/6 |
+
+**What it shows**
+
+- Every milestone the auto-player reaches on the other worlds it reaches here. The second ark is done in 6/10 runs at a median of sol 1161: between 塔利斯 c (920) and Arden (1594). Parachute landings make lander trips cheap and fuel is never short (the ark ends with ~1,600 t of methalox), so cargo is not the limit; metal and power are.
+- The first outpost stands on its own around sol 280–330 (Arden ~174, Talis ~250): heating costs 60% more power per person and the sun gives nothing, so every bed needs a reactor core, a river dam or wind turbines first.
+- The auto-player finds a river (甲烷水力站) at 8/10 first outposts; it never annexes the sea, so floating platforms are untested here (unit tests cover them).
+- Two runs end with a few dozen people on the ground and the sleepers still aboard (no ark2): colonies that never got enough power to grow. One run starved after sol 2000 (斷糧, overcrowding).

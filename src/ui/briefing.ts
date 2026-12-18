@@ -48,6 +48,7 @@ export function briefingPages(g: Game): BriefingPage[] {
   const airName: Record<string, string> = { co2: 'CO₂', n2: '氮氣', o2: '氧氣', ar: '氬氣' }
   const iceHint = p.terrain.polarCapLat < 90 ? `極區（緯度 ${p.terrain.polarCapLat}° 以上）看得到冰冠` : '沒看到明顯的冰冠'
   const ice = g.terrain.iceShell
+  const methane = g.terrain.methaneSea
   const [shellMin, shellMax] = p.terrain.shellKm ?? [5, 30]
   const airCell = p.pressureKPa < 0.001 ? '幾乎是真空' : `${p.pressureKPa} kPa · ${airName[air[0]] ?? air[0]} ${Math.round(air[1] * 100)}%`
 
@@ -85,15 +86,17 @@ export function briefingPages(g: Game): BriefingPage[] {
           ${cell('clock', '一天（sol）', `${p.dayHours.toFixed(1)} 小時`)}
           ${cell('temp', '平均氣溫', `${tempC} °C`)}
           ${cell('oxygen', '大氣', airCell)}
-          ${cell('radiation', '地表輻射', `${p.surfaceRadiation} mSv/日`, 'warn')}
+          ${cell('radiation', '地表輻射', `${p.surfaceRadiation} mSv/日`, p.surfaceRadiation > 0.1 ? 'warn' : undefined)}
           ${cell('sun', '日照', `地球的 ${Math.round(p.insolation * 100)}%`)}
-          ${ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : cell('ice', '水冰', iceHint)}
+          ${ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : methane ? cell('fuel', '液體', '極區有甲烷海，赤道有沙丘') : cell('ice', '水冰', iceHint)}
         </div>
         <h3>目前的了解程度</h3>
         ${meter('軌道測繪', scanned, `${Math.round(scanned * 100)}%`)}
         ${meter('地面確認', surveyed ? Math.min(1, surveyed / 25) : 0, surveyed ? `${surveyed} 個區域` : '尚無')}
         ${meter('天氣觀測', g.hasWeatherSat ? 0.6 : 0.05, g.hasWeatherSat ? '氣象衛星運作中' : '只能從軌道上看')}
-        <div class="hint">${ice
+        <div class="hint">${methane
+          ? `濃厚的大氣擋掉了幾乎所有輻射，地面上不用加壓衣，只要保暖服和氧氣面罩。但橘色霧霾吃掉了大半陽光，太陽能派不上用場；−179 °C 的冷空氣會一直帶走居住艙的熱，保溫很耗電。極區常下甲烷暴雨，河流會漲水、車隊會受阻。`
+          : ice
           ? `沒有大氣也沒有磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍。冰殼薄的地方會從裂縫噴出冰羽，落下的冰晶會蓋住太陽能板、擋住車隊；伴月的潮汐也會引發冰震。`
           : `沒有全球磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍；稀薄的大氣仍會颳起區域性沙塵暴。`}</div>`,
     },
@@ -103,7 +106,10 @@ export function briefingPages(g: Game): BriefingPage[] {
         先派探測器或偵查隊確認地面，再決定在哪裡建第一座前哨。最後怎麼做，由你決定。`,
       body: `<ol class="bf-steps">
           <li>${icon('scan')}<span><b>從軌道測繪</b><small>把時間加快，方舟每繞一圈就照亮一條地表。</small></span></li>
-          ${ice
+          ${methane
+            ? `<li>${icon('target')}<span><b>找候選區域</b><small>這裡燃料遍地，缺的是電和金屬。打開「河流」和「金屬」地圖：逕流大的河谷能蓋甲烷水力站，撞擊坑附近有隕鐵；靠海的區域之後還能蓋浮動平台。</small></span></li>
+          <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚沙層厚度、地基和氰化物毒性。甲烷海上不能降落。</small></span></li>`
+            : ice
             ? `<li>${icon('target')}<span><b>找候選區域</b><small>這裡到處都是水，缺的是電、金屬和碳。打開「冰殼」和「金屬」地圖：冰殼薄的暖區能用溫差發電，混沌地形和撞擊坑有金屬。</small></span></li>
           <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚冰殼厚度、碳含量與地基。</small></span></li>`
             : `<li>${icon('target')}<span><b>找候選區域</b><small>打開「登陸適性」地圖：冰多、平坦、中低緯度的區域最好。</small></span></li>

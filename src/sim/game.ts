@@ -83,8 +83,18 @@ export interface TileView {
   polarCap?: boolean
   /** Ice-shell worlds: shell thickness (radar sounding from orbit, exact once surveyed), km. */
   shellKm?: number
-  /** Ice-shell worlds: carbon in salt stains (spectra from orbit). */
+  /** Ice-shell worlds: carbon in salt stains (spectra from orbit). Methane-sea worlds: organics. */
   carbon?: number
+  /** Methane-sea worlds: open sea (radar sees the liquid from orbit, so this is always known once scanned). */
+  liquid?: boolean
+  /** Methane-sea worlds: share of the region under liquid, 0–1. */
+  sea?: number
+  /** Methane-sea worlds: land on the coast. */
+  shore?: boolean
+  /** Methane-sea worlds: river runoff 0–1. */
+  flow?: number
+  /** Methane-sea worlds: dune field 0–1 (radar shows the stripes from orbit). */
+  dunes?: number
 }
 
 export interface LanderEstimate {
@@ -165,7 +175,8 @@ export class Game {
       missionId: profile.id,
       t: 0,
       rng: rng.state,
-      orbit: { altKm: 450, inc: arrivalIncDeg * DEG, raan: rng.range(0, Math.PI * 2), u0: 0 },
+      // Above the drag line: a hazy world's air reaches far up.
+      orbit: { altKm: Math.max(450, p.minOrbitKm + 300), inc: arrivalIncDeg * DEG, raan: rng.range(0, Math.PI * 2), u0: 0 },
       pendingPlane: null,
       ship: {
         hydrogen: bp.stock.hydrogen,
@@ -206,7 +217,7 @@ export class Game {
       nextId: 1,
     }
     s.log.push({ t: 0, level: 'info', text: `${p.name}：半徑 ${p.radiusKm.toLocaleString()} km、表面重力 ${(p.gravity / 9.81).toFixed(2)} g。` })
-    s.log.push({ t: 0, level: 'info', text: `${tier.ship.name}已進入 ${p.name} 的 450 km 停泊軌道，傾角 ${arrivalIncDeg}°。開始軌道測繪。` })
+    s.log.push({ t: 0, level: 'info', text: `${tier.ship.name}已進入 ${p.name} 的 ${s.orbit.altKm} km 停泊軌道，傾角 ${arrivalIncDeg}°。開始軌道測繪。` })
     if (bp.sats?.length) s.log.push({ t: 0, level: 'good', text: `機庫裡的${bp.sats.map(id => tier.orbital.find(o => o.id === id)?.name ?? id).join('、')}已釋放部署。` })
     return s
   }
@@ -389,7 +400,7 @@ export class Game {
         elevationKm: tr.elevationKm, ice: tr.ice, metal: tr.metal, slopeDeg: tr.slopeDeg,
         temperatureK: this.localTemperature(col, row), radiation: tr.radiation,
         iceDepthM: tr.iceDepthM, toxicity: tr.toxicity, bearing: tr.bearing, polarCap: tr.polarCap,
-        shellKm: tr.shellKm, carbon: tr.carbon,
+        shellKm: tr.shellKm, carbon: tr.carbon, liquid: tr.liquid, sea: tr.sea, shore: tr.shore, flow: tr.flow, dunes: tr.dunes,
       })
       return v
     }
@@ -406,6 +417,8 @@ export class Game {
     v.polarCap = tr.polarCap
     if (tr.shellKm !== undefined) v.shellKm = Math.max(1, tr.shellKm + jitter(6) * 8)
     if (tr.carbon !== undefined) v.carbon = clamp01(tr.carbon + jitter(7) * 0.3)
+    if (tr.sea !== undefined) { v.liquid = tr.liquid; v.sea = tr.sea; v.shore = tr.shore; v.dunes = tr.dunes }
+    if (tr.flow !== undefined) v.flow = clamp01(tr.flow + jitter(8) * 0.3)
     return v
   }
 
@@ -413,6 +426,11 @@ export class Game {
     const tr = this.tile(col, row)
     const { lat } = Terrain.center(col, row)
     return this.terrain.localTemperature(lat, tr.elevationKm, this.state.climate.temperatureK)
+  }
+
+  /** Methane-sea worlds: open sea, where nothing lands and only floating platforms go. */
+  liquid(col: number, row: number): boolean {
+    return !!this.tile(col, row).liquid
   }
 
   baseAt(col: number, row: number): BaseState | undefined {
@@ -475,6 +493,7 @@ export class Game {
     if (chosen) crew = chosen.length
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     if (robots < 0 || crew < 0 || robots + crew < 1) return fail('偵查隊至少要一個成員。')
+    if (this.liquid(col, row)) return fail('這裡是甲烷海，登陸艇不能降落在海上。')
     const wb = landingWindowBlock(this, col, row)
     if (wb) return fail(wb)
     if (robots > s.ship.robots) return fail('飛船上的機器人不夠。')
@@ -539,6 +558,7 @@ export class Game {
     if (s.ship.outpostKits < 1) return fail('沒有前哨登陸套件，請在製造廠生產。')
     if (this.landersFree() < 1) return fail('沒有可用的登陸艇。')
     if (this.terrain.tiles[row * TILE_COLS + col].polarCap) return fail('極冠冰層太軟，無法承載基地。')
+    if (this.liquid(col, row)) return fail('這裡是甲烷海，登陸套件沒辦法在海上展開。先在岸邊建站，再把海面納入腹地。')
     const wb = landingWindowBlock(this, col, row)
     if (wb) return fail(wb)
     if (colonists > s.ship.stasis) return fail('休眠艙中的人數不夠。')
@@ -1304,6 +1324,8 @@ export class Game {
     if (env?.maxSlope !== undefined && tr.slopeDeg > env.maxSlope) return '坡度過大'
     if (env?.surfaces && !env.surfaces.some(t => this.planet.surface.includes(t))) return '地表類型不符'
     if (def.maxShellKm !== undefined && (tr.shellKm ?? Infinity) > def.maxShellKm) return `冰殼太厚（${Math.round(tr.shellKm ?? 0)} km），需要 ${def.maxShellKm} km 以內`
+    if (tr.liquid && !def.onSea) return '這裡是甲烷海，只能放浮動平台'
+    if (def.onSea && !tr.liquid) return '只能蓋在納入腹地的甲烷海面上'
     if (def.needsOcean) {
       if (this.state.ocean?.choice === 'protect') return '已決定保護海洋，不開採海水'
       if (!base.ocean) return '鑽孔還沒觸及海洋'
@@ -2123,6 +2145,8 @@ export class Game {
       case 'metal': return (0.2 + 1.3 * st.metal) * findMul(this, site.col, site.row, 'metal')
       case 'carbon': return (0.2 + 1.3 * (st.carbon ?? 0.5)) * findMul(this, site.col, site.row, 'carbon')
       case 'heat': return 0.2 + 1.3 * (st.heat ?? 0)
+      // Rain swells the rivers: a storm overhead runs the turbines harder.
+      case 'flow': return (0.15 + 1.3 * (st.flow ?? 0)) * (this.solarFactor(site).inStorm ? 1.5 : 1)
       default: return 1
     }
   }
@@ -2146,6 +2170,11 @@ export class Game {
     } else if (mark(b.boreKm) > mark(was)) {
       this.say(`b:${b.id}`, `鑽孔已經熔到 ${b.boreKm.toFixed(1)} km，離海洋還有約 ${(shell - b.boreKm).toFixed(1)} km。`)
     }
+  }
+
+  /** Life-support power per person here, kW: more where cold air carries the heat off. */
+  get personKw(): number {
+    return PERSON.powerKw * (this.planet.lifePowerMul ?? 1)
   }
 
   /** Text written for Arden, in this world's words. */
@@ -2207,7 +2236,7 @@ export class Game {
       if (d.solarPeakKw) gen += site.annex
         ? d.solarPeakKw * this.solarFactor(site).factor * (specialtyFor(this.tile(site.col, site.row), Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1) * (1 - loss)
         : d.solarPeakKw * solar * specialtyMul(this, b, d.id)
-      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1) * (d.scalesWith === 'heat' ? this.groundFactor(d, site) * (site.annex ? 1 - loss : 1) : 1)
+      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1) * (d.scalesWith === 'heat' || d.scalesWith === 'flow' ? this.groundFactor(d, site) * (site.annex ? 1 - loss : 1) : 1)
       if (d.power < 0) indUse += -d.power
     }
     if (defs.some(d => d.rectenna)) {
@@ -2220,13 +2249,13 @@ export class Game {
     if (b.ark && s.ship.landed?.baseId === b.id && s.ship.reactorYears > 0) {
       const kw = this.tier.ship.reactorKw * reactorFactor(this)
       gen += kw
-      const load = Math.max(0.2, Math.min(1, (indUse + this.basePopulation(b) * PERSON.powerKw) / kw))
+      const load = Math.max(0.2, Math.min(1, (indUse + this.basePopulation(b) * this.personKw) / kw))
       s.ship.reactorYears = Math.max(0, s.ship.reactorYears - load * dtSols * (this.planet.dayHours / 24) / 365.25)
       s.ship.powerGen = kw
-      s.ship.powerUse = Math.min(kw, indUse + this.basePopulation(b) * PERSON.powerKw)
+      s.ship.powerUse = Math.min(kw, indUse + this.basePopulation(b) * this.personKw)
     }
     const pop = this.basePopulation(b)
-    const lifeUse = pop * PERSON.powerKw + b.robots * ROBOT.powerKw
+    const lifeUse = pop * this.personKw + b.robots * ROBOT.powerKw
     const lifeRatio = lifeUse === 0 ? 1 : Math.min(1, gen / lifeUse)
     const indRatio = indUse === 0 ? 1 : Math.max(0, Math.min(1, (gen - lifeUse) / indUse))
     const opRatio = indRatio * staffRatio
@@ -2242,7 +2271,7 @@ export class Game {
       const st = site.annex ? this.tile(site.col, site.row) : tr
       const spMul = site.annex ? specialtyFor(st, Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1 : specialtyMul(this, b, d.id)
       let f = (d.staff > 0 || d.power < 0 ? opRatio : 1) * spMul * (site.annex ? 1 - loss : 1)
-      if (d.scalesWith && d.scalesWith !== 'heat') f *= this.groundFactor(d, site)
+      if (d.scalesWith && d.scalesWith !== 'heat' && d.scalesWith !== 'flow') f *= this.groundFactor(d, site)
       if (d.drillKmPerSol && dtSols > 0) this.drill(b, d, f * dtSols)
       if (d.needsOcean) f *= !b.ocean || s.ocean?.choice === 'protect' ? 0 : s.ocean?.choice === 'study' ? 0.6 : 1
       if (d.robotSols || d.makesItems) works.set(d.id, (works.get(d.id) ?? 0) + f)

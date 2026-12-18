@@ -279,7 +279,8 @@ export const EVENTS: EventDef[] = [
   {
     id: 'impact',
     art: 'impact',
-    weight: (_g, b) => (b.buildings.filter(x => x.done && x.def !== 'outpost').length >= 3 ? 1 : 0),
+    // Thick air burns small meteoroids up long before they reach the ground.
+    weight: (g, b) => (g.planet.pressureKPa < 50 && b.buildings.filter(x => x.done && x.def !== 'outpost').length >= 3 ? 1 : 0),
     create: (g, b) => {
       const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
       const p = g.pickOne(g.peopleAt(b.id))
@@ -312,6 +313,50 @@ export const EVENTS: EventDef[] = [
     },
   },
 ]
+
+// ── Methane-sea worlds ────────────────────────────────────────────────────
+
+EVENTS.push({
+  id: 'flood',
+  art: 'impact',
+  // Rain on the uplands comes down the river valleys all at once; more often while a storm sits overhead.
+  weight: (g, b) => {
+    if (!g.terrain.methaneSea || b.buildings.filter(x => x.done && x.def !== 'outpost').length < 2) return 0
+    const flow = g.tile(b.col, b.row).flow ?? 0
+    return flow < 0.2 ? 0 : flow * (g.solarFactor(b).inStorm ? 4 : 1)
+  },
+  create: (g, b) => {
+    const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost' && !y.annex))
+    const p = g.pickOne(g.peopleAt(b.id))
+    return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
+  },
+  title: () => '甲烷山洪',
+  text: (g, ev, b) => `上游下了一整夜的甲烷雨，河谷裡的液面一個小時漲了將近兩公尺。濁黃的甲烷挾著有機泥沖進「${b.name}」，${g.buildingDef(String(ev.vars.def)).name}的基座泡在零下一百八十度的液體裡。${who(g, ev)}請示怎麼處理。`,
+  options: (g, ev, b) => {
+    const x = b.buildings.find(y => y.uid === ev.vars.uid)
+    const name = g.buildingDef(String(ev.vars.def)).name
+    return [
+      {
+        label: '連夜築堤搶救', detail: '消耗 1 t 金屬與 1 t 零件，兩天內建造人力減半。',
+        blocked: b.stock.metals < 1 || b.stock.parts < 1 ? '基地材料不足。' : '', trust: 3,
+        resolve: () => { b.stock.metals -= 1; b.stock.parts -= 1; g.addLaborMod(b, 0.5, 2, '築堤搶救'); return `${nm(g, ev)}帶人用冰岩塊和沙袋圍出臨時堤防，${name}保住了。` },
+      },
+      {
+        label: '架高基座', detail: '消耗 3 t 金屬與 1 t 零件，停機 5 sol，之後比較不怕淹水。',
+        blocked: b.stock.metals < 3 || b.stock.parts < 1 ? '基地材料不足。' : '', trust: 4,
+        resolve: () => {
+          b.stock.metals -= 3; b.stock.parts -= 1
+          if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 5 }
+          return `${name}整座頂起來，墊上冰岩填方，五天後重新上線。`
+        },
+      },
+      {
+        label: '關機等水退', detail: `${name}停機 8 sol。`,
+        resolve: () => { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 8 } return `${name}斷電封閉，等河水退了再清淤。` },
+      },
+    ]
+  },
+})
 
 // ── Ice-shell worlds ──────────────────────────────────────────────────────
 

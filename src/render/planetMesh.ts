@@ -69,7 +69,7 @@ function hex(c: string): [number, number, number] {
 }
 
 /** Colour and bump textures from the height grid. */
-export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { color: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { color: THREE.CanvasTexture; bump: THREE.CanvasTexture; sea?: THREE.CanvasTexture } {
   const W = HEIGHT_W, H = HEIGHT_H
   const pal = terrain.planet.palette
   const low = hex(pal.low), mid = hex(pal.mid), high = hex(pal.high), ice = hex(pal.ice)
@@ -83,6 +83,18 @@ export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { col
   bc.height = H
   const cx = cc.getContext('2d')!, bx = bc.getContext('2d')!
   const cimg = cx.createImageData(W, H), bimg = bx.createImageData(W, H)
+  // Methane-sea worlds: liquid mask (smooth, glossy, no rocks) for the surface shader.
+  const methane = terrain.methaneSea
+  const seaPal = hex(pal.sea ?? '#100c09')
+  const seaKm = terrain.seaLevelKm
+  let sc: HTMLCanvasElement | undefined, sx: CanvasRenderingContext2D | undefined, simg: ImageData | undefined
+  if (methane) {
+    sc = document.createElement('canvas')
+    sc.width = W
+    sc.height = H
+    sx = sc.getContext('2d')!
+    simg = sx.createImageData(W, H)
+  }
   let hmin = Infinity, hmax = -Infinity
   for (const h of grid) { if (h < hmin) hmin = h; if (h > hmax) hmax = h }
   for (let j = 0; j < H; j++) {
@@ -103,7 +115,24 @@ export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { col
       const [x, y, z] = dirFromLatLon(lat, lon)
       const var1 = terrain.iceShell ? 0.93 + 0.4 * (terrain.albedo(x, y, z) - 0.95) : terrain.albedo(x, y, z)
       c = [c[0] * var1, c[1] * var1, c[2] * var1]
-      if (terrain.iceShell) {
+      if (methane) {
+        const depth = terrain.seaDepth(x, y, z)
+        if (depth > 0 && h <= seaKm + 1e-6) {
+          // Liquid: near-black, faintly lighter over the shallows near the coast.
+          const shallow = Math.max(0, 1 - depth / 0.12)
+          c = mix(seaPal, [seaPal[0] * 2.6 + 18, seaPal[1] * 2.4 + 12, seaPal[2] * 2 + 6], shallow * 0.55)
+          simg!.data[(j * W + i) * 4] = 255
+        } else {
+          // Dark organic dunes in long east–west streaks; bare ice uplands bright.
+          const d = terrain.dunesAt(x, y, z)
+          const streak = 0.55 + 0.45 * Math.sin(lat * 900 + 6 * terrain.albedo(x * 3, y * 3, z * 3))
+          c = mix(c, stain, Math.min(0.85, d * (0.65 + 0.35 * streak)))
+          // Wet lowlands along the coasts and river mouths: darker mud.
+          const coast = Math.max(0, 1 - (h - seaKm) / 0.35)
+          c = mix(c, [c[0] * 0.55, c[1] * 0.52, c[2] * 0.5], coast * 0.6)
+        }
+        if (simg) simg.data[(j * W + i) * 4 + 3] = 255
+      } else if (terrain.iceShell) {
         // Reddish-brown salts stain the cracks and their margins; chaos terrain is darker, mottled, salt-rich.
         const line = terrain.lineae(x, y, z)
         const halo = terrain.lineae(x, y, z, 0.15)
@@ -132,6 +161,10 @@ export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { col
   color.colorSpace = THREE.SRGBColorSpace
   color.anisotropy = 8
   const bump = new THREE.CanvasTexture(bc)
+  if (sx && simg && sc) {
+    sx.putImageData(simg, 0, 0)
+    return { color, bump, sea: new THREE.CanvasTexture(sc) }
+  }
   return { color, bump }
 }
 
