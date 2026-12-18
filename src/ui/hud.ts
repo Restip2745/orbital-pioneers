@@ -64,7 +64,7 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
 
 type LeftTab = 'status' | 'orbit' | 'fab' | 'requests' | 'saga'
 type BaseTab = 'overview' | 'build' | 'grow' | 'network'
-type Drawer = 'left' | 'right' | 'log' | 'missions' | 'units'
+type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
 type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift'
@@ -95,8 +95,6 @@ const STOCK_ICON: Record<string, string> = { metals: 'metals', polymers: 'polyme
 export class Hud {
   private leftTab: LeftTab = 'status'
   private navOpen = false
-  /** The floating unit list is folded down to its header (desktop). */
-  private unitsFolded = false
   private baseTab: BaseTab = 'overview'
   private buildCat: BuildCategory = 'living'
   /** Hinterland region waiting for a second tap to confirm giving it up. */
@@ -236,7 +234,6 @@ export class Hud {
     const item = (k: Drawer, ic: string, label: string, badge = '') =>
       `<button data-action="drawer" data-arg="${k}" class="${this.drawer === k ? 'active' : ''}">${icon(ic)}<span>${label}</span>${badge ? `<i>${badge}</i>` : ''}</button>`
     this.set(this.dock, [
-      item('units', 'units', '單位'),
       item('left', 'ship', '方舟號'),
       item('right', base ? 'house' : 'target', base ? '基地' : sel ? '地區' : '地表'),
       item('missions', 'lander', '任務', g.state.missions.length ? String(g.state.missions.length) : ''),
@@ -312,7 +309,7 @@ export class Hud {
         }
         this.renderMapbar()
         break
-      case 'unitsfold': this.unitsFolded = !this.unitsFolded; this.renderUnits(); break
+
       case 'orbit': this.run(g.setOrbit(this.orbitForm.alt, this.orbitForm.inc), '軌道機動已執行'); break
       case 'dlg': if (sel) this.openDialog(arg as DialogKind, sel.col, sel.row); break
       case 'dlgclose': this.closeDialog(); break
@@ -2257,18 +2254,16 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     ].filter(gr => gr.rows.length)
   }
 
+  /**
+   * The unit picker: a column of icon buttons over the map, like the camera
+   * buttons, one per unit and grouped by kind. Name and status are in the
+   * tooltip; a small number tells apart several units of one kind.
+   */
   private renderUnits(): void {
     const groups = this.unitRows()
     const cur = this.focusKey()
-    const n = groups.reduce((a, gr) => a + gr.rows.length, 0)
-    const folded = this.unitsFolded && !this.phone
-    this.set(this.unitsEl, `
-      <button class="units-head" data-action="unitsfold" aria-expanded="${!folded}">${icon('units')}<b>單位</b><span class="muted">${n}</span><i>${folded ? '▾' : '▴'}</i></button>
-      ${folded ? '' : `<div class="units-body">${groups.map(gr => `
-        <div class="ugroup">${gr.title}</div>
-        ${gr.rows.map(r => `<button class="urow ${r.key === cur ? 'active' : ''} ${r.cls ?? ''}" data-action="focusunit" data-arg="${r.key}">${icon(r.ic)}<span><b>${esc(r.name)}</b><small>${esc(r.sub)}</small></span></button>`).join('')}`).join('')}
-      </div>`}`)
-    this.unitsEl.classList.toggle('folded', folded)
+    this.set(this.unitsEl, groups.map(gr => `<div class="ugroup">${gr.rows.map((r, i) => `<button class="${r.key === cur ? 'active' : ''} ${r.cls ?? ''}" data-action="focusunit" data-arg="${r.key}" data-tip="${esc(r.name)}|${gr.title} · ${esc(r.sub)}" aria-label="${esc(r.name)}">${icon(r.ic)}${gr.rows.length > 1 ? `<i>${i + 1}</i>` : ''}</button>`).join('')}</div>`).join(''))
+    this.unitsEl.hidden = !groups.length
   }
 
   private renderLog(): void {

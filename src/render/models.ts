@@ -327,6 +327,8 @@ const padMat = new THREE.MeshStandardMaterial({ color: 0x5a5550, roughness: 0.95
 const reactorGlow = new THREE.MeshBasicMaterial({ color: 0x66ccff })
 
 export function buildBuilding(def: string): THREE.Group {
+  // The greenhouse is built here (the kit's one read as a flat block of colour).
+  if (def === 'greenhouse') return buildGreenhouse()
   // Blender kit (tools/blender/buildings.py); the primitives below are the fallback.
   const model = cloneModel(`B_${def}`)
   if (model) {
@@ -462,3 +464,75 @@ function buildBuildingProcedural(def: string): THREE.Group {
   return g
 }
 
+
+// ── Greenhouse ───────────────────────────────────────────────────────────────
+
+const ghFrame = new THREE.MeshStandardMaterial({ color: 0xd9dcdf, roughness: 0.45, metalness: 0.6 })
+const ghDark = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.6, metalness: 0.4 })
+/** Laminated glazing: mostly clear with a cool tint, so the frame and the rows inside read through it. */
+const ghGlass = new THREE.MeshStandardMaterial({
+  color: 0xbfd8e0, transparent: true, opacity: 0.2, roughness: 0.05, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide,
+})
+const ghSoil = new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: 1 })
+const ghPlant = new THREE.MeshStandardMaterial({ color: 0x4f8a3c, roughness: 0.8, emissive: 0x0d2a0a })
+/** LED grow bars: the warm pink of red-blue horticulture lights, on day and night. */
+const ghGrow = new THREE.MeshBasicMaterial({ color: 0xff7ad9 })
+const ghDoor = new THREE.MeshStandardMaterial({ color: 0xe0a040, roughness: 0.5, metalness: 0.3 })
+
+/**
+ * Pressurised greenhouse: a glazed barrel vault on a footing, white arch ribs
+ * with purlins between them, solid end walls (one with the airlock), and
+ * inside, raised planting beds in rows under pink LED grow bars.
+ * Footprint ≈ 0.95 × 0.65, vault along X, base at y = 0.
+ */
+function buildGreenhouse(): THREE.Group {
+  const g = new THREE.Group()
+  const L = 0.84, R = 0.28, y0 = 0.03
+  const add = (m: THREE.Mesh, x = 0, y = 0, z = 0) => { m.position.set(x, y, z); g.add(m); return m }
+  // Footing and floor.
+  add(new THREE.Mesh(new THREE.BoxGeometry(L + 0.06, y0, 2 * R + 0.06), ghDark), 0, y0 / 2)
+  // Planting beds in four rows along the vault, each a soil trough with a ridge of crops.
+  for (const z of [-0.17, -0.06, 0.06, 0.17]) {
+    const h = 0.05 + 0.04 * (1 - Math.abs(z) / 0.2)
+    add(new THREE.Mesh(new THREE.BoxGeometry(L - 0.1, 0.03, 0.07), ghSoil), 0, y0 + 0.015, z)
+    const crop = add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, L - 0.12, 8, 1), ghPlant), 0, y0 + 0.03 + h * 0.4, z)
+    crop.rotation.z = Math.PI / 2
+    crop.scale.set(1, 1, h / 0.06)
+  }
+  // Grow bars under the roof.
+  for (const z of [-0.12, 0, 0.12]) add(new THREE.Mesh(new THREE.BoxGeometry(L - 0.12, 0.008, 0.012), ghGrow), 0, y0 + R * 0.78, z)
+  // Glazed vault (a half cylinder along X).
+  const vault = new THREE.Mesh(new THREE.CylinderGeometry(R, R, L, 24, 1, true, 0, Math.PI), ghGlass)
+  vault.rotation.z = Math.PI / 2
+  vault.renderOrder = 2
+  add(vault, 0, y0, 0)
+  // Arch ribs across the vault.
+  const ribs = 7
+  for (let k = 0; k < ribs; k++) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(R + 0.003, 0.007, 4, 24, Math.PI), ghFrame)
+    rib.rotation.y = Math.PI / 2
+    add(rib, -L / 2 + (k * L) / (ribs - 1), y0, 0)
+  }
+  // Purlins along the vault, splitting the glazing into panels.
+  for (let i = 1; i < 6; i++) {
+    const a = (i / 6) * Math.PI
+    const p = new THREE.Mesh(new THREE.BoxGeometry(L, 0.006, 0.006), ghFrame)
+    p.rotation.x = -a
+    add(p, 0, y0 + Math.sin(a) * (R + 0.002), Math.cos(a) * (R + 0.002))
+  }
+  // Solid end walls; the east one carries the airlock.
+  for (const s of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.CircleGeometry(R + 0.006, 24, 0, Math.PI), ghFrame)
+    wall.rotation.y = (s * Math.PI) / 2
+    add(wall, (s * (L + 0.006)) / 2, y0, 0)
+    const back = wall.clone()
+    back.rotation.y = (-s * Math.PI) / 2
+    add(back, (s * (L - 0.002)) / 2, y0, 0)
+  }
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.15, 0.13), ghFrame), L / 2 + 0.05, y0 + 0.075, 0)
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.1, 0.06), ghDoor), L / 2 + 0.1, y0 + 0.055, 0)
+  // Service bay on the other end: heat exchanger and water tank.
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.2), ghDark), -L / 2 - 0.045, y0 + 0.045, 0.08)
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.1, 12), ghFrame), -L / 2 - 0.045, y0 + 0.05, -0.12)
+  return g
+}
