@@ -91,6 +91,8 @@ export interface AutoOptions {
   planetId?: string
   /** Ark blueprint / mission profile (default: hibernation). */
   missionId?: string
+  /** Ice worlds: how to answer the ocean-life decision (default: the first option, protect). */
+  ocean?: 'protect' | 'study' | 'exploit'
   /** Called with the finished game, for inspection. */
   inspect?: (g: Game) => void
   sampleEvery?: number
@@ -174,6 +176,10 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     const base = g.state.bases.find(b => b.id === ev.baseId)
     if (!base) return 0
     const opts = eventDef(ev.defId)?.options(g, ev, base) ?? []
+    if (ev.defId === 'ocean_life' && o.ocean) {
+      const want = ['protect', 'study', 'exploit'].indexOf(o.ocean)
+      if (opts[want] && !opts[want].blocked) return want
+    }
     const i = opts.findIndex(x => !x.blocked)
     return i < 0 ? 0 : i
   }
