@@ -5,6 +5,7 @@
 - [`eager/`](eager/report.md): answers every request and shipping suggestion while fuel lasts.
 - [`fuel-first/`](fuel-first/report.md): first cargo brings a landing pad, Sabatier plant and ice mine; keeps 600 t of methalox back for life support; empty fuel runs only for a nearly full load.
 - [`robots-first/`](robots-first/report.md): fuel-first, plus all robots go down early by the lander-load and the ark keeps building more.
+- [`yard-early/`](yard-early/report.md), [`yard-late/`](yard-late/report.md), [`yard-robots/`](yard-robots/report.md), [`yard-max/`](yard-max/report.md): players aiming for the second ark (3000 sols, see the last section).
 
 The reports in these folders are from after the manager rework below; the first two sections describe the runs before it.
 
@@ -96,3 +97,36 @@ Changes:
 - **Test with aerobraking** (first tried at 35 %): if the thin CO₂ air and a heat shield take most of the speed and the engine only does the last 35 % (~1.6 km/s, ~900 t of hydrogen), the ark landed in every run where its methalox got that low (5 of 20) and brought ~950–990 people down at once. Ground population in those runs: 600–980 at sol 700 instead of ~20–90. One run lost 384 people to thirst right after landing, so the ark base needs water ready nearby.
 
 **Jeff chose the heat shield (2026-12-16).** The engine now kills 40 % of the orbital speed (`ARK_ENTRY_ENGINE_SHARE`), so a fully loaded ark on arrival still can't land (it needs ~1,780 t), but once its methalox and cargo are down it can (~1,100–1,300 t). Entry risk on surveyed ground went from 2 % to 4 %, and the landing check warns when the ark's water won't last its people 60 sols. `ark-landing/` is the run with this: the ark landed in all 5 runs whose methalox got below 150 t, with ~990 people aboard; ground population in those runs 600–980 at sol 700.
+
+## 2026-12-18: can the second ark be built? (20 seeds × 3000 sols ≈ 9 Earth years)
+
+Until now the auto-player never built the shipyard, so no run could reach the second ark. Four new strategies play for it, all on top of fuel-first:
+
+- **yard-early**: shipyard queued at sol 20, the ark's whole hold handed to the yard once it stands.
+- **yard-late**: shipyard once an outpost is a 基地 (Lv3); the ark's hold goes over only once the ground makes its own electronics.
+- **yard-robots**: yard-late timing (in practice ~sol 117, robots grow outposts to Lv3 fast) plus robots-first.
+- **yard-max**: yard-robots, plus landers lift parts and polymers on ark fuel, up to 4 Sabatier plants at launch-pad outposts, no fuel runs from them.
+
+All four: once an outpost has 40 people it plans 研究站 → 無塵電子廠 → 重型發射場 → 質量投射器 and keeps adding mines and ice mines it can pay for itself; 10 crew move into the yard; the ark's fab line makes the electronics the yard and outposts wait for, and landers bring them down.
+
+| | yard-early | yard-late | yard-robots | yard-max |
+|---|---|---|---|---|
+| Shipyard built | 20/20 | 15/20 | 20/20 | 20/20 |
+| An outpost reaches 殖民鎮 (Lv4) | 19/20 | 14/20 | 19/20 | 19/20 |
+| **Second ark finished by sol 3000** | **2/20** | **8/20** | **13/20** | **11/20** |
+| Finished (Earth years after arrival) | 4.3, 8.3 | 4.1–8.6 | 5.1–9.0, median 6.5 | 5.1–8.9 |
+| Lifted by launch pad / mass driver (median t) | 588 | 2298 | 2745 | 2711 |
+| Ground population at sol 3000 (median) | 67 | 118 | 139 | 221 |
+
+The 7 yard-robots runs that hadn't finished were played on to sol 6000 (~18 years): 3 more finished (sols 3173, 3813, 5642), so **16 of 20** get there in the end.
+
+Reading:
+
+- **The second ark is reachable by play; no numbers were changed.** About 3,240 t has to reach orbit; the mass drivers and launch pads carry ~85 % of it, the ark's own hold ~15 %. Landers barely help: the ground has no fuel to spare for their ascent.
+- **Building the yard first hurts.** The early yard drains the ark's metal and parts while the first outpost still needs beds, so the colony stalls (median 67 people) and only 2 of 20 finish. A Lv4 outpost with its own clean room comes first, the yard after.
+- **Planning the 'second ark' buildings too early stalls the colony too**: planned buildings reserve materials the outpost needs for habitats (a quick test with the plan from sol 20 kept the ground at ~20 people). The player waits for 40 people before planning them.
+- **What finishes last is polymers and parts, not metal or water.** The mass driver only takes metal and water; polymers (200 t), parts (220 t) and electronics go by rocket. The rockets lift in a fixed order (metal first), so they spend most of their 1.5 t/sol on metal that the mass driver would have carried anyway, and the 居住與休眠艙 (120 t polymers) usually finishes last. More Sabatier fuel (yard-max) didn't help: it's the rockets' cargo order, not their fuel.
+- **The failures that never finish** are colonies that didn't get going: 2 of 20 stayed at a handful of people (one ran out of electronics with its parts stuck on the ground and no clean room), 1 was wiped out late, 1 was still short of 60 t of polymers at sol 6000.
+- Never reached in any run: 星球上的第一個孩子 (the hibernation ark carries no embryos) and 殖民地自立 (500 people on the ground; the best runs reach 300–700 only after the ark is done).
+
+Possible tweak if wanted (not made): rockets load first what the mass driver can't carry (polymers, parts, electronics). That alone should move the last segment hundreds of sols earlier.
