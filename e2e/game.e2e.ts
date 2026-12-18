@@ -88,6 +88,8 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
   await page.locator('[data-action="dlg"][data-arg="probe"]:visible').first().click()
   await page.locator('[data-action="probe"]:visible').click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __op: Op }).__op.game.state.ship.probes)).toBe(probes - 1)
+  // The clicks and the launch made sounds (audio unlocks on the first real click).
+  expect(await page.evaluate(() => (window as unknown as { __op: { sfx: { plays: number } } }).__op.sfx.plays)).toBeGreaterThan(2)
   await fastForward(page, 3 * 86400, 'g.state.missions.length === 0')
 
   // Found an outpost there.
