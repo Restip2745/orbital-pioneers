@@ -140,6 +140,8 @@ export class SceneView {
   private overlayDirty = true
   private lastOverlay = 0
   private lastTrack = -1
+  /** Game clock at the last frame, for the ground crews' game-time step. */
+  private lastT?: number
   private orbitKey = ''
   private focus: Focus = { kind: 'planet' }
   private shadowParked = false
@@ -374,6 +376,9 @@ export class SceneView {
   update(realDt: number): void {
     const g = this.game
     const s = g.state
+    // Game seconds since the last frame: people and machines on the ground move on the game clock.
+    const gameDt = this.lastT === undefined ? 0 : Math.max(0, s.t - this.lastT)
+    this.lastT = s.t
     const rot = planetRotation(g.planet, s.t) % (Math.PI * 2)
     this.planetGroup.rotation.y = rot
     // Everything below reads world positions of things on the planet: use this frame's spin, not last frame's.
@@ -461,7 +466,7 @@ export class SceneView {
 
     this.syncBases(realDt)
     this.syncAnnexes()
-    this.syncMissions(s.missions, realDt)
+    this.syncMissions(s.missions, gameDt)
     this.syncStranded()
     this.syncNetwork()
     this.syncFinds()
@@ -799,7 +804,7 @@ export class SceneView {
       if (!x.done) {
         // A working site: the structure rises from the ground with the progress, under a crane.
         if (!bv.site) bv.site = new ConstructionSite(bv.obj)
-        bv.site.update(x.progress)
+        bv.site.update(x.progress, this.game.state.t)
       } else if (bv.site) {
         bv.site.dispose()
         bv.site = undefined
@@ -953,7 +958,7 @@ export class SceneView {
 
   // ── Missions (landers and probes) ──────────────────────────────────────
 
-  private syncMissions(missions: Mission[], realDt: number): void {
+  private syncMissions(missions: Mission[], gameDt: number): void {
     const g = this.game
     const live = new Set<number>()
     this.nearestNightTeam = null
@@ -1011,7 +1016,7 @@ export class SceneView {
       const dist = this.camera.position.distanceTo(wp)
       const hidden = this.occluded(wp.multiplyScalar(1 + this.km(0.02)))
       v.marker.visible = this.pixels(this.km(v.sizeKm * 1.2), dist) < ICON_BELOW_PX && !hidden
-      this.syncTeam(m, v, dist, hidden, realDt)
+      this.syncTeam(m, v, dist, hidden, gameDt)
     }
     this.syncWorkLights()
     for (const [id, v] of this.missions) {
@@ -1029,7 +1034,7 @@ export class SceneView {
    * terrain face under the site, in metres; the search centre drifts toward
    * the tile the team is surveying now.
    */
-  private syncTeam(m: Mission, v: MissionVisual, camDist: number, hidden: boolean, realDt: number): void {
+  private syncTeam(m: Mission, v: MissionVisual, camDist: number, hidden: boolean, gameDt: number): void {
     const out = m.kind === 'recon' && m.phase === 'surface'
     if (!out) {
       if (v.team) { this.planetGroup.remove(v.team.group); v.team.dispose(); v.team = undefined }
@@ -1082,7 +1087,7 @@ export class SceneView {
     grp.updateMatrixWorld()
     v.team.setSun(SUN_DIR.clone().transformDirection(grp.matrixWorld.clone().invert()))
     v.team.setNight(night)
-    v.team.update(realDt)
+    v.team.update(gameDt)
   }
 
   /**

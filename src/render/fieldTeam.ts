@@ -43,6 +43,10 @@ interface Figure {
   wait: number
   heading: number
   step: number
+  /** Game seconds spent looking around, drives the slow sweep while stopped. */
+  look: number
+  /** Moved this frame (the walk bob shows only then). */
+  walking: boolean
   /** Index for spacing figures around the lander when gathered. */
   slot: number
   /** Night only: suit or rover lamp, and the patch of ground it lights ahead. */
@@ -52,8 +56,15 @@ interface Figure {
 
 /** At most this many of each shown, so a big team stays cheap to draw. */
 const MAX_SHOWN = 8
-const SPEED: Record<Role, number> = { person: 3.5, robot: 5 }
+/** Walking pace in game time, m/s: suited crew on rough ground, survey rovers a bit faster. */
+const SPEED: Record<Role, number> = { person: 1.1, robot: 2.5 }
 const ROAM: Record<Role, number> = { person: 45, robot: 70 }
+/** How long a stop to look, sample and log lasts, game seconds (min, spread). */
+const STOP: Record<Role, [number, number]> = { person: [180, 420], robot: [90, 300] }
+/** Metres walked per stride half-cycle, for the bob. */
+const STRIDE = 0.8
+/** Most legs of walk/stop worked through in one frame; past that the rest of the frame's time is skipped. */
+const MAX_LEGS = 6
 
 export class FieldTeam {
   readonly group = new THREE.Group()
@@ -113,7 +124,7 @@ export class FieldTeam {
         obj, role, mode, slot: 0, shadow: new THREE.Mesh(shadowGeo, shadowMat), ...makeLamp(obj, role),
         // New figures step out of the lander.
         pos: this.lander.clone().add(new THREE.Vector2((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20)),
-        target: new THREE.Vector2(), wait: Math.random() * 2, heading: Math.random() * Math.PI * 2, step: Math.random() * 10,
+        target: new THREE.Vector2(), wait: Math.random() * STOP[role][0], heading: Math.random() * Math.PI * 2, step: Math.random() * 10, look: Math.random() * 300, walking: false,
       }
       f.mode = mode
       f.slot = this.figures.length
@@ -147,44 +158,65 @@ export class FieldTeam {
     f.target.set(this.centre.x + Math.cos(a) * r, this.centre.y + Math.sin(a) * r)
   }
 
-  /** Advance the walk cycle by dt real seconds. */
+  /**
+   * Advance everyone by dt GAME seconds, so they keep the same pace as the
+   * clock: frozen while paused, a time-lapse at the fast speeds. A big step
+   * is worked through leg by leg (walk, stop, next point) instead of one long
+   * stride, so nobody cuts straight across the map.
+   */
   update(dt: number): void {
-    dt = Math.min(dt, 0.1)
+    dt = Math.max(0, dt)
+    // Above about 30× real time a stride is shorter than a frame: no bob, it would only flicker.
+    const bobbing = dt > 0 && dt < 0.5
     const d = new THREE.Vector2()
     for (const f of this.figures) {
+      if (f.mode !== 'down') {
+        const home = f.mode === 'lander' || this.gather
+        let left = dt
+        f.walking = false
+        for (let leg = 0; left > 0 && leg < MAX_LEGS; leg++) {
+          if (home) this.landerSpot(f, f.target)
+          d.copy(f.target).sub(f.pos)
+          const dist = d.length()
+          if (dist > 1 && (home || f.wait <= 0)) {
+            // Walking.
+            const t = Math.min(left, dist / SPEED[f.role])
+            f.pos.addScaledVector(d.divideScalar(dist), SPEED[f.role] * t)
+            let turn = Math.atan2(d.x, d.y) - f.heading
+            turn = Math.atan2(Math.sin(turn), Math.cos(turn))
+            f.heading += turn * Math.min(1, t * 3)
+            f.step += (SPEED[f.role] * t / STRIDE) * Math.PI
+            if (home) f.wait = 0
+            left -= t
+            f.walking = true
+          } else if (home) {
+            // At the lander: stand by.
+            f.walking = false
+            break
+          } else if (f.wait <= 0) {
+            // Arrived: stop and search for a while.
+            const [a, b] = STOP[f.role]
+            f.wait = a + Math.random() * b
+            f.walking = false
+          } else {
+            // Searching: look around, sweep the ground (robots turn slower).
+            const t = Math.min(left, f.wait)
+            f.wait -= t
+            f.look += t
+            f.heading += Math.sin(f.look * 0.02 + f.slot) * t * (f.role === 'person' ? 0.01 : 0.005)
+            left -= t
+            f.walking = false
+            if (f.wait <= 0) this.pickTarget(f)
+          }
+        }
+      }
       this.placeShadow(f)
       this.placeLamp(f)
       if (f.mode === 'down') {
         f.obj.position.set(f.pos.x, 0, f.pos.y)
         continue
       }
-      const home = f.mode === 'lander' || this.gather
-      if (home) this.landerSpot(f, f.target)
-      d.copy(f.target).sub(f.pos)
-      const dist = d.length()
-      let moving = false
-      if (dist > 1 && (home || f.wait <= 0)) {
-        const v = Math.min(dist, SPEED[f.role] * dt)
-        f.pos.addScaledVector(d.divideScalar(dist), v)
-        let turn = Math.atan2(d.x, d.y) - f.heading
-        turn = Math.atan2(Math.sin(turn), Math.cos(turn))
-        f.heading += turn * Math.min(1, dt * 4)
-        f.step += dt * (f.role === 'person' ? 6 : 1)
-        moving = true
-        if (home) f.wait = 0
-      } else if (!home) {
-        if (f.wait <= 0 && dist <= 1) {
-          // Arrived: stop and search for a while.
-          f.wait = f.role === 'person' ? 2 + Math.random() * 5 : 1 + Math.random() * 4
-        } else {
-          // Searching: look around, sweep the ground (robots turn slower).
-          f.wait -= dt
-          f.step += dt
-          f.heading += Math.sin(f.step * 0.7 + f.slot) * dt * (f.role === 'person' ? 0.6 : 0.3)
-          if (f.wait <= 0) this.pickTarget(f)
-        }
-      }
-      const bob = moving && f.role === 'person' ? Math.abs(Math.sin(f.step)) * 0.06 * FIGURE_SCALE : 0
+      const bob = bobbing && f.walking && f.role === 'person' ? Math.abs(Math.sin(f.step)) * 0.06 * FIGURE_SCALE : 0
       f.obj.position.set(f.pos.x, bob, f.pos.y)
       f.obj.rotation.y = f.heading
     }

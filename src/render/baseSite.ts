@@ -151,7 +151,8 @@ export class ConstructionSite {
   private readonly jib?: THREE.Object3D
   private readonly rovers: THREE.Object3D[] = []
   private readonly cage: THREE.LineSegments
-  private readonly t0 = performance.now() / 1000 + Math.random() * 100
+  /** Offset into the work cycle, game seconds, so sites don't move in step. */
+  private readonly t0 = Math.random() * 3600
 
   constructor(private readonly obj: THREE.Object3D) {
     // Height of the structure (above ground) from the model's own bounds.
@@ -218,21 +219,25 @@ export class ConstructionSite {
     this.added.push(o)
   }
 
-  /** Show the structure up to `progress` (0–1). The first tenth is groundwork: only the slab. */
-  update(progress: number): void {
+  /**
+   * Show the structure up to `progress` (0–1). The first tenth is groundwork: only the slab.
+   * `gameT` is the game clock (seconds): crane and rovers work at game pace, so they stop when paused.
+   */
+  update(progress: number, gameT: number): void {
     const built = Math.min(1, Math.max(0, (progress - 0.1) / 0.85))
     this.obj.updateMatrixWorld(true)
     const up = new THREE.Vector3(0, 1, 0).transformDirection(this.obj.matrixWorld)
     const at = this.obj.localToWorld(new THREE.Vector3(0, Math.max(0.002, built * this.height), 0))
     // Keep what is below the plane: normal points down.
     this.plane.setFromNormalAndCoplanarPoint(up.negate(), at)
-    const t = performance.now() / 1000 - this.t0
-    if (this.jib) this.jib.rotation.y = Math.sin(t * 0.25) * 1.6
+    // Game seconds: the crane slews back and forth every ten minutes or so, a rover lap takes about four.
+    const t = gameT + this.t0
+    if (this.jib) this.jib.rotation.y = Math.sin(t * (Math.PI * 2 / 600)) * 1.6
     this.rovers.forEach((r, i) => {
       // Laps round the site, one each way, pausing now and then at the work face.
       const dir = i ? -1 : 1
-      const a = dir * t * 0.18 + i * Math.PI
-      const R = 0.62 + 0.05 * Math.sin(t * 0.5 + i)
+      const a = dir * t * (Math.PI * 2 / 240) + i * Math.PI
+      const R = 0.62 + 0.05 * Math.sin(t * (Math.PI * 2 / 90) + i)
       r.position.set(Math.cos(a) * R, 0, Math.sin(a) * R)
       r.rotation.y = -a + (dir > 0 ? Math.PI : 0)
     })
