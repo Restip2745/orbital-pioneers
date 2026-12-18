@@ -104,11 +104,15 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
     const op = (window as unknown as { __op: { hud: { focusUnit(k: string): void }; game: { state: { bases: { id: number }[] } } } }).__op
     op.hud.focusUnit(`b:${op.game.state.bases[0].id}`)
   })
-  // (The poll reports where the camera is, so a failure says why.)
-  await expect.poll(() => page.evaluate(() => {
-    const op = (window as unknown as { __op: { ambience: { levels: { base: number } }; view: { currentFocus: unknown; cameraAltKm: number } } }).__op
-    return { heard: op.ambience.levels.base > 0, focus: op.view.currentFocus, km: Math.round(op.view.cameraAltKm * 10) / 10, modal: !!document.querySelector('.title-screen, .modal-bg') }
-  }), { timeout: 30_000 }).toMatchObject({ heard: true })
+  // If this fails, the message says where the camera was.
+  let last: unknown = null
+  await expect.poll(async () => {
+    last = await page.evaluate(() => {
+      const op = (window as unknown as { __op: { ambience: { levels: Record<string, number> }; view: { currentFocus: unknown; cameraAltKm: number; quality: string } } }).__op
+      return { levels: op.ambience.levels, focus: op.view.currentFocus, km: Math.round(op.view.cameraAltKm * 10) / 10, quality: op.view.quality, modal: !!document.querySelector('.title-screen, .modal-bg') }
+    })
+    return (last as { levels: { base: number } }).levels.base > 0
+  }, { timeout: 30_000, message: 'outpost machinery in the ambient mix' }).toBe(true).catch(e => { throw new Error(`${(e as Error).message}\nlast: ${JSON.stringify(last)}`) })
   const sol = await page.evaluate(() => Math.floor((window as unknown as { __op: Op }).__op.game.sol))
 
   // Save to slot 2 from the pause menu.
