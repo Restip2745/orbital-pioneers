@@ -24,7 +24,7 @@ import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpot
 import { icon } from '../ui/icons'
 import { along, convoyPos } from '../sim/network'
 
-export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon'
+export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
   /** A unit: 'sat:<facility>', 'm:<mission id>', 'c:<convoy id>' or 'b:<base id>'. */
   | { kind: 'unit'; key: string }
@@ -97,6 +97,7 @@ export class SceneView {
   private dust!: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>
   private heights!: Float32Array
   private sunLight = new THREE.DirectionalLight(0xfff4e6, 2.6)
+  private ambient = new THREE.AmbientLight(0x404858, 0.35)
   /**
    * Work lights for a recon team after dark: a floodlight mast on the lander and
    * one hung over the team. Always in the scene (dark by day) so turning them on
@@ -193,7 +194,7 @@ export class SceneView {
     // Touch: one finger turns the view, two fingers pinch to zoom (and twist).
     this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }
     this.scene.add(this.planetGroup)
-    this.scene.add(new THREE.AmbientLight(0x404858, 0.35))
+    this.scene.add(this.ambient)
     this.sunLight.position.copy(SUN_DIR).multiplyScalar(50)
     this.scene.add(this.sunLight, this.sunLight.target)
     this.scene.add(this.siteFlood, this.teamFlood, ...this.baseLights)
@@ -213,13 +214,13 @@ export class SceneView {
     onProgress?.(0.75, '生成地表材質…')
     await Promise.all([loadModels(), tick()])
     const geo = buildPlanetGeometry(this.heights, g.planet.radiusKm)
-    const { color, bump } = buildPlanetTextures(g.terrain, this.heights)
+    const { color, bump, sea } = buildPlanetTextures(g.terrain, this.heights)
     onProgress?.(0.92, '組裝場景…')
     await tick()
     const planetMat = new THREE.MeshStandardMaterial({
       map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0,
     })
-    this.surface = addSurfaceDetail(planetMat, g.planet.radiusKm)
+    this.surface = addSurfaceDetail(planetMat, g.planet.radiusKm, sea)
     this.sky.uniforms.uColor.value.setRGB(...g.planet.palette.atmosphere)
     this.planetMesh = new THREE.Mesh(geo, planetMat)
     this.planetMesh.receiveShadow = true
@@ -232,6 +233,18 @@ export class SceneView {
     if (g.terrain.iceShell) {
       this.dust.material.uniforms.uColA.value.setRGB(0.62, 0.72, 0.82)
       this.dust.material.uniforms.uColB.value.setRGB(0.92, 0.96, 1.0)
+    }
+    // Methane rain clouds: pale grey-beige towers against the orange haze.
+    if (g.terrain.methaneSea) {
+      this.dust.material.uniforms.uColA.value.setRGB(0.55, 0.5, 0.44)
+      this.dust.material.uniforms.uColB.value.setRGB(0.88, 0.84, 0.76)
+    }
+    // Under a thick haze the daylight is dim and amber, with a strong orange skylight.
+    if (g.planet.hazy) {
+      this.sunLight.color.setRGB(1, 0.8, 0.58)
+      this.sunLight.intensity = 2.1
+      this.ambient.color.setRGB(0.55, 0.38, 0.22)
+      this.ambient.intensity = 0.6
     }
     this.planetGroup.add(this.dust)
     this.atmo = buildAtmosphere(g.planet.palette.atmosphere, g.state.climate.pressureKPa)
@@ -807,6 +820,7 @@ export class SceneView {
       bv.obj.traverse(o => {
         // Cranes and rising structures come and go: mark whatever is there now.
         if ((o as THREE.Mesh).isMesh && !o.receiveShadow) { o.castShadow = !isClear(o as THREE.Mesh); o.receiveShadow = true }
+        if (o.userData.spin) o.rotation.z = (performance.now() / 1000) * o.userData.spin
         if (o.userData.plume) {
           o.position.y = 1.3 + ((performance.now() / 1000) % 1.5) * 0.3
           ;(o as THREE.Mesh).scale.setScalar(1 + ((performance.now() / 1000) % 1.5))
@@ -1115,6 +1129,8 @@ export class SceneView {
       const horizonM = Math.sqrt(2 * g.planet.radiusKm * Math.max(altKm, 0.2)) * 1000
       const hazeLow = 1 - THREE.MathUtils.smoothstep(altKm, 30, 200)
       this.surface.uHazeDensity.value = g.planet.airless ? 0 : hazeLow * (0.55 + 0.45 * air) * (0.7 / horizonM)
+      // A hazy world stays veiled from orbit too: about a third of the way to the haze colour from a high view.
+      if (g.planet.hazy) this.surface.uHazeDensity.value = Math.max(this.surface.uHazeDensity.value, 9e-8)
       this.surface.uSunObj.value.copy(SUN_DIR).applyAxisAngle(new THREE.Vector3(0, 1, 0), -rot)
       // The sky's horizon colour as it shows over black space (sky.ts: mix toward warm white, x1.15, times its opacity).
       const atm = new THREE.Color(...g.planet.palette.atmosphere)
@@ -1587,6 +1603,7 @@ export class SceneView {
           else if (this.mapMode === 'metal') c = ramp(v.metal ?? 0, [40, 30, 20], [255, 190, 60])
           else if (this.mapMode === 'shell') c = ramp(1 - ((v.shellKm ?? 40) - 3) / 30, [20, 30, 70], [255, 160, 90])
           else if (this.mapMode === 'carbon') c = ramp(v.carbon ?? 0, [30, 25, 20], [230, 120, 80])
+          else if (this.mapMode === 'flow') c = v.liquid ? 'rgb(10,30,60)' : ramp(v.flow ?? 0, [20, 30, 40], [120, 230, 255])
           else if (this.mapMode === 'temperature') c = ramp(((v.temperatureK ?? 200) - 150) / 150, [60, 80, 255], [255, 80, 40])
           else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
           ctx.fillStyle = c.replace('rgb', 'rgba').replace(')', `,${this.mapMode === 'survey' ? (v.surveyed ? 0.55 : 0.25) : 0.6})`)
@@ -1615,7 +1632,7 @@ export class SceneView {
       const ry = (r / Math.PI) * OVERLAY_H
       return { cx, cy, rx: Math.min(OVERLAY_W, rx), ry }
     }
-    const ice = g.terrain.iceShell
+    const ice = g.terrain.iceShell || g.terrain.methaneSea
     for (const o of s.stormObs ?? []) {
       if (o.global) continue
       const now = g.predictStorm(o, s.t)

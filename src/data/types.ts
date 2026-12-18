@@ -31,6 +31,8 @@ export interface TerrainParams {
   polarCapLat: number
   /** Ice-shell worlds: thinnest and thickest shell over the ocean, km. */
   shellKm?: [number, number]
+  /** Methane-sea worlds: share of the surface under liquid hydrocarbons, roughly (seas gather toward the poles). */
+  seaCover?: number
 }
 
 /** How a world's regional hazard behaves. Missing fields keep Arden's dust-storm values. */
@@ -66,8 +68,10 @@ export interface PlanetPalette {
   mid: string
   high: string
   ice: string
-  /** Salt and organic stains along cracks (ice-shell worlds). */
+  /** Salt and organic stains along cracks (ice-shell worlds); dark organic dunes (methane-sea worlds). */
   stain?: string
+  /** Liquid seas (methane-sea worlds). */
+  sea?: string
   atmosphere: [number, number, number]
 }
 
@@ -101,9 +105,16 @@ export interface PlanetArchetype {
   /** Probability per day of a regional dust storm starting. */
   dustStormChance: number
   /** Terrain generator: a rocky crust (default) or an ice shell over a global ocean. */
-  style?: 'rocky' | 'iceShell'
+  style?: 'rocky' | 'iceShell' | 'methaneSea'
   /** No air to brake in: landers burn all the way down, the ark can't aerobrake. */
   airless?: boolean
+  /**
+   * Life-support power per person relative to Arden (1). A cold, dense
+   * atmosphere carries heat off the habitats, so keeping people warm costs more.
+   */
+  lifePowerMul?: number
+  /** Thick haze: the sky is lit but the sun never shows as a disc, and the ground is hazy from orbit. */
+  hazy?: boolean
   /**
    * The game's text is written for Arden. On another world these words are
    * swapped wherever text is shown (log, reports, panels): longest first,
@@ -160,14 +171,16 @@ export interface BuildingDef {
   terraformKPerYear?: number
   /** Peak solar output, kW; scaled by latitude, dust and insolation. */
   solarPeakKw?: number
-  /** Output scales with the tile's ice (water), metal, carbon richness, or ocean heat under a thin shell (power too). */
-  scalesWith?: 'ice' | 'metal' | 'carbon' | 'heat'
+  /** Output scales with the tile's ice (water), metal, carbon richness, ocean heat under a thin shell, or river runoff (the last two scale power too). */
+  scalesWith?: 'ice' | 'metal' | 'carbon' | 'heat' | 'flow'
   /** Ice-shell worlds: can only be put up where the shell is at most this thick, km. */
   maxShellKm?: number
   /** Melts a borehole down through the ice shell, km per sol at full staffing. */
   drillKmPerSol?: number
   /** Needs an open borehole to the ocean at this outpost. */
   needsOcean?: boolean
+  /** Methane-sea worlds: a floating platform, put up only in a hinterland region out on the sea (and only such facilities go there). */
+  onSea?: boolean
   /** Receives beamed power from orbit. */
   rectenna?: boolean
   /** Allows ground refuelling of landers and removes landing risk. */

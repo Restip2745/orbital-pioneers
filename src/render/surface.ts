@@ -26,13 +26,16 @@ export interface SurfaceUniforms {
   uSunObj: { value: THREE.Vector3 }
 }
 
-export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: number): SurfaceUniforms {
-  const uniforms: SurfaceUniforms = {
+export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: number, seaMap?: THREE.Texture): SurfaceUniforms {
+  const uniforms: SurfaceUniforms & { uSeaMap?: { value: THREE.Texture } } = {
     uHazeColor: { value: new THREE.Color(0.8, 0.6, 0.45) },
     uHazeDensity: { value: 0 },
     uSunObj: { value: new THREE.Vector3(1, 0, 0) },
   }
   const radiusM = radiusKm * 1000
+  // Methane-sea worlds: a liquid mask (red channel) makes the seas smooth and glossy, with no rocks or craters.
+  const sea = !!seaMap
+  if (seaMap) uniforms.uSeaMap = { value: seaMap }
   mat.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
@@ -45,6 +48,8 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
         uniform float uHazeDensity;
         uniform vec3 uSunObj;
         const float RADIUS_M = ${radiusM.toFixed(1)};
+        ${sea ? 'uniform sampler2D uSeaMap;' : ''}
+        float gSea;
 
         // pcg3d integer hash: stable for lattice coordinates in the hundreds of thousands.
         vec3 hash3(vec3 p) {
@@ -102,7 +107,8 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
         float gDetailH;
       `)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        {
+        gSea = ${sea ? 'texture2D(uSeaMap, vMapUv).r' : '0.0'};
+        if (gSea < 0.5) {
           vec3 pm = vObjPos * RADIUS_M;           // metres, planet-fixed
           float h = 0.0, tone = 0.0;
           // Rolling ground: wavelengths 20 km down to ~10 m.
@@ -144,12 +150,18 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + 0.03, dust);
           // Height in planet radii (the view-space unit) for the bump below.
           gDetailH = h * 2.0 / RADIUS_M; // exaggerated like the large-scale relief, so it reads from above
+        } else {
+          // Liquid: a few centimetre-high wavelets at most (light wind, low gravity).
+          vec3 pm = vObjPos * RADIUS_M;
+          gDetailH = (vnoise(pm / 40.0) - 0.5) * 0.4 * lod(pm / 40.0) * 2.0 / RADIUS_M;
         }`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         // Dusty regolith barely glints: damp the grazing-angle Fresnel sheen that otherwise
         // turns the whole plain silver when you look toward a low sun.
-        material.specularColor *= 0.35;
-        material.specularF90 = 0.25;`)
+        material.specularColor *= mix(0.35, 1.0, gSea);
+        material.specularF90 = mix(0.25, 1.0, gSea);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.12, gSea);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           // perturbNormalArb normalises the screen-space position steps, so give it slope (height per unit length), not height per pixel.

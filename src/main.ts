@@ -979,7 +979,9 @@ window.addEventListener('keydown', e => {
   } else if (e.key === 'm' || e.key === 'M') {
     const modes: MapMode[] = game.terrain.iceShell
       ? ['terrain', 'site', 'shell', 'carbon', 'metal', 'temperature', 'survey']
-      : ['terrain', 'site', 'ice', 'metal', 'temperature', 'survey']
+      : game.terrain.methaneSea
+        ? ['terrain', 'site', 'flow', 'carbon', 'ice', 'metal', 'temperature', 'survey']
+        : ['terrain', 'site', 'ice', 'metal', 'temperature', 'survey']
     const i = modes.indexOf(view.currentMapMode)
     view.setMapMode(modes[(i + 1) % modes.length])
     hud.render(true)

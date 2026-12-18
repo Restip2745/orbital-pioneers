@@ -131,7 +131,7 @@ function hash01(n: number): number {
 export function hiddenFind(g: Game, col: number, row: number): FindKind | null {
   const i = row * TILE_COLS + col
   const tr = g.terrain.tiles[i]
-  if (tr.polarCap) return null
+  if (tr.polarCap || tr.liquid) return null
   const h = (k: number) => hash01(g.terrain.seed * 0.001 + i * 131.7 + k * 17.3)
   if (h(1) < 0.04) return 'lavaTube'
   if ((tr.carbon ?? tr.ice) > 0.3 && h(2) < 0.15) return 'iceVein'
@@ -292,7 +292,8 @@ export function findMul(g: Game, col: number, row: number, what: 'ice' | 'metal'
   const f = findAt(g, col, row)
   if (!f) return 1
   // On an ice-shell world the "vein" is a brine pocket: salts and organics, not more ice.
-  if (what === (g.terrain.iceShell ? 'carbon' : 'ice') && f.kind === 'iceVein') return 1.5
+  // On a methane-sea world it is a bed of organics under the sand.
+  if (what === (g.terrain.iceShell || g.terrain.methaneSea ? 'carbon' : 'ice') && f.kind === 'iceVein') return 1.5
   if (what === 'metal' && f.kind === 'oreVein') return 1.5
   return 1
 }

@@ -328,6 +328,9 @@ button.act.primary small { color: #bfe9ff; }
 .sw-metal { background: radial-gradient(circle at 60% 40%, #ffc27a, #b5622a 35%, #2a1a12 80%); }
 .sw-temperature { background: linear-gradient(160deg, #2f6bff, #7fd0ff 35%, #ffd36b 60%, #ff4a2a); }
 .sw-survey { background: repeating-conic-gradient(#2f9e6c 0 25%, #4a5560 0 50%) 0 0 / 14px 14px; }
+.sw-shell { background: radial-gradient(circle at 35% 40%, #ffa05a, #6a3a46 40%, #141e46 80%); }
+.sw-carbon { background: radial-gradient(circle at 60% 40%, #e67850, #7a3c2a 40%, #1e1914 80%); }
+.sw-flow { background: radial-gradient(ellipse at 30% 30%, #8ff0ff, transparent 40%), linear-gradient(150deg, #1b2a3a, #3aa6c8 50%, #12202c); }
 
 /* Desktop: the top-bar menu is inline and the phone dock is hidden. */
 #topbar .tmenu { display: contents; }

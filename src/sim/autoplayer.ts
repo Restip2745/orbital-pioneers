@@ -138,6 +138,9 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   /** Fuel the frugal player keeps back for life support and fuel runs. */
   const RESERVE = 600
   const canSpend = () => !frugal || g.state.ship.stock.methalox > RESERVE
+  /** The power plant to add next to a fuel plant: solar, or where the sun is no use (methane-sea worlds) a river dam or wind turbine. */
+  const powerFor = (b: { col: number; row: number }) => !g.hasBuildingDef('solar') || !g.buildingDef('solar').hidden ? 'solar'
+    : g.hasBuildingDef('hydro') && (g.tile(b.col, b.row).flow ?? 0) >= 0.3 ? 'hydro' : 'wind'
   const FUEL_START = ['pad', 'sabatier', 'icemine', 'solar']
   const FUEL_RUN_MIN = o.fuelRunMin ?? 18
   let fuelKitSent = false
@@ -228,8 +231,9 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     // Fuel first: the first cargo brings what makes fuel on the ground.
     if (frugal && !holding && !fuelKitSent && g.state.bases.length && g.landersFree() > 0) {
       const b = g.state.bases[0]
-      for (const id of FUEL_START) g.planBuilding(b.id, id)
-      if (spend('fuel plant kit', () => g.transport(b.id, g.suggestTransport(b, 'build', FUEL_START))).ok) fuelKitSent = true
+      const start = FUEL_START.map(id => (id === 'solar' ? powerFor(b) : id))
+      for (const id of start) g.planBuilding(b.id, id)
+      if (spend('fuel plant kit', () => g.transport(b.id, g.suggestTransport(b, 'build', start))).ok) fuelKitSent = true
     }
     // Bring the surplus up whenever there is some.
     if (frugal && !holding) {
@@ -312,7 +316,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
         // yard-max: rockets need fuel: up to 4 Sabatier plants (each with its own solar) at an outpost with a launch pad.
         if (yardMax && b.buildings.some(x => x.def === 'launchpad' && x.done) && b.buildings.filter(x => x.def === 'sabatier').length < 4 && !b.plan?.includes('sabatier') && !g.canBuild(b, 'sabatier')) {
           g.planBuilding(b.id, 'sabatier')
-          g.planBuilding(b.id, 'solar')
+          g.planBuilding(b.id, powerFor(b))
         }
         // Metal is what the second ark needs most: keep adding mines (and ice mines for the water) while output is thin.
         if (levelOf(b) >= 2 && !b.plan?.some(id => ['mine', 'icemine', 'chem', 'fab'].includes(id)) && !b.buildings.some(x => !x.done && ['mine', 'icemine', 'chem', 'fab'].includes(x.def))) {
@@ -409,7 +413,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     const gained = g.state.ship.stock.methalox - before
     if (gained > 0) rep.fuel.returned += gained
     if (rep.fuel.emptySol === undefined && g.state.ship.stock.methalox < 50) rep.fuel.emptySol = Math.floor(sol())
-    for (const id of ['pad', 'sabatier', 'thermal', 'borehole', 'seawater']) {
+    for (const id of ['pad', 'sabatier', 'thermal', 'borehole', 'seawater', 'hydro', 'wind', 'reactor', 'chem']) {
       if (rep.firstBuilt[id] === undefined && g.state.bases.some(b => b.buildings.some(x => x.def === id && x.done))) rep.firstBuilt[id] = Math.floor(sol())
     }
     // Ice worlds: the first borehole to break through to the ocean.

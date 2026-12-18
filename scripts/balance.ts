@@ -47,6 +47,13 @@ if (planetId === 'ice-shell-ocean') {
     lines.push(`| ${name} (\`${id}\`) | ${pct(at.length)} | ${f(median(at))} |`)
   }
 }
+if (planetId === 'methane-sea') {
+  lines.push('', '## Methane-sea world', '', '| First finished | Reached | Median sol |', '|---|---|---|')
+  for (const [id, name] of [['sabatier', '甲烷燃料廠'], ['hydro', '甲烷水力站'], ['wind', '風力機'], ['reactor', '小型核分裂堆'], ['chem', '化工廠']]) {
+    const at = runs.map(r => r.firstBuilt[id]).filter((v): v is number => v !== undefined)
+    lines.push(`| ${name} (\`${id}\`) | ${pct(at.length)} | ${f(median(at))} |`)
+  }
+}
 const wiped = runs.filter(r => r.wipedSol !== undefined)
 lines.push('', '## Survival', '')
 lines.push(`- Ground population wiped out at some point: ${pct(wiped.length)}${wiped.length ? ` (median sol ${f(median(wiped.map(r => r.wipedSol!)))})` : ''}`)

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { cloneModel } from './assets'
+import type { PlanetArchetype } from '../data/types'
 
 /**
  * Models. Builders use the Blender-made glTF models (src/render/assets.ts)
@@ -316,8 +317,8 @@ export function buildLander(): THREE.Group {
  * stilts (warm hulls on the ice would melt their way down), shelters are
  * mounds of sintered ice blocks, and there are a few local facilities.
  */
-let worldStyle: 'rocky' | 'iceShell' = 'rocky'
-export function setWorldStyle(style: 'rocky' | 'iceShell' | undefined): void {
+let worldStyle: NonNullable<PlanetArchetype['style']> = 'rocky'
+export function setWorldStyle(style: PlanetArchetype['style']): void {
   worldStyle = style ?? 'rocky'
 }
 
@@ -455,6 +456,73 @@ function buildIceBuilding(def: string): THREE.Group | null {
   return null
 }
 
+const tholinMat = new THREE.MeshStandardMaterial({ color: 0x6a4a2a, roughness: 0.95 })
+const methaneMat = new THREE.MeshStandardMaterial({ color: 0x1a140f, roughness: 0.1, metalness: 0.3 })
+const floatMat = new THREE.MeshStandardMaterial({ color: 0xd8862a, roughness: 0.6, metalness: 0.2 })
+
+/** Facilities only a methane-sea world has. */
+function buildMethaneBuilding(def: string): THREE.Group | null {
+  const g = new THREE.Group()
+  const add = (m: THREE.Mesh, x = 0, y = 0, z = 0) => { m.position.set(x, y, z); g.add(m); return m }
+  switch (def) {
+    case 'hydro': {
+      // A low weir of ice blocks across a methane river, a turbine house and its outflow.
+      add(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.03, 0.34), methaneMat), 0, 0.015, -0.3)
+      add(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.02, 0.3), methaneMat), 0, 0.01, 0.32)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.14, 0.14), tholinMat), 0, 0.07, 0)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.24, 0.22), white), 0.18, 0.2, 0)
+      for (const x of [-0.25, -0.1]) {
+        const pen = add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8), grey), x, 0.1, 0.05)
+        pen.rotation.x = Math.PI / 2
+      }
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.4, 5), grey), 0.32, 0.45, 0)
+      add(new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 4), lightMat), 0.32, 0.66, 0)
+      return g
+    }
+    case 'wind': {
+      // A tall, slow turbine with broad blades for the dense air; the rotor is marked to turn.
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.05, 10), footMat), 0, 0.025)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 1.1, 8), white), 0, 0.55)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.16), grey), 0, 1.12, 0.02)
+      const rotor = new THREE.Group()
+      rotor.position.set(0, 1.12, 0.12)
+      rotor.userData.spin = 0.35
+      g.add(rotor)
+      rotor.add(new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), white))
+      for (let i = 0; i < 3; i++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.5, 0.012), white)
+        const a = (i / 3) * Math.PI * 2
+        blade.position.set(Math.sin(a) * 0.27, Math.cos(a) * 0.27, 0)
+        blade.rotation.z = -a
+        rotor.add(blade)
+      }
+      return g
+    }
+    case 'floater': {
+      // An anchored platform on orange pontoons with a separation column and storage tanks.
+      for (const z of [-0.3, 0.3]) {
+        const p = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.7, 4, 10), floatMat), 0, 0.03, z)
+        p.rotation.z = Math.PI / 2
+      }
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.04, 0.75), grey), 0, 0.13, 0)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.6, 10), white), -0.2, 0.45, -0.1)
+      for (const x of [0.1, 0.28]) add(new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), white), x, 0.25, 0.12)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.18), white), 0.2, 0.22, -0.2)
+      add(new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 4), redLight), -0.2, 0.77, -0.1)
+      return g
+    }
+    case 'seabuoy': {
+      // A spar buoy with an instrument mast, solar-less: a small fission battery in the hull.
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.12, 12), floatMat), 0, 0.04)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.6, 6), grey), 0, 0.4)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.08), white), 0, 0.55)
+      add(new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 4), lightMat), 0, 0.73)
+      return g
+    }
+  }
+  return null
+}
+
 export function buildFlame(): THREE.Mesh {
   const m = new THREE.Mesh(
     new THREE.ConeGeometry(0.25, 1.2, 10, 1, true),
@@ -476,6 +544,10 @@ const padMat = new THREE.MeshStandardMaterial({ color: 0x5a5550, roughness: 0.95
 const reactorGlow = new THREE.MeshBasicMaterial({ color: 0x66ccff })
 
 export function buildBuilding(def: string): THREE.Group {
+  if (worldStyle === 'methaneSea') {
+    const own = buildMethaneBuilding(def)
+    if (own) return own
+  }
   if (worldStyle === 'iceShell') {
     const own = buildIceBuilding(def)
     if (own) return own
