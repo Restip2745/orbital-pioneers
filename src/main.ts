@@ -4,7 +4,7 @@ import * as net from './sim/network'
 import { SceneView } from './render/scene'
 import { Briefing } from './ui/briefing'
 import { Hud, SPEEDS, type Controller } from './ui/hud'
-import { MISSION_PROFILES, getTier } from './data/registry'
+import { DEFAULT_PLANET, MISSION_PROFILES, PLANETS, getPlanet, getTier } from './data/registry'
 import { MODULES, MODULE_MAP } from './data/modules'
 import { blueprintOf, blueprintStats, type Blueprint } from './sim/blueprint'
 import { icon } from './ui/icons'
@@ -14,7 +14,7 @@ import { saga } from './sim/saga'
 import { MusicDirector } from './audio/music'
 import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
-import type { Quality } from './render/scene'
+import type { Quality, MapMode } from './render/scene'
 
 /** Settings live in the same storage as saves (localStorage in the browser). */
 const store = { get: (k: string) => localBackend.get(k), set: (k: string, v: string) => localBackend.set(k, v) }
@@ -183,6 +183,12 @@ const ctl: Controller = {
   },
 }
 
+/** Any planet type, at random (a new star, or a player who wants a surprise). */
+function randomPlanetId(): string {
+  const ids = Object.keys(PLANETS)
+  return ids[Math.floor(Math.random() * ids.length)] ?? DEFAULT_PLANET
+}
+
 /** The second ark leaves: this game ends, and the next one starts around a new star with the people aboard. */
 function newRound(old: Game, c: DepartChoice): void {
   boardArk(old, c)
@@ -201,7 +207,7 @@ function newRound(old: Game, c: DepartChoice): void {
   }
   // Save the colony left behind, then cross to the next star.
   saves.write(archiveId(sg.gen ?? 1), 'archive', old.state, old.serialize(), { planet: old.planet.name, sol: old.sol, population: old.groundPopulation(), thumb: view?.snapshot() || undefined })
-  const g = new Game({ seed: Math.random().toString(36).slice(2, 8).toUpperCase(), missionId: 'hibernation', arrivalIncDeg: 25 + Math.round(Math.random() * 40), blueprint: bp })
+  const g = new Game({ seed: Math.random().toString(36).slice(2, 8).toUpperCase(), missionId: 'hibernation', arrivalIncDeg: 25 + Math.round(Math.random() * 40), blueprint: bp, planetId: randomPlanetId() })
   g.state.saga = { done: {}, gen: (sg.gen ?? 1) + 1, history }
   // A new world, named by the people who reach it.
   const stars = ['凱倫', '薩爾', '米拉', '托勒', '維加', '伊歐', '赫蘭', '索拉']
@@ -457,12 +463,26 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
   if (inGame) ctl.setSpeed(0)
   let profile = MISSION_PROFILES[0].id
   let custom: Blueprint | null = null
+  let planetPick = DEFAULT_PLANET
   const randomSeed = () => Math.random().toString(36).slice(2, 8).toUpperCase()
+  const planets = Object.values(PLANETS)
+  const lead = (id: string) => id === 'random'
+    ? '方舟號在數十年的航行後抵達一顆還不知道長什麼樣子的星球。'
+    : `方舟號在數十年的航行後抵達 <b>${getPlanet(id).name}</b> 的停泊軌道。${getPlanet(id).description}`
   modalRoot.innerHTML = `
     <div class="modal-bg"><div class="modal panel">
       <h1>ORBITAL DAWN</h1>
-      <p class="lead">方舟號在數十年的航行後抵達 <b>阿登 b</b> 的停泊軌道。這是一顆寒冷乾燥、大氣稀薄、沒有磁場保護的岩質行星。<br>
+      <p class="lead"><span id="plead">${lead(planetPick)}</span><br>
       船上的反應爐燃料、推進劑與休眠中的人類都有限。在資源耗盡前，讓殖民地在地表自給自足。</p>
+      <h3>目的地</h3>
+      <div class="profiles planets">${planets.map(p => `
+        <div class="profile planet-pick ${p.id === planetPick ? 'sel' : ''}" data-planet="${p.id}">
+          <b>${p.name}</b>
+          <p>${p.tagline ?? p.description}</p>
+          <div class="meta">重力 ${(p.gravity / 9.81).toFixed(2)} g · 均溫 ${Math.round(p.temperatureK - 273.15)} °C<br>日照 ${Math.round(p.insolation * 100)}% · ${p.pressureKPa < 0.001 ? '無大氣' : `大氣 ${p.pressureKPa} kPa`}</div>
+        </div>`).join('')}
+        <div class="profile planet-pick" data-planet="random"><b>隨機</b><p>抵達前不知道是哪一種星球。</p></div>
+      </div>
       <h3>任務配置</h3>
       <div class="profiles">${MISSION_PROFILES.map((m, i) => `
         <div class="profile ${i === 0 ? 'sel' : ''}" data-profile="${m.id}">
@@ -499,14 +519,22 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
       </div>
     </div></div>`
   const q = <T extends HTMLElement>(s: string) => modalRoot.querySelector(s) as T
-  modalRoot.querySelectorAll<HTMLElement>('.profile').forEach(el => el.addEventListener('click', () => {
-    modalRoot.querySelectorAll('.profile').forEach(p => p.classList.remove('sel', 'custom'))
+  modalRoot.querySelectorAll<HTMLElement>('.planet-pick').forEach(el => el.addEventListener('click', () => {
+    modalRoot.querySelectorAll('.planet-pick').forEach(p => p.classList.remove('sel'))
+    el.classList.add('sel')
+    planetPick = el.dataset.planet!
+    q('#plead').innerHTML = lead(planetPick)
+    showSize()
+  }))
+  modalRoot.querySelectorAll<HTMLElement>('.profile:not(.planet-pick)').forEach(el => el.addEventListener('click', () => {
+    modalRoot.querySelectorAll('.profile:not(.planet-pick)').forEach(p => p.classList.remove('sel', 'custom'))
     el.classList.add('sel')
     profile = el.dataset.profile!
     custom = null
   }))
   const showSize = () => {
-    const p = Game.previewPlanet(q<HTMLInputElement>('#seed').value.trim() || 'x')
+    if (planetPick === 'random') { q('#psize').textContent = '星球類型和大小都在抵達時揭曉。'; return }
+    const p = Game.previewPlanet(q<HTMLInputElement>('#seed').value.trim() || 'x', planetPick)
     q('#psize').textContent = `這顆星球：半徑 ${p.radiusKm.toLocaleString()} km · 表面重力 ${(p.gravity / 9.81).toFixed(2)} g（越大越難離開地表）`
   }
   q<HTMLButtonElement>('#reseed').onclick = () => { q<HTMLInputElement>('#seed').value = randomSeed(); showSize() }
@@ -527,7 +555,8 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
       const errs = blueprintStats(custom, getTier('tier1')).errors
       if (errs.length) { showArkEditor(profile, custom, bp => { custom = bp }); return }
     }
-    const g = new Game({ seed, missionId: profile, arrivalIncDeg: inc, blueprint: custom ?? undefined })
+    const planetId = planetPick === 'random' ? randomPlanetId() : planetPick
+    const g = new Game({ seed, missionId: profile, arrivalIncDeg: inc, blueprint: custom ?? undefined, planetId })
     g.state.tutorial = { step: 0, enabled: tut }
     g.state.briefing = 0
     void startGame(g)
@@ -856,7 +885,9 @@ window.addEventListener('keydown', e => {
     hud.cancelReportSlow()
     ctl.setSpeed(Number(e.code.slice(5)))
   } else if (e.key === 'm' || e.key === 'M') {
-    const modes = ['terrain', 'site', 'ice', 'metal', 'temperature', 'survey'] as const
+    const modes: MapMode[] = game.terrain.iceShell
+      ? ['terrain', 'site', 'shell', 'carbon', 'metal', 'temperature', 'survey']
+      : ['terrain', 'site', 'ice', 'metal', 'temperature', 'survey']
     const i = modes.indexOf(view.currentMapMode)
     view.setMapMode(modes[(i + 1) % modes.length])
     hud.render(true)

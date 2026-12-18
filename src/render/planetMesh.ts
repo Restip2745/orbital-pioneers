@@ -73,6 +73,7 @@ export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { col
   const W = HEIGHT_W, H = HEIGHT_H
   const pal = terrain.planet.palette
   const low = hex(pal.low), mid = hex(pal.mid), high = hex(pal.high), ice = hex(pal.ice)
+  const stain = hex(pal.stain ?? pal.low)
   const relief = terrain.planet.terrain.reliefKm * 0.5
   const cc = document.createElement('canvas')
   cc.width = W
@@ -97,12 +98,22 @@ export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { col
       const hE = grid[j * (W + 1) + Math.min(W, i + 1)]
       const hS = grid[Math.min(H, j + 1) * (W + 1) + i]
       const slope = Math.min(1, (Math.abs(hE - h) + Math.abs(hS - h)) * 0.9)
-      c = mix(c, [c[0] * 0.55, c[1] * 0.5, c[2] * 0.48], slope)
+      c = mix(c, [c[0] * 0.55, c[1] * 0.5, c[2] * 0.48], terrain.iceShell ? slope * 0.4 : slope)
       // Albedo variation from a fine noise field.
       const [x, y, z] = dirFromLatLon(lat, lon)
-      const var1 = terrain.albedo(x, y, z)
+      const var1 = terrain.iceShell ? 0.93 + 0.4 * (terrain.albedo(x, y, z) - 0.95) : terrain.albedo(x, y, z)
       c = [c[0] * var1, c[1] * var1, c[2] * var1]
-      if (terrain.isCap(lat, x, y, z)) {
+      if (terrain.iceShell) {
+        // Reddish-brown salts stain the cracks and their margins; chaos terrain is darker, mottled, salt-rich.
+        const line = terrain.lineae(x, y, z)
+        const halo = terrain.lineae(x, y, z, 0.15)
+        const chaos = terrain.chaosAt(x, y, z)
+        c = mix(c, stain, Math.min(0.7, halo * 0.22 + chaos * 0.5))
+        c = mix(c, [stain[0] * 0.6, stain[1] * 0.55, stain[2] * 0.55], line * 0.75)
+        // Fresh frost on the coldest, thickest ice: brighter and bluer.
+        const fresh = Math.max(0, terrain.shellNorm(x, y, z) - 0.6) * 1.2
+        c = mix(c, [225, 238, 250], fresh * (1 - halo))
+      } else if (terrain.isCap(lat, x, y, z)) {
         const edge = Math.min(1, (Math.abs(lat) * 57.3 - terrain.planet.terrain.polarCapLat + 6) / 6)
         c = mix(c, ice, 0.55 + 0.45 * Math.max(0, edge))
       } else if (Math.abs(lat) * 57.3 > terrain.planet.terrain.polarCapLat - 12 && h < 0) {

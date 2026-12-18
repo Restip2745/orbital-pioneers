@@ -182,6 +182,6 @@ export class Tutorial {
     this.el.hidden = !show
     if (html === this.last) return
     this.last = html
-    this.el.innerHTML = html
+    this.el.innerHTML = this.game.loc(html)
   }
 }

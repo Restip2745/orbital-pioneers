@@ -968,7 +968,7 @@ export class Hud {
     const kits = d.kind === 'outpost' ? ` · 前哨套件 ${sh.outpostKits}` : d.kind === 'probe' ? ` · 探測器 ${sh.probes}` : ''
     // Re-rendering the same dialog (a crew pick, a field change) keeps the body where the player scrolled it.
     const keep = this.dlgEl.hidden ? 0 : this.dlgEl.querySelector('.dlg-main')?.scrollTop ?? 0
-    this.dlgEl.innerHTML = `<div class="dlg panel">
+    this.dlgEl.innerHTML = g.loc(`<div class="dlg panel">
       <div class="dlg-art">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind === 'stormnew' ? 'storm' : d.kind)}</div>
       <div class="dlg-main">
         <div class="dlg-head"><h2>${title}</h2><span class="muted">${place}</span></div>
@@ -978,7 +978,7 @@ export class Hud {
       <div class="dlg-foot">
         <div class="status muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 甲烷液氧 ${f0(sh.stock.methalox)} t${kits} · 時間已暫停</div>
         ${cancel || action.trim() ? `<div class="foot-btns">${cancel}${action}</div>` : ''}
-      </div></div>`
+      </div></div>`)
     this.dlgEl.hidden = false
     if (keep) this.dlgEl.querySelector('.dlg-main')!.scrollTop = keep
     // The speaker blinks, and talks while their report would take to read (once per new line).
@@ -1019,7 +1019,7 @@ export class Hud {
       cur = el
       if (!el) { tip.hidden = true; return }
       const [name, desc] = el.dataset.tip!.split('|')
-      tip.innerHTML = `<b>${esc(name)}</b>${desc ? `<div>${esc(desc)}</div>` : ''}`
+      tip.innerHTML = this.game.loc(`<b>${esc(name)}</b>${desc ? `<div>${esc(desc)}</div>` : ''}`)
       tip.hidden = false
       const r = el.getBoundingClientRect()
       const w = tip.offsetWidth, h = tip.offsetHeight
@@ -1076,7 +1076,7 @@ export class Hud {
   private set(el: HTMLElement, html: string): boolean {
     if (this.cache.get(el) === html) return false
     this.cache.set(el, html)
-    el.innerHTML = html
+    el.innerHTML = this.game.loc(html)
     return true
   }
 
@@ -1505,7 +1505,7 @@ export class Hud {
     this.hideComm()
     const art = talkingFace(p)
     if (!art) return
-    this.commEl.innerHTML = `<div class="comm-face">${art}</div><div class="comm-body"><div class="comm-who"><b>${esc(p.name)}</b> <span class="muted">${esc(p.role)}</span></div><div class="comm-say">${text}</div><div class="comm-hint muted">${this.reportQueue.length ? `還有 ${this.reportQueue.length} 則報告 · ` : ''}點一下關閉</div></div>`
+    this.commEl.innerHTML = `<div class="comm-face">${art}</div><div class="comm-body"><div class="comm-who"><b>${esc(p.name)}</b> <span class="muted">${esc(p.role)}</span></div><div class="comm-say">${this.game.loc(text)}</div><div class="comm-hint muted">${this.reportQueue.length ? `還有 ${this.reportQueue.length} 則報告 · ` : ''}點一下關閉</div></div>`
     this.commEl.classList.toggle('lv-warn', level === 'warn')
     this.commEl.classList.toggle('lv-bad', level === 'bad')
     this.commEl.classList.toggle('lv-good', level === 'good')
@@ -1723,8 +1723,13 @@ export class Hud {
         st('elevation', '平均高程', val(v.elevationKm, n => f1(n) + ' km'), { sub: err(v.elevationKm, f1(e * 2)) }),
         st('slope', '坡度', val(v.slopeDeg, n => f1(n) + '°'), { sub: err(v.slopeDeg, f1(e * 6) + '°'), tip: `超過 ${g.tier.siting.maxSlopeDeg}° 登陸艇無法降落` }),
         st('temp', '地表溫度', val(v.temperatureK, n => f0(n - 273.15) + ' °C'), { sub: err(v.temperatureK, f0(e * 8) + ' °C') }),
-        st('ice', '水冰訊號', val(v.ice, pct), { sub: err(v.ice, pct(e * 0.35)), tip: '中子能譜儀量到的地下水冰含量' }),
-        st('depth', '冰層深度', v.iceDepthM === undefined ? unk : f1(v.iceDepthM) + ' m', { tip: '越淺越容易開採，需地面確認' }),
+        ...(v.shellKm !== undefined || (g.terrain.iceShell && !v.surveyed) ? [
+          st('depth', '冰殼厚度', val(v.shellKm, n => f1(n) + ' km'), { sub: err(v.shellKm, f0(e * 8) + ' km'), cls: v.shellKm !== undefined && v.shellKm <= 12 ? 'good' : '', tip: '軌道雷達測深。越薄越暖：12 km 內能蓋溫差熱機，15 km 內能鑽到海洋' }),
+          st('polymers', '碳含量', val(v.carbon, pct), { sub: err(v.carbon, pct(e * 0.3)), tip: '鹽斑裡的有機物與 CO₂ 霜，決定化工廠產量' }),
+        ] : [
+          st('ice', '水冰訊號', val(v.ice, pct), { sub: err(v.ice, pct(e * 0.35)), tip: '中子能譜儀量到的地下水冰含量' }),
+          st('depth', '冰層深度', v.iceDepthM === undefined ? unk : f1(v.iceDepthM) + ' m', { tip: '越淺越容易開採，需地面確認' }),
+        ]),
         st('metal', '金屬礦豐度', val(v.metal, pct), { sub: err(v.metal, pct(e * 0.35)) }),
         st('bearing', '地基承載力', v.bearing === undefined ? unk : pct(v.bearing), { cls: v.bearing !== undefined && v.bearing < g.tier.siting.minBearing ? 'bad' : '', tip: '地面能不能撐住基地，需地面確認' }),
         st('toxic', '過氯酸鹽毒性', v.toxicity === undefined ? unk : pct(v.toxicity), { cls: v.toxicity === undefined ? '' : v.toxicity > 0.75 ? 'bad' : v.toxicity > 0.5 ? 'warn' : '', tip: '影響溫室產量與居民健康，需地面確認' }),
@@ -2191,7 +2196,12 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const modes: [MapMode, string, string][] = [
       ['terrain', '地形', '暗色區域尚未被軌道掃描。黃框是任務目標，綠框是基地，橘色斑塊是沙塵暴。'],
       ['site', '登陸適性', '依飛船科技評估的建基地適合度：越亮越好，暗紅不可降落，金色編號是推薦地點。'],
-      ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。'],
+      ...(this.game.terrain.iceShell ? [
+        ['shell', '冰殼', '軌道雷達測到的冰殼厚度：越亮越薄、越接近海洋。12 km 內能蓋溫差熱機。'],
+        ['carbon', '碳', '光譜推估的鹽斑碳含量：越亮越多有機物和 CO₂ 霜。'],
+      ] as [MapMode, string, string][] : [
+        ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。'],
+      ] as [MapMode, string, string][]),
       ['metal', '金屬', '光譜推估的金屬礦豐度：越亮越豐富。'],
       ['temperature', '溫度', '地表平均溫度：藍冷紅暖。'],
       ['survey', '探勘', '綠色是已取得地面真相的區域，其餘是軌道掃描品質。'],

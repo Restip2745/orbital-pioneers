@@ -46,30 +46,45 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
   if ((v.radiation ?? 0) > c.maxRadiation) blockers.push('地表輻射超過居住艙耐受上限')
   if (v.bearing !== undefined && v.bearing < c.minBearing) blockers.push(`地基承載力只有 ${pct(v.bearing)}，會下陷`)
 
-  // Water: ice signal, discounted by depth once known.
-  const depthF = v.iceDepthM === undefined ? 0.8 : clamp01(8 / Math.max(1, v.iceDepthM))
-  const water = clamp01((v.ice ?? 0) * (0.4 + 0.6 * depthF) * 1.25)
-  factors.push({
-    label: '水源', value: water,
-    text: v.iceDepthM === undefined ? `水冰訊號 ${pct(v.ice ?? 0)}，冰層深度未知` : `水冰訊號 ${pct(v.ice ?? 0)}，冰層深 ${v.iceDepthM.toFixed(1)} m`,
-  })
-  // Solar: day/night-averaged sunlight falls with cos(latitude).
+  let score: number
   const solar = clamp01(Math.cos(v.lat))
-  factors.push({ label: '日照', value: solar, text: `緯度 ${Math.abs(v.lat * 57.3).toFixed(0)}°，太陽能約為赤道的 ${pct(solar)}` })
   const metal = v.metal ?? 0
-  factors.push({ label: '金屬礦', value: metal, text: `金屬礦豐度 ${pct(metal)}` })
   const flat = clamp01(1 - (v.slopeDeg ?? c.maxSlopeDeg) / c.maxSlopeDeg)
-  factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
-  const warm = clamp01(((v.temperatureK ?? 200) - 170) / 80)
-  factors.push({ label: '溫度', value: warm, text: `地表約 ${Math.round((v.temperatureK ?? 200) - 273.15)} °C，越冷越耗電保溫` })
+  if (g.terrain.iceShell) {
+    // Ice-shell world: water is the ground everywhere. What makes a site is warmth
+    // under a thin shell (steady power, a way down to the ocean), carbon and metal.
+    const shell = v.shellKm ?? 25
+    const heat = clamp01((14 - shell) / 10)
+    factors.push({ label: '冰殼', value: heat, text: v.shellKm === undefined ? '冰殼厚度未知' : `冰殼約 ${shell.toFixed(0)} km${shell <= 12 ? '，可以蓋溫差熱機' : '，太厚，底下的熱用不到'}` })
+    const carbon = v.carbon ?? 0
+    factors.push({ label: '碳', value: clamp01(carbon * 1.6), text: `鹽斑碳含量 ${pct(carbon)}` })
+    factors.push({ label: '金屬礦', value: clamp01(metal * 1.8), text: `金屬礦豐度 ${pct(metal)}` })
+    factors.push({ label: '日照', value: solar, text: `緯度 ${Math.abs(v.lat * 57.3).toFixed(0)}°，太陽能約為赤道的 ${pct(solar)}` })
+    factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
+    score = 0.3 * heat + 0.2 * clamp01(carbon * 1.6) + 0.2 * clamp01(metal * 1.8) + 0.1 * solar + 0.2 * flat + 0.1
+  } else {
+    // Water: ice signal, discounted by depth once known.
+    const depthF = v.iceDepthM === undefined ? 0.8 : clamp01(8 / Math.max(1, v.iceDepthM))
+    const water = clamp01((v.ice ?? 0) * (0.4 + 0.6 * depthF) * 1.25)
+    factors.push({
+      label: '水源', value: water,
+      text: v.iceDepthM === undefined ? `水冰訊號 ${pct(v.ice ?? 0)}，冰層深度未知` : `水冰訊號 ${pct(v.ice ?? 0)}，冰層深 ${v.iceDepthM.toFixed(1)} m`,
+    })
+    // Solar: day/night-averaged sunlight falls with cos(latitude).
+    factors.push({ label: '日照', value: solar, text: `緯度 ${Math.abs(v.lat * 57.3).toFixed(0)}°，太陽能約為赤道的 ${pct(solar)}` })
+    factors.push({ label: '金屬礦', value: metal, text: `金屬礦豐度 ${pct(metal)}` })
+    factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
+    const warm = clamp01(((v.temperatureK ?? 200) - 170) / 80)
+    factors.push({ label: '溫度', value: warm, text: `地表約 ${Math.round((v.temperatureK ?? 200) - 273.15)} °C，越冷越耗電保溫` })
 
-  let score = water * w.water + solar * w.solar + metal * w.metal + flat * w.flat + warm * w.warmth
+    score = water * w.water + solar * w.solar + metal * w.metal + flat * w.flat + warm * w.warmth
+  }
   if (v.toxicity !== undefined) {
     score -= 0.12 * v.toxicity
     factors.push({ label: '土壤毒性', value: 1 - v.toxicity, text: `過氯酸鹽 ${pct(v.toxicity)}，影響溫室與健康` })
   } else unknowns.push('土壤毒性')
   if (v.bearing === undefined) unknowns.push('地基承載力')
-  if (v.iceDepthM === undefined) unknowns.push('冰層深度')
+  if (v.iceDepthM === undefined && !g.terrain.iceShell) unknowns.push('冰層深度')
   // Orbital estimates are uncertain: shade the score toward the middle.
   if (!v.surveyed) score = score * (0.85 + 0.15 * v.scan)
   score = clamp01(score)
@@ -147,7 +162,9 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   const count = (id: string) => b.buildings.filter(x => x.def === id).length
   // Count what is already under construction so the same need isn't answered twice.
   const queued = b.buildings.filter(x => !x.done).map(x => g.buildingDef(x.def))
-  const plannedShield = r.shielding + queued.reduce((a, d) => a + (d.shielding ?? 0), 0)
+  // Broken shelters come back once there are parts to fix them: build more only if those aren't enough.
+  const brokenShield = b.buildings.filter(x => x.done && x.broken).reduce((a, x) => a + (g.buildingDef(x.def).shielding ?? 0), 0)
+  const plannedShield = r.shielding + brokenShield + queued.reduce((a, d) => a + (d.shielding ?? 0), 0)
   const plannedHousing = r.housing + queued.reduce((a, d) => a + (d.housing ?? 0), 0)
   const powerQueued = queued.some(d => (d.power ?? 0) > 0 || (d.solarPeakKw ?? 0) > 0)
   const pop = g.basePopulation(b)
@@ -159,8 +176,11 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   let powerSpare = r.powerGen - r.powerUse
     + queued.reduce((a, d) => a + (d.solarPeakKw ?? 0) * r.solarFactor + Math.max(0, d.power ?? 0) + Math.min(0, d.power ?? 0), 0)
   let shortHands = false
+  const unlockedEarly = (id: string) => !lockReason(g, b, g.buildingDef(id))
   const add = (a: Advice) => {
     if (a.build) {
+      // Facilities this world doesn't have (e.g. no greenhouse-gas factory on an airless ice world).
+      if (!g.hasBuildingDef(a.build)) return
       const def = g.buildingDef(a.build)
       if (!a.urgent && !a.essential && def.staff > 0 && freeHands - def.staff < reserve) { shortHands = true; return }
       if (!a.urgent && !a.essential && (def.power ?? 0) < 0 && powerSpare + (def.power ?? 0) < 0) return
@@ -194,7 +214,13 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     }
     out.push(a)
   }
+  // Ice-shell worlds: under a thin shell the ocean's warmth is the cheapest steady power.
+  const heatOk = g.hasBuildingDef('thermal') && !g.canBuild(b, 'thermal').includes('冰殼太厚')
   const power = (urgent: boolean, why: string) => {
+    if (heatOk && (g.tile(b.col, b.row).heat ?? 0) >= 0.25) {
+      add({ text: `建造${g.buildingDef('thermal').name}`, why: `${why}這裡冰殼薄，溫差熱機日夜都能穩定發電。`, build: 'thermal', urgent })
+      return
+    }
     const coreAvail = (sh.items.reactorCore ?? 0) + (b.items.reactorCore ?? 0) > 0
     add(coreAvail
       ? { text: '建造小型核分裂堆', why: `${why}核分裂堆提供 100 kW 穩定電力，不受夜晚與沙塵暴影響。`, build: 'reactor', urgent }
@@ -272,11 +298,18 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
       add({ text: `加蓋${g.buildingDef(id).name}`, why: `${label}只剩 ${b.stock[k].toFixed(1)} t，擴建等的是${label}。`, build: id })
     }
   }
+  // Ice-shell worlds: melt a way down to the ocean, then work its brine.
+  if (g.hasBuildingDef('borehole') && unlockedEarly('borehole') && !has('borehole') && !g.canBuild(b, 'borehole').includes('冰殼太厚')) {
+    add({ text: `建造${g.buildingDef('borehole').name}`, why: '這裡的冰殼夠薄，可以一路熔穿到海洋。觸及海洋後就能從海水提取金屬和碳。', build: 'borehole' })
+  }
+  if (g.hasBuildingDef('seawater') && b.ocean && g.state.ocean?.choice !== 'protect' && count('seawater') < 2 && !queued.some(d => d.id === 'seawater')) {
+    add({ text: `建造${g.buildingDef('seawater').name}`, why: '鑽孔已經通到海洋，海水裡溶著這顆星球最缺的金屬和碳。', build: 'seawater' })
+  }
   // 10. Growing out of the ark's supply.
   if ((sh.embryos > 0 || b.embryos > 0) && !has('gestation')) add({ text: '建造人工子宮實驗室', why: '把胚胎培育成新一代殖民者。', build: 'gestation' })
   if (sh.embryos > 0 && has('gestation') && b.embryos < 40) out.push({ text: '運送胚胎', why: '讓人工子宮保持滿載。', transport: 'embryos' })
   // Ground-built robots, then ground-made electronics.
-  const unlocked = (id: string) => !lockReason(g, b, g.buildingDef(id))
+  const unlocked = unlockedEarly
   if (unlocked('robotworks') && !has('robotworks')) add({ text: '建造機器人組裝廠', why: '在地面自己組裝機器人，不必等方舟的生產線。', build: 'robotworks' })
   if (unlocked('cleanroom') && !has('cleanroom')) add({ text: '建造無塵電子廠', why: '自產精密電子模組，製造廠與機器人組裝廠就不再依賴方舟。', build: 'cleanroom' })
   // Once the shipyard is up, the bigger outposts start flying cargo to it.

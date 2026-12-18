@@ -87,6 +87,14 @@ export const STRATEGIES: Strategy[] = ['eager', 'fuel-first', 'robots-first', 'a
 
 export interface AutoOptions {
   sols: number
+  /** Planet archetype (default: Arden). */
+  planetId?: string
+  /** Ark blueprint / mission profile (default: hibernation). */
+  missionId?: string
+  /** Ice worlds: how to answer the ocean-life decision (default: the first option, protect). */
+  ocean?: 'protect' | 'study' | 'exploit'
+  /** Called with the finished game, for inspection. */
+  inspect?: (g: Game) => void
   sampleEvery?: number
   strategy?: Strategy
   /** fuel-first: smallest ground surplus (t) worth an empty lander trip. */
@@ -96,7 +104,7 @@ export interface AutoOptions {
 }
 
 export function autoplay(seed: string, o: AutoOptions): RunReport {
-  const g = new Game({ seed, missionId: 'hibernation', arrivalIncDeg: 30 })
+  const g = new Game({ seed, missionId: o.missionId ?? 'hibernation', arrivalIncDeg: 30, planetId: o.planetId })
   const solSec = g.solSeconds
   const stepSec = o.stepSec ?? solSec / 4
   const sampleEvery = o.sampleEvery ?? 50
@@ -168,6 +176,10 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     const base = g.state.bases.find(b => b.id === ev.baseId)
     if (!base) return 0
     const opts = eventDef(ev.defId)?.options(g, ev, base) ?? []
+    if (ev.defId === 'ocean_life' && o.ocean) {
+      const want = ['protect', 'study', 'exploit'].indexOf(o.ocean)
+      if (opts[want] && !opts[want].blocked) return want
+    }
     const i = opts.findIndex(x => !x.blocked)
     return i < 0 ? 0 : i
   }
@@ -397,9 +409,11 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     const gained = g.state.ship.stock.methalox - before
     if (gained > 0) rep.fuel.returned += gained
     if (rep.fuel.emptySol === undefined && g.state.ship.stock.methalox < 50) rep.fuel.emptySol = Math.floor(sol())
-    for (const id of ['pad', 'sabatier']) {
+    for (const id of ['pad', 'sabatier', 'thermal', 'borehole', 'seawater']) {
       if (rep.firstBuilt[id] === undefined && g.state.bases.some(b => b.buildings.some(x => x.def === id && x.done))) rep.firstBuilt[id] = Math.floor(sol())
     }
+    // Ice worlds: the first borehole to break through to the ocean.
+    if (rep.firstBuilt.ocean === undefined && g.state.ocean) rep.firstBuilt.ocean = Math.floor(sol())
 
     const ground = g.groundPopulation()
     if (g.state.bases.length) everBase = true
@@ -422,6 +436,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     ground: g.groundPopulation(), humans: g.totalHumans(), bases: g.state.bases.length, stasis: g.state.ship.stasis,
     methalox: Math.round(g.state.ship.stock.methalox), outcome: g.state.outcome,
   }
+  o.inspect?.(g)
   return rep
 }
 

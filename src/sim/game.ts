@@ -1,6 +1,6 @@
 import type { BuildingDef, MissionProfile, PlanetArchetype, TechTier, ResourceBag } from '../data/types'
 import { SAVE_VERSION, migrateState } from '../save/migrate'
-import { getPlanet, getTier, MISSION_PROFILES } from '../data/registry'
+import { DEFAULT_PLANET, PLANETS, getPlanet, getTier, localize, tierForPlanet, MISSION_PROFILES } from '../data/registry'
 import { stepRecon, reconResearch, reconDock, reconPreview, missionTraits, findAt, findMul } from './recon'
 import { MODULE_MAP, fabLine, shipCaps, LINE_NAMES, type ShipCaps } from '../data/modules'
 import { BULK_KEYS, blueprintOf, blueprintStats, type Blueprint } from './blueprint'
@@ -8,7 +8,7 @@ import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terra
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
-import { maybeStartEvent, proposeBuilding, startFollowup } from './events'
+import { maybeStartEvent, proposeBuilding, startFollowup, startOceanEvent, startFuelWarning } from './events'
 import { createYard, stepYard } from './shipyard'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
@@ -81,6 +81,10 @@ export interface TileView {
   toxicity?: number
   bearing?: number
   polarCap?: boolean
+  /** Ice-shell worlds: shell thickness (radar sounding from orbit, exact once surveyed), km. */
+  shellKm?: number
+  /** Ice-shell worlds: carbon in salt stains (spectra from orbit). */
+  carbon?: number
 }
 
 export interface LanderEstimate {
@@ -114,18 +118,18 @@ export class Game {
   /** Stop advance() as soon as something needs a decision (the UI turns this on; tests leave it off). */
   stopOnDecisions = false
 
-  constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number; blueprint?: Blueprint } | { load: GameState }) {
+  constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number; blueprint?: Blueprint; planetId?: string } | { load: GameState }) {
     if ('load' in opts) {
       // Old saves are upgraded here, so every load path gets the same fixes.
       this.state = migrateState(opts.load)
     } else {
       const profile = MISSION_PROFILES.find(m => m.id === opts.missionId) ?? MISSION_PROFILES[0]
-      this.state = Game.initialState(opts.seed, profile, opts.arrivalIncDeg, opts.blueprint)
+      this.state = Game.initialState(opts.seed, profile, opts.arrivalIncDeg, opts.blueprint, opts.planetId)
     }
     const s = this.state
     const sized = sizedPlanet(getPlanet(s.planetId), s.planetScale ?? 1)
     this.planet = s.planetName ? { ...sized, name: s.planetName } : sized
-    this.tier = getTier(s.tierId)
+    this.tier = tierForPlanet(getTier(s.tierId), this.planet)
     this.profile = MISSION_PROFILES.find(m => m.id === s.missionId) ?? MISSION_PROFILES[0]
     this.terrain = new Terrain(this.planet, s.seed)
     this.rng = new Rng(s.rng)
@@ -138,12 +142,12 @@ export class Game {
   }
 
   /** The planet a seed will produce, for previews before a game starts. */
-  static previewPlanet(seed: string): PlanetArchetype {
-    return sizedPlanet(getPlanet('cold-arid-rocky'), Game.planetScaleFor(seed))
+  static previewPlanet(seed: string, planetId = DEFAULT_PLANET): PlanetArchetype {
+    return sizedPlanet(getPlanet(planetId), Game.planetScaleFor(seed))
   }
 
-  static initialState(seed: string, profile: MissionProfile, arrivalIncDeg: number, blueprint?: Blueprint): GameState {
-    const planet = 'cold-arid-rocky'
+  static initialState(seed: string, profile: MissionProfile, arrivalIncDeg: number, blueprint?: Blueprint, planetId = DEFAULT_PLANET): GameState {
+    const planet = PLANETS[planetId] ? planetId : DEFAULT_PLANET
     const bp = blueprint ?? blueprintOf(profile)
     const stats = blueprintStats(bp, getTier(profile.tier))
     const tier = getTier(profile.tier)
@@ -385,6 +389,7 @@ export class Game {
         elevationKm: tr.elevationKm, ice: tr.ice, metal: tr.metal, slopeDeg: tr.slopeDeg,
         temperatureK: this.localTemperature(col, row), radiation: tr.radiation,
         iceDepthM: tr.iceDepthM, toxicity: tr.toxicity, bearing: tr.bearing, polarCap: tr.polarCap,
+        shellKm: tr.shellKm, carbon: tr.carbon,
       })
       return v
     }
@@ -399,6 +404,8 @@ export class Game {
     v.radiation = tr.radiation
     v.slopeDeg = Math.max(0, tr.slopeDeg + jitter(5) * 6)
     v.polarCap = tr.polarCap
+    if (tr.shellKm !== undefined) v.shellKm = Math.max(1, tr.shellKm + jitter(6) * 8)
+    if (tr.carbon !== undefined) v.carbon = clamp01(tr.carbon + jitter(7) * 0.3)
     return v
   }
 
@@ -1253,6 +1260,11 @@ export class Game {
     return d
   }
 
+  /** Does this world have the facility at all? */
+  hasBuildingDef(id: string): boolean {
+    return this.buildingMap.has(id)
+  }
+
   buildableDefs(): BuildingDef[] {
     return this.tier.buildings.filter(b => !b.hidden)
   }
@@ -1291,6 +1303,12 @@ export class Game {
     if (env?.maxRadiation !== undefined && tr.radiation > env.maxRadiation) return '輻射超出耐受範圍'
     if (env?.maxSlope !== undefined && tr.slopeDeg > env.maxSlope) return '坡度過大'
     if (env?.surfaces && !env.surfaces.some(t => this.planet.surface.includes(t))) return '地表類型不符'
+    if (def.maxShellKm !== undefined && (tr.shellKm ?? Infinity) > def.maxShellKm) return `冰殼太厚（${Math.round(tr.shellKm ?? 0)} km），需要 ${def.maxShellKm} km 以內`
+    if (def.needsOcean) {
+      if (this.state.ocean?.choice === 'protect') return '已決定保護海洋，不開採海水'
+      if (!base.ocean) return '鑽孔還沒觸及海洋'
+    }
+    if (def.drillKmPerSol && base.buildings.some(x => x.def === def.id)) return '每座哨站只需要一座鑽探站'
     return ''
   }
 
@@ -1679,8 +1697,42 @@ export class Game {
     if (how === 'sent' && base && !this.isAuto(base)) for (const b of this.coverable(base, r.forBuildings)) this.planBuilding(r.baseId, b)
   }
 
+  /**
+   * Ark fuel warning lines. `trip` is an empty lander round trip to the outpost
+   * best placed to send fuel back up. `early` (a quarter of the tanks, at least
+   * ten such trips) leaves time to set up fuel runs; under `last` (two trips) a
+   * landing that is not a fuel run may leave every lander parked aboard with
+   * nothing to fly on.
+   */
+  arkFuelLines(): { early: number; last: number; trip: number; base?: BaseState } {
+    const s = this.state
+    const pads = s.bases.filter(b => this.hasBuilding(b, 'pad'))
+    const base = [...pads].sort((a, b) => b.stock.methalox - a.stock.methalox)[0] ?? s.bases[0]
+    if (!base) return { early: 0, last: 0, trip: 0 }
+    const trip = this.landerEstimate(base.col, base.row, 0).total
+    return { early: Math.max(0.25 * this.caps().methaloxT, 10 * trip), last: 2 * trip, trip, base }
+  }
+
+  /** Warn when the ark's tanks drop under each line, once per line; re-arm as they recover. */
+  private checkArkFuel(): void {
+    const s = this.state
+    if (s.ship.landed || !s.bases.length) return
+    const { early, last, trip, base } = this.arkFuelLines()
+    if (!base || trip <= 0) return
+    const fuel = s.ship.stock.methalox
+    let shown = s.fuelWarn ?? 0
+    if (shown >= 2 && fuel > last * 1.5) shown = 1
+    if (shown >= 1 && fuel > early * 1.2) shown = 0
+    s.fuelWarn = shown
+    const level = fuel < last ? 2 : fuel < early ? 1 : 0
+    if (level <= shown || s.events?.some(e => e.defId === 'ark_fuel')) return
+    s.fuelWarn = level
+    startFuelWarning(this, base, level, trip)
+  }
+
   private stepGovernors(): void {
     const s = this.state
+    this.checkArkFuel()
     for (const b of s.bases) {
       // Planned buildings start as soon as their materials are on hand.
       if (b.plan?.length) {
@@ -2063,6 +2115,49 @@ export class Game {
     return Math.max(0, Math.min(n, Math.round(mean + sd * this.rng.gauss())))
   }
 
+  /** How much a building's site gives it: ice, metal, carbon or ocean heat under a thin shell (with finds there). */
+  groundFactor(d: BuildingDef, site: { col: number; row: number }): number {
+    const st = this.tile(site.col, site.row)
+    switch (d.scalesWith) {
+      case 'ice': return (0.2 + 1.3 * st.ice * (d.deep ? 1 : Math.min(1, 8 / Math.max(1, st.iceDepthM)))) * findMul(this, site.col, site.row, 'ice')
+      case 'metal': return (0.2 + 1.3 * st.metal) * findMul(this, site.col, site.row, 'metal')
+      case 'carbon': return (0.2 + 1.3 * (st.carbon ?? 0.5)) * findMul(this, site.col, site.row, 'carbon')
+      case 'heat': return 0.2 + 1.3 * (st.heat ?? 0)
+      default: return 1
+    }
+  }
+
+  /** The borehole melts its way down; when it breaks through, the ocean is open to this outpost. */
+  private drill(b: BaseState, d: BuildingDef, work: number): void {
+    if (b.ocean) return
+    const shell = this.tile(b.col, b.row).shellKm ?? 20
+    const was = b.boreKm ?? 0
+    b.boreKm = Math.min(shell, was + (d.drillKmPerSol ?? 0) * work)
+    const mark = (km: number) => Math.floor(km / 2)
+    if (b.boreKm >= shell - 1e-9) {
+      b.ocean = true
+      const first = !this.state.ocean
+      this.state.ocean ??= { t: this.state.t, baseId: b.id }
+      this.log('good', `「${b.name}」的鑽孔在 ${shell.toFixed(1)} km 深處觸及海洋${first ? '，這是人類第一次碰到這顆星球的海水' : ''}。`, {
+        to: `b:${b.id}`, say: `熔冰頭突破了！${shell.toFixed(1)} km 下面是液態海水。${first ? '水樣正在送上來分析。' : ''}`,
+      })
+      if (first) startOceanEvent(this, b)
+      this.onEvent('ocean', { base: b })
+    } else if (mark(b.boreKm) > mark(was)) {
+      this.say(`b:${b.id}`, `鑽孔已經熔到 ${b.boreKm.toFixed(1)} km，離海洋還有約 ${(shell - b.boreKm).toFixed(1)} km。`)
+    }
+  }
+
+  /** Text written for Arden, in this world's words. */
+  loc(text: string): string {
+    return localize(this.planet, text)
+  }
+
+  /** Research topics as named on this world. */
+  researchList(): { at: number; id: string; name: string; effect: string }[] {
+    return RESEARCH.map(r => ({ ...r, name: this.loc(r.name), effect: this.loc(r.effect) }))
+  }
+
   solarFactor(base: { col: number; row: number }): { factor: number; inStorm: boolean } {
     const { lat, lon } = Terrain.center(base.col, base.row)
     let boost = 0
@@ -2112,7 +2207,7 @@ export class Game {
       if (d.solarPeakKw) gen += site.annex
         ? d.solarPeakKw * this.solarFactor(site).factor * (specialtyFor(this.tile(site.col, site.row), Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1) * (1 - loss)
         : d.solarPeakKw * solar * specialtyMul(this, b, d.id)
-      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1)
+      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1) * (d.scalesWith === 'heat' ? this.groundFactor(d, site) * (site.annex ? 1 - loss : 1) : 1)
       if (d.power < 0) indUse += -d.power
     }
     if (defs.some(d => d.rectenna)) {
@@ -2147,8 +2242,9 @@ export class Game {
       const st = site.annex ? this.tile(site.col, site.row) : tr
       const spMul = site.annex ? specialtyFor(st, Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1 : specialtyMul(this, b, d.id)
       let f = (d.staff > 0 || d.power < 0 ? opRatio : 1) * spMul * (site.annex ? 1 - loss : 1)
-      if (d.scalesWith === 'ice') f *= (0.2 + 1.3 * st.ice * (d.deep ? 1 : Math.min(1, 8 / Math.max(1, st.iceDepthM)))) * findMul(this, site.col, site.row, 'ice')
-      if (d.scalesWith === 'metal') f *= (0.2 + 1.3 * st.metal) * findMul(this, site.col, site.row, 'metal')
+      if (d.scalesWith && d.scalesWith !== 'heat') f *= this.groundFactor(d, site)
+      if (d.drillKmPerSol && dtSols > 0) this.drill(b, d, f * dtSols)
+      if (d.needsOcean) f *= !b.ocean || s.ocean?.choice === 'protect' ? 0 : s.ocean?.choice === 'study' ? 0.6 : 1
       if (d.robotSols || d.makesItems) works.set(d.id, (works.get(d.id) ?? 0) + f)
       if (d.id === 'greenhouse' || d.id === 'chem') f *= 1 - 0.4 * tox
       if (d.id === 'greenhouse' && s.unlocked.includes('agronomy')) f *= 1.4
@@ -2345,22 +2441,42 @@ export class Game {
     const due = s.nextStormT != null && s.nextStormT >= 0 && s.t >= s.nextStormT
     if (due) s.nextStormT = -1
     if (due || this.rng.chance(this.planet.dustStormChance * dt)) {
-      const global = !due && this.rng.chance(0.06)
+      const P = this.planet.storms ?? {}
+      const global = !due && this.rng.chance(P.globalChance ?? 0.06)
       // The scheduled first storm forms under the ship's ground track, so it's spotted at once.
       const sub = due ? subSatellitePoint(this.planet, s.orbit, s.t) : undefined
-      const lat = sub ? Math.max(-0.9, Math.min(0.9, sub.lat)) : Math.asin(this.rng.range(-0.8, 0.8))
-      const lon = sub ? sub.lon + this.rng.range(-5, 5) * DEG : this.rng.range(0, Math.PI * 2)
-      const maxRadius = global ? Math.PI : this.rng.range(20, 50) * DEG
-      const sols = this.rng.range(15, global ? 120 : 60)
+      // Plumes rise from vents where the shell is thin.
+      const vent = !sub && P.atVents ? this.pickVent() : undefined
+      const lat = sub ? Math.max(-0.9, Math.min(0.9, sub.lat)) : vent ? vent.lat : Math.asin(this.rng.range(-0.8, 0.8))
+      const lon = sub ? sub.lon + this.rng.range(-5, 5) * DEG : vent ? vent.lon : this.rng.range(0, Math.PI * 2)
+      const [r0, r1] = P.radiusDeg ?? [20, 50]
+      const maxRadius = global ? Math.PI : this.rng.range(r0, r1) * DEG
+      const [s0, s1] = P.sols ?? [15, 60]
+      const sols = this.rng.range(s0, global ? 120 : s1)
+      const [d0, d1] = P.driftDeg ?? [1, 4]
       s.storms.push({
         id: s.nextId++, lat, lon, radius: global ? maxRadius : maxRadius * 0.35, maxRadius, global,
         startT: s.t, endT: s.t + sols * solS,
         // Prevailing winds carry storms east a few degrees a sol, with some north-south wander.
-        vLon: this.rng.range(1, 4) * DEG, vLat: this.rng.range(-1, 1) * DEG,
+        vLon: this.rng.range(d0, d1) * DEG, vLat: P.driftDeg ? 0 : this.rng.range(-1, 1) * DEG,
       })
     }
     this.observeStorms()
     this.stormEffects()
+  }
+
+  /** A random thin-shell region, likelier the thinner the ice (where plumes break through). */
+  private pickVent(): { lat: number; lon: number } | undefined {
+    const tiles = this.terrain.tiles
+    let total = 0
+    const w = tiles.map(t => { const v = Math.pow(t.heat ?? 0, 2); total += v; return v })
+    if (!total) return undefined
+    let r = this.rng.next() * total
+    for (let i = 0; i < w.length; i++) {
+      if ((r -= w[i]) > 0) continue
+      return Terrain.center(i % TILE_COLS, Math.floor(i / TILE_COLS))
+    }
+    return undefined
   }
 
   /** Does the colony have a weather satellite? */
@@ -2512,7 +2628,7 @@ export class Game {
     const released = Math.min(this.planet.capReserveKPa, Math.max(0, (s.climate.temperatureK - T0) * 0.25))
     const target = p0 + released
     s.climate.pressureKPa += (target - s.climate.pressureKPa) * Math.min(1, years / 5)
-    s.climate.temperatureK = T0 + s.climate.forcingK + 4.5 * Math.log(s.climate.pressureKPa / p0)
+    s.climate.temperatureK = T0 + s.climate.forcingK + (p0 > 0 ? 4.5 * Math.log(s.climate.pressureKPa / p0) : 0)
   }
 
   private stepResearch(dt: number): void {
@@ -2527,7 +2643,7 @@ export class Game {
     for (const r of RESEARCH) {
       if (s.research >= r.at && !s.unlocked.includes(r.id)) {
         s.unlocked.push(r.id)
-        this.log('good', `環境研究突破：${r.name}（${r.effect}）。`)
+        this.log('good', `環境研究突破：${this.loc(r.name)}（${this.loc(r.effect)}）。`)
       }
     }
   }
@@ -2586,6 +2702,7 @@ export class Game {
 
   truthSummary(col: number, row: number): string {
     const t = this.tile(col, row)
+    if (t.shellKm !== undefined) return `冰殼厚 ${t.shellKm.toFixed(1)} km、碳 ${((t.carbon ?? 0) * 100).toFixed(0)}%、承載力 ${(t.bearing * 100).toFixed(0)}%、氧化物 ${(t.toxicity * 100).toFixed(0)}%。`
     return `冰層深 ${t.iceDepthM.toFixed(1)} m、承載力 ${(t.bearing * 100).toFixed(0)}%、毒性 ${(t.toxicity * 100).toFixed(0)}%。`
   }
 
@@ -2595,6 +2712,7 @@ export class Game {
    */
   log(level: LogEntry['level'], text: string, to?: ReportTo): void {
     const log = this.state.log
+    text = this.loc(text)
     log.push({ t: this.state.t, level, text })
     if (log.length > 300) log.splice(0, log.length - 300)
     this.onEvent('log', { level, text })
@@ -2603,7 +2721,7 @@ export class Game {
 
   /** Someone on a unit ('ship', 'm:<id>', 'b:<id>', 'c:<id>') reports an action starting or finishing. Not logged. */
   say(units: string | string[], text: string, o: { level?: LogEntry['level']; who?: string; merge?: string } = {}): void {
-    const r: UnitReport = { units: Array.isArray(units) ? units : [units], text, level: o.level ?? 'info', who: o.who, merge: o.merge, t: this.state.t }
+    const r: UnitReport = { units: Array.isArray(units) ? units : [units], text: this.loc(text), level: o.level ?? 'info', who: o.who, merge: o.merge, t: this.state.t }
     this.onEvent('report', r)
   }
 

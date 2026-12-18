@@ -281,8 +281,10 @@ export function buildLander(): THREE.Group {
   const model = cloneModel('Lander')
   if (model) {
     g.add(model)
+    if (worldStyle === 'iceShell') addIceFeet(g)
     return g
   }
+  if (worldStyle === 'iceShell') addIceFeet(g)
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.4, 0.6, 12), hull)
   body.position.y = 0.55
   g.add(body)
@@ -306,6 +308,153 @@ export function buildLander(): THREE.Group {
   return g
 }
 
+// ── World style ──────────────────────────────────────────────────────────────
+
+/**
+ * What kind of world the models are for. On an ice-shell world the landers
+ * stand on wide snowshoe feet, pressurised buildings sit up on insulated
+ * stilts (warm hulls on the ice would melt their way down), shelters are
+ * mounds of sintered ice blocks, and there are a few local facilities.
+ */
+let worldStyle: 'rocky' | 'iceShell' = 'rocky'
+export function setWorldStyle(style: 'rocky' | 'iceShell' | undefined): void {
+  worldStyle = style ?? 'rocky'
+}
+
+const footMat = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.7, metalness: 0.4 })
+
+/** Long splayed legs with broad pads, and a laser rangefinder under the hull for picking a flat block of ice. */
+function addIceFeet(g: THREE.Group): void {
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 6), footMat)
+    leg.position.set(Math.cos(a) * 0.5, 0.13, Math.sin(a) * 0.5)
+    leg.lookAt(Math.cos(a) * 0.9, -0.2, Math.sin(a) * 0.9)
+    leg.rotateX(Math.PI / 2)
+    g.add(leg)
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.025, 14), footMat)
+    pad.position.set(Math.cos(a) * 0.62, 0.012, Math.sin(a) * 0.62)
+    g.add(pad)
+  }
+  const lidar = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), lightMat)
+  lidar.position.set(0, 0.2, 0.18)
+  g.add(lidar)
+}
+
+const iceBlock = new THREE.MeshStandardMaterial({ color: 0xdfeaf2, roughness: 0.55, metalness: 0.05 })
+const iceBlockDark = new THREE.MeshStandardMaterial({ color: 0xb9cad8, roughness: 0.6 })
+const aerogel = new THREE.MeshStandardMaterial({ color: 0xc8d4e0, roughness: 0.9, transparent: true, opacity: 0.85 })
+const brineMat = new THREE.MeshStandardMaterial({ color: 0x5a7f96, roughness: 0.15, metalness: 0.2 })
+const saltMat = new THREE.MeshStandardMaterial({ color: 0xb08a6a, roughness: 0.95 })
+const warmPipe = new THREE.MeshStandardMaterial({ color: 0xd87a3a, roughness: 0.5, metalness: 0.4 })
+
+/** Buildings people live and work in: these stand on stilts above the ice. */
+const ON_STILTS = new Set(['outpost', 'habitat', 'greenhouse', 'gestation', 'lab', 'fab', 'robotworks', 'cleanroom', 'depot', 'atmo', 'chem'])
+const STILT_H = 0.09
+
+/** Raise a building on insulated legs with aerogel pads. */
+function onStilts(inner: THREE.Object3D): THREE.Group {
+  const g = new THREE.Group()
+  inner.position.y += STILT_H
+  g.add(inner)
+  const box = new THREE.Box3().setFromObject(inner)
+  const w = Math.max(0.15, (box.max.x - box.min.x) / 2 - 0.05), d = Math.max(0.15, (box.max.z - box.min.z) / 2 - 0.05)
+  for (const [x, z] of [[-w, -d], [w, -d], [-w, d], [w, d], [0, -d], [0, d]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, STILT_H + 0.02, 6), footMat)
+    leg.position.set(x, STILT_H / 2, z)
+    g.add(leg)
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.015, 10), aerogel)
+    pad.position.set(x, 0.0075, z)
+    g.add(pad)
+  }
+  return g
+}
+
+/** Facilities only an ice-shell world has, and its versions of the usual ones. */
+function buildIceBuilding(def: string): THREE.Group | null {
+  const g = new THREE.Group()
+  const add = (m: THREE.Mesh, x = 0, y = 0, z = 0) => { m.position.set(x, y, z); g.add(m); return m }
+  switch (def) {
+    case 'berm': {
+      // A sunken habitat under a mound of sintered ice blocks; only the airlock shows.
+      const m = add(new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), iceBlock))
+      m.scale.set(1, 0.45, 0.8)
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2
+        const b = add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.1), i % 2 ? iceBlock : iceBlockDark), Math.cos(a) * 0.48, 0.035, Math.sin(a) * 0.38)
+        b.rotation.y = -a
+      }
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), footMat), 0, 0.06, 0.4)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.01), warmLight), 0, 0.08, 0.465)
+      return g
+    }
+    case 'thermal': {
+      // Heat-pipe well: an insulated riser from the warm brine, a Stirling block, and radiator wings to the cold sky.
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.7, 10), warmPipe), 0, 0.35)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.08, 12), footMat), 0, 0.04)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.25), grey), 0, 0.12, 0.25)
+      for (const sx of [-1, 1]) {
+        const fin = add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.015, 0.34), radiatorMat), sx * 0.32, 0.42, -0.05)
+        fin.rotation.z = sx * 0.18
+      }
+      add(new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffa050 })), 0, 0.72)
+      return g
+    }
+    case 'borehole': {
+      // Drill derrick over the hole, cable drum, and a steam plume from the melt water.
+      const legs = 4
+      for (let i = 0; i < legs; i++) {
+        const a = (i / legs) * Math.PI * 2 + Math.PI / 4
+        const leg = add(new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 1.0, 5), grey), Math.cos(a) * 0.16, 0.48, Math.sin(a) * 0.16)
+        leg.rotation.z = -Math.cos(a) * 0.15
+        leg.rotation.x = Math.sin(a) * 0.15
+      }
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.12), grey), 0, 0.98)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 6), warmPipe), 0, 0.45)
+      const drum = add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.18, 14), hullDark), -0.34, 0.14, 0.2)
+      drum.rotation.x = Math.PI / 2
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.26), white), 0.3, 0.11, 0.25)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.03, 16), brineMat), 0, 0.015)
+      const steam = add(new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xeef6ff, transparent: true, opacity: 0.3, depthWrite: false })), 0, 1.1)
+      steam.userData.plume = true
+      return g
+    }
+    case 'seawater': {
+      // Evaporation pans crusted with salt, settling tanks and a small refinery.
+      for (let i = 0; i < 3; i++) {
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, 0.34), footMat), -0.3 + i * 0.3, 0.02, -0.22)
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.01, 0.32), i === 1 ? brineMat : saltMat), -0.3 + i * 0.3, 0.045, -0.22)
+      }
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.32, 12), white), -0.25, 0.16, 0.25)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.32, 12), white), 0, 0.16, 0.25)
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.22), grey), 0.3, 0.13, 0.22)
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 6), warmPipe), 0.3, 0.45, 0.22)
+      return g
+    }
+    case 'pad': {
+      // Levelled ice under bolted insulating plates, so the exhaust doesn't melt a crater.
+      add(new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.5, 0.03, 24), iceBlockDark), 0, 0.015)
+      for (let r = -2; r <= 2; r++) for (let c = -2; c <= 2; c++) {
+        if (r * r + c * c > 5) continue
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.012, 0.15), padMat), c * 0.16, 0.036, r * 0.16)
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2
+        add(new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 4), lightMat), Math.cos(a) * 0.45, 0.04, Math.sin(a) * 0.45)
+      }
+      return g
+    }
+    case 'sabatier': {
+      // Electrolysis stacks and two spherical cryo tanks (hydrogen larger than oxygen).
+      add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), white), -0.22, 0.24, -0.05)
+      add(new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8), white), 0.25, 0.17, -0.1)
+      for (let i = 0; i < 4; i++) add(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.2, 0.18), grey), -0.2 + i * 0.12, 0.1, 0.3)
+      return g
+    }
+  }
+  return null
+}
+
 export function buildFlame(): THREE.Mesh {
   const m = new THREE.Mesh(
     new THREE.ConeGeometry(0.25, 1.2, 10, 1, true),
@@ -327,6 +476,15 @@ const padMat = new THREE.MeshStandardMaterial({ color: 0x5a5550, roughness: 0.95
 const reactorGlow = new THREE.MeshBasicMaterial({ color: 0x66ccff })
 
 export function buildBuilding(def: string): THREE.Group {
+  if (worldStyle === 'iceShell') {
+    const own = buildIceBuilding(def)
+    if (own) return own
+    if (ON_STILTS.has(def)) return onStilts(buildBuildingBase(def))
+  }
+  return buildBuildingBase(def)
+}
+
+function buildBuildingBase(def: string): THREE.Group {
   // The greenhouse is built here (the kit's one read as a flat block of colour).
   if (def === 'greenhouse') return buildGreenhouse()
   // Blender kit (tools/blender/buildings.py); the primitives below are the fallback.

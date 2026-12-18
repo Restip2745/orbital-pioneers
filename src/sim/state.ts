@@ -167,6 +167,10 @@ export interface BaseState {
   launchCarry?: number
   /** The landed ark itself. */
   ark?: boolean
+  /** Ice-shell worlds: how far the borehole has melted down, km. */
+  boreKm?: number
+  /** Ice-shell worlds: the borehole has reached the ocean. */
+  ocean?: boolean
 }
 
 /** The orbital shipyard where the second ark is put together. */
@@ -412,6 +416,10 @@ export interface GameState {
   planetId: string
   /** The planet's name when it differs from its archetype's (a later generation's new world). */
   planetName?: string
+  /** Ice-shell worlds: when the ocean was first reached, where, and what the command decided about it. */
+  ocean?: { t: number; baseId: number; choice?: 'protect' | 'study' | 'exploit' }
+  /** Low-fuel warnings already shown (1 = early, 2 = last); drops back as the ark's tanks recover. */
+  fuelWarn?: number
   /** Planet size relative to its archetype (radius; gravity scales with it). Missing = 1. */
   planetScale?: number
   tierId: string

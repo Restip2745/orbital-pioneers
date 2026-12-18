@@ -5,6 +5,7 @@
 - [`eager/`](eager/report.md): answers every request and shipping suggestion while fuel lasts.
 - [`fuel-first/`](fuel-first/report.md): first cargo brings a landing pad, Sabatier plant and ice mine; keeps 600 t of methalox back for life support; empty fuel runs only for a nearly full load.
 - [`robots-first/`](robots-first/report.md): fuel-first, plus all robots go down early by the lander-load and the ark keeps building more.
+- `ice-*/`: 塔利斯 c, every strategy and ark blueprint (see the last section).
 - [`yard-early/`](yard-early/report.md), [`yard-late/`](yard-late/report.md), [`yard-robots/`](yard-robots/report.md), [`yard-max/`](yard-max/report.md): players aiming for the second ark (3000 sols, see the last section).
 
 The reports in these folders are from after the manager rework below; the first two sections describe the runs before it.
@@ -169,3 +170,36 @@ Changes:
 
 - 殖民地自立 is now reachable: about 7 years into a well-run game, once 500 people are on the ground. Runs that never get 500 down still miss it, which is the point of the milestone.
 - Births start late (median ~3.5 years): outposts keep their beds full with sleepers from the ark, and a family only has a child when there is a free bed. Over 18 years births roughly make up for deaths; the population mostly grows by waking sleepers. The first generation born here comes of age around sol 6,000+, so births matter for the colony after the ark's sleepers are all down.
+
+## 2026-12-18: 塔利斯 c (ice shell over an ocean): every strategy and every ark blueprint (10 seeds × 4000 sols ≈ 11 Earth years)
+
+`npm run balance -- 10 4000 docs/balance/ice-<strategy>-<ark> <strategy> ice-shell-ocean <ark> [protect|study|exploit]`. Folders `ice-*`. Each cell: runs that reached it / 10 · median sol. `borehole`, `ocean`, `seawater` are the first 熔冰鑽探站 finished, the first breakthrough to the ocean and the first 海水提取廠. The auto-player answers the ocean decision with 保護海洋 unless told otherwise.
+
+| run | outpost | selfOutpost | born | town | electronics | standing | shipyard | ark2 | arkLanded | borehole | ocean | seawater | wiped | ground end |
+| ark-landing-hibernation | 10/10 · 3 | 9/10 · 170 | 7/10 · 391 | — | — | 5/10 · 2533 | — | — | 2/10 · 362 | 7/10 · 1121 | 7/10 · 1242 | — | 0/10 | 441 |
+| eager-hibernation | 10/10 · 3 | 8/10 · 259 | 6/10 · 740 | — | — | 2/10 · 2758 | — | — | — | 6/10 · 2313 | 6/10 · 2365 | — | 0/10 | 205 |
+| fuel-first-hibernation | 10/10 · 3 | 9/10 · 185 | 7/10 · 397 | — | — | 7/10 · 2533 | — | — | — | 6/10 · 1110 | 6/10 · 1175 | — | 0/10 | 674 |
+| robots-first-hibernation | 10/10 · 3 | 10/10 · 130 | 10/10 · 434 | — | — | 4/10 · 1640 | — | — | — | 6/10 · 2206 | 6/10 · 2274 | — | 0/10 | 365 |
+| yard-early-hibernation | 10/10 · 3 | 7/10 · 289 | 2/10 · 316 | 6/10 · 62 | 4/10 · 82 | — | 10/10 · 110 | 1/10 · 1462 | — | 2/10 · 496 | 2/10 · 557 | — | 1/10 | 8 |
+| yard-late-hibernation | 10/10 · 3 | 8/10 · 1703 | 2/10 · 578 | 7/10 · 65 | 4/10 · 82 | 2/10 · 3266 | 7/10 · 117 | — | — | 1/10 · 191 | 1/10 · 255 | — | 1/10 | 64 |
+| yard-max-factory | 10/10 · 3 | 10/10 · 251 | 9/10 · 1041 | 7/10 · 27 | 6/10 · 176 | — | 10/10 · 69 | 6/10 · 702 | — | 6/10 · 862 | 6/10 · 935 | — | 1/10 | 122 |
+| yard-max-hibernation | 10/10 · 3 | 9/10 · 262 | 8/10 · 1070 | 10/10 · 49 | 9/10 · 57 | 5/10 · 2542 | 10/10 · 117 | 7/10 · 920 | — | 8/10 · 1186 | 8/10 · 1224 | 1/10 · 1043 | 1/10 | 458 |
+| yard-max-hibernation-exploit | 10/10 · 3 | 9/10 · 262 | 8/10 · 1070 | 10/10 · 49 | 9/10 · 57 | 5/10 · 2390 | 10/10 · 117 | 7/10 · 920 | — | 8/10 · 1186 | 8/10 · 1224 | 8/10 · 1314 | 1/10 | 484 |
+| yard-max-hibernation-study | 10/10 · 3 | 9/10 · 262 | 8/10 · 1070 | 10/10 · 49 | 9/10 · 57 | 5/10 · 2390 | 10/10 · 117 | 7/10 · 920 | — | 8/10 · 1186 | 8/10 · 1224 | 8/10 · 1314 | 1/10 | 484 |
+| yard-max-rush | 10/10 · 3 | 10/10 · 131 | 10/10 · 394 | — | — | 2/10 · 2773 | — | — | — | 9/10 · 1420 | 9/10 · 1487 | — | 0/10 | 266 |
+| yard-max-science | 10/10 · 3 | 9/10 · 234 | 7/10 · 1173 | 10/10 · 32 | 9/10 · 64 | 2/10 · 2418 | 10/10 · 117 | 7/10 · 983 | — | 6/10 · 1145 | 6/10 · 1218 | — | 2/10 | 108 |
+| yard-max-seed | 10/10 · 3 | 10/10 · 90 | 9/10 · 803 | 10/10 · 26 | 10/10 · 42 | 3/10 · 3851 | 10/10 · 117 | 9/10 · 877 | — | 9/10 · 1078 | 9/10 · 1145 | — | 1/10 | 414 |
+| yard-max-vanguard | 10/10 · 3 | 9/10 · 116 | 5/10 · 1005 | 6/10 · 36 | 5/10 · 291 | 3/10 · 3354 | 10/10 · 117 | 5/10 · 1192 | — | 8/10 · 864 | 8/10 · 937 | — | 1/10 | 33 |
+| yard-robots-hibernation | 10/10 · 3 | 9/10 · 250 | 9/10 · 686 | 10/10 · 49 | 8/10 · 56 | 5/10 · 2528 | 10/10 · 117 | 7/10 · 1162 | — | 9/10 · 649 | 9/10 · 717 | — | 0/10 | 458 |
+
+Arden, yard-max, same 4000 sols (from `yard-max-6000`): selfOutpost 19/20 · 174, born 15/20 · 1339, standing 11/20 · 2422, ark2 15/20 · 1594.
+
+**What it shows**
+
+- Every milestone the auto-player can reach on Arden it also reaches on 塔利斯 c. With yard-robots or yard-max the second ark is done in 7/10 runs at a median of sol 920–1160, *earlier* than on Arden (sol 1594): a lander's empty round trip is cheaper with no atmosphere to punch through (about 39 t against 57 t), so more cargo goes up per tonne of fuel, and the 溫差熱機 makes the early power problem easier than solar on Arden.
+- 殖民地自立 comes at about the same time as on Arden (median sol ~2500, half the runs).
+- The first outpost is slower to stand on its own (median sol ~250 against ~174) and the ark's tanks run dry more often (yard-early 8/10, science 7/10), because every landing is fully propulsive: a loaded descent burns about twice what it does on Arden. Fuel runs bring up little (~13 t a trip in the run traced).
+- **Dead end found**: when the ark's tanks are empty and all landers are docked, nothing can fly, even with thousands of tonnes of fuel waiting at a ground pad. Many of the small colonies above (all of them for 科學先遣 and 種子方舟, few for 機械先遣 and 軌道工廠) sit at a few to a hundred people for the rest of the game. Arden has the same hole, it just happens less.
+- Ark blueprints: 種子方舟 is the best here (ark2 9/10 at sol 877, selfOutpost at sol 90). 軌道工廠 builds the shipyard first (sol 69) but has too few people (6/10). 機械先遣 is the weakest (5/10; in the other half the ground stays at a handful of people with ~280 sleepers still aboard). 快速殖民 has no printer or assembly line, so it can never build the shipyard or a 殖民鎮 unless the player refits the ark; the auto-player never refits.
+- The ocean comes too late to matter: the first breakthrough is around sol 1200, after the ark2 median. 謹慎研究 and 照樣開採 give identical milestones (the 海水提取廠 goes up around sol 1300 in 8/10 runs); only 殖民地自立 comes ~150 sols sooner.
+- 第一座殖民鎮 and 地面電子自主 only happen under yard-* strategies, because the others don't build the level facilities (same on Arden).

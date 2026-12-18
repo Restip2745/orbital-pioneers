@@ -29,6 +29,14 @@ export interface TileTruth {
   temperatureK: number
   /** Surface type tags used by building envelopes. */
   polarCap: boolean
+  /** Ice-shell worlds: thickness of the ice over the ocean, km. */
+  shellKm?: number
+  /** Ice-shell worlds: carbon (CO₂ frost, organics in salt stains) 0–1. */
+  carbon?: number
+  /** Ice-shell worlds: ocean warmth reachable under a thin shell 0–1. */
+  heat?: number
+  /** Ice-shell worlds: chaos terrain (brine welled up and refroze) 0–1. */
+  chaos?: number
 }
 
 interface Crater {
@@ -72,8 +80,60 @@ export class Terrain {
     this.buildTiles()
   }
 
+  get iceShell(): boolean {
+    return this.planet.style === 'iceShell'
+  }
+
+  /** Ice-shell worlds: 0 = thinnest shell, 1 = thickest. Broad warm and cold provinces. */
+  shellNorm(x: number, y: number, z: number): number {
+    const v = 0.5 + 0.85 * this.n.fbm(x * 1.3 + 71, y * 1.3 - 12, z * 1.3 + 5, 4)
+    return clamp01(v)
+  }
+
+  /** Shell thickness, km. */
+  shellKm(x: number, y: number, z: number): number {
+    const [a, b] = this.planet.terrain.shellKm ?? [5, 30]
+    return a + (b - a) * Math.pow(this.shellNorm(x, y, z), 1.2)
+  }
+
+  /** Chaos terrain where the shell is thin: 0–1. */
+  chaosAt(x: number, y: number, z: number): number {
+    return smoothstep(0.34, 0.14, this.shellNorm(x, y, z))
+  }
+
+  /**
+   * Tidal cracks: long thin lines where noise fields cross zero, at three
+   * scales. `width` < 1 gives the broad salt-stained halo around each crack.
+   */
+  lineae(x: number, y: number, z: number, width = 1): number {
+    const k = 60 * width
+    const a = 1 - Math.abs(this.n2.noise(x * 2.1 + 9, y * 2.1, z * 2.1 - 4))
+    const b = 1 - Math.abs(this.n.noise(x * 3.7 - 20, y * 3.7 + 3, z * 3.7))
+    const c = 1 - Math.abs(this.n2.noise(x * 7.3, y * 7.3 + 40, z * 7.3))
+    return Math.max(Math.pow(a, k), 0.8 * Math.pow(b, k * 1.3), 0.5 * Math.pow(c, k * 1.8))
+  }
+
+  private iceHeight(x: number, y: number, z: number): number {
+    const f = this.planet.terrain.frequency
+    const base = 0.45 * this.n.fbm(x * f + 11, y * f + 7, z * f + 3, this.planet.terrain.octaves)
+    const chaos = this.chaosAt(x, y, z)
+    // Double ridges along the cracks; chaos terrain breaks them into jumbled blocks.
+    let h = base + 0.7 * this.lineae(x, y, z) * (1 - chaos)
+    h += chaos * (0.9 * this.n2.fbm(x * 28, y * 28, z * 28, 3) - 0.3)
+    for (const c of this.craters) {
+      const dot = x * c.x + y * c.y + z * c.z
+      if (dot < c.cosR) continue
+      const ang = Math.acos(Math.min(1, dot)) / c.r
+      // Ice relaxes: shallow bowls, low rims.
+      if (ang < 1) h -= 0.5 * c.depth * (1 - ang * ang) * Math.min(1, c.r * 12)
+      h += 0.2 * c.depth * Math.exp(-(((ang - 1) / 0.18) ** 2)) * Math.min(1, c.r * 12)
+    }
+    return h
+  }
+
   /** Normalised height in roughly [-1, 1] for a unit direction. */
   height(x: number, y: number, z: number): number {
+    if (this.iceShell) return this.iceHeight(x, y, z)
     const t = this.planet.terrain
     const f = t.frequency
     const base = this.n.fbm(x * f + 11, y * f + 7, z * f + 3, t.octaves)
@@ -132,6 +192,7 @@ export class Terrain {
   }
 
   private buildTiles(): void {
+    if (this.iceShell) return this.buildIceTiles()
     const p = this.planet
     const capLat = p.terrain.polarCapLat
     for (let row = 0; row < TILE_ROWS; row++) {
@@ -179,6 +240,54 @@ export class Terrain {
         this.tiles.push({
           elevationKm: elev, slopeDeg, ice, iceDepthM, metal, toxicity, bearing,
           radiation, temperatureK, polarCap: isCap,
+        })
+      }
+    }
+  }
+
+  /** Ice-shell worlds: water is the ground; metal, carbon and warmth are what's scarce. */
+  private buildIceTiles(): void {
+    const p = this.planet
+    for (let row = 0; row < TILE_ROWS; row++) {
+      for (let col = 0; col < TILE_COLS; col++) {
+        const { lat, lon } = Terrain.center(col, row)
+        let sum = 0, lines = 0, halo = 0, shell = 0, chaos = 0
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+          const [x, y, z] = dirFromLatLon(lat + a * TILE_DEG * DEG * 0.33, lon + b * TILE_DEG * DEG * 0.33)
+          sum += this.elevationKm(x, y, z)
+          lines += this.lineae(x, y, z)
+          halo += this.lineae(x, y, z, 0.15)
+          shell += this.shellKm(x, y, z)
+          chaos += this.chaosAt(x, y, z)
+        }
+        const elev = sum / 9
+        lines /= 9; halo /= 9; shell /= 9; chaos /= 9
+        const stepRad = 20 / p.radiusKm
+        const [cx, cy, cz] = dirFromLatLon(lat, lon)
+        const h0 = this.elevationKm(cx, cy, cz)
+        let maxD = 0
+        for (const [dla, dlo] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const [x, y, z] = dirFromLatLon(lat + dla * stepRad, lon + dlo * stepRad / Math.max(0.2, Math.cos(lat)))
+          maxD = Math.max(maxD, Math.abs(this.elevationKm(x, y, z) - h0))
+        }
+        const rough = Math.abs(this.n2.noise(cx * 9, cy * 9, cz * 9))
+        // Ridges and chaos blocks are rough at lander scale even where the mean slope is gentle.
+        const slopeDeg = Math.atan(maxD / 20) / DEG * 4 + rough * 5 + 10 * lines + 9 * chaos
+
+        const crater = this.craterProximity(cx, cy, cz)
+        const mNoise = this.n2.fbm(cx * 3 + 50, cy * 3, cz * 3, 3)
+        const heat = clamp01((14 - shell) / 10)
+        const metal = clamp01(0.08 + 0.6 * chaos + 0.25 * heat + 0.6 * crater + 0.45 * mNoise)
+        const cNoise = this.n.fbm(cx * 3.5 - 8, cy * 3.5 + 21, cz * 3.5, 3)
+        const carbon = clamp01(0.03 + 0.55 * halo + 0.45 * chaos + 0.35 * cNoise)
+        const toxicity = clamp01(0.4 + 0.9 * this.n.fbm(cx * 2.5 - 30, cy * 2.5, cz * 2.5, 3))
+        const bearing = clamp01(0.85 + 0.6 * this.n2.fbm(cx * 3.3, cy * 3.3 - 20, cz * 3.3, 3) - 0.45 * chaos)
+
+        this.tiles.push({
+          elevationKm: elev, slopeDeg, ice: clamp01(0.92 + 0.06 * cNoise), iceDepthM: 0.3 + 0.5 * chaos,
+          metal, toxicity, bearing,
+          radiation: p.surfaceRadiation, temperatureK: this.localTemperature(lat, elev, p.temperatureK), polarCap: false,
+          shellKm: shell, carbon, heat, chaos,
         })
       }
     }

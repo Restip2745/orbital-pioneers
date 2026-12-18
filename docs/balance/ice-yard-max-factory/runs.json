@@ -1,0 +1,6643 @@
+[
+ {
+  "seed": "BAL001",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "town": 21,
+   "shipyard": 69,
+   "electronics": 218,
+   "selfOutpost": 255,
+   "ark2": 801,
+   "born": 998
+  },
+  "deaths": {
+   "在「新曙光」病逝": 3,
+   "方舟存糧耗盡": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 45,
+    "humans": 211,
+    "bases": 1,
+    "methalox": 582
+   },
+   {
+    "sol": 100,
+    "ground": 45,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 557
+   },
+   {
+    "sol": 150,
+    "ground": 45,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 484
+   },
+   {
+    "sol": 200,
+    "ground": 45,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 408
+   },
+   {
+    "sol": 250,
+    "ground": 45,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 338
+   },
+   {
+    "sol": 300,
+    "ground": 45,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 268
+   },
+   {
+    "sol": 350,
+    "ground": 45,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 253
+   },
+   {
+    "sol": 400,
+    "ground": 45,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 450,
+    "ground": 45,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 500,
+    "ground": 45,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 550,
+    "ground": 45,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 600,
+    "ground": 45,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 265
+   },
+   {
+    "sol": 650,
+    "ground": 45,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 267
+   },
+   {
+    "sol": 700,
+    "ground": 45,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 284
+   },
+   {
+    "sol": 750,
+    "ground": 45,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 301
+   },
+   {
+    "sol": 800,
+    "ground": 45,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 341
+   },
+   {
+    "sol": 850,
+    "ground": 45,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 381
+   },
+   {
+    "sol": 900,
+    "ground": 45,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 422
+   },
+   {
+    "sol": 950,
+    "ground": 45,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 486
+   },
+   {
+    "sol": 1000,
+    "ground": 45,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 541
+   },
+   {
+    "sol": 1050,
+    "ground": 45,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 579
+   },
+   {
+    "sol": 1100,
+    "ground": 56,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 586
+   },
+   {
+    "sol": 1150,
+    "ground": 56,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 566
+   },
+   {
+    "sol": 1200,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 610
+   },
+   {
+    "sol": 1250,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 660
+   },
+   {
+    "sol": 1300,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 702
+   },
+   {
+    "sol": 1350,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 766
+   },
+   {
+    "sol": 1400,
+    "ground": 196,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1450,
+    "ground": 197,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1500,
+    "ground": 198,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1550,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1600,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1650,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1700,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1750,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1800,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1850,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1900,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 1950,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2000,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2050,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2100,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2150,
+    "ground": 199,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2200,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2250,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2300,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2350,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2400,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2450,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2500,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2550,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2600,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2650,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2700,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2750,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2800,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2850,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2900,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 2950,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3000,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3050,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3100,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3150,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3200,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3250,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3300,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3350,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3400,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3450,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3500,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3550,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3600,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3650,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3700,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3750,
+    "ground": 199,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3800,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3850,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3900,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 3950,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   },
+   {
+    "sol": 4000,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 810
+   }
+  ],
+  "final": {
+   "ground": 200,
+   "humans": 200,
+   "bases": 1,
+   "stasis": 0,
+   "methalox": 810,
+   "outcome": null
+  },
+  "events": 252,
+  "requests": {
+   "sent": 154,
+   "delayed": 484
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 37.70512212979088,
+    "request: build": 170.78755458997227,
+    "fuel plant kit": 36.95164793843969,
+    "robots": 485.1747677568161,
+    "advice: build": 523.4701469450081,
+    "advice: people": 161.57627918793787,
+    "request: people": 37.25303761498026,
+    "fuel run": 2088.6304584257005,
+    "electronics": 19.138244460322028,
+    "uplift": 171.79211562808734
+   },
+   "returned": 2995.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 5,
+    "fuel plant kit": 1,
+    "robots": 14,
+    "advice: build": 15,
+    "advice: people": 14,
+    "request: people": 2,
+    "fuel run": 231,
+    "electronics": 2,
+    "uplift": 19
+   }
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 7,
+   "thermal": 9,
+   "borehole": 841,
+   "ocean": 913
+  },
+  "yard": {
+   "started": {
+    "keel": 219,
+    "shield": 415,
+    "reactor": 463,
+    "habitat": 526,
+    "engine": 694,
+    "propellant": 766
+   },
+   "done": {
+    "keel": 291,
+    "shield": 463,
+    "reactor": 523,
+    "habitat": 598,
+    "engine": 766,
+    "propellant": 802
+   },
+   "from": {
+    "ark": 1672.9763500000176,
+    "landers": 380,
+    "launch": 1583.0236499977723
+   },
+   "progress": 1,
+   "crew": 10,
+   "need": {},
+   "levelAt": {
+    "lv2": 7,
+    "lv3": 21,
+    "lv4": 21
+   },
+   "reactorYears": 35.8
+  }
+ },
+ {
+  "seed": "BAL002",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "town": 27,
+   "shipyard": 69,
+   "electronics": 139,
+   "selfOutpost": 298,
+   "ark2": 630,
+   "born": 1789
+  },
+  "deaths": {
+   "在「新曙光」病逝": 2,
+   "方舟存糧耗盡": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 44,
+    "humans": 212,
+    "bases": 1,
+    "methalox": 588
+   },
+   {
+    "sol": 100,
+    "ground": 44,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 563
+   },
+   {
+    "sol": 150,
+    "ground": 44,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 468
+   },
+   {
+    "sol": 200,
+    "ground": 44,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 379
+   },
+   {
+    "sol": 250,
+    "ground": 44,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 359
+   },
+   {
+    "sol": 300,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 350,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 400,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 302
+   },
+   {
+    "sol": 450,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 500,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 550,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 285
+   },
+   {
+    "sol": 600,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 308
+   },
+   {
+    "sol": 650,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 336
+   },
+   {
+    "sol": 700,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 355
+   },
+   {
+    "sol": 750,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 400
+   },
+   {
+    "sol": 800,
+    "ground": 44,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 448
+   },
+   {
+    "sol": 850,
+    "ground": 44,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 476
+   },
+   {
+    "sol": 900,
+    "ground": 44,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 504
+   },
+   {
+    "sol": 950,
+    "ground": 44,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 532
+   },
+   {
+    "sol": 1000,
+    "ground": 44,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 555
+   },
+   {
+    "sol": 1050,
+    "ground": 44,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 583
+   },
+   {
+    "sol": 1100,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 572
+   },
+   {
+    "sol": 1150,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 599
+   },
+   {
+    "sol": 1200,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 587
+   },
+   {
+    "sol": 1250,
+    "ground": 68,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 591
+   },
+   {
+    "sol": 1300,
+    "ground": 80,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 593
+   },
+   {
+    "sol": 1350,
+    "ground": 104,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 591
+   },
+   {
+    "sol": 1400,
+    "ground": 116,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 596
+   },
+   {
+    "sol": 1450,
+    "ground": 176,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 590
+   },
+   {
+    "sol": 1500,
+    "ground": 191,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 596
+   },
+   {
+    "sol": 1550,
+    "ground": 191,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 624
+   },
+   {
+    "sol": 1600,
+    "ground": 191,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 641
+   },
+   {
+    "sol": 1650,
+    "ground": 190,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 655
+   },
+   {
+    "sol": 1700,
+    "ground": 190,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 679
+   },
+   {
+    "sol": 1750,
+    "ground": 190,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 698
+   },
+   {
+    "sol": 1800,
+    "ground": 191,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 700
+   },
+   {
+    "sol": 1850,
+    "ground": 192,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 699
+   },
+   {
+    "sol": 1900,
+    "ground": 193,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 707
+   },
+   {
+    "sol": 1950,
+    "ground": 193,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 699
+   },
+   {
+    "sol": 2000,
+    "ground": 193,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 720
+   },
+   {
+    "sol": 2050,
+    "ground": 194,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2100,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2150,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2200,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2250,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2300,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2350,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2400,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2450,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2500,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2550,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2600,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2650,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2700,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2750,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2800,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2850,
+    "ground": 198,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2900,
+    "ground": 199,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 2950,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3000,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3050,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3100,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3150,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3200,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3250,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3300,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3350,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3400,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3450,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3500,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3550,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3600,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3650,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3700,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3750,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3800,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3850,
+    "ground": 200,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3900,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 3950,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 802
+   },
+   {
+    "sol": 4000,
+    "ground": 200,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 802
+   }
+  ],
+  "final": {
+   "ground": 200,
+   "humans": 200,
+   "bases": 1,
+   "stasis": 0,
+   "methalox": 802,
+   "outcome": null
+  },
+  "events": 236,
+  "requests": {
+   "sent": 212,
+   "delayed": 500
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 41.309967766073214,
+    "request: build": 193.91233086110697,
+    "fuel plant kit": 40.496218608365325,
+    "robots": 435.2621441958829,
+    "advice: robots": 38.46184571409526,
+    "advice: build": 389.8549411957765,
+    "advice: life": 43.75121523919711,
+    "request: people": 57.55646147474033,
+    "advice: people": 172.9216960129478,
+    "fuel run": 4784.845047323012,
+    "electronics": 20.66922860578302,
+    "uplift": 224.59476752740613
+   },
+   "returned": 5629,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 6,
+    "fuel plant kit": 1,
+    "robots": 11,
+    "advice: robots": 1,
+    "advice: build": 10,
+    "advice: life": 1,
+    "request: people": 2,
+    "advice: people": 15,
+    "fuel run": 490,
+    "electronics": 2,
+    "uplift": 23
+   }
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 7,
+   "thermal": 9,
+   "borehole": 610,
+   "ocean": 669
+  },
+  "yard": {
+   "started": {
+    "keel": 140,
+    "reactor": 212,
+    "shield": 321,
+    "habitat": 369,
+    "engine": 522,
+    "propellant": 594
+   },
+   "done": {
+    "keel": 212,
+    "reactor": 272,
+    "shield": 369,
+    "habitat": 441,
+    "engine": 594,
+    "propellant": 630
+   },
+   "from": {
+    "ark": 1843.1536000000167,
+    "landers": 460,
+    "launch": 1412.8463999979076
+   },
+   "progress": 1,
+   "crew": 10,
+   "need": {},
+   "levelAt": {
+    "lv2": 7,
+    "lv3": 26,
+    "lv4": 27
+   },
+   "reactorYears": 35.8
+  }
+ },
+ {
+  "seed": "BAL003",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "shipyard": 69,
+   "selfOutpost": 98,
+   "born": 1021
+  },
+  "deaths": {
+   "電力不足，生命維持失效": 2,
+   "居住艙嚴重超收，沒有加壓床位": 2,
+   "在「新曙光」病逝": 4,
+   "方舟存糧耗盡": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 32,
+    "humans": 208,
+    "bases": 1,
+    "methalox": 583
+   },
+   {
+    "sol": 100,
+    "ground": 32,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 569
+   },
+   {
+    "sol": 150,
+    "ground": 32,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 535
+   },
+   {
+    "sol": 200,
+    "ground": 32,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 515
+   },
+   {
+    "sol": 250,
+    "ground": 32,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 481
+   },
+   {
+    "sol": 300,
+    "ground": 32,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 460
+   },
+   {
+    "sol": 350,
+    "ground": 32,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 413
+   },
+   {
+    "sol": 400,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 343
+   },
+   {
+    "sol": 450,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 500,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 276
+   },
+   {
+    "sol": 550,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 275
+   },
+   {
+    "sol": 600,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 280
+   },
+   {
+    "sol": 650,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 266
+   },
+   {
+    "sol": 700,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 258
+   },
+   {
+    "sol": 750,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 232
+   },
+   {
+    "sol": 800,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 241
+   },
+   {
+    "sol": 850,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 253
+   },
+   {
+    "sol": 900,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 250
+   },
+   {
+    "sol": 950,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 255
+   },
+   {
+    "sol": 1000,
+    "ground": 32,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 267
+   },
+   {
+    "sol": 1050,
+    "ground": 33,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 277
+   },
+   {
+    "sol": 1100,
+    "ground": 33,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 267
+   },
+   {
+    "sol": 1150,
+    "ground": 33,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 266
+   },
+   {
+    "sol": 1200,
+    "ground": 33,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 277
+   },
+   {
+    "sol": 1250,
+    "ground": 33,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 275
+   },
+   {
+    "sol": 1300,
+    "ground": 33,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 271
+   },
+   {
+    "sol": 1350,
+    "ground": 33,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 274
+   },
+   {
+    "sol": 1400,
+    "ground": 33,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 277
+   },
+   {
+    "sol": 1450,
+    "ground": 33,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 270
+   },
+   {
+    "sol": 1500,
+    "ground": 33,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 286
+   },
+   {
+    "sol": 1550,
+    "ground": 33,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 285
+   },
+   {
+    "sol": 1600,
+    "ground": 34,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 275
+   },
+   {
+    "sol": 1650,
+    "ground": 34,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 286
+   },
+   {
+    "sol": 1700,
+    "ground": 34,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 302
+   },
+   {
+    "sol": 1750,
+    "ground": 34,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 277
+   },
+   {
+    "sol": 1800,
+    "ground": 34,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 257
+   },
+   {
+    "sol": 1850,
+    "ground": 34,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 255
+   },
+   {
+    "sol": 1900,
+    "ground": 33,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 267
+   },
+   {
+    "sol": 1950,
+    "ground": 33,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 283
+   },
+   {
+    "sol": 2000,
+    "ground": 33,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 2050,
+    "ground": 33,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 2100,
+    "ground": 34,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 2150,
+    "ground": 34,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 2200,
+    "ground": 34,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 289
+   },
+   {
+    "sol": 2250,
+    "ground": 34,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 305
+   },
+   {
+    "sol": 2300,
+    "ground": 34,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 287
+   },
+   {
+    "sol": 2350,
+    "ground": 34,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 280
+   },
+   {
+    "sol": 2400,
+    "ground": 34,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 2450,
+    "ground": 34,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 2500,
+    "ground": 34,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 2550,
+    "ground": 34,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 2600,
+    "ground": 34,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 2650,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 289
+   },
+   {
+    "sol": 2700,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 287
+   },
+   {
+    "sol": 2750,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 303
+   },
+   {
+    "sol": 2800,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 285
+   },
+   {
+    "sol": 2850,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 2900,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 2950,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 3000,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 3050,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 278
+   },
+   {
+    "sol": 3100,
+    "ground": 36,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 3150,
+    "ground": 36,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 3200,
+    "ground": 36,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 286
+   },
+   {
+    "sol": 3250,
+    "ground": 36,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 286
+   },
+   {
+    "sol": 3300,
+    "ground": 36,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 296
+   },
+   {
+    "sol": 3350,
+    "ground": 36,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 3400,
+    "ground": 37,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 3450,
+    "ground": 37,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 274
+   },
+   {
+    "sol": 3500,
+    "ground": 37,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 3550,
+    "ground": 37,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 289
+   },
+   {
+    "sol": 3600,
+    "ground": 37,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 3650,
+    "ground": 36,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 281
+   },
+   {
+    "sol": 3700,
+    "ground": 35,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 3750,
+    "ground": 36,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 3800,
+    "ground": 36,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 3850,
+    "ground": 36,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 288
+   },
+   {
+    "sol": 3900,
+    "ground": 35,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 280
+   },
+   {
+    "sol": 3950,
+    "ground": 35,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 281
+   },
+   {
+    "sol": 4000,
+    "ground": 35,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 274
+   }
+  ],
+  "final": {
+   "ground": 35,
+   "humans": 192,
+   "bases": 1,
+   "stasis": 157,
+   "methalox": 274,
+   "outcome": null
+  },
+  "events": 277,
+  "requests": {
+   "sent": 146,
+   "delayed": 1613
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 53.9724037538881,
+    "request: build": 244.81480557155123,
+    "fuel plant kit": 52.9574847870108,
+    "robots": 500.9754182881494,
+    "advice: robots": 50.420187369817995,
+    "advice: build": 240.9581134974179,
+    "advice: people": 78.30917367496272,
+    "fuel run": 2301.836216877416,
+    "uplift": 560.235269716196
+   },
+   "returned": 2949.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 5,
+    "fuel plant kit": 1,
+    "robots": 9,
+    "advice: robots": 1,
+    "advice: build": 5,
+    "advice: people": 2,
+    "fuel run": 189,
+    "uplift": 46
+   }
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 8,
+   "thermal": 10
+  },
+  "yard": {
+   "started": {},
+   "done": {},
+   "from": {
+    "ark": 0,
+    "landers": 768,
+    "launch": 0
+   },
+   "progress": 0,
+   "crew": 10,
+   "need": {
+    "metals": 1020,
+    "parts": 220,
+    "water": 1800,
+    "polymers": 200,
+    "electronics": 80
+   },
+   "levelAt": {
+    "lv2": 7,
+    "lv3": 34
+   },
+   "reactorYears": 34.3
+  }
+ },
+ {
+  "seed": "BAL004",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "shipyard": 69,
+   "selfOutpost": 115,
+   "born": 2161
+  },
+  "deaths": {
+   "方舟存糧耗盡": 2,
+   "在「新曙光」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 20,
+    "humans": 211,
+    "bases": 1,
+    "methalox": 570
+   },
+   {
+    "sol": 100,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 558
+   },
+   {
+    "sol": 150,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 475
+   },
+   {
+    "sol": 200,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 384
+   },
+   {
+    "sol": 250,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 311
+   },
+   {
+    "sol": 300,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 350,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 400,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 450,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 500,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 550,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 279
+   },
+   {
+    "sol": 600,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 280
+   },
+   {
+    "sol": 650,
+    "ground": 20,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 700,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 301
+   },
+   {
+    "sol": 750,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 296
+   },
+   {
+    "sol": 800,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 850,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 900,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 301
+   },
+   {
+    "sol": 950,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 228
+   },
+   {
+    "sol": 1000,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 246
+   },
+   {
+    "sol": 1050,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 260
+   },
+   {
+    "sol": 1100,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 278
+   },
+   {
+    "sol": 1150,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 284
+   },
+   {
+    "sol": 1200,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 1250,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 1300,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 1350,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 1400,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 1450,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 1500,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 1550,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 271
+   },
+   {
+    "sol": 1600,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 278
+   },
+   {
+    "sol": 1650,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 287
+   },
+   {
+    "sol": 1700,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 304
+   },
+   {
+    "sol": 1750,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 1800,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 280
+   },
+   {
+    "sol": 1850,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 1900,
+    "ground": 20,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 296
+   },
+   {
+    "sol": 1950,
+    "ground": 20,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 2000,
+    "ground": 20,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 2050,
+    "ground": 20,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 2100,
+    "ground": 20,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 304
+   },
+   {
+    "sol": 2150,
+    "ground": 20,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 279
+   },
+   {
+    "sol": 2200,
+    "ground": 21,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 2250,
+    "ground": 21,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 2300,
+    "ground": 21,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 305
+   },
+   {
+    "sol": 2350,
+    "ground": 21,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 2400,
+    "ground": 21,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 2450,
+    "ground": 21,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 299
+   },
+   {
+    "sol": 2500,
+    "ground": 21,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 2550,
+    "ground": 20,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 2600,
+    "ground": 20,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 2650,
+    "ground": 20,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 299
+   },
+   {
+    "sol": 2700,
+    "ground": 20,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 2750,
+    "ground": 20,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 2800,
+    "ground": 20,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 2850,
+    "ground": 20,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 2900,
+    "ground": 20,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 302
+   },
+   {
+    "sol": 2950,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 3000,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 3050,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 3100,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 302
+   },
+   {
+    "sol": 3150,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 303
+   },
+   {
+    "sol": 3200,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 3250,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 3300,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 3350,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 304
+   },
+   {
+    "sol": 3400,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 3450,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 3500,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 3550,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 299
+   },
+   {
+    "sol": 3600,
+    "ground": 20,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 3650,
+    "ground": 20,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 3700,
+    "ground": 20,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 299
+   },
+   {
+    "sol": 3750,
+    "ground": 20,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 3800,
+    "ground": 20,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 3850,
+    "ground": 20,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 3900,
+    "ground": 20,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 3950,
+    "ground": 20,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 301
+   },
+   {
+    "sol": 4000,
+    "ground": 20,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 292
+   }
+  ],
+  "final": {
+   "ground": 20,
+   "humans": 191,
+   "bases": 1,
+   "stasis": 171,
+   "methalox": 292,
+   "outcome": null
+  },
+  "events": 273,
+  "requests": {
+   "sent": 170,
+   "delayed": 1226
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 45.00864289514857,
+    "request: build": 134.3266237327075,
+    "fuel plant kit": 44.13451170422604,
+    "robots": 465.38372479262966,
+    "advice: life": 130.21820713537159,
+    "request: life": 47.63103646791615,
+    "advice: build": 322.23748946896694,
+    "advice: people": 32.15891438858705,
+    "fuel run": 1793.7172037730627,
+    "uplift": 923.0825376142077
+   },
+   "returned": 2879.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 3,
+    "fuel plant kit": 1,
+    "robots": 10,
+    "advice: life": 3,
+    "request: life": 1,
+    "advice: build": 8,
+    "advice: people": 1,
+    "fuel run": 171,
+    "uplift": 88
+   }
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 6,
+   "thermal": 21
+  },
+  "yard": {
+   "started": {},
+   "done": {},
+   "from": {
+    "ark": 0,
+    "landers": 1700,
+    "launch": 0
+   },
+   "progress": 0,
+   "crew": 10,
+   "need": {
+    "metals": 1020,
+    "parts": 220,
+    "water": 1800,
+    "polymers": 200,
+    "electronics": 80
+   },
+   "levelAt": {
+    "lv2": 6,
+    "lv3": 25
+   },
+   "reactorYears": 34
+  }
+ },
+ {
+  "seed": "BAL005",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "town": 29,
+   "shipyard": 69,
+   "electronics": 213,
+   "selfOutpost": 247,
+   "ark2": 775,
+   "born": 1311
+  },
+  "deaths": {
+   "電力不足，生命維持失效": 2,
+   "居住艙嚴重超收，沒有加壓床位": 1,
+   "在「新曙光」病逝": 4
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 44,
+    "humans": 208,
+    "bases": 1,
+    "methalox": 568
+   },
+   {
+    "sol": 100,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 551
+   },
+   {
+    "sol": 150,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 451
+   },
+   {
+    "sol": 200,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 406
+   },
+   {
+    "sol": 250,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 364
+   },
+   {
+    "sol": 300,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 355
+   },
+   {
+    "sol": 350,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 400,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 301
+   },
+   {
+    "sol": 450,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 500,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 550,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 287
+   },
+   {
+    "sol": 600,
+    "ground": 44,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 650,
+    "ground": 44,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 303
+   },
+   {
+    "sol": 700,
+    "ground": 44,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 299
+   },
+   {
+    "sol": 750,
+    "ground": 44,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 339
+   },
+   {
+    "sol": 800,
+    "ground": 44,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 382
+   },
+   {
+    "sol": 850,
+    "ground": 44,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 435
+   },
+   {
+    "sol": 900,
+    "ground": 44,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 464
+   },
+   {
+    "sol": 950,
+    "ground": 44,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 517
+   },
+   {
+    "sol": 1000,
+    "ground": 43,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 571
+   },
+   {
+    "sol": 1050,
+    "ground": 43,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 587
+   },
+   {
+    "sol": 1100,
+    "ground": 43,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 584
+   },
+   {
+    "sol": 1150,
+    "ground": 127,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 599
+   },
+   {
+    "sol": 1200,
+    "ground": 188,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 593
+   },
+   {
+    "sol": 1250,
+    "ground": 189,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 636
+   },
+   {
+    "sol": 1300,
+    "ground": 189,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 681
+   },
+   {
+    "sol": 1350,
+    "ground": 190,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 708
+   },
+   {
+    "sol": 1400,
+    "ground": 190,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 720
+   },
+   {
+    "sol": 1450,
+    "ground": 191,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1500,
+    "ground": 192,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1550,
+    "ground": 192,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1600,
+    "ground": 193,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1650,
+    "ground": 194,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1700,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1750,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1800,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1850,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1900,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 1950,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2000,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2050,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2100,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2150,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2200,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2250,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2300,
+    "ground": 195,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2350,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2400,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2450,
+    "ground": 198,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2500,
+    "ground": 199,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2550,
+    "ground": 199,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2600,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2650,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2700,
+    "ground": 199,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2750,
+    "ground": 199,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2800,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2850,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2900,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 2950,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3000,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3050,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3100,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3150,
+    "ground": 201,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3200,
+    "ground": 201,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3250,
+    "ground": 201,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3300,
+    "ground": 201,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3350,
+    "ground": 201,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3400,
+    "ground": 201,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3450,
+    "ground": 201,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3500,
+    "ground": 201,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3550,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3600,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3650,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3700,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3750,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3800,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3850,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3900,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 3950,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   },
+   {
+    "sol": 4000,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 808
+   }
+  ],
+  "final": {
+   "ground": 202,
+   "humans": 204,
+   "bases": 1,
+   "stasis": 0,
+   "methalox": 808,
+   "outcome": null
+  },
+  "events": 264,
+  "requests": {
+   "sent": 127,
+   "delayed": 365
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 37.70512212979088,
+    "request: build": 232.98058793867926,
+    "fuel plant kit": 36.95164793843969,
+    "robots": 445.585960148647,
+    "advice: robots": 35.06796246006161,
+    "advice: build": 489.9091328676492,
+    "advice: people": 186.81766459820585,
+    "fuel run": 2359.881167312155,
+    "electronics": 44.335695013682084,
+    "uplift": 198.9171865167325
+   },
+   "returned": 3253,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 7,
+    "fuel plant kit": 1,
+    "robots": 13,
+    "advice: robots": 1,
+    "advice: build": 14,
+    "advice: people": 16,
+    "fuel run": 261,
+    "electronics": 3,
+    "uplift": 22
+   }
+  },
+  "firstBuilt": {
+   "pad": 6,
+   "sabatier": 8,
+   "thermal": 10,
+   "borehole": 882,
+   "ocean": 957
+  },
+  "yard": {
+   "started": {
+    "keel": 213,
+    "shield": 405,
+    "habitat": 453,
+    "reactor": 525,
+    "engine": 667,
+    "propellant": 739
+   },
+   "done": {
+    "keel": 285,
+    "shield": 453,
+    "habitat": 525,
+    "reactor": 585,
+    "engine": 739,
+    "propellant": 775
+   },
+   "from": {
+    "ark": 1702.384962500019,
+    "landers": 440,
+    "launch": 1553.6150374977997
+   },
+   "progress": 1,
+   "crew": 10,
+   "need": {},
+   "levelAt": {
+    "lv2": 7,
+    "lv3": 29,
+    "lv4": 29
+   },
+   "reactorYears": 35.8
+  }
+ },
+ {
+  "seed": "BAL006",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "town": 21,
+   "shipyard": 69,
+   "electronics": 637,
+   "ark2": 1166,
+   "selfOutpost": 1262,
+   "born": 2326
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 3,
+   "在「新曙光」病逝": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 41,
+    "humans": 209,
+    "bases": 1,
+    "methalox": 559
+   },
+   {
+    "sol": 100,
+    "ground": 41,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 549
+   },
+   {
+    "sol": 150,
+    "ground": 41,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 520
+   },
+   {
+    "sol": 200,
+    "ground": 41,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 490
+   },
+   {
+    "sol": 250,
+    "ground": 41,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 430
+   },
+   {
+    "sol": 300,
+    "ground": 41,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 361
+   },
+   {
+    "sol": 350,
+    "ground": 41,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 341
+   },
+   {
+    "sol": 400,
+    "ground": 41,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 322
+   },
+   {
+    "sol": 450,
+    "ground": 41,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 268
+   },
+   {
+    "sol": 500,
+    "ground": 41,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 264
+   },
+   {
+    "sol": 550,
+    "ground": 41,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 259
+   },
+   {
+    "sol": 600,
+    "ground": 41,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 258
+   },
+   {
+    "sol": 650,
+    "ground": 41,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 276
+   },
+   {
+    "sol": 700,
+    "ground": 41,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 255
+   },
+   {
+    "sol": 750,
+    "ground": 41,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 284
+   },
+   {
+    "sol": 800,
+    "ground": 41,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 296
+   },
+   {
+    "sol": 850,
+    "ground": 41,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 900,
+    "ground": 41,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 285
+   },
+   {
+    "sol": 950,
+    "ground": 41,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 304
+   },
+   {
+    "sol": 1000,
+    "ground": 41,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 1050,
+    "ground": 41,
+    "humans": 195,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 1100,
+    "ground": 41,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 274
+   },
+   {
+    "sol": 1150,
+    "ground": 41,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 319
+   },
+   {
+    "sol": 1200,
+    "ground": 41,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 281
+   },
+   {
+    "sol": 1250,
+    "ground": 41,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 197
+   },
+   {
+    "sol": 1300,
+    "ground": 41,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 147
+   },
+   {
+    "sol": 1350,
+    "ground": 41,
+    "humans": 194,
+    "bases": 1,
+    "methalox": 32
+   },
+   {
+    "sol": 1400,
+    "ground": 41,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 14
+   },
+   {
+    "sol": 1450,
+    "ground": 41,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 4
+   },
+   {
+    "sol": 1500,
+    "ground": 41,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 26
+   },
+   {
+    "sol": 1550,
+    "ground": 41,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 14
+   },
+   {
+    "sol": 1600,
+    "ground": 41,
+    "humans": 193,
+    "bases": 1,
+    "methalox": 5
+   },
+   {
+    "sol": 1650,
+    "ground": 41,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1700,
+    "ground": 41,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 1
+   },
+   {
+    "sol": 1750,
+    "ground": 41,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 1800,
+    "ground": 41,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 1850,
+    "ground": 41,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 1900,
+    "ground": 40,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 1950,
+    "ground": 40,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2000,
+    "ground": 40,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2050,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2100,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2150,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2200,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2250,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2300,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2350,
+    "ground": 41,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2400,
+    "ground": 41,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2450,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2500,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2550,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2600,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2650,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2700,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2750,
+    "ground": 40,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2800,
+    "ground": 41,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2850,
+    "ground": 41,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2900,
+    "ground": 41,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 2950,
+    "ground": 41,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3000,
+    "ground": 42,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3050,
+    "ground": 42,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3100,
+    "ground": 42,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3150,
+    "ground": 42,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3200,
+    "ground": 43,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3250,
+    "ground": 43,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3300,
+    "ground": 43,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3350,
+    "ground": 43,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3400,
+    "ground": 43,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3450,
+    "ground": 43,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3500,
+    "ground": 43,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3550,
+    "ground": 43,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3600,
+    "ground": 43,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3650,
+    "ground": 44,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3700,
+    "ground": 44,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3750,
+    "ground": 44,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3800,
+    "ground": 44,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3850,
+    "ground": 44,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3900,
+    "ground": 44,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 3950,
+    "ground": 44,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   },
+   {
+    "sol": 4000,
+    "ground": 44,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 8
+   }
+  ],
+  "final": {
+   "ground": 44,
+   "humans": 191,
+   "bases": 1,
+   "stasis": 145,
+   "methalox": 8,
+   "outcome": null
+  },
+  "events": 253,
+  "requests": {
+   "sent": 96,
+   "delayed": 435
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 39.791802070561744,
+    "request: build": 183.21773838716945,
+    "fuel plant kit": 39.0032600999084,
+    "robots": 369.95434819485354,
+    "advice: robots": 37.03190517327539,
+    "advice: build": 534.7990586658024,
+    "advice: people": 22.394591966551275,
+    "request: people": 11.197295983275694,
+    "electronics": 20.02896605459165,
+    "uplift": 170.32506566109424,
+    "advice: life": 22.473446163616643,
+    "request: life": 11.039587589145015,
+    "fuel run": 2649.5010213947985
+   },
+   "returned": 2632,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 5,
+    "fuel plant kit": 1,
+    "robots": 9,
+    "advice: robots": 1,
+    "advice: build": 14,
+    "advice: people": 2,
+    "request: people": 1,
+    "electronics": 2,
+    "uplift": 18,
+    "advice: life": 2,
+    "request: life": 1,
+    "fuel run": 280
+   },
+   "emptySol": 1339
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 6,
+   "thermal": 8
+  },
+  "yard": {
+   "started": {
+    "keel": 806,
+    "shield": 878,
+    "reactor": 926,
+    "habitat": 986,
+    "engine": 1058,
+    "propellant": 1130
+   },
+   "done": {
+    "keel": 878,
+    "shield": 926,
+    "reactor": 986,
+    "habitat": 1058,
+    "engine": 1130,
+    "propellant": 1166
+   },
+   "from": {
+    "ark": 1497.4731375000365,
+    "landers": 360,
+    "launch": 1758.52686249772
+   },
+   "progress": 1,
+   "crew": 10,
+   "need": {},
+   "levelAt": {
+    "lv2": 6,
+    "lv3": 21,
+    "lv4": 21
+   },
+   "reactorYears": 35.2
+  }
+ },
+ {
+  "seed": "BAL007",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "town": 21,
+   "electronics": 38,
+   "shipyard": 69,
+   "selfOutpost": 135,
+   "ark2": 580,
+   "born": 972
+  },
+  "deaths": {
+   "電力不足，生命維持失效": 1,
+   "在「新曙光」病逝": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 81,
+    "humans": 211,
+    "bases": 1,
+    "methalox": 577
+   },
+   {
+    "sol": 100,
+    "ground": 81,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 534
+   },
+   {
+    "sol": 150,
+    "ground": 81,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 502
+   },
+   {
+    "sol": 200,
+    "ground": 81,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 486
+   },
+   {
+    "sol": 250,
+    "ground": 80,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 414
+   },
+   {
+    "sol": 300,
+    "ground": 80,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 358
+   },
+   {
+    "sol": 350,
+    "ground": 80,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 319
+   },
+   {
+    "sol": 400,
+    "ground": 80,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 450,
+    "ground": 80,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 296
+   },
+   {
+    "sol": 500,
+    "ground": 80,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 309
+   },
+   {
+    "sol": 550,
+    "ground": 80,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 439
+   },
+   {
+    "sol": 600,
+    "ground": 80,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 523
+   },
+   {
+    "sol": 650,
+    "ground": 92,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 599
+   },
+   {
+    "sol": 700,
+    "ground": 176,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 592
+   },
+   {
+    "sol": 750,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 663
+   },
+   {
+    "sol": 800,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 770
+   },
+   {
+    "sol": 850,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 900,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 950,
+    "ground": 196,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1000,
+    "ground": 197,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1050,
+    "ground": 198,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1100,
+    "ground": 199,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1150,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1200,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1250,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1300,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1350,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1400,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1450,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1500,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1550,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1600,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1650,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1700,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1750,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1800,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1850,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1900,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 1950,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2000,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2050,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2100,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2150,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2200,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2250,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2300,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2350,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2400,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2450,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2500,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2550,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2600,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2650,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2700,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2750,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2800,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2850,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2900,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 2950,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3000,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3050,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3100,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3150,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3200,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3250,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3300,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3350,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3400,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3450,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3500,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3550,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3600,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3650,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3700,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3750,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3800,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3850,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3900,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 3950,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   },
+   {
+    "sol": 4000,
+    "ground": 200,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 806
+   }
+  ],
+  "final": {
+   "ground": 200,
+   "humans": 202,
+   "bases": 1,
+   "stasis": 0,
+   "methalox": 806,
+   "outcome": null
+  },
+  "events": 262,
+  "requests": {
+   "sent": 59,
+   "delayed": 263
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 32.50429149271781,
+    "request: build": 153.7381124562777,
+    "fuel plant kit": 31.84047522379069,
+    "robots": 336.65969963340183,
+    "advice: build": 526.907706880669,
+    "advice: people": 207.59458212373795,
+    "request: people": 39.872652077808425,
+    "fuel run": 820.476908393875,
+    "uplift": 286.7686281765
+   },
+   "returned": 1481.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 6,
+    "fuel plant kit": 1,
+    "robots": 10,
+    "advice: build": 19,
+    "advice: people": 15,
+    "request: people": 3,
+    "fuel run": 103,
+    "uplift": 36
+   }
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 6,
+   "thermal": 8,
+   "borehole": 1335,
+   "ocean": 1402
+  },
+  "yard": {
+   "started": {
+    "keel": 69,
+    "reactor": 141,
+    "shield": 264,
+    "habitat": 312,
+    "engine": 472,
+    "propellant": 544
+   },
+   "done": {
+    "keel": 141,
+    "reactor": 201,
+    "shield": 312,
+    "habitat": 384,
+    "engine": 544,
+    "propellant": 580
+   },
+   "from": {
+    "ark": 2085.569400000013,
+    "landers": 720,
+    "launch": 1170.4305999984635
+   },
+   "progress": 1,
+   "crew": 10,
+   "need": {},
+   "levelAt": {
+    "lv2": 6,
+    "lv3": 21,
+    "lv4": 21
+   },
+   "reactorYears": 36
+  }
+ },
+ {
+  "seed": "BAL008",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "town": 53,
+   "shipyard": 69,
+   "electronics": 124,
+   "selfOutpost": 296,
+   "ark2": 593,
+   "born": 704
+  },
+  "deaths": {
+   "在「新曙光」病逝": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 32,
+    "humans": 212,
+    "bases": 1,
+    "methalox": 856
+   },
+   {
+    "sol": 100,
+    "ground": 80,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 544
+   },
+   {
+    "sol": 150,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 499
+   },
+   {
+    "sol": 200,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 394
+   },
+   {
+    "sol": 250,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 368
+   },
+   {
+    "sol": 300,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 350,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 400,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 450,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 305
+   },
+   {
+    "sol": 500,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 550,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 600,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 307
+   },
+   {
+    "sol": 650,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 310
+   },
+   {
+    "sol": 700,
+    "ground": 80,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 317
+   },
+   {
+    "sol": 750,
+    "ground": 81,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 388
+   },
+   {
+    "sol": 800,
+    "ground": 81,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 395
+   },
+   {
+    "sol": 850,
+    "ground": 81,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 441
+   },
+   {
+    "sol": 900,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 417
+   },
+   {
+    "sol": 950,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 437
+   },
+   {
+    "sol": 1000,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 441
+   },
+   {
+    "sol": 1050,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 426
+   },
+   {
+    "sol": 1100,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 426
+   },
+   {
+    "sol": 1150,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 442
+   },
+   {
+    "sol": 1200,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 477
+   },
+   {
+    "sol": 1250,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 545
+   },
+   {
+    "sol": 1300,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 548
+   },
+   {
+    "sol": 1350,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 558
+   },
+   {
+    "sol": 1400,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 581
+   },
+   {
+    "sol": 1450,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 575
+   },
+   {
+    "sol": 1500,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 559
+   },
+   {
+    "sol": 1550,
+    "ground": 82,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 581
+   },
+   {
+    "sol": 1600,
+    "ground": 83,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 574
+   },
+   {
+    "sol": 1650,
+    "ground": 83,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 570
+   },
+   {
+    "sol": 1700,
+    "ground": 84,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 571
+   },
+   {
+    "sol": 1750,
+    "ground": 84,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 595
+   },
+   {
+    "sol": 1800,
+    "ground": 84,
+    "humans": 201,
+    "bases": 1,
+    "methalox": 577
+   },
+   {
+    "sol": 1850,
+    "ground": 85,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 581
+   },
+   {
+    "sol": 1900,
+    "ground": 85,
+    "humans": 202,
+    "bases": 1,
+    "methalox": 576
+   },
+   {
+    "sol": 1950,
+    "ground": 86,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 577
+   },
+   {
+    "sol": 2000,
+    "ground": 86,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 593
+   },
+   {
+    "sol": 2050,
+    "ground": 87,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 586
+   },
+   {
+    "sol": 2100,
+    "ground": 87,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 588
+   },
+   {
+    "sol": 2150,
+    "ground": 87,
+    "humans": 203,
+    "bases": 1,
+    "methalox": 582
+   },
+   {
+    "sol": 2200,
+    "ground": 88,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 597
+   },
+   {
+    "sol": 2250,
+    "ground": 88,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 567
+   },
+   {
+    "sol": 2300,
+    "ground": 89,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 599
+   },
+   {
+    "sol": 2350,
+    "ground": 89,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 565
+   },
+   {
+    "sol": 2400,
+    "ground": 128,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 588
+   },
+   {
+    "sol": 2450,
+    "ground": 188,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 588
+   },
+   {
+    "sol": 2500,
+    "ground": 188,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 592
+   },
+   {
+    "sol": 2550,
+    "ground": 203,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 611
+   },
+   {
+    "sol": 2600,
+    "ground": 203,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 604
+   },
+   {
+    "sol": 2650,
+    "ground": 203,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 607
+   },
+   {
+    "sol": 2700,
+    "ground": 203,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 601
+   },
+   {
+    "sol": 2750,
+    "ground": 203,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 605
+   },
+   {
+    "sol": 2800,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 608
+   },
+   {
+    "sol": 2850,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 601
+   },
+   {
+    "sol": 2900,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 616
+   },
+   {
+    "sol": 2950,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 592
+   },
+   {
+    "sol": 3000,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 612
+   },
+   {
+    "sol": 3050,
+    "ground": 202,
+    "humans": 204,
+    "bases": 1,
+    "methalox": 592
+   },
+   {
+    "sol": 3100,
+    "ground": 203,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 671
+   },
+   {
+    "sol": 3150,
+    "ground": 203,
+    "humans": 205,
+    "bases": 1,
+    "methalox": 665
+   },
+   {
+    "sol": 3200,
+    "ground": 204,
+    "humans": 206,
+    "bases": 1,
+    "methalox": 681
+   },
+   {
+    "sol": 3250,
+    "ground": 205,
+    "humans": 207,
+    "bases": 1,
+    "methalox": 656
+   },
+   {
+    "sol": 3300,
+    "ground": 206,
+    "humans": 208,
+    "bases": 1,
+    "methalox": 676
+   },
+   {
+    "sol": 3350,
+    "ground": 207,
+    "humans": 209,
+    "bases": 1,
+    "methalox": 680
+   },
+   {
+    "sol": 3400,
+    "ground": 207,
+    "humans": 209,
+    "bases": 1,
+    "methalox": 674
+   },
+   {
+    "sol": 3450,
+    "ground": 208,
+    "humans": 210,
+    "bases": 1,
+    "methalox": 688
+   },
+   {
+    "sol": 3500,
+    "ground": 208,
+    "humans": 210,
+    "bases": 1,
+    "methalox": 681
+   },
+   {
+    "sol": 3550,
+    "ground": 209,
+    "humans": 211,
+    "bases": 1,
+    "methalox": 700
+   },
+   {
+    "sol": 3600,
+    "ground": 208,
+    "humans": 210,
+    "bases": 1,
+    "methalox": 705
+   },
+   {
+    "sol": 3650,
+    "ground": 209,
+    "humans": 211,
+    "bases": 1,
+    "methalox": 701
+   },
+   {
+    "sol": 3700,
+    "ground": 209,
+    "humans": 211,
+    "bases": 1,
+    "methalox": 697
+   },
+   {
+    "sol": 3750,
+    "ground": 209,
+    "humans": 211,
+    "bases": 1,
+    "methalox": 691
+   },
+   {
+    "sol": 3800,
+    "ground": 209,
+    "humans": 211,
+    "bases": 1,
+    "methalox": 698
+   },
+   {
+    "sol": 3850,
+    "ground": 210,
+    "humans": 212,
+    "bases": 1,
+    "methalox": 673
+   },
+   {
+    "sol": 3900,
+    "ground": 211,
+    "humans": 213,
+    "bases": 1,
+    "methalox": 705
+   },
+   {
+    "sol": 3950,
+    "ground": 212,
+    "humans": 214,
+    "bases": 1,
+    "methalox": 780
+   },
+   {
+    "sol": 4000,
+    "ground": 212,
+    "humans": 214,
+    "bases": 1,
+    "methalox": 802
+   }
+  ],
+  "final": {
+   "ground": 212,
+   "humans": 214,
+   "bases": 1,
+   "stasis": 0,
+   "methalox": 802,
+   "outcome": null
+  },
+  "events": 262,
+  "requests": {
+   "sent": 667,
+   "delayed": 753
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 36.27324699002452,
+    "request: build": 222.19689301122366,
+    "fuel plant kit": 35.54412809607629,
+    "robots": 415.95814915846665,
+    "advice: build": 440.67527966331124,
+    "advice: people": 174.84187480098558,
+    "request: people": 51.0374866085765,
+    "electronics": 9.186898063747662,
+    "uplift": 271.23222854873984,
+    "fuel run": 12144.204297602053
+   },
+   "returned": 12892,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 7,
+    "fuel plant kit": 1,
+    "robots": 12,
+    "advice: build": 14,
+    "advice: people": 14,
+    "request: people": 2,
+    "electronics": 1,
+    "uplift": 31,
+    "fuel run": 1388
+   }
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 7,
+   "thermal": 30,
+   "borehole": 294,
+   "ocean": 370
+  },
+  "yard": {
+   "started": {
+    "keel": 125,
+    "reactor": 197,
+    "shield": 297,
+    "habitat": 368,
+    "engine": 470,
+    "propellant": 557
+   },
+   "done": {
+    "keel": 197,
+    "reactor": 257,
+    "shield": 345,
+    "habitat": 440,
+    "engine": 542,
+    "propellant": 593
+   },
+   "from": {
+    "ark": 1977.3558250000165,
+    "landers": 620,
+    "launch": 1278.6441749981273
+   },
+   "progress": 1,
+   "crew": 10,
+   "need": {},
+   "levelAt": {
+    "lv2": 7,
+    "lv3": 35,
+    "lv4": 53
+   },
+   "reactorYears": 35.7
+  }
+ },
+ {
+  "seed": "BAL009",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "shipyard": 69,
+   "selfOutpost": 85,
+   "born": 1041,
+   "town": 3407
+  },
+  "deaths": {
+   "居住艙嚴重超收，沒有加壓床位": 12,
+   "方舟存糧耗盡": 2,
+   "在「新曙光」病逝": 2
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 32,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 581
+   },
+   {
+    "sol": 100,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 585
+   },
+   {
+    "sol": 150,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 558
+   },
+   {
+    "sol": 200,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 488
+   },
+   {
+    "sol": 250,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 472
+   },
+   {
+    "sol": 300,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 442
+   },
+   {
+    "sol": 350,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 338
+   },
+   {
+    "sol": 400,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 282
+   },
+   {
+    "sol": 450,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 280
+   },
+   {
+    "sol": 500,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 550,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 264
+   },
+   {
+    "sol": 600,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 275
+   },
+   {
+    "sol": 650,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 263
+   },
+   {
+    "sol": 700,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 271
+   },
+   {
+    "sol": 750,
+    "ground": 32,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 270
+   },
+   {
+    "sol": 800,
+    "ground": 32,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 281
+   },
+   {
+    "sol": 850,
+    "ground": 32,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 232
+   },
+   {
+    "sol": 900,
+    "ground": 32,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 244
+   },
+   {
+    "sol": 950,
+    "ground": 32,
+    "humans": 187,
+    "bases": 1,
+    "methalox": 261
+   },
+   {
+    "sol": 1000,
+    "ground": 32,
+    "humans": 187,
+    "bases": 1,
+    "methalox": 272
+   },
+   {
+    "sol": 1050,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 1100,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 288
+   },
+   {
+    "sol": 1150,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 305
+   },
+   {
+    "sol": 1200,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 269
+   },
+   {
+    "sol": 1250,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 281
+   },
+   {
+    "sol": 1300,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 252
+   },
+   {
+    "sol": 1350,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 269
+   },
+   {
+    "sol": 1400,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 281
+   },
+   {
+    "sol": 1450,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 1500,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 1550,
+    "ground": 33,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 1600,
+    "ground": 34,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 1650,
+    "ground": 34,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 296
+   },
+   {
+    "sol": 1700,
+    "ground": 34,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 1750,
+    "ground": 34,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 289
+   },
+   {
+    "sol": 1800,
+    "ground": 34,
+    "humans": 188,
+    "bases": 1,
+    "methalox": 289
+   },
+   {
+    "sol": 1850,
+    "ground": 35,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 289
+   },
+   {
+    "sol": 1900,
+    "ground": 35,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 288
+   },
+   {
+    "sol": 1950,
+    "ground": 35,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 255
+   },
+   {
+    "sol": 2000,
+    "ground": 35,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 266
+   },
+   {
+    "sol": 2050,
+    "ground": 35,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 284
+   },
+   {
+    "sol": 2100,
+    "ground": 35,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 2150,
+    "ground": 35,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 2200,
+    "ground": 36,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 299
+   },
+   {
+    "sol": 2250,
+    "ground": 36,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 2300,
+    "ground": 36,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 2350,
+    "ground": 36,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 2400,
+    "ground": 36,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 2450,
+    "ground": 36,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 2500,
+    "ground": 37,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 2550,
+    "ground": 37,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 289
+   },
+   {
+    "sol": 2600,
+    "ground": 37,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 289
+   },
+   {
+    "sol": 2650,
+    "ground": 37,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 288
+   },
+   {
+    "sol": 2700,
+    "ground": 37,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 299
+   },
+   {
+    "sol": 2750,
+    "ground": 37,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 299
+   },
+   {
+    "sol": 2800,
+    "ground": 37,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 299
+   },
+   {
+    "sol": 2850,
+    "ground": 38,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 2900,
+    "ground": 38,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 2950,
+    "ground": 38,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 297
+   },
+   {
+    "sol": 3000,
+    "ground": 38,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 296
+   },
+   {
+    "sol": 3050,
+    "ground": 38,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 296
+   },
+   {
+    "sol": 3100,
+    "ground": 39,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 296
+   },
+   {
+    "sol": 3150,
+    "ground": 39,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 3200,
+    "ground": 39,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 294
+   },
+   {
+    "sol": 3250,
+    "ground": 39,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 3300,
+    "ground": 39,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 287
+   },
+   {
+    "sol": 3350,
+    "ground": 39,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 291
+   },
+   {
+    "sol": 3400,
+    "ground": 39,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 3450,
+    "ground": 40,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 284
+   },
+   {
+    "sol": 3500,
+    "ground": 40,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 301
+   },
+   {
+    "sol": 3550,
+    "ground": 40,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 301
+   },
+   {
+    "sol": 3600,
+    "ground": 40,
+    "humans": 192,
+    "bases": 1,
+    "methalox": 300
+   },
+   {
+    "sol": 3650,
+    "ground": 39,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 3700,
+    "ground": 39,
+    "humans": 191,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 3750,
+    "ground": 38,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 283
+   },
+   {
+    "sol": 3800,
+    "ground": 38,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 264
+   },
+   {
+    "sol": 3850,
+    "ground": 38,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 281
+   },
+   {
+    "sol": 3900,
+    "ground": 38,
+    "humans": 190,
+    "bases": 1,
+    "methalox": 293
+   },
+   {
+    "sol": 3950,
+    "ground": 38,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 292
+   },
+   {
+    "sol": 4000,
+    "ground": 38,
+    "humans": 189,
+    "bases": 1,
+    "methalox": 292
+   }
+  ],
+  "final": {
+   "ground": 38,
+   "humans": 189,
+   "bases": 1,
+   "stasis": 151,
+   "methalox": 292,
+   "outcome": null
+  },
+  "events": 257,
+  "requests": {
+   "sent": 165,
+   "delayed": 2208
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 53.20992116022876,
+    "request: build": 159.62976348068605,
+    "fuel plant kit": 52.20669352716959,
+    "robots": 493.93770493794534,
+    "advice: robots": 49.698624444521556,
+    "advice: build": 263.7421822451072,
+    "advice: people": 76.72430438190554,
+    "request: people": 38.36215219095277,
+    "fuel run": 2179.010419004525,
+    "uplift": 686.2077010124777,
+    "advice: life": 32.10328425789376
+   },
+   "returned": 2901.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 3,
+    "fuel plant kit": 1,
+    "robots": 9,
+    "advice: robots": 1,
+    "advice: build": 5,
+    "advice: people": 2,
+    "request: people": 1,
+    "fuel run": 181,
+    "uplift": 57,
+    "advice: life": 1
+   }
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 7,
+   "thermal": 8,
+   "borehole": 1159,
+   "ocean": 1223
+  },
+  "yard": {
+   "started": {},
+   "done": {},
+   "from": {
+    "ark": 0,
+    "landers": 1018,
+    "launch": 0
+   },
+   "progress": 0,
+   "crew": 10,
+   "need": {
+    "metals": 1020,
+    "parts": 220,
+    "water": 1800,
+    "polymers": 200,
+    "electronics": 80
+   },
+   "levelAt": {
+    "lv2": 7,
+    "lv3": 19,
+    "lv4": 3407
+   },
+   "reactorYears": 34.1
+  }
+ },
+ {
+  "seed": "BAL010",
+  "sols": 4000,
+  "milestones": {
+   "outpost": 3,
+   "shipyard": 69,
+   "selfOutpost": 1234
+  },
+  "deaths": {
+   "電力不足，生命維持失效": 24,
+   "居住艙嚴重超收，沒有加壓床位": 1,
+   "缺氧": 32,
+   "在「新曙光」病逝": 1
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 212,
+    "bases": 0,
+    "methalox": 1800
+   },
+   {
+    "sol": 50,
+    "ground": 56,
+    "humans": 210,
+    "bases": 1,
+    "methalox": 581
+   },
+   {
+    "sol": 100,
+    "ground": 56,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 492
+   },
+   {
+    "sol": 150,
+    "ground": 56,
+    "humans": 200,
+    "bases": 1,
+    "methalox": 463
+   },
+   {
+    "sol": 200,
+    "ground": 56,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 408
+   },
+   {
+    "sol": 250,
+    "ground": 56,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 395
+   },
+   {
+    "sol": 300,
+    "ground": 56,
+    "humans": 199,
+    "bases": 1,
+    "methalox": 316
+   },
+   {
+    "sol": 350,
+    "ground": 56,
+    "humans": 198,
+    "bases": 1,
+    "methalox": 295
+   },
+   {
+    "sol": 400,
+    "ground": 56,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 290
+   },
+   {
+    "sol": 450,
+    "ground": 56,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 286
+   },
+   {
+    "sol": 500,
+    "ground": 56,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 298
+   },
+   {
+    "sol": 550,
+    "ground": 56,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 283
+   },
+   {
+    "sol": 600,
+    "ground": 56,
+    "humans": 197,
+    "bases": 1,
+    "methalox": 235
+   },
+   {
+    "sol": 650,
+    "ground": 56,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 225
+   },
+   {
+    "sol": 700,
+    "ground": 56,
+    "humans": 196,
+    "bases": 1,
+    "methalox": 223
+   },
+   {
+    "sol": 750,
+    "ground": 24,
+    "humans": 164,
+    "bases": 1,
+    "methalox": 180
+   },
+   {
+    "sol": 800,
+    "ground": 24,
+    "humans": 164,
+    "bases": 1,
+    "methalox": 192
+   },
+   {
+    "sol": 850,
+    "ground": 24,
+    "humans": 164,
+    "bases": 1,
+    "methalox": 197
+   },
+   {
+    "sol": 900,
+    "ground": 24,
+    "humans": 164,
+    "bases": 1,
+    "methalox": 208
+   },
+   {
+    "sol": 950,
+    "ground": 24,
+    "humans": 164,
+    "bases": 1,
+    "methalox": 210
+   },
+   {
+    "sol": 1000,
+    "ground": 24,
+    "humans": 164,
+    "bases": 1,
+    "methalox": 207
+   },
+   {
+    "sol": 1050,
+    "ground": 24,
+    "humans": 163,
+    "bases": 1,
+    "methalox": 220
+   },
+   {
+    "sol": 1100,
+    "ground": 24,
+    "humans": 163,
+    "bases": 1,
+    "methalox": 212
+   },
+   {
+    "sol": 1150,
+    "ground": 24,
+    "humans": 163,
+    "bases": 1,
+    "methalox": 231
+   },
+   {
+    "sol": 1200,
+    "ground": 24,
+    "humans": 163,
+    "bases": 1,
+    "methalox": 233
+   },
+   {
+    "sol": 1250,
+    "ground": 24,
+    "humans": 162,
+    "bases": 1,
+    "methalox": 233
+   },
+   {
+    "sol": 1300,
+    "ground": 24,
+    "humans": 162,
+    "bases": 1,
+    "methalox": 233
+   },
+   {
+    "sol": 1350,
+    "ground": 24,
+    "humans": 162,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1400,
+    "ground": 23,
+    "humans": 161,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1450,
+    "ground": 23,
+    "humans": 161,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1500,
+    "ground": 2,
+    "humans": 140,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1550,
+    "ground": 0,
+    "humans": 138,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1600,
+    "ground": 0,
+    "humans": 138,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1650,
+    "ground": 0,
+    "humans": 136,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1700,
+    "ground": 0,
+    "humans": 136,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1750,
+    "ground": 0,
+    "humans": 136,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1800,
+    "ground": 0,
+    "humans": 136,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1850,
+    "ground": 0,
+    "humans": 136,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1900,
+    "ground": 0,
+    "humans": 134,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 1950,
+    "ground": 0,
+    "humans": 133,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2000,
+    "ground": 0,
+    "humans": 133,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2050,
+    "ground": 0,
+    "humans": 133,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2100,
+    "ground": 0,
+    "humans": 133,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2150,
+    "ground": 0,
+    "humans": 133,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2200,
+    "ground": 0,
+    "humans": 133,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2250,
+    "ground": 0,
+    "humans": 132,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2300,
+    "ground": 0,
+    "humans": 132,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2350,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2400,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2450,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2500,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2550,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2600,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2650,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2700,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2750,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2800,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2850,
+    "ground": 0,
+    "humans": 131,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2900,
+    "ground": 0,
+    "humans": 130,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 2950,
+    "ground": 0,
+    "humans": 130,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3000,
+    "ground": 0,
+    "humans": 130,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3050,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3100,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3150,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3200,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3250,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3300,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3350,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3400,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3450,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3500,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3550,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3600,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3650,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3700,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3750,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3800,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3850,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3900,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 3950,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   },
+   {
+    "sol": 4000,
+    "ground": 0,
+    "humans": 129,
+    "bases": 1,
+    "methalox": 199
+   }
+  ],
+  "final": {
+   "ground": 0,
+   "humans": 129,
+   "bases": 1,
+   "stasis": 127,
+   "methalox": 199,
+   "outcome": null
+  },
+  "events": 170,
+  "requests": {
+   "sent": 30,
+   "delayed": 1040
+  },
+  "strategy": "yard-max",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 49.055571608543914,
+    "request: build": 147.16671482563174,
+    "fuel plant kit": 48.11695063957245,
+    "robots": 455.5794590114673,
+    "advice: robots": 45.77039821714379,
+    "advice: build": 336.06775770183003,
+    "advice: people": 75.33695873974432,
+    "request: people": 68.07527221000169,
+    "fuel run": 292.84974231909064,
+    "uplift": 157.68832278720265,
+    "advice: life": 57.725189591743884
+   },
+   "returned": 608.5,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "request: build": 3,
+    "fuel plant kit": 1,
+    "robots": 9,
+    "advice: robots": 1,
+    "advice: build": 7,
+    "advice: people": 4,
+    "request: people": 2,
+    "fuel run": 26,
+    "uplift": 14,
+    "advice: life": 4
+   }
+  },
+  "firstBuilt": {
+   "pad": 6,
+   "sabatier": 7,
+   "thermal": 10
+  },
+  "yard": {
+   "started": {},
+   "done": {},
+   "from": {
+    "ark": 0,
+    "landers": 193,
+    "launch": 0
+   },
+   "progress": 0,
+   "crew": 10,
+   "need": {
+    "metals": 1020,
+    "parts": 220,
+    "water": 1800,
+    "polymers": 200,
+    "electronics": 80
+   },
+   "levelAt": {
+    "lv2": 7
+   },
+   "reactorYears": 35.2
+  },
+  "wipedSol": 1514
+ }
+]
