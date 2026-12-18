@@ -156,7 +156,7 @@ Reading:
 Changes:
 
 - **Natural births** (`BIRTHS_PER_ADULT_YEAR` = 0.025, Jeff's ask): an outpost that is at least a 聚落, has 10+ adults, a free bed and 60 sols of balanced life support has ~25 births per 1,000 adults a year. Children eat (half) and take beds from birth and join the workforce at 18 (as gestated children already did). The first one at each outpost is announced. 星球上的第一個孩子 counts them too.
-- **Self-sufficient now means living without the ark** (Jeff chose this): a sol counts unless the ark shipped food, water or oxygen down, an outpost with people has stores of any of them that would run out within 60 sols at the current rate, or its power can't cover life support (industry brownouts don't count). `Game.selfSupporting`, `SELF_RESERVE_SOLS`.
+- **Self-sufficient now means living without the ark** (recommended, waiting for Jeff to confirm): a sol counts unless the ark shipped food, water or oxygen down, an outpost with people has stores of any of them that would run out within 60 sols at the current rate, or its power can't cover life support (industry brownouts don't count). `Game.selfSupporting`, `SELF_RESERVE_SOLS`.
 
 20 seeds, before → after:
 
