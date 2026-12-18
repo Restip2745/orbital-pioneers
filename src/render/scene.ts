@@ -326,6 +326,17 @@ export class SceneView {
     }
   }
 
+  /**
+   * How close the camera is to what it looks at, km (for the ambient sound mix):
+   * the distance to the focus point, or the height above the mean surface if that is less.
+   * (Height alone misleads on high ground: an outpost on a 5 km plateau.)
+   */
+  get cameraAltKm(): number {
+    const alt = Math.max(0, this.camera.position.length() - 1)
+    const dist = this.camera.position.distanceTo(this.controls.target)
+    return Math.min(alt, dist) * this.game.planet.radiusKm
+  }
+
   get currentFocus(): Focus {
     return this.focus
   }

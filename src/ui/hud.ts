@@ -31,6 +31,7 @@ import {
   findAnnex, haulLoss, levelDef, levelOf, lockReason, nextLevelNeeds, startAnnex, unlockedAt,
 } from '../sim/hinterland'
 import type { BuildCategory, BuildingDef } from '../data/types'
+import type { SfxId } from '../audio/sfx'
 
 export interface Controller {
   speedIndex: number
@@ -45,6 +46,8 @@ export interface Controller {
   toggleMusic(): void
   /** Drop to 1 min/s while a crew report is on screen (restored when it closes). */
   autoSlow: boolean
+  /** Play a sound effect (src/audio/sfx.ts). */
+  sound(id: SfxId): void
 }
 
 /** Speed used while a crew report is showing. */
@@ -68,6 +71,9 @@ type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
 type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift'
+
+/** Dialogs the game opens on its own announce themselves; the rest just open. */
+const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm' }
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -245,6 +251,7 @@ export class Hud {
     const el = document.createElement('div')
     el.className = `toast ${kind}`
     el.textContent = text
+    if (kind === 'bad') this.ctl.sound('deny')
     document.getElementById('toasts')!.appendChild(el)
     setTimeout(() => el.remove(), 3600)
   }
@@ -607,6 +614,7 @@ export class Hud {
       this.hideComm()
     }
     this.dlgEl.hidden = true // a fresh dialog starts scrolled to the top
+    this.ctl.sound(DIALOG_SOUND[kind] ?? 'open')
     this.renderDialog()
   }
 
@@ -668,6 +676,7 @@ export class Hud {
     if (this.dialog.kind === 'request' && this.dialog.reqId !== undefined) this.game.resolveRequest(this.dialog.reqId, 'later')
     const prev = this.dialog.prevSpeed
     this.dialog = null
+    this.ctl.sound('close')
     this.dlgFace?.destroy()
     this.dlgFace = null
     this.dlgSaid = ''
@@ -1512,6 +1521,7 @@ export class Hud {
     this.commEl.hidden = false
     this.commEl.classList.remove('out')
     this.commFace = animatePortrait(this.commEl.querySelector('.comm-face')!)
+    this.ctl.sound('radio')
     const talk = Math.min(6000, 600 + text.replace(/<[^>]*>/g, '').length * 45)
     this.commFace.speakFor(talk)
     this.commTimer = window.setTimeout(() => {
@@ -1535,6 +1545,7 @@ export class Hud {
     this.commEl.classList.remove('out')
     this.commMs = m
     this.commShownAt = performance.now()
+    this.ctl.sound('milestone')
     const read = Math.min(9000, 4000 + m.text.replace(/<[^>]*>/g, '').length * 60)
     this.commTimer = window.setTimeout(() => {
       this.commEl.classList.add('out')

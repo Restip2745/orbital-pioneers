@@ -88,6 +88,8 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
   await page.locator('[data-action="dlg"][data-arg="probe"]:visible').first().click()
   await page.locator('[data-action="probe"]:visible').click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __op: Op }).__op.game.state.ship.probes)).toBe(probes - 1)
+  // The clicks and the launch made sounds (audio unlocks on the first real click).
+  expect(await page.evaluate(() => (window as unknown as { __op: { sfx: { plays: number } } }).__op.sfx.plays)).toBeGreaterThan(2)
   await fastForward(page, 3 * 86400, 'g.state.missions.length === 0')
 
   // Found an outpost there.
@@ -97,6 +99,9 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
   await fastForward(page, 5 * 86400, 'g.state.bases.length > 0')
   const bases = await page.evaluate(() => (window as unknown as { __op: Op }).__op.game.state.bases.length)
   expect(bases).toBe(1)
+  // The frame loop feeds the ambient mix: from the planet view the ark's hum is in it.
+  // (Mix rules per place are unit-tested; a close-up of the outpost is too slow to draw on CI's software GPU.)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __op: { ambience: { levels: { ark: number } } } }).__op.ambience.levels.ark), { timeout: 30_000 }).toBeGreaterThan(0)
   const sol = await page.evaluate(() => Math.floor((window as unknown as { __op: Op }).__op.game.sol))
 
   // Save to slot 2 from the pause menu.

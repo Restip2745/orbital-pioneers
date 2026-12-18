@@ -12,6 +12,8 @@ import { showDepart } from './ui/yard'
 import { ARK2_MODULES, ARK2_STOCK, boardArk, type DepartChoice } from './sim/shipyard'
 import { saga } from './sim/saga'
 import { MusicDirector } from './audio/music'
+import { SfxPlayer, clickSound, type SfxId } from './audio/sfx'
+import { Ambience, type AmbientScene } from './audio/ambient'
 import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality, MapMode } from './render/scene'
@@ -174,6 +176,9 @@ const ctl: Controller = {
     else { music.setVolume(0.6); hud?.toast(`背景音樂：${score.current?.name ?? ''}`) }
     hud?.render(true)
   },
+  sound(id: SfxId) {
+    sfx.play(id)
+  },
   depart() {
     if (!game?.state.yard?.complete) return
     const g = game
@@ -273,7 +278,70 @@ const music = (() => {
 /** The in-game soundtrack: one loop per story stage, crossfaded on milestones (src/audio). */
 const score = new MusicDirector('./music/', music.volume, e => console.warn('music:', e))
 // Any tap or key may be the first gesture that lets audio start (and resumes it on iOS after an interruption).
-for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => score.unlock(), { capture: true })
+for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => { score.unlock(); sfx.unlock() }, { capture: true })
+
+// ── Sound effects ───────────────────────────────────────────────────────────
+
+const SFX_KEY = 'orbital-dawn-sfx-volume'
+const sfx = new SfxPlayer((() => {
+  const v = Number(store.get(SFX_KEY) ?? '0.7')
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.7
+})())
+/** Anything you can press makes a console tick; a disabled control answers with a low buzz. */
+const PRESSABLE = 'button, [data-action], [role="button"], select, input[type="checkbox"], .tab'
+window.addEventListener('click', e => {
+  const el = (e.target as Element | null)?.closest?.(PRESSABLE)
+  if (!el || (el as HTMLButtonElement).disabled) return
+  // The speed buttons: pausing and un-pausing sound different from changing speed.
+  if ((el as HTMLElement).dataset.action === 'speed') {
+    const to = Number((el as HTMLElement).dataset.arg)
+    sfx.play(to === 0 ? 'pause' : ctl.speedIndex === 0 ? 'resume' : 'click')
+    return
+  }
+  const id = clickSound(el)
+  if (id) sfx.play(id)
+}, { capture: true })
+// A click on a disabled button never arrives as a click: catch the press instead.
+window.addEventListener('pointerdown', e => {
+  const el = (e.target as Element | null)?.closest?.('button')
+  if (el?.disabled && el.dataset.sfx !== 'none') sfx.play('deny')
+}, { capture: true })
+
+const AMBIENT_KEY = 'orbital-dawn-ambient-volume'
+/** Ambient beds (ark hull, wind, storm, outpost machinery), on the effects' audio context. */
+const ambience = new Ambience(() => sfx.context, (() => {
+  const v = Number(store.get(AMBIENT_KEY) ?? '0.7')
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.7
+})())
+
+/** What the camera is looking at, for the ambient mix. The title screen (menu or pause) is quiet. */
+function ambientScene(g: Game, v: SceneView): AmbientScene | null {
+  if (document.querySelector('.title-screen')) return null
+  const f = v.currentFocus
+  const s: AmbientScene = { focus: 'planet', altKm: v.cameraAltKm, pressureKPa: g.state.climate.pressureKPa, storm: false, buildings: 0 }
+  let at: { col: number; row: number } | undefined
+  if (f.kind === 'ship') s.focus = 'ship'
+  else if (f.kind === 'tile') at = f
+  else if (f.kind === 'unit') {
+    const [k, id] = [f.key.slice(0, f.key.indexOf(':')), Number(f.key.slice(f.key.indexOf(':') + 1))]
+    if (k === 'b') {
+      const b = g.state.bases.find(x => x.id === id)
+      if (b) { at = b; s.buildings = b.buildings.length }
+    } else if (k === 'm') at = g.state.missions.find(x => x.id === id)
+    else if (k === 'c') at = g.state.convoys?.find(x => x.id === id)
+  }
+  if (at) {
+    s.focus = 'ground'
+    s.storm = g.solarFactor(at).inStorm
+  }
+  return s
+}
+
+/** What the world sounds like: game events → sound effects. */
+const WORLD_SOUND: Record<string, SfxId> = {
+  launch: 'launch', landed: 'landing', built: 'built', facility: 'built', baseFounded: 'founded', surveyed: 'survey',
+  find: 'find', levelUp: 'levelUp', module: 'module', unloaded: 'unload', arkLanded: 'arkLanding', annexDone: 'good',
+}
 
 /** Play the music of the stage the colony has reached. */
 function followStage(g: Game): void {
@@ -432,7 +500,9 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
           <option value="0">關閉</option>
         </select></label>
         <label class="ts-row"><span>角色報告時放慢到 1 分/秒</span><input id="ts-slow" type="checkbox" ${ctl.autoSlow ? 'checked' : ''}></label>
-        <label class="ts-row"><span>背景音樂音量</span><input id="ts-vol" type="range" min="0" max="100" value="${Math.round(music.volume * 100)}"><b id="ts-volv">${Math.round(music.volume * 100)}%</b></label>`)
+        <label class="ts-row"><span>背景音樂音量</span><input id="ts-vol" type="range" min="0" max="100" value="${Math.round(music.volume * 100)}"><b id="ts-volv">${Math.round(music.volume * 100)}%</b></label>
+        <label class="ts-row"><span>音效音量</span><input id="ts-sfx" type="range" min="0" max="100" value="${Math.round(sfx.volume * 100)}"><b id="ts-sfxv">${Math.round(sfx.volume * 100)}%</b></label>
+        <label class="ts-row"><span>環境音音量</span><input id="ts-amb" type="range" min="0" max="100" value="${Math.round(ambience.volume * 100)}"><b id="ts-ambv">${Math.round(ambience.volume * 100)}%</b></label>`)
       const qs = panel.querySelector<HTMLSelectElement>('#ts-quality')!
       qs.value = qualityPref()
       qs.onchange = () => { store.set(QUALITY_KEY, qs.value); applyQuality() }
@@ -447,6 +517,20 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
         music.setVolume(v)
         panel.querySelector('#ts-volv')!.textContent = `${vs.value}%`
         syncMusicBtn()
+      }
+      const fs = panel.querySelector<HTMLInputElement>('#ts-sfx')!
+      fs.oninput = () => {
+        sfx.setVolume(Number(fs.value) / 100)
+        store.set(SFX_KEY, String(Number(fs.value) / 100))
+        panel.querySelector('#ts-sfxv')!.textContent = `${fs.value}%`
+      }
+      // Let go of the slider: hear the new level.
+      fs.onchange = () => sfx.play('confirm')
+      const am = panel.querySelector<HTMLInputElement>('#ts-amb')!
+      am.oninput = () => {
+        ambience.setVolume(Number(am.value) / 100)
+        store.set(AMBIENT_KEY, String(Number(am.value) / 100))
+        panel.querySelector('#ts-ambv')!.textContent = `${am.value}%`
       }
     } else if (id === 'credits') {
       showPanel(`<h2>關於</h2>
@@ -804,9 +888,13 @@ async function startGame(g: Game): Promise<void> {
   v.onPickUnit = key => h.focusUnit(key)
   v.onPickShip = () => h.focusUnit('ship')
   // Handle for debugging and automated play-testing from the console.
-  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net, music: score }
+  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net, music: score, sfx, ambience }
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
+    const snd = WORLD_SOUND[kind]
+    if (snd) sfx.play(snd)
+    // Something went wrong somewhere: an amber beep, even if no one is reporting it on the radio.
+    if (kind === 'log' && (data as { level: string }).level === 'bad') sfx.play('warn')
     if (kind === 'report') { h.onReport(data as UnitReport); return }
     if (kind === 'milestone') {
       followStage(g)
@@ -849,6 +937,9 @@ async function startGame(g: Game): Promise<void> {
       h.render()
     }
     if (uiTimer === 0) {
+      const amb = ambientScene(g, v)
+      if (amb) ambience.update(amb)
+      else ambience.silence()
       autosave(autoPending)
       autoPending = false
     }
@@ -880,6 +971,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space') {
     e.preventDefault()
     hud.cancelReportSlow()
+    sfx.play(ctl.speedIndex === 0 ? 'resume' : 'pause')
     ctl.setSpeed(ctl.speedIndex === 0 ? 3 : 0)
   } else if (/^Digit[1-6]$/.test(e.code)) {
     hud.cancelReportSlow()
