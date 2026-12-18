@@ -981,6 +981,8 @@ window.addEventListener('keydown', e => {
       ? ['terrain', 'site', 'shell', 'carbon', 'metal', 'temperature', 'survey']
       : game.terrain.methaneSea
         ? ['terrain', 'site', 'flow', 'carbon', 'ice', 'metal', 'temperature', 'survey']
+        : game.terrain.tidal
+        ? ['terrain', 'site', 'sun', 'wind', 'ice', 'metal', 'temperature', 'survey']
         : ['terrain', 'site', 'ice', 'metal', 'temperature', 'survey']
     const i = modes.indexOf(view.currentMapMode)
     view.setMapMode(modes[(i + 1) % modes.length])

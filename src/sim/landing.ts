@@ -60,6 +60,7 @@ export function arkLandingCheck(g: Game, col: number, row: number): ArkLandingCh
   else if (tr.bearing < ARK_MIN_BEARING) why = '地面承載力不足，撐不住方舟的重量。'
   else if (tr.polarCap) why = '方舟不能降落在極冠的冰上。'
   else if (tr.liquid) why = '方舟不能降落在甲烷海上。'
+  else if (g.uninhabitable(col, row)) why = `${g.uninhabitable(col, row)}，方舟也一樣。`
   else if (condition(g) < LAND_MIN_CONDITION) why = `船況只剩 ${Math.round(condition(g) * 100)}%，結構撐不過下降。先大修到 ${Math.round(LAND_MIN_CONDITION * 100)}% 以上。`
   else if (s.missions.length) why = '還有登陸艇在外面執行任務，等它們回來。'
   else if (sh.hydrogen < prop) why = `液氫不夠：需要 ${Math.ceil(prop)} t，只有 ${Math.floor(sh.hydrogen)} t。把貨物和人先送下去、減輕方舟重量，可以少用一些。`

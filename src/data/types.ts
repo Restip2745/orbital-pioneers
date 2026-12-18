@@ -47,6 +47,30 @@ export interface StormParams {
   driftDeg?: [number, number]
   /** Storms start over thin-shell ground (vents) instead of anywhere. */
   atVents?: boolean
+  /**
+   * Tidally locked worlds: gales form along the terminator, where cold air from
+   * the night side pours toward the day side, and blow sunward across it
+   * (driftDeg is then the sunward speed).
+   */
+  atTerminator?: boolean
+  /** Share of solar output left inside a storm (default 0.2: dust on the panels). */
+  solarMul?: number
+}
+
+/**
+ * A world that always shows the same face to its star: the star stands still
+ * in the sky, the day side never cools and the night side never warms.
+ * One sol is one orbit of the star (which is also one turn of the planet).
+ */
+export interface TidalLock {
+  /** Longitude of the substellar point (the star straight overhead), degrees. */
+  substellarLonDeg: number
+  /** Half-width of the habitable twilight band either side of the terminator, degrees of star elevation. */
+  bandDeg: number
+  /** Temperatures: night-side floor, at the terminator, at the substellar point, K. */
+  nightK: number
+  terminatorK: number
+  substellarK: number
 }
 
 /** What a planet changes in a tech tier's building list. */
@@ -72,6 +96,8 @@ export interface PlanetPalette {
   stain?: string
   /** Liquid seas (methane-sea worlds). */
   sea?: string
+  /** The star's light (tidally locked worlds around red dwarfs), 0–1 RGB. */
+  sunColor?: [number, number, number]
   atmosphere: [number, number, number]
 }
 
@@ -83,7 +109,7 @@ export interface PlanetArchetype {
   radiusKm: number
   /** Surface gravity, m/s². μ = g·R². */
   gravity: number
-  /** Sidereal day, hours. */
+  /** Sidereal day, hours (one sol). Tidally locked worlds: the orbital period. */
   dayHours: number
   /** Surface pressure, kPa. */
   pressureKPa: number
@@ -105,7 +131,13 @@ export interface PlanetArchetype {
   /** Probability per day of a regional dust storm starting. */
   dustStormChance: number
   /** Terrain generator: a rocky crust (default) or an ice shell over a global ocean. */
-  style?: 'rocky' | 'iceShell' | 'methaneSea'
+  style?: 'rocky' | 'iceShell' | 'methaneSea' | 'tidalLock'
+  /** Tidally locked to its star (see TidalLock). */
+  tidalLock?: TidalLock
+  /** Finished convoy routes also carry power lines: a base with surplus power feeds the other end. */
+  powerLines?: { kw: number; lossPer1000Km: number }
+  /** Extra regions of reach for every outpost's hinterland (long haul roads). */
+  annexRangeBonus?: number
   /** No air to brake in: landers burn all the way down, the ark can't aerobrake. */
   airless?: boolean
   /**
@@ -171,8 +203,8 @@ export interface BuildingDef {
   terraformKPerYear?: number
   /** Peak solar output, kW; scaled by latitude, dust and insolation. */
   solarPeakKw?: number
-  /** Output scales with the tile's ice (water), metal, carbon richness, ocean heat under a thin shell, or river runoff (the last two scale power too). */
-  scalesWith?: 'ice' | 'metal' | 'carbon' | 'heat' | 'flow'
+  /** Output scales with the tile's ice (water), metal, carbon richness, ocean heat under a thin shell, river runoff, or steady terminator wind (the last three scale power too). */
+  scalesWith?: 'ice' | 'metal' | 'carbon' | 'heat' | 'flow' | 'wind'
   /** Ice-shell worlds: can only be put up where the shell is at most this thick, km. */
   maxShellKm?: number
   /** Melts a borehole down through the ice shell, km per sol at full staffing. */

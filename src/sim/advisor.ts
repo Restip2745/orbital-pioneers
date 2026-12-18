@@ -1,6 +1,6 @@
 import { lockReason } from './hinterland'
 import type { Game, TileView } from './game'
-import { FUEL_RUN_MIN_GAIN, ITEMS, PERSON, STOCK_NAMES } from './game'
+import { FUEL_RUN_MIN_GAIN, ITEMS, PERSON, STOCK_NAMES, scalesPower } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import { specialtyMul } from './network'
 import type { BaseState, Stock } from './state'
@@ -44,6 +44,7 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
 
   if (v.polarCap) blockers.push('極冠冰層太軟，無法承載基地')
   if (v.liquid) blockers.push('這裡是甲烷海，只能從岸邊的哨站把海面納入腹地')
+  if (v.sun !== undefined && !v.habitable) blockers.push(v.sun > 0 ? '這裡是日面，只有晨昏帶住得了人，日面要從晨昏帶的哨站納入腹地' : '這裡是夜面，只有晨昏帶住得了人，夜面要從晨昏帶的哨站納入腹地')
   if ((v.slopeDeg ?? 0) > c.maxSlopeDeg) blockers.push(`坡度約 ${v.slopeDeg!.toFixed(0)}°，超過登陸艇上限 ${c.maxSlopeDeg}°`)
   if ((v.radiation ?? 0) > c.maxRadiation) blockers.push('地表輻射超過居住艙耐受上限')
   if (v.bearing !== undefined && v.bearing < c.minBearing) blockers.push(`地基承載力只有 ${pct(v.bearing)}，會下陷`)
@@ -64,6 +65,24 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
     factors.push({ label: '日照', value: solar, text: `緯度 ${Math.abs(v.lat * 57.3).toFixed(0)}°，太陽能約為赤道的 ${pct(solar)}` })
     factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
     score = 0.3 * heat + 0.2 * clamp01(carbon * 1.6) + 0.2 * clamp01(metal * 1.8) + 0.1 * solar + 0.2 * flat + 0.1
+  } else if (v.sun !== undefined) {
+    // Tidally locked world: inside the twilight band, the sunward edge has power and
+    // the nightward edge has water. Either works; the network joins them.
+    const sunF = clamp01(g.solarFactor({ col, row }).factor / 0.12)
+    const wind = v.wind ?? 0
+    const power = Math.max(sunF, clamp01((0.25 + 1.1 * wind) / 1.2))
+    const elev = Math.asin(Math.max(-1, Math.min(1, v.sun))) * 57.3
+    factors.push({ label: '恆星高度', value: sunF, text: elev >= 0 ? `恆星永遠停在地平線上 ${elev.toFixed(0)}°，太陽能約為日面中心的 ${pct(clamp01(v.sun))}` : `恆星永遠在地平線下 ${(-elev).toFixed(0)}°，沒有太陽能` })
+    factors.push({ label: '風', value: clamp01(wind * 1.2), text: `常年風力 ${pct(wind)}${wind >= 0.6 ? '，風力機能穩定發電' : ''}` })
+    const depthF = v.iceDepthM === undefined ? 0.8 : clamp01(8 / Math.max(1, v.iceDepthM))
+    const water = clamp01((v.ice ?? 0) * (0.4 + 0.6 * depthF) * 1.25)
+    factors.push({
+      label: '水源', value: water,
+      text: v.iceDepthM === undefined ? `水冰訊號 ${pct(v.ice ?? 0)}，冰層深度未知` : `水冰訊號 ${pct(v.ice ?? 0)}，冰層深 ${v.iceDepthM.toFixed(1)} m`,
+    })
+    factors.push({ label: '金屬礦', value: metal, text: `金屬礦豐度 ${pct(metal)}` })
+    factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
+    score = 0.3 * power + 0.3 * water + 0.15 * metal + 0.2 * flat + 0.05 + 0.1 * Math.min(power, water)
   } else if (g.terrain.methaneSea) {
     // Methane-sea world: the sun is no help and fuel is everywhere. What makes a site is
     // power from the rivers, a coast for platforms and fuel, organics, scarce metal and bare ice.
@@ -247,7 +266,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
       // Short of materials or of the item is fine (the ark can ship them); anything else rules it out here.
       if (why && !why.includes('不足') && !(d.requiresItem && why.includes(ITEMS[d.requiresItem]?.name ?? d.requiresItem))) continue
       const kw = d.solarPeakKw ? d.solarPeakKw * g.solarFactor(b).factor * specialtyMul(g, b, d.id)
-        : d.scalesWith === 'heat' || d.scalesWith === 'flow' ? d.power * g.groundFactor(d, b) * specialtyMul(g, b, d.id) : d.power
+        : scalesPower(d) ? d.power * g.groundFactor(d, b) * specialtyMul(g, b, d.id) : d.power
       if (kw < 5) continue
       const c = g.buildingCost(d)
       const score = kw / ((c.metals ?? 0) + (c.polymers ?? 0) + (c.parts ?? 0) + (d.requiresItem ? 2 : 0) + 1)
@@ -259,10 +278,11 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     const p = powerPick()
     if (!p) return
     const d = g.buildingDef(p.id)
-    const how = d.solarPeakKw ? `${d.name}在這裡平均約 ${Math.round(p.kw)} kW（只在白天發電）。`
+    const how = d.solarPeakKw ? `${d.name}在這裡平均約 ${Math.round(p.kw)} kW${g.planet.tidalLock ? '（恆星不落，日夜都一樣）' : '（只在白天發電）'}。`
       : d.requiresItem ? `${d.name}提供 ${d.power} kW 穩定電力，不受夜晚與${g.loc('沙塵暴')}影響。`
         : d.scalesWith === 'heat' ? `這裡冰殼薄，${d.name}日夜都能穩定發電，約 ${Math.round(p.kw)} kW。`
           : d.scalesWith === 'flow' ? `這裡的河流逕流夠大，${d.name}日夜都能發電，約 ${Math.round(p.kw)} kW。`
+            : d.scalesWith === 'wind' ? `這裡夜面的冷空氣不停吹向日面，${d.name}約 ${Math.round(p.kw)} kW，但${g.loc('沙塵暴')}來時大多要停機。`
             : `${d.name}約 ${Math.round(p.kw)} kW，在這裡是最划算的電源。`
     add({ text: `建造${d.name}`, why: `${why}${how}`, build: p.id, urgent })
   }

@@ -54,6 +54,13 @@ if (planetId === 'methane-sea') {
     lines.push(`| ${name} (\`${id}\`) | ${pct(at.length)} | ${f(median(at))} |`)
   }
 }
+if (planetId === 'tidally-locked') {
+  lines.push('', '## Tidally locked world', '', '| First finished | Reached | Median sol |', '|---|---|---|')
+  for (const [id, name] of [['sabatier', 'Sabatier 燃料廠'], ['wind', '風力機'], ['reactor', '小型核分裂堆'], ['chem', '化工廠']]) {
+    const at = runs.map(r => r.firstBuilt[id]).filter((v): v is number => v !== undefined)
+    lines.push(`| ${name} (\`${id}\`) | ${pct(at.length)} | ${f(median(at))} |`)
+  }
+}
 const wiped = runs.filter(r => r.wipedSol !== undefined)
 lines.push('', '## Survival', '')
 lines.push(`- Ground population wiped out at some point: ${pct(wiped.length)}${wiped.length ? ` (median sol ${f(median(wiped.map(r => r.wipedSol!)))})` : ''}`)

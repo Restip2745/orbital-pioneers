@@ -358,6 +358,60 @@ EVENTS.push({
   },
 })
 
+// ── Tidally locked worlds ─────────────────────────────────────────────────
+
+/** Facilities out in the open that a gale can tear up: arrays, turbines, and anything out in the hinterland. */
+const exposed = (g: Game, b: BaseState) => b.buildings.filter(y => {
+  if (!y.done || y.broken || y.def === 'outpost') return false
+  const d = g.buildingDef(y.def)
+  return !!d.solarPeakKw || d.scalesWith === 'wind' || y.annex !== undefined
+})
+
+EVENTS.push({
+  id: 'gale',
+  art: 'impact',
+  // Only while a gale is actually over the outpost or its hinterland.
+  weight: (g, b) => {
+    if (!g.planet.tidalLock || !exposed(g, b).length) return 0
+    const here = g.solarFactor(b).inStorm || (b.annexes ?? []).some(a => a.cut)
+    return here ? 8 : 0
+  },
+  create: (g, b) => {
+    const x = g.pickOne(exposed(g, b))
+    const p = g.pickOne(g.peopleAt(b.id))
+    return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, gust: Math.round(150 + g.random() * 90) } } : null
+  },
+  title: () => '暴風撲向哨站',
+  text: (g, ev, b) => `夜面的冷空氣越過晨昏線傾瀉而下，「${b.name}」測到每小時 ${ev.vars.gust} 公里的陣風，沙石打在艙壁上像下冰雹。${g.buildingDef(String(ev.vars.def)).name}的固定索已經斷了兩條，整座結構在風裡晃。${who(g, ev)}請示怎麼處理。`,
+  options: (g, ev, b) => {
+    const x = b.buildings.find(y => y.uid === ev.vars.uid)
+    const name = g.buildingDef(String(ev.vars.def)).name
+    return [
+      {
+        label: '冒著暴風出去加固', detail: '消耗 2 t 零件，三天內建造人力減半；有人可能受傷。',
+        blocked: b.stock.parts < 2 ? '基地零件不足。' : '', trust: 3,
+        resolve: () => {
+          b.stock.parts -= 2
+          g.addLaborMod(b, 0.5, 3, '暴風搶修')
+          if (g.roll(0.3)) { g.addLaborMod(b, 0.85, 8, '搶修受傷'); return `${nm(g, ev)}帶人頂著暴風把${name}重新拉好，回來時有兩個人被飛石砸傷，要休養一陣子。` }
+          return `${nm(g, ev)}帶人頂著暴風把${name}重新拉好，全員平安回到艙內。`
+        },
+      },
+      {
+        label: '收起來順風擺放', detail: `${name}停機 3 sol，等風過了再展開。`,
+        resolve: () => { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 3 } return `${name}收攏、轉成順風，三天後重新展開。` },
+      },
+      {
+        label: '讓它硬撐', detail: '不花材料，但有一半機會整座吹壞，修好要 12 sol。', trust: -2,
+        resolve: () => {
+          if (g.roll(0.5)) { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 12 } return `凌晨一陣強風，${name}整座翻倒，零件散了一公里。要十幾天才修得好。` }
+          return `${name}撐過去了，只是少了幾塊面板。`
+        },
+      },
+    ]
+  },
+})
+
 // ── Ice-shell worlds ──────────────────────────────────────────────────────
 
 const OCEAN_CHOICE = { protect: '保護海洋', study: '謹慎研究', exploit: '照樣開採' } as const

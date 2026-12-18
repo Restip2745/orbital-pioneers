@@ -16,7 +16,7 @@ const fail = (msg: string): Result => ({ ok: false, msg })
 
 // ── Site specialities ─────────────────────────────────────────────────────
 
-export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general' | 'vent' | 'stain' | 'coast' | 'river' | 'dunes'
+export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general' | 'vent' | 'stain' | 'coast' | 'river' | 'dunes' | 'dawn' | 'dusk' | 'windgap'
 
 export interface Specialty {
   id: SpecialtyId
@@ -75,6 +75,22 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
     desc: '暗色的有機砂堆成長條沙丘：化工廠 ×1.4。冰岩埋在砂下，採水比較吃力，地面也比較軟。',
     bonus: { chem: 1.4 },
   },
+  // Tidally locked worlds.
+  dawn: {
+    id: 'dawn', name: '向陽緣', icon: 'sun',
+    desc: '晨昏帶靠日面的一側，恆星低掛在地平線上不會落下：太陽能 ×1.3、溫室 ×1.2。地下冰少，水要靠夜側的哨站送來。適合當網路的電廠。',
+    bonus: { solar: 1.3, greenhouse: 1.2 },
+  },
+  dusk: {
+    id: 'dusk', name: '背陽緣', icon: 'ice',
+    desc: '晨昏帶靠夜面的一側，夜面冰川的邊緣就在眼前：冰層開採 ×1.5、燃料廠 ×1.2。恆星在地平線下，電要靠風力、核能或輸電線。適合當網路的水源地。',
+    bonus: { icemine: 1.5, sabatier: 1.2 },
+  },
+  windgap: {
+    id: 'windgap', name: '風口', icon: 'power',
+    desc: '夜面的冷空氣從這裡的山口灌向日面，風從不停：風力機 ×1.35。暴風來時也最猛。',
+    bonus: { wind: 1.35 },
+  },
   general: {
     id: 'general', name: '綜合', icon: 'house',
     desc: '沒有特別突出的資源，各種設施都能蓋，但沒有加成。',
@@ -83,7 +99,23 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
 }
 
 /** What a site is good at, from its ground truth (or the orbital estimate). */
-export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg' | 'shellKm' | 'carbon' | 'shore' | 'flow' | 'dunes'>, lat: number): Specialty {
+export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg' | 'shellKm' | 'carbon' | 'shore' | 'flow' | 'dunes' | 'sun' | 'wind' | 'habitable'>, lat: number): Specialty {
+  if (t.sun !== undefined) {
+    // Tidally locked world: which side of the terminator a site leans to matters most.
+    const iceScore = t.ice * Math.min(1, 8 / Math.max(1, t.iceDepthM ?? 20))
+    // Out on the day or night side nobody lives: only the ore sets a region apart.
+    if (!t.habitable) return t.metal >= 0.6 ? SPECIALTIES.mining : SPECIALTIES.general
+    const cands: [SpecialtyId, number][] = [
+      ['mining', t.metal / 0.6],
+      ['windgap', (t.wind ?? 0) / 0.85],
+      ['dawn', t.sun / 0.13],
+      ['dusk', -t.sun / 0.13 * Math.min(1, iceScore / 0.3)],
+      ['highland', t.elevationKm / 2.4],
+    ]
+    cands.sort((a, b) => b[1] - a[1])
+    if (cands[0][1] >= 1) return SPECIALTIES[cands[0][0]]
+    return SPECIALTIES.general
+  }
   if (t.flow !== undefined) {
     // Methane-sea world: no sun to farm, fuel everywhere; coasts, rivers, sand, ore and bare ice set sites apart.
     const cands: [SpecialtyId, number][] = [
@@ -130,7 +162,7 @@ export function baseSpecialty(g: Game, b: BaseState): Specialty {
 export function tileSpecialty(g: Game, col: number, row: number): { sp: Specialty; sure: boolean } | undefined {
   const v = g.tileView(col, row)
   if (v.metal === undefined || v.ice === undefined || v.elevationKm === undefined || v.slopeDeg === undefined) return undefined
-  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg, shellKm: v.shellKm, carbon: v.carbon, shore: v.shore, flow: v.flow, dunes: v.dunes }, v.lat), sure: v.surveyed }
+  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg, shellKm: v.shellKm, carbon: v.carbon, shore: v.shore, flow: v.flow, dunes: v.dunes, sun: v.sun, wind: v.wind, habitable: v.habitable }, v.lat), sure: v.surveyed }
 }
 
 /** Output multiplier a base's speciality gives a building. */
@@ -286,12 +318,14 @@ export function routeCapacity(g: Game, r: Route): number {
 /** Move goods along working routes so each end keeps what it needs. */
 function stepRoutes(g: Game, dt: number): void {
   const s = g.state
+  stepPowerLines(g)
   for (const r of s.routes ?? []) {
     const wasCut = !!r.cut
     r.cut = routeCut(g, r)
     const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
     if (!a || !b) continue
-    if (r.done && r.cut !== wasCut) g.log(r.cut ? 'warn' : 'info', r.cut ? `沙塵暴切斷了「${a.name}」—「${b.name}」路線，車隊停駛。` : `「${a.name}」—「${b.name}」路線恢復通行。`, { to: [`b:${a.id}`, `b:${b.id}`] })
+    const line = !!g.planet.powerLines
+    if (r.done && r.cut !== wasCut) g.log(r.cut ? 'warn' : 'info', r.cut ? `沙塵暴切斷了「${a.name}」—「${b.name}」路線，車隊停駛${line ? '，輸電線跳脫' : ''}。` : `「${a.name}」—「${b.name}」路線恢復通行${line ? '，輸電線重新送電' : ''}。`, { to: [`b:${a.id}`, `b:${b.id}`] })
     const flow = emptyStock()
     if (r.done && !r.cut && r.auto !== false && dt > 0) {
       let cap = routeCapacity(g, r) * dt
@@ -322,6 +356,60 @@ function stepRoutes(g: Game, dt: number): void {
   }
 }
 
+// ── Power lines (tidally locked worlds) ──────────────────────────────────
+
+/** Share of the power sent down a line that arrives at the other end. */
+export function lineEfficiency(g: Game, r: Route): number {
+  const pl = g.planet.powerLines
+  return pl ? Math.max(0, 1 - pl.lossPer1000Km * r.km / 1000) : 0
+}
+
+/** Net power a base gets over its power lines, kW (positive in, negative out). */
+export function powerLinkKw(g: Game, b: BaseState): number {
+  if (!g.planet.powerLines) return 0
+  let kw = 0
+  for (const r of g.state.routes ?? []) {
+    if (!r.kw) continue
+    if (r.a === b.id) kw += r.kw > 0 ? -r.kw : -r.kw * lineEfficiency(g, r)
+    else if (r.b === b.id) kw += r.kw > 0 ? r.kw * lineEfficiency(g, r) : r.kw
+  }
+  return kw
+}
+
+/**
+ * Set each power line's flow from the last rates: a base with power to spare
+ * feeds one that is short, up to the line's rating and less the line loss.
+ * The day side's sun ends up lighting the night edge's ice works; a gale that
+ * cuts the route trips the line too.
+ */
+function stepPowerLines(g: Game): void {
+  const pl = g.planet.powerLines
+  const s = g.state
+  if (!pl) return
+  // What each base makes and needs on its own, without its lines.
+  const spare = new Map<number, number>()
+  for (const b of s.bases) spare.set(b.id, b.rates.powerGen - (b.rates.powerLink ?? 0) - b.rates.powerUse)
+  const routes = (s.routes ?? []).filter(r => r.done && !r.cut)
+  for (const r of s.routes ?? []) r.kw = undefined
+  // Biggest shortfalls first, each fed from the line with the most to give.
+  const short = s.bases.filter(b => (spare.get(b.id) ?? 0) < 0).sort((x, y) => (spare.get(x.id) ?? 0) - (spare.get(y.id) ?? 0))
+  for (const b of short) {
+    const lines = routes.filter(r => r.a === b.id || r.b === b.id)
+      .map(r => ({ r, from: r.a === b.id ? r.b : r.a }))
+      .sort((x, y) => (spare.get(y.from) ?? 0) - (spare.get(x.from) ?? 0))
+    for (const { r, from } of lines) {
+      const need = -(spare.get(b.id) ?? 0)
+      const give = spare.get(from) ?? 0
+      const eff = lineEfficiency(g, r)
+      if (need <= 0.5 || give <= 0.5 || eff <= 0 || r.kw) continue
+      const sent = Math.min(give, need / eff, pl.kw)
+      r.kw = r.a === from ? sent : -sent
+      spare.set(from, give - sent)
+      spare.set(b.id, -need + sent * eff)
+    }
+  }
+}
+
 // ── Convoys: migrants and pioneer teams ──────────────────────────────────
 
 function lifeFor(people: number, sols: number): Partial<Stock> {
@@ -344,6 +432,7 @@ export function pioneerPlan(g: Game, fromId: number, col: number, row: number, a
   else if (s.convoys?.some(c => c.kind === 'pioneer' && c.col === col && c.row === row)) why = '已經有拓荒隊在前往那裡。'
   else if (v.polarCap) why = '極冠上無法建站。'
   else if (tr.liquid) why = '那裡是甲烷海，拓荒隊沒辦法在海上建站。'
+  else if (g.uninhabitable(col, row)) why = `${g.uninhabitable(col, row)}。`
   else if (km > OVERLAND.maxKm) why = `距離 ${Math.round(km)} km，超過拓荒隊的行程上限 ${OVERLAND.maxKm} km。`
   else if (v.scan <= 0 && !v.surveyed) why = '那個區域還沒有測繪，拓荒隊不知道路。'
   else if (tr.slopeDeg > 15 && v.surveyed) why = '坡度太大，無法建站。'
