@@ -323,7 +323,7 @@ EVENTS.push(
     // Tides flex the shell hardest where it is thin and cracked.
     weight: (g, b) => {
       if (!g.terrain.iceShell || b.buildings.filter(x => x.done && x.def !== 'outpost').length < 2) return 0
-      return 0.6 + 2.5 * (g.tile(b.col, b.row).heat ?? 0)
+      return 0.4 + 1.6 * (g.tile(b.col, b.row).heat ?? 0)
     },
     create: (g, b) => {
       const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
