@@ -148,3 +148,24 @@ Reading:
 - yard-max's colony also grows much larger (median 542 on the ground): its extra Sabatier plants and chem plants come with solar and a busier economy that keeps waking sleepers.
 - yard-late got worse: its outposts are smaller when the yard goes up, and extra chem plants and fabs take hands and power they needed. Growing the economy for the ark pays off only once the colony stands (robots-first gets there fastest).
 - 殖民地自立 (500 people and a year self-sufficient) is still never reached, even in yard-max runs with 500+ people: the year-long self-sufficiency streak keeps breaking. Worth a look separately.
+
+## 2026-12-18: natural births and what 殖民地自立 measures (Jeff)
+
+**Why 殖民地自立 never happened**: the year-long count reset whenever any outpost's food, water or oxygen *rate* dipped below zero or its power fell short for a moment, even with hundreds of tonnes in store. A dust storm, a new facility drawing power before its solar was up, or a few more mouths before the next greenhouse each did it. In 6000-sol runs with ~1,000 people on the ground the longest count was ~270 sols; a year is ~333.
+
+Changes:
+
+- **Natural births** (`BIRTHS_PER_ADULT_YEAR` = 0.025, Jeff's ask): an outpost that is at least a 聚落, has 10+ adults, a free bed and 60 sols of balanced life support has ~25 births per 1,000 adults a year. Children eat (half) and take beds from birth and join the workforce at 18 (as gestated children already did). The first one at each outpost is announced. 星球上的第一個孩子 counts them too.
+- **Self-sufficient now means living without the ark** (Jeff chose this): a sol counts unless the ark shipped food, water or oxygen down, an outpost with people has stores of any of them that would run out within 60 sols at the current rate, or its power can't cover life support (industry brownouts don't count). `Game.selfSupporting`, `SELF_RESERVE_SOLS`.
+
+20 seeds, before → after:
+
+| | yard-robots, 3000 sols | yard-max, 3000 sols | yard-max, 6000 sols |
+|---|---|---|---|
+| 殖民地自立 reached | 0 → **4**/20 (median sol 2744) | 0 → **10**/20 (median sol 2414, ~7 years) | **13**/20 |
+| First child born | 0 → 17/20 (median sol 1138) | 0 → 15/20 (median sol 1339) | 15/20 |
+| Second ark finished | 14 → 14/20 | 15 → 15/20 | 15/20 |
+| Ground population at the end (median) | 158 → 165 | 542 → 549 | 956 |
+
+- 殖民地自立 is now reachable: about 7 years into a well-run game, once 500 people are on the ground. Runs that never get 500 down still miss it, which is the point of the milestone.
+- Births start late (median ~3.5 years): outposts keep their beds full with sleepers from the ark, and a family only has a child when there is a free bed. Over 18 years births roughly make up for deaths; the population mostly grows by waking sleepers. The first generation born here comes of age around sol 6,000+, so births matter for the colony after the ark's sleepers are all down.

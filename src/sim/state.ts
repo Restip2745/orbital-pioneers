@@ -102,6 +102,8 @@ export interface BaseRates {
   inStorm: boolean
   housing: number
   shielding: number
+  /** Power life support needs (kW): people and robots, before any industry. */
+  lifePower?: number
 }
 
 export interface BaseState {
@@ -147,6 +149,10 @@ export interface BaseState {
   worksWarned?: Record<string, boolean>
   /** Sols in a row with food, water, oxygen and power all in balance. */
   okSols?: number
+  /** Natural births owed but not yet whole (fraction of a child). */
+  birthCarry?: number
+  /** Adults who were born here and have come of age. */
+  adultsBorn?: number
   /** How much the outpost trusts the command, 0–100 (hidden; shown in words). Missing = 60. */
   trust?: number
   /** What moved it lately, newest first. */
@@ -436,6 +442,8 @@ export interface GameState {
   unlocked: string[]
   log: LogEntry[]
   selfSufficientSols: number
+  /** Last time the ark shipped food, water or oxygen down. */
+  lifeAidT?: number
   outcome: null | 'won' | 'lost'
   outcomeText: string
   nextId: number
