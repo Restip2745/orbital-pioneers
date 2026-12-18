@@ -99,6 +99,12 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
   await fastForward(page, 5 * 86400, 'g.state.bases.length > 0')
   const bases = await page.evaluate(() => (window as unknown as { __op: Op }).__op.game.state.bases.length)
   expect(bases).toBe(1)
+  // Looking at the outpost from close up: its machinery is in the ambient mix.
+  await page.evaluate(() => {
+    const op = (window as unknown as { __op: { hud: { focusUnit(k: string): void }; game: { state: { bases: { id: number }[] } } } }).__op
+    op.hud.focusUnit(`b:${op.game.state.bases[0].id}`)
+  })
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __op: { ambience: { levels: { base: number } } } }).__op.ambience.levels.base), { timeout: 30_000 }).toBeGreaterThan(0)
   const sol = await page.evaluate(() => Math.floor((window as unknown as { __op: Op }).__op.game.sol))
 
   // Save to slot 2 from the pause menu.

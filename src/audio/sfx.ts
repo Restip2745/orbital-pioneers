@@ -392,7 +392,7 @@ export class SfxPlayer {
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return
       if (document.hidden) void this.ctx.suspend()
-      else if (this.vol > 0) void this.ctx.resume()
+      else void this.ctx.resume()
     })
   }
 
@@ -413,7 +413,7 @@ export class SfxPlayer {
       this.out.gain.value = this.vol
       this.out.connect(comp).connect(this.ctx.destination)
     }
-    if (this.ctx.state !== 'running' && this.vol > 0 && !document.hidden) void this.ctx.resume()
+    if (this.ctx.state !== 'running' && !document.hidden) void this.ctx.resume()
   }
 
   get volume(): number { return this.vol }
@@ -422,9 +422,11 @@ export class SfxPlayer {
     this.vol = v
     if (!this.ctx || !this.out) return
     this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03)
-    if (v <= 0) void this.ctx.suspend()
-    else if (!document.hidden) void this.ctx.resume()
+    // The context stays running at zero: the ambient beds share it.
   }
+
+  /** The audio context, once a tap or key has unlocked audio. */
+  get context(): AudioContext | null { return this.ctx }
 
   /** Play a sound now, unless it (or its group) just played. `level` scales this one play. */
   play(id: SfxId, level = 1): void {

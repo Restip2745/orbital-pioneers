@@ -13,6 +13,7 @@ import { ARK2_MODULES, ARK2_STOCK, boardArk, type DepartChoice } from './sim/shi
 import { saga } from './sim/saga'
 import { MusicDirector } from './audio/music'
 import { SfxPlayer, clickSound, type SfxId } from './audio/sfx'
+import { Ambience, type AmbientScene } from './audio/ambient'
 import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality } from './render/scene'
@@ -300,6 +301,36 @@ window.addEventListener('pointerdown', e => {
   if (el?.disabled && el.dataset.sfx !== 'none') sfx.play('deny')
 }, { capture: true })
 
+const AMBIENT_KEY = 'orbital-dawn-ambient-volume'
+/** Ambient beds (ark hull, wind, storm, outpost machinery), on the effects' audio context. */
+const ambience = new Ambience(() => sfx.context, (() => {
+  const v = Number(store.get(AMBIENT_KEY) ?? '0.7')
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.7
+})())
+
+/** What the camera is looking at, for the ambient mix. The title screen (menu or pause) is quiet. */
+function ambientScene(g: Game, v: SceneView): AmbientScene | null {
+  if (document.querySelector('.title-screen')) return null
+  const f = v.currentFocus
+  const s: AmbientScene = { focus: 'planet', altKm: v.cameraAltKm, pressureKPa: g.state.climate.pressureKPa, storm: false, buildings: 0 }
+  let at: { col: number; row: number } | undefined
+  if (f.kind === 'ship') s.focus = 'ship'
+  else if (f.kind === 'tile') at = f
+  else if (f.kind === 'unit') {
+    const [k, id] = [f.key.slice(0, f.key.indexOf(':')), Number(f.key.slice(f.key.indexOf(':') + 1))]
+    if (k === 'b') {
+      const b = g.state.bases.find(x => x.id === id)
+      if (b) { at = b; s.buildings = b.buildings.length }
+    } else if (k === 'm') at = g.state.missions.find(x => x.id === id)
+    else if (k === 'c') at = g.state.convoys?.find(x => x.id === id)
+  }
+  if (at) {
+    s.focus = 'ground'
+    s.storm = g.solarFactor(at).inStorm
+  }
+  return s
+}
+
 /** What the world sounds like: game events → sound effects. */
 const WORLD_SOUND: Record<string, SfxId> = {
   launch: 'launch', landed: 'landing', built: 'built', facility: 'built', baseFounded: 'founded', surveyed: 'survey',
@@ -464,7 +495,8 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
         </select></label>
         <label class="ts-row"><span>角色報告時放慢到 1 分/秒</span><input id="ts-slow" type="checkbox" ${ctl.autoSlow ? 'checked' : ''}></label>
         <label class="ts-row"><span>背景音樂音量</span><input id="ts-vol" type="range" min="0" max="100" value="${Math.round(music.volume * 100)}"><b id="ts-volv">${Math.round(music.volume * 100)}%</b></label>
-        <label class="ts-row"><span>音效音量</span><input id="ts-sfx" type="range" min="0" max="100" value="${Math.round(sfx.volume * 100)}"><b id="ts-sfxv">${Math.round(sfx.volume * 100)}%</b></label>`)
+        <label class="ts-row"><span>音效音量</span><input id="ts-sfx" type="range" min="0" max="100" value="${Math.round(sfx.volume * 100)}"><b id="ts-sfxv">${Math.round(sfx.volume * 100)}%</b></label>
+        <label class="ts-row"><span>環境音音量</span><input id="ts-amb" type="range" min="0" max="100" value="${Math.round(ambience.volume * 100)}"><b id="ts-ambv">${Math.round(ambience.volume * 100)}%</b></label>`)
       const qs = panel.querySelector<HTMLSelectElement>('#ts-quality')!
       qs.value = qualityPref()
       qs.onchange = () => { store.set(QUALITY_KEY, qs.value); applyQuality() }
@@ -488,6 +520,12 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
       }
       // Let go of the slider: hear the new level.
       fs.onchange = () => sfx.play('confirm')
+      const am = panel.querySelector<HTMLInputElement>('#ts-amb')!
+      am.oninput = () => {
+        ambience.setVolume(Number(am.value) / 100)
+        store.set(AMBIENT_KEY, String(Number(am.value) / 100))
+        panel.querySelector('#ts-ambv')!.textContent = `${am.value}%`
+      }
     } else if (id === 'credits') {
       showPanel(`<h2>關於</h2>
         <p>一艘核分裂殖民方舟在數十年的航行後抵達阿登 b。你是方舟指揮官：測繪星球、選址登陸、建立彼此支援的哨站網路，讓殖民地在資源耗盡前自給自足。</p>
@@ -821,7 +859,7 @@ async function startGame(g: Game): Promise<void> {
   v.onPickUnit = key => h.focusUnit(key)
   v.onPickShip = () => h.focusUnit('ship')
   // Handle for debugging and automated play-testing from the console.
-  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net, music: score, sfx }
+  ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net, music: score, sfx, ambience }
   let outcomeShown = !!g.state.outcome
   g.onEvent = (kind, data) => {
     const snd = WORLD_SOUND[kind]
@@ -870,6 +908,9 @@ async function startGame(g: Game): Promise<void> {
       h.render()
     }
     if (uiTimer === 0) {
+      const amb = ambientScene(g, v)
+      if (amb) ambience.update(amb)
+      else ambience.silence()
       autosave(autoPending)
       autoPending = false
     }

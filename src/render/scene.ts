@@ -318,6 +318,11 @@ export class SceneView {
     }
   }
 
+  /** Camera height above the mean surface, km (for the ambient sound mix). */
+  get cameraAltKm(): number {
+    return Math.max(0, this.camera.position.length() - 1) * this.game.planet.radiusKm
+  }
+
   get currentFocus(): Focus {
     return this.focus
   }
