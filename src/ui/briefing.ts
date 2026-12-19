@@ -6,6 +6,7 @@
 import type { Game } from '../sim/game'
 import type { Person } from '../sim/roster'
 import { DEG } from '../sim/geo'
+import { circularSpeed } from '../sim/orbit'
 import { icon } from './icons'
 import { talkingFace } from './faces'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
@@ -50,6 +51,7 @@ export function briefingPages(g: Game): BriefingPage[] {
   const ice = g.terrain.iceShell
   const methane = g.terrain.methaneSea
   const tidal = p.tidalLock
+  const well = p.liftoff
   const [shellMin, shellMax] = p.terrain.shellKm ?? [5, 30]
   const airCell = p.pressureKPa < 0.001 ? '幾乎是真空' : `${p.pressureKPa} kPa · ${airName[air[0]] ?? air[0]} ${Math.round(air[1] * 100)}%`
 
@@ -67,14 +69,16 @@ export function briefingPages(g: Game): BriefingPage[] {
           ${cell('lander', '登陸艇', `${sh.landers} 艘`)}
           ${cell('probe', '探測器', `${sh.probes} 個`)}
           ${cell('kit', '前哨套件', `${sh.outpostKits} 套`)}
-          ${cell('methalox', '甲烷液氧', `${n0(sh.stock.methalox)} t`)}
+          ${cell('methalox', g.loc('甲烷液氧'), `${n0(sh.stock.methalox)} t`)}
           ${cell('dv', '剩餘 Δv', `${n0(g.shipDeltaV())} m/s`)}
           ${cell('reactor', '反應爐燃料', `約 ${sh.reactorYears.toFixed(0)} 年`)}
           ${cell('food', '船上食物', `${n0(sh.stock.food)} t`)}
           ${cell('orbit', '已部署衛星', sats.length ? `${sats.length} 顆` : '無')}
         </div>
         ${sats.length ? `<div class="hint">機庫裡的${sats.map(esc).join('、')}已經釋放到軌道上。</div>` : ''}
-        <div class="hint">推進劑和物資都是從地球帶來的，用一點少一點。我們得趁還有餘裕的時候在地面站穩。</div>`,
+        <div class="hint">${well
+          ? `這裡的重力是 ${(p.gravity / 9.81).toFixed(2)} g，登陸艇每爬回軌道一次要燒掉好幾十噸液氫，艇用液氫只夠來回幾趟。方舟主槽的液氫要留著讓方舟自己降落：繞軌道改傾角也很貴，能不動就不動。`
+          : '推進劑和物資都是從地球帶來的，用一點少一點。我們得趁還有餘裕的時候在地面站穩。'}</div>`,
     },
     {
       title: `我們對 ${esc(p.name)} 的了解`,
@@ -89,13 +93,15 @@ export function briefingPages(g: Game): BriefingPage[] {
           ${cell('oxygen', '大氣', airCell)}
           ${cell('radiation', '地表輻射', `${p.surfaceRadiation} mSv/日`, p.surfaceRadiation > 0.1 ? 'warn' : undefined)}
           ${cell('sun', '日照', `地球的 ${Math.round(p.insolation * 100)}%`)}
-          ${tidal ? cell('ice', '水冰', '夜面整片冰川，日面幾乎沒有') : ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : methane ? cell('fuel', '液體', '極區有甲烷海，赤道有沙丘') : cell('ice', '水冰', iceHint)}
+          ${well ? cell('ice', '水', `地下處處有水，極區（緯度 ${p.terrain.polarCapLat}° 以上）有冰冠`) : tidal ? cell('ice', '水冰', '夜面整片冰川，日面幾乎沒有') : ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : methane ? cell('fuel', '液體', '極區有甲烷海，赤道有沙丘') : cell('ice', '水冰', iceHint)}
         </div>
         <h3>目前的了解程度</h3>
         ${meter('軌道測繪', scanned, `${Math.round(scanned * 100)}%`)}
         ${meter('地面確認', surveyed ? Math.min(1, surveyed / 25) : 0, surveyed ? `${surveyed} 個區域` : '尚無')}
         ${meter('天氣觀測', g.hasWeatherSat ? 0.6 : 0.05, g.hasWeatherSat ? '氣象衛星運作中' : '只能從軌道上看')}
-        <div class="hint">${tidal
+        <div class="hint">${well
+          ? `強磁場加上濃厚的大氣，地表輻射幾乎只剩背景值；不必穿加壓衣，戴呼吸器就能出門，居住艙和外面同壓。麻煩的是重力：人在 ${(p.gravity / 9.81).toFixed(2)} g 下做事慢、容易勞損，機器人不受影響。低軌道速度約 ${n0(circularSpeed(p, s.orbit.altKm) / 1000)} km/s，化學火箭根本爬不出去，只有核熱引擎做得到，而且非常貴。濕重的空氣常常形成雷暴，地函很熱，地震頻繁，地熱很淺。`
+          : tidal
           ? `它潮汐鎖定在紅矮星旁，一面永遠白天、一面永遠黑夜。日面恆星永不落下，地表約 ${Math.round(tidal.substellarK - 273.15)} °C，還有閃焰直射；夜面永遠照不到光，冰封在 ${Math.round(tidal.nightK - 273.15)} °C 的冰川下。只有中間寬約 ${tidal.bandDeg * 2}° 的晨昏帶住得了人：靠日面那側有陽光、缺水，靠夜面那側有冰、沒有陽光。夜面的冷空氣不停越過晨昏線吹向日面，風勢一強就成了暴風，會擋住登陸和車隊、吹斷輸電線。`
           : methane
           ? `濃厚的大氣擋掉了幾乎所有輻射，地面上不用加壓衣，只要保暖服和氧氣面罩。但橘色霧霾吃掉了大半陽光，太陽能派不上用場；−179 °C 的冷空氣會一直帶走居住艙的熱，保溫很耗電。極區常下甲烷暴雨，河流會漲水、車隊會受阻。`
@@ -105,11 +111,18 @@ export function briefingPages(g: Game): BriefingPage[] {
     },
     {
       title: '建議的第一步',
-      say: `我的建議是先別急著下去。讓方舟繞幾圈把星球測繪出來，挑幾個有希望的區域，
+      say: well
+        ? `我的建議是：在這裡，方舟本身就是最好的登陸艇。先繞幾圈把星球測繪出來，用探測器確認一塊夠平、夠硬的地，
+        然後趁液氫還夠，讓整艘方舟降落。之後的擴張都從地面來。最後怎麼做，由你決定。`
+        : `我的建議是先別急著下去。讓方舟繞幾圈把星球測繪出來，挑幾個有希望的區域，
         先派探測器或偵查隊確認地面，再決定在哪裡建第一座前哨。最後怎麼做，由你決定。`,
       body: `<ol class="bf-steps">
           <li>${icon('scan')}<span><b>從軌道測繪</b><small>把時間加快，方舟每繞一圈就照亮一條地表。</small></span></li>
-          ${tidal
+          ${well
+            ? `<li>${icon('target')}<span><b>找方舟的落腳處</b><small>打開「登陸適性」地圖：方舟需要 6° 以下的平地和堅硬的地基，附近最好有水和金屬。</small></span></li>
+          <li>${icon('probe')}<span><b>確認地面，然後讓方舟降落</b><small>探測器不用燃料，先用它確認地面。登陸艇只夠跑幾趟，與其來回運補，不如早點讓方舟整艘落地，所有休眠者在地面醒來。</small></span></li>
+          <li>${icon('house')}<span><b>從地面擴張</b><small>落地後用拓荒隊和車隊路線往外開新哨站；地熱、風力和核能撐起電力，最後在殖民鎮造核熱火箭，重新回到軌道。</small></span></li>`
+            : tidal
             ? `<li>${icon('target')}<span><b>找候選區域</b><small>打開「晨昏帶」地圖：只有綠色的晨昏帶能建站。靠日面那側適合發電，靠夜面那側適合採冰；之後用車隊路線和輸電線把兩邊連起來，再把日面、夜面納入腹地。</small></span></li>
           <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚地基、冰層深度和常年風力。日面和夜面可以偵查，但不能建站。</small></span></li>`
             : methane
@@ -120,7 +133,7 @@ export function briefingPages(g: Game): BriefingPage[] {
           <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚冰殼厚度、碳含量與地基。</small></span></li>`
             : `<li>${icon('target')}<span><b>找候選區域</b><small>打開「登陸適性」地圖：冰多、平坦、中低緯度的區域最好。</small></span></li>
           <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚地基、毒性與冰層深度。</small></span></li>`}
-          <li>${icon('house')}<span><b>建立前哨</b><small>選好區域後喚醒殖民者，派登陸艇建立第一座前哨。</small></span></li>
+          ${well ? '' : `<li>${icon('house')}<span><b>建立前哨</b><small>選好區域後喚醒殖民者，派登陸艇建立第一座前哨。</small></span></li>`}
         </ol>`,
     },
   ]

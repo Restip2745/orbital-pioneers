@@ -15,7 +15,7 @@ import { eventDef, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
 import { relationsCard, sagaPanel } from './saga'
-import { MILESTONES, OVERHAUL, STANDING_POPULATION, condition, conditionWord, saga, yearSols } from '../sim/saga'
+import { milestonesFor, optionalMilestone, OVERHAUL, STANDING_POPULATION, condition, conditionWord, saga, yearSols } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
 import { confirmLanding } from './landing'
@@ -1184,7 +1184,7 @@ export class Hud {
     const c = s.climate
     const wp = g.winProgress()
     const done = saga(s).done
-    const next = MILESTONES.find(m => m.id !== 'arkLanded' && done[m.id] === undefined)
+    const next = milestonesFor(g).find(m => !optionalMilestone(g, m.id) && done[m.id] === undefined)
     const cur = this.ctl.speedIndex
     if (cur > 0 && this.slowPrev === null) this.lastRun = cur
     const run = cur || this.lastRun
@@ -2439,7 +2439,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
   private renderGoal(): void {
     const g = this.game
     const done = saga(g.state).done
-    const list = MILESTONES.filter(m => m.id !== 'arkLanded')
+    const list = milestonesFor(g).filter(m => !optionalMilestone(g, m.id))
     const next = list.find(m => done[m.id] === undefined)
     const n = list.filter(m => done[m.id] !== undefined).length
     if (!next) { this.set(this.goalEl, ''); this.goalEl.hidden = true; return }

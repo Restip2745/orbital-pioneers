@@ -96,6 +96,8 @@ export interface PlanetPalette {
   stain?: string
   /** Liquid seas (methane-sea worlds). */
   sea?: string
+  /** Storm clouds seen from orbit, shadowed and lit sides, 0–1 RGB (default: ochre dust). */
+  storm?: [[number, number, number], [number, number, number]]
   /** The star's light (tidally locked worlds around red dwarfs), 0–1 RGB. */
   sunColor?: [number, number, number]
   atmosphere: [number, number, number]
@@ -153,6 +155,29 @@ export interface PlanetArchetype {
    * e.g. [['沙塵暴', '冰羽'], ['甲烷液氧', '氫氧推進劑']].
    */
   rename?: [string, string][]
+  /**
+   * The lander's propellant tanks hold this share of the mass they were built
+   * for (e.g. liquid hydrogen in tanks sized for methalox, a sixth of the
+   * density). The ark starts with this share of its mission's lander fuel.
+   */
+  landerFuelMul?: number
+  /** How much the seed may change the planet's size, ± fraction (default 0.2). */
+  sizeSpread?: number
+  /**
+   * The ark lands with its stasis pods running (the crew braces them for the
+   * descent) and the sleepers are woken on the ground as beds, air and food
+   * allow, instead of all at once. For worlds where landing early is the plan.
+   */
+  arkPodsLand?: boolean
+  /** Share of the orbital speed the ark's engine has to kill when it lands (default 0.4; dense air takes more). */
+  arkEntryShare?: number
+  /**
+   * A gravity well too deep for chemical rockets. The long goal is the
+   * colony's first own rocket to orbit (milestone 突破重力井) instead of the
+   * second ark: a finished launch complex (launchpad) with this much fuel
+   * (methalox stock) and crew on hand flies it.
+   */
+  liftoff?: { fuelT: number; adults: number }
   /** Changes to the tier's lander for this world (a type built for it). */
   lander?: Partial<LanderDef>
   storms?: StormParams

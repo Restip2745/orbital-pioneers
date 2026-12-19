@@ -45,7 +45,7 @@ export function arkLandingCheck(g: Game, col: number, row: number): ArkLandingCh
   const sh = s.ship
   const massT = g.shipMass()
   // Deorbit, entry behind the heat shield, then the engine for the last of the speed and the hover.
-  const dv = circularSpeed(g.planet, s.orbit.altKm) * ARK_ENTRY_ENGINE_SHARE
+  const dv = circularSpeed(g.planet, s.orbit.altKm) * (g.planet.arkEntryShare ?? ARK_ENTRY_ENGINE_SHARE)
   const prop = massT * (1 - Math.exp(-dv / (g.tier.ship.isp * 9.81)))
   const i = row * TILE_COLS + col
   const tr = g.terrain.tiles[i]
@@ -65,7 +65,8 @@ export function arkLandingCheck(g: Game, col: number, row: number): ArkLandingCh
   else if (s.missions.length) why = '還有登陸艇在外面執行任務，等它們回來。'
   else if (sh.hydrogen < prop) why = `液氫不夠：需要 ${Math.ceil(prop)} t，只有 ${Math.floor(sh.hydrogen)} t。把貨物和人先送下去、減輕方舟重量，可以少用一些。`
   const warn: string[] = []
-  const people = sh.crew + sh.stasis
+  // Sleepers who stay in their pods on the ground don't eat yet.
+  const people = sh.crew + (g.planet.arkPodsLand ? 0 : sh.stasis)
   const foodSols = sh.stock.food / Math.max(1e-6, people * 0.0006)
   const waterSols = sh.stock.water / Math.max(1e-6, people * 0.0005)
   if (people > 0 && waterSols < 60) warn.push(`方舟的水只夠 ${people} 人用 ${Math.floor(waterSols)} sol，降落點附近要先有冰層開採或哨站供水。`)
@@ -82,6 +83,9 @@ export function landArk(g: Game, col: number, row: number): string {
   const sh = s.ship
   sh.hydrogen -= c.prop
   // Everyone in the stasis pods is woken on the ground: the pods were never meant to land.
+  // Unless the crew braced them for it (a world where landing early is the plan): then they keep running on the reactor.
+  const asleep = g.planet.arkPodsLand ? sh.stasis : 0
+  sh.stasis -= asleep
   const woken = g.wakeAll()
   const hard = g.roll(c.risk)
   const name = g.uniqueBaseName(`${g.tier.ship.name}基地`)
@@ -90,6 +94,7 @@ export function landArk(g: Game, col: number, row: number): string {
   b.auto = false
   b.level = 2
   b.embryos = sh.embryos
+  if (asleep) b.stasis = asleep
   b.items = { ...sh.items }
   // The ark's hull replaces the kit's core and solar wing.
   b.buildings = [{ uid: s.nextId++, def: 'arkhull', progress: 1, done: true, broken: false }]
