@@ -1,6 +1,6 @@
 /**
  * Painted event scenes: background plates in the portraits' cel-shaded style, with separately
- * painted parts (lander, outpost, rover, robot) layered on top and moved by CSS. Every layer is
+ * painted parts (lander, outpost, rover, robot, crew) layered on top and moved by CSS. Every layer is
  * placed in percent of a 3:1 stage that covers the dialog's art strip, so the scene crops like
  * the plate. Art comes from scripts/event-scenes.py. Kinds without a painting return null and
  * keep the vector vignette.
@@ -14,8 +14,10 @@ const art = (name: string): string => files[`./art/${name}.webp`] ?? ''
 interface Spot { left: number; top: number; width: number; height: number }
 const LANDER: Spot = { left: 22.5, top: 14.1, width: 22.2, height: 78.2 }
 const OUTPOST: Spot = { left: 55.1, top: 43.8, width: 26.3, height: 39.1 }
-const ROVER: Spot = { left: 48.5, top: 38.5, width: 25.7, height: 42.9 }
 const ROBOT: Spot = { left: 26.2, top: 47.0, width: 19.9, height: 45.4 }
+/** The recon team beside the lander, scaled to the game's survey rover and suited crew (rover a little shorter than a person). */
+const SURVEY: Spot = { left: 47.5, top: 63.9, width: 12.3, height: 28.1 }
+const CREW: Spot = { left: 62.5, top: 58.6, width: 5.9, height: 32.6 }
 
 const at = (s: Spot) => `left:${s.left}%;top:${s.top}%;width:${s.width}%;height:${s.height}%`
 const xy = (x: number, y: number, extra = '') => `left:${x}%;top:${y}%;${extra}`
@@ -43,8 +45,9 @@ const SCENES: Record<string, () => string> = {
   // A dust wall swallows the outpost: dimmed parts, a blinking mast beacon, two dust layers blowing past.
   storm: () => plate('plate_storm') + part('lander', LANDER, 'sc-dim') + part('outpost', OUTPOST, 'sc-dim') +
     beacon(68.7, 44.6) + dust(),
-  // The recon team lands and its rover drives out of the lander's shadow.
-  recon: () => plate('plate_dusk') + part('rover', ROVER, 'sc-rollout') + touchdown() + lander('sc-land', 'sc-burn-land'),
+  // The recon team lands: its survey rover rolls out from behind the lander, then a crew member walks out and points the way.
+  recon: () => plate('plate_dusk') + part('robot', SURVEY, 'sc-rollout') + part('crew', CREW, 'sc-walkout') +
+    touchdown() + lander('sc-land', 'sc-burn-land'),
   // The first lander touches down and the outpost's domes rise behind it.
   outpost: () => plate('plate_dusk') + part('outpost', OUTPOST, 'sc-raise') + `<i class="sc-beacon sc-late" style="${xy(68.7, 44.6)}"></i>` +
     touchdown() + lander('sc-land', 'sc-burn-land'),

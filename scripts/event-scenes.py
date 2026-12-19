@@ -21,8 +21,9 @@ PLATE = (1260, 420)
 PARTS = {
     'lander': ('edit_lander', 'plate_dusk', (700, 150, 1800, 1100), 820),
     'outpost': ('edit_outpost', 'edit_lander', (1900, 500, 3000, 1000), None),
-    'rover': ('edit_rover', 'plate_dusk', (1550, 380, 2650, 1000), None),
     'robot': ('edit_robot', 'plate_dusk', (900, 420, 1700, 1080), None),
+    # the pointing astronaut on the left of the group (the box stops short of their neighbour)
+    'crew': ('plate_people', 'plate_dusk', (1655, 420, 1998, 1100), None),
 }
 
 
