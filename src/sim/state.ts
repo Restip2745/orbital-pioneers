@@ -50,7 +50,7 @@ export interface ShipState {
   /** Already told the player maintenance ran out of parts. */
   maintWarned?: boolean
   /** The ark has come down and is now a ground base (irreversible). */
-  landed?: { baseId: number; t: number; col: number; row: number }
+  landed?: { baseId: number; t: number; col: number; row: number; hard?: boolean }
 }
 
 export interface BuildingState {
