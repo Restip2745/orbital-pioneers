@@ -114,6 +114,8 @@ export interface BaseState {
   /** Sleepers still in the landed ark's stasis pods, woken as the base can take them (PlanetArchetype.arkPodsLand). */
   stasis?: number
   nextWakeT?: number
+  /** The player has paused waking the landed ark's sleepers (they stay safe in the pods). */
+  wakePaused?: boolean
   name: string
   col: number
   row: number

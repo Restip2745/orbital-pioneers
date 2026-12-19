@@ -558,6 +558,7 @@ export class Hud {
         if (base) { g.setAuto(base.id, !g.isAuto(base)); this.render(true) }
         break
       }
+      case 'wakepause': { const base = sel && g.baseAt(sel.col, sel.row); if (base) { base.wakePaused = !base.wakePaused; this.render(true) } break }
       case 'askbuild': {
         const base = sel && g.baseAt(sel.col, sel.row)
         if (base) { base.askBuild = base.askBuild === false; this.render(true) }
@@ -1933,14 +1934,14 @@ export class Hud {
       `<button class="act ${primary ? 'primary' : ''}" data-action="dlg" data-arg="${kind}" ${disabled ? 'disabled' : ''}>${icon(ic)}<span><b>${label}</b><small>${note}</small></span></button>`
     const sos = g.state.stranded?.find(x => x.col === col && x.row === row)
     const sosCard = sos ? `<div class="card warnlist sos"><div>${icon('risk')}受困 ${sos.crew + sos.colonists} 人${sos.robots ? `、${sos.robots} 台機器人` : ''}，避難艙還能撐 ${f1(Math.max(0, (sos.until - g.state.t) / g.solSeconds))} sol。</div>
-      ${g.state.missions.some(m => m.rescueId === sos.id) ? '<div class="hint">救援登陸艇已在路上。</div>' : `<button class="primary" data-action="rescuedlg" data-arg="${sos.id}">派出救援登陸艇</button>`}</div>` : ''
+      ${g.state.missions.some(m => m.rescueId === sos.id) ? '<div class="hint">救援登陸艇已在路上。</div>' : sh.landed ? '' : `<button class="primary" data-action="rescuedlg" data-arg="${sos.id}">派出救援登陸艇</button>`}</div>` : ''
     const fd = findAt(g, col, row)
     const findCard = fd ? `<div class="card find">${icon(FIND_INFO[fd.kind].icon)}<div><b>實地發現：${FIND_INFO[fd.kind].name}</b><small>${FIND_INFO[fd.kind].effect}</small></div></div>` : ''
     return `${sosCard}${findCard}${this.annexTileCard(col, row)}<h3>行動</h3>
       <div class="acts">
-        ${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
+        ${sh.landed ? '' : `${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
         ${act('recon', 'robot', '派遣偵查隊', `由近而遠調查 · 可能有實地發現`, free < 1)}
-        ${act('outpost', 'kit', '建立前哨', `套件 ${sh.outpostKits} · 8 人居住艙`, sh.outpostKits < 1 || free < 1 || !!v.polarCap, true)}
+        ${act('outpost', 'kit', '建立前哨', `套件 ${sh.outpostKits} · 8 人居住艙`, sh.outpostKits < 1 || free < 1 || !!v.polarCap, true)}`}
         ${g.state.bases.length ? (() => {
           const o = pioneerOrigins(g, col, row)[0]
           return act('pioneer', 'person', '派遣拓荒隊', o ? `從「${esc(o.base.name)}」陸路 ${f0(o.km)} km` : `${OVERLAND.maxKm} km 內沒有可派人的哨站`, !o || !!v.polarCap, !!o)
@@ -2081,7 +2082,7 @@ export class Hud {
         ${why && !far ? `<div class="meta warn">${esc(why)}</div>` : ''}
         <div class="row tight mt-1">
           ${far ? '' : `<button data-action="buildroute" data-arg="${o.x.id}" ${why ? 'disabled' : ''}>修建路線</button>`}
-          <button data-action="liftdlg" data-arg="${o.x.id}" ${g.landersFree() < 1 ? 'disabled' : ''}>登陸艇空運</button>
+          ${g.state.ship.landed ? '' : `<button data-action="liftdlg" data-arg="${o.x.id}" ${g.landersFree() < 1 ? 'disabled' : ''}>登陸艇空運</button>`}
         </div></div>`
     }).join('')
     const convoys = (s.convoys ?? []).filter(c => c.from === b.id || c.to === b.id).map(c =>
@@ -2091,7 +2092,7 @@ export class Hud {
     const next = via === 'none' ? nextPass(g, b.col, b.row, COMM_ELEV) : null
     return `
       <h3>通訊</h3>
-      <div class="card compact"><div class="title"><b>${icon('orbit')} ${via === 'relay' ? '中繼衛星連線' : via === 'tower' ? '經地面中繼塔連上方舟' : via === 'pass' ? '方舟正經過上空' : '失聯'}</b>
+      <div class="card compact"><div class="title"><b>${icon('orbit')} ${b.ark ? '指揮部就在這裡' : via === 'relay' ? '中繼衛星連線' : via === 'tower' ? (s.ship.landed ? '經地面中繼塔連上方舟基地' : '經地面中繼塔連上方舟') : via === 'pass' ? '方舟正經過上空' : '失聯'}</b>
         <span class="muted">${next !== null ? `約 ${f1((next - s.t) / 3600)} 小時後過頂` : ''}</span></div>
         <div class="meta">${hasTower(g, b) ? '這裡有地面中繼塔。' : '蓋一座地面中繼塔（建造分頁），就能和附近有中繼塔的哨站互相轉發。'}${via === 'none' ? ` 失聯時機器人效率 ${pct(OFFLINE_ROBOT_EFF)}。` : ''}</div></div>
       <h3>專長</h3>
@@ -2179,6 +2180,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         st('dose', '平均累積劑量', `${f0(b.dose)} mSv`, { cls: b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : '' }),
         ...(gest || b.embryos ? [st('embryo', '培育中 / 庫存胚胎', `${gest} / ${f0(b.embryos)}`, { wide: true })] : []),
       ])}
+      ${b.stasis ? `<div class="autorow ${b.wakePaused ? '' : 'on'}" data-tip="喚醒程序|每半 sol 依空床位、氧氣、水、食物與電力的餘裕喚醒最多 8 人。暫停時休眠者留在艙裡（休眠艙仍要耗電），等基地自給後再繼續。">
+        <span>${icon('stasis')} 休眠艙 <b>${f0(b.stasis)}</b> 人 · 喚醒程序：<b>${b.wakePaused ? '暫停中' : '進行中'}</b></span>
+        <button data-action="wakepause">${b.wakePaused ? '繼續喚醒' : '暫停喚醒'}</button></div>` : ''}
       <h3>電力與人力</h3>
       ${grid([
         st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true }),
