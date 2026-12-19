@@ -1,0 +1,1598 @@
+[
+ {
+  "seed": "BAL001",
+  "sols": 1500,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 1001
+  },
+  "deaths": {
+   "在「新曙光」病逝": 1,
+   "缺水": 7
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 384
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 100,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 150,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 200,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 250,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 300,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 350,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 400,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 450,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 500,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 550,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 600,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 650,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 700,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 750,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 800,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 850,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 900,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 950,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1000,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1050,
+    "ground": 0,
+    "humans": 1000,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1100,
+    "ground": 0,
+    "humans": 1000,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1150,
+    "ground": 0,
+    "humans": 1000,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1200,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1250,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1300,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1350,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1400,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1450,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1500,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   }
+  ],
+  "final": {
+   "ground": 0,
+   "humans": 999,
+   "bases": 1,
+   "stasis": 987,
+   "methalox": 46,
+   "outcome": null
+  },
+  "events": 54,
+  "requests": {
+   "sent": 1,
+   "delayed": 5
+  },
+  "strategy": "fuel-first",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 67.4880362777755,
+    "fuel plant kit": 67.42155749848902,
+    "advice: life": 135.37494523127003,
+    "request: life": 67.68747261563503
+   },
+   "returned": 0,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "fuel plant kit": 1,
+    "advice: life": 2,
+    "request: life": 1
+   },
+   "emptySol": 37
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 11
+  },
+  "wipedSol": 119
+ },
+ {
+  "seed": "BAL002",
+  "sols": 1500,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 586
+  },
+  "deaths": {
+   "缺水": 8
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 384
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 100,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 150,
+    "ground": 5,
+    "humans": 1009,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 200,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 250,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 300,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 350,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 400,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 450,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 500,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 550,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 600,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 650,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 700,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 750,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 800,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 850,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 900,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 950,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1000,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1050,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1100,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1150,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1200,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1250,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1300,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1350,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1400,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1450,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   },
+   {
+    "sol": 1500,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 31
+   }
+  ],
+  "final": {
+   "ground": 0,
+   "humans": 1001,
+   "bases": 1,
+   "stasis": 989,
+   "methalox": 31,
+   "outcome": null
+  },
+  "events": 44,
+  "requests": {
+   "sent": 1,
+   "delayed": 6
+  },
+  "strategy": "fuel-first",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 70.41559180078116,
+    "fuel plant kit": 70.34760900829014,
+    "advice: life": 141.23908035650834,
+    "request: life": 70.61954017825418
+   },
+   "returned": 0,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "fuel plant kit": 1,
+    "advice: life": 2,
+    "request: life": 1
+   },
+   "emptySol": 13
+  },
+  "firstBuilt": {
+   "pad": 6,
+   "sabatier": 12
+  },
+  "wipedSol": 193
+ },
+ {
+  "seed": "BAL003",
+  "sols": 1500,
+  "milestones": {
+   "outpost": 3
+  },
+  "deaths": {
+   "缺水": 8
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 384
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 100,
+    "ground": 1,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 150,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 200,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 250,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 300,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 350,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 400,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 450,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 500,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 550,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 600,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 650,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 700,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 750,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 800,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 850,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 900,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 950,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1000,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1050,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1100,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1150,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1200,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1250,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1300,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1350,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1400,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1450,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 62
+   },
+   {
+    "sol": 1500,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 62
+   }
+  ],
+  "final": {
+   "ground": 0,
+   "humans": 1002,
+   "bases": 1,
+   "stasis": 990,
+   "methalox": 62,
+   "outcome": null
+  },
+  "events": 48,
+  "requests": {
+   "sent": 0,
+   "delayed": 5
+  },
+  "strategy": "fuel-first",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 80.29004938222158,
+    "fuel plant kit": 80.21732253877121,
+    "advice: life": 161.01645982514515
+   },
+   "returned": 0,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "fuel plant kit": 1,
+    "advice: life": 2
+   }
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 12
+  },
+  "wipedSol": 124
+ },
+ {
+  "seed": "BAL004",
+  "sols": 1500,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 176
+  },
+  "deaths": {
+   "電力不足，生命維持失效": 1,
+   "缺水": 7
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 384
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 100,
+    "ground": 7,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 150,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 200,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 250,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 300,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 350,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 400,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 450,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 500,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 550,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 600,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 650,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 700,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 750,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 800,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 850,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 900,
+    "ground": 0,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 950,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1000,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1050,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1100,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1150,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1200,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1250,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1300,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1350,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1400,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1450,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 18
+   },
+   {
+    "sol": 1500,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 18
+   }
+  ],
+  "final": {
+   "ground": 0,
+   "humans": 1001,
+   "bases": 1,
+   "stasis": 989,
+   "methalox": 18,
+   "outcome": null
+  },
+  "events": 37,
+  "requests": {
+   "sent": 0,
+   "delayed": 5
+  },
+  "strategy": "fuel-first",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 73.39798641922687,
+    "fuel plant kit": 73.32851954284814,
+    "advice: life": 147.21277409672618
+   },
+   "returned": 0,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "fuel plant kit": 1,
+    "advice: life": 2
+   },
+   "emptySol": 12
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 11
+  },
+  "wipedSol": 146
+ },
+ {
+  "seed": "BAL005",
+  "sols": 1500,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 345
+  },
+  "deaths": {
+   "在「新曙光」病逝": 1,
+   "斷糧": 7
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 384
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1011,
+    "bases": 1,
+    "methalox": 114
+   },
+   {
+    "sol": 100,
+    "ground": 7,
+    "humans": 1010,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 150,
+    "ground": 7,
+    "humans": 1010,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 200,
+    "ground": 7,
+    "humans": 1010,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 250,
+    "ground": 3,
+    "humans": 1005,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 300,
+    "ground": 1,
+    "humans": 1003,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 350,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 400,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 450,
+    "ground": 0,
+    "humans": 1002,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 500,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 550,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 600,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 650,
+    "ground": 0,
+    "humans": 1001,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 700,
+    "ground": 0,
+    "humans": 1000,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 750,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 800,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 850,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 900,
+    "ground": 0,
+    "humans": 999,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 950,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1000,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1050,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1100,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1150,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1200,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1250,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1300,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1350,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1400,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1450,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   },
+   {
+    "sol": 1500,
+    "ground": 0,
+    "humans": 998,
+    "bases": 1,
+    "methalox": 46
+   }
+  ],
+  "final": {
+   "ground": 0,
+   "humans": 998,
+   "bases": 1,
+   "stasis": 986,
+   "methalox": 46,
+   "outcome": null
+  },
+  "events": 57,
+  "requests": {
+   "sent": 0,
+   "delayed": 6
+  },
+  "strategy": "fuel-first",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 67.4880362777755,
+    "fuel plant kit": 67.42155749848902,
+    "advice: life": 203.06241784690508
+   },
+   "returned": 0,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "fuel plant kit": 1,
+    "advice: life": 3
+   },
+   "emptySol": 61
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 11
+  },
+  "wipedSol": 315
+ },
+ {
+  "seed": "BAL006",
+  "sols": 1500,
+  "milestones": {
+   "outpost": 3,
+   "selfOutpost": 330
+  },
+  "deaths": {
+   "電力不足，生命維持失效": 4,
+   "斷糧": 4
+  },
+  "timeline": [
+   {
+    "sol": 0,
+    "ground": 0,
+    "humans": 1012,
+    "bases": 0,
+    "methalox": 384
+   },
+   {
+    "sol": 50,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 100,
+    "ground": 8,
+    "humans": 1012,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 150,
+    "ground": 4,
+    "humans": 1008,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 200,
+    "ground": 4,
+    "humans": 1008,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 250,
+    "ground": 4,
+    "humans": 1008,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 300,
+    "ground": 1,
+    "humans": 1005,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 350,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 400,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 450,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 500,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 550,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 600,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 650,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 700,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 750,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 800,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 850,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 900,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 950,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1000,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1050,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1100,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1150,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1200,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1250,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1300,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1350,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1400,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1450,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   },
+   {
+    "sol": 1500,
+    "ground": 0,
+    "humans": 1004,
+    "bases": 1,
+    "methalox": 37
+   }
+  ],
+  "final": {
+   "ground": 0,
+   "humans": 1004,
+   "bases": 1,
+   "stasis": 992,
+   "methalox": 37,
+   "outcome": null
+  },
+  "events": 59,
+  "requests": {
+   "sent": 0,
+   "delayed": 5
+  },
+  "strategy": "fuel-first",
+  "fuel": {
+   "spent": {
+    "probe": 0,
+    "outpost": 69.2581943851971,
+    "fuel plant kit": 69.19080043586919,
+    "advice: life": 208.3811286995423
+   },
+   "returned": 0,
+   "trips": {
+    "probe": 3,
+    "outpost": 1,
+    "fuel plant kit": 1,
+    "advice: life": 3
+   },
+   "emptySol": 39
+  },
+  "firstBuilt": {
+   "pad": 5,
+   "sabatier": 11
+  },
+  "wipedSol": 300
+ }
+]

@@ -233,3 +233,19 @@ Arden, yard-max, same 4000 sols (from `yard-max-6000`): selfOutpost 19/20 · 174
 - The hardest of the four worlds for the auto-player: the second ark in 3/10 runs (Seran 6/10, Talis 7/10). When it gets there it is as fast as anywhere (median sol 1193).
 - The auto-player plays this world with one hand tied: it never builds convoy routes (so no power lines), never annexes the day side for solar or the night side for ice. It lives only on what a band outpost has: weak solar at the sunward edge, wind and the reactor core elsewhere. The new mechanics are covered by unit tests (tests/tidalworld.test.ts), not by these runs; a player who joins a sunward and a nightward outpost should do better.
 - One run lost its ground population around sol 1400 after the ark's tanks ran dry at sol 1090.
+
+## 葛瑞文 f (high-gravity super-Earth), 2026-12-19
+
+`npm run balance -- 10 3000 docs/balance/superearth-land-early-hibernation land-early super-earth` and, for contrast, `npm run balance -- 6 1500 docs/balance/superearth-fuel-first-hibernation fuel-first super-earth`.
+
+| Strategy | selfOutpost | born | town | electronics | standing | liftoff (突破重力井) | wiped |
+|---|---|---|---|---|---|---|---|
+| land-early-hibernation (10 × 3000) | 10/10 · 152 | 10/10 · 241 | 10/10 · 9 | 10/10 · 15 | 10/10 · 833 | 10/10 · 1098 | 0/10 |
+| fuel-first-hibernation (6 × 1500) | 5/6 · 345 | — | — | — | — | — | 6/6 (median sol 170) |
+
+**What it shows**
+
+- Staying in orbit doesn't work here, as intended. With lander tanks holding hydrogen (384 t) and each round trip costing 65–90 t, the orbit-support player runs dry after 4–5 trips (median sol 37); every first outpost dies (median sol 170) with ~1,000 sleepers still aboard. A real player would then land the ark; `land-early` does it at once.
+- Landing at once works: the ark comes down at sol 0–1 with all 1,012 people, the sleepers stay in their pods on the reactor and are woken as beds, air and food allow (all awake by ~sol 70). The landed ark is a town from the start (Lv4 at sol 9, clean room at sol 15), so the early milestones come fast; the slow part is growing outward and building the launch complex.
+- The colony's own rocket reaches orbit in 10/10 runs, median sol 1098 (about 3.8 Earth years): launch complex finished around sol 690, then the hydrogen (1,200 t, electrolysis plants at 300 kW for 0.25 t/sol each). Comparable to the second ark elsewhere (Arden 1594, Talis 920, Seran 1161, Lowen 1193).
+- The auto-player sends a pioneer team of 8 every 60 sols (to 8 outposts), joins each to the ark base by convoy route and plans its advice there. The pioneer outposts stay small (Lv1–2): metal for them competes with the launch complex. About 80 deaths per run, half of them overcrowding at the ark base as children grow up faster than it plans habitats, the rest illness at the small outposts. Ground population holds near 1,000.

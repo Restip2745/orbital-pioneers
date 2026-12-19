@@ -26,6 +26,8 @@ export interface MilestoneDef {
   /** Said when it is reached. */
   text: (g: Game) => string
   check: (g: Game) => boolean
+  /** Only on worlds where this is true (default: everywhere). */
+  on?: (g: Game) => boolean
 }
 
 /** Sols in an Earth year on this planet. */
@@ -73,11 +75,19 @@ export const MILESTONES: MilestoneDef[] = [
     id: 'shipyard', name: '軌道船塢', goal: '在軌道上建好船塢，開始組裝第二艘方舟。',
     text: () => '軌道船塢完工。下一艘方舟的龍骨將在這裡鋪下。',
     check: g => !!g.state.yard,
+    on: g => !g.planet.liftoff,
   },
   {
     id: 'ark2', name: '第二艘方舟', goal: '在船塢組裝完第二艘方舟的所有分段。',
     text: () => '第二艘方舟完工了。殖民地已經有能力把人類帶往下一顆星球。',
     check: g => !!g.state.yard?.complete,
+    on: g => !g.planet.liftoff,
+  },
+  {
+    id: 'liftoff', name: '突破重力井', goal: '在一座殖民鎮建好核熱發射場，囤夠液氫和太空艙零件，用殖民地自己造的火箭把人送上軌道。',
+    text: g => `「${g.state.liftoff?.base ?? '殖民鎮'}」自己造的核熱火箭衝出了 ${g.planet.name} 的重力井。人類又回到了軌道上，這次是靠自己。`,
+    check: g => !!g.state.liftoff,
+    on: g => !!g.planet.liftoff,
   },
   {
     id: 'arkLanded', name: '方舟落地', goal: '（選擇性）讓方舟降落，成為地面基地。',
@@ -102,9 +112,28 @@ export function saga(s: GameState): SagaState {
   return s.saga
 }
 
+/**
+ * The milestones of this world, in story order. On a gravity-well world the
+ * ark landing is part of the plan (it comes right after the first outpost)
+ * and the colony's own rocket to orbit takes the second ark's place.
+ */
+export function milestonesFor(g: Game): MilestoneDef[] {
+  const ms = MILESTONES.filter(m => !m.on || m.on(g))
+  if (!g.planet.liftoff) return ms
+  const land = ms.find(m => m.id === 'arkLanded')!
+  const rest = ms.filter(m => m !== land)
+  rest.splice(1, 0, { ...land, goal: '讓方舟降落，成為地面基地。在這裡升空太貴，越早落地，越能保住燃料和物資。' })
+  return rest
+}
+
+/** A milestone the player may skip (kept out of the count until reached). */
+export function optionalMilestone(g: Game, id: string): boolean {
+  return id === 'arkLanded' && !g.planet.liftoff
+}
+
 function stepMilestones(g: Game): void {
   const sg = saga(g.state)
-  for (const m of MILESTONES) {
+  for (const m of milestonesFor(g)) {
     if (sg.done[m.id] !== undefined || !m.check(g)) continue
     sg.done[m.id] = g.state.t
     const text = m.text(g)
