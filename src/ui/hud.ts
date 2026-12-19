@@ -15,7 +15,7 @@ import { eventDef, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
 import { relationsCard, sagaPanel } from './saga'
-import { MILESTONES, OVERHAUL, condition, conditionWord, saga } from '../sim/saga'
+import { milestonesFor, optionalMilestone, OVERHAUL, condition, conditionWord, saga } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
 import { playArkCine } from './arkCine'
@@ -1162,7 +1162,7 @@ export class Hud {
     const c = s.climate
     const wp = g.winProgress()
     const done = saga(s).done
-    const next = MILESTONES.find(m => m.id !== 'arkLanded' && done[m.id] === undefined)
+    const next = milestonesFor(g).find(m => !optionalMilestone(g, m.id) && done[m.id] === undefined)
     const cur = this.ctl.speedIndex
     if (cur > 0 && this.slowPrev === null) this.lastRun = cur
     const run = cur || this.lastRun

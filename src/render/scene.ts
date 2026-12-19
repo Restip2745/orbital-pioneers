@@ -280,6 +280,12 @@ export class SceneView {
       this.dust.material.uniforms.uColA.value.setRGB(0.55, 0.5, 0.44)
       this.dust.material.uniforms.uColB.value.setRGB(0.88, 0.84, 0.76)
     }
+    // Any other world's own storm clouds (thunderheads on a wet world).
+    const sc = g.planet.palette.storm
+    if (sc) {
+      this.dust.material.uniforms.uColA.value.setRGB(...sc[0])
+      this.dust.material.uniforms.uColB.value.setRGB(...sc[1])
+    }
     // Under a thick haze the daylight is dim and amber, with a strong orange skylight.
     if (g.planet.hazy) {
       this.sunLight.color.setRGB(1, 0.8, 0.58)
