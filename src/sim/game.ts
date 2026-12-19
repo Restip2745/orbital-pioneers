@@ -2203,6 +2203,13 @@ export class Game {
     return PERSON.powerKw * (this.planet.lifePowerMul ?? 1)
   }
 
+  /** Life-support power per person at a base: a cave (lava tube, karst) keeps the wind off, halving the extra heating. */
+  personKwAt(b: BaseState): number {
+    const extra = (this.planet.lifePowerMul ?? 1) - 1
+    const cave = findAt(this, b.col, b.row)?.kind === 'lavaTube'
+    return PERSON.powerKw * (1 + (cave ? extra / 2 : extra))
+  }
+
   /** Text written for Arden, in this world's words. */
   loc(text: string): string {
     return localize(this.planet, text)
@@ -2292,7 +2299,7 @@ export class Game {
     const lineKw = powerLinkKw(this, b)
     gen = Math.max(0, gen + lineKw)
     const pop = this.basePopulation(b)
-    const lifeUse = pop * this.personKw + b.robots * ROBOT.powerKw
+    const lifeUse = pop * this.personKwAt(b) + b.robots * ROBOT.powerKw
     const lifeRatio = lifeUse === 0 ? 1 : Math.min(1, gen / lifeUse)
     const indRatio = indUse === 0 ? 1 : Math.max(0, Math.min(1, (gen - lifeUse) / indUse))
     const opRatio = indRatio * staffRatio

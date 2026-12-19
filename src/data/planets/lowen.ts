@@ -69,6 +69,8 @@ export const LOWEN: PlanetArchetype = {
     ['太陽能晚上和沙塵暴時都會掉', '太陽能在晨昏帶很弱，暴風時也會掉'],
     ['隨緯度、晝夜與沙塵暴變化', '隨恆星高度與暴風變化'], ['輸出隨緯度、日照與沙塵變化', '輸出隨恆星高度與暴風變化'],
     ['車隊路線', '車隊路線與輸電線'],
+    ['太陽閃焰', '紅矮星閃焰'], ['太陽監測器', '恆星監測器'],
+    ['所有居民都算有屏蔽', '所有居民都算有屏蔽，也避開夜面寒風（保溫多耗的電減半）'],
   ],
   // The thicker air does a fair share of the braking.
   lander: { name: '晨昏級登陸艇', descentDvFactor: 0.15, ascentDvFactor: 1.2 },

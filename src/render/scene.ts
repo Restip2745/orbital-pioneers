@@ -1428,7 +1428,7 @@ export class SceneView {
       let sp = this.findMarks.get(k)
       if (!sp) {
         const info = FIND_INFO[f.kind]
-        sp = makeMarker(info.icon, info.name, info.color)
+        sp = makeMarker(info.icon, this.game.loc(info.name), info.color)
         sp.scale.multiplyScalar(0.8)
         const { lat, lon } = Terrain.center(f.col, f.row)
         sp.position.copy(this.surfacePoint(dirFromLatLon(lat, lon))).multiplyScalar(1 + this.km(0.3))

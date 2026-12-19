@@ -84,9 +84,11 @@ export const STEPS: Step[] = [
   },
   {
     title: '8. 食物與輻射防護',
-    body: () => `蓋 <b>加壓溫室</b> 自產食物。這顆行星沒有磁場，居民每天都在吸收輻射，
+    body: g => g.planet.surfaceRadiation < 0.05
+      ? `蓋 <b>加壓溫室</b> 自產食物。這裡濃厚的大氣擋掉了幾乎所有輻射，不必蓋屏蔽。`
+      : `蓋 <b>加壓溫室</b> 自產食物。這顆行星沒有磁場，居民每天都在吸收輻射，
       蓋 <b>覆土屏蔽</b> 把居住區埋在風化層下面，劑量會大幅降低。`,
-    done: g => anyBase(g, ['greenhouse', 'berm']),
+    done: g => anyBase(g, g.planet.surfaceRadiation < 0.05 ? ['greenhouse'] : ['greenhouse', 'berm']),
   },
   {
     title: '9. 地面燃料：省下飛船的推進劑',
