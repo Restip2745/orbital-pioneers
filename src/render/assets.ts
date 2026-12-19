@@ -4,6 +4,8 @@ import crewUrl from '../models/crew.glb?url'
 import landerUrl from '../models/lander.glb?url'
 import arkUrl from '../models/ark.glb?url'
 import buildingsUrl from '../models/buildings.glb?url'
+import orbitalUrl from '../models/orbital.glb?url'
+import worldsUrl from '../models/worlds.glb?url'
 
 /**
  * Models made in Blender (tools/blender/*.py → src/models/*.glb).
@@ -13,7 +15,7 @@ import buildingsUrl from '../models/buildings.glb?url'
  */
 const templates = new Map<string, THREE.Object3D>()
 
-const FILES = [crewUrl, landerUrl, arkUrl, buildingsUrl]
+const FILES = [crewUrl, landerUrl, arkUrl, buildingsUrl, orbitalUrl, worldsUrl]
 
 export async function loadModels(): Promise<void> {
   const loader = new GLTFLoader()

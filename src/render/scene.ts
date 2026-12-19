@@ -19,7 +19,7 @@ import { ConstructionSite, buildLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
 import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
 import { buildLandedArk } from './arkLanded'
-import { buildBuilding, buildFlame, buildLander, buildSatellite, buildShip, buildModules, setWorldStyle } from './models'
+import { buildBuilding, buildFlame, buildLander, buildProbe, buildSatellite, buildShip, buildModules, setWorldStyle, setYardProgress } from './models'
 import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { addSurfaceDetail, type SurfaceUniforms } from './surface'
 import { loadModels } from './assets'
@@ -612,7 +612,7 @@ export class SceneView {
     const [k, id] = f.key.split(':')
     if (k === 'sat') {
       const v = this.sats.get(id)
-      return v ? { point: v.group.position.clone(), quat: v.group.quaternion, planetFrame: false, sizeKm: SAT_KM * 4 } : null
+      return v ? { point: v.group.position.clone(), quat: v.group.quaternion, planetFrame: false, sizeKm: unitSizeKm(f.key) } : null
     }
     if (k === 'm') {
       const v = this.missions.get(Number(id))
@@ -1066,7 +1066,7 @@ export class SceneView {
         if ((o as THREE.Mesh).isMesh && !o.receiveShadow) { o.castShadow = !isClear(o as THREE.Mesh); o.receiveShadow = true }
         if (o.userData.spin) o.rotation.z = (performance.now() / 1000) * o.userData.spin
         if (o.userData.plume) {
-          o.position.y = 1.3 + ((performance.now() / 1000) % 1.5) * 0.3
+          o.position.y = (o.userData.plumeY ?? 1.3) + ((performance.now() / 1000) % 1.5) * 0.3
           ;(o as THREE.Mesh).scale.setScalar(1 + ((performance.now() / 1000) % 1.5))
         }
       })
@@ -1672,12 +1672,11 @@ export class SceneView {
       const ahead = new THREE.Vector3(...orbitPosition(g.planet, yard ? s.orbit : v.orbit, (yard ? s.t - 25 : s.t) + 60))
       if (yard) {
         v.line.visible = false
-        const hull = v.group.getObjectByName('hull')
-        if (hull) hull.scale.y = Math.max(0.001, yardProgress(g))
       }
       v.group.position.copy(p)
       v.group.up.copy(p).normalize()
       v.group.lookAt(ahead)
+      if (yard) setYardProgress(v.group, yardProgress(g))
       v.marker.position.copy(p)
       const dist = this.camera.position.distanceTo(p)
       const followed = this.focus.kind === 'unit' && this.focus.key === `sat:${id}`
@@ -2271,7 +2270,7 @@ function isClear(m: THREE.Mesh): boolean {
 }
 
 function unitSizeKm(key: string): number {
-  return key.startsWith('sat:') ? SAT_KM * 4 : key.startsWith('m:') ? LANDER_KM * 3 : key.startsWith('b:') ? 0.3 : 0.08
+  return key === 'sat:shipyard' ? SAT_KM * 12 : key.startsWith('sat:') ? SAT_KM * 4 : key.startsWith('m:') ? LANDER_KM * 3 : key.startsWith('b:') ? 0.3 : 0.08
 }
 
 /** Oblique view: default tilt above the horizon, and how far it can be tilted and zoomed. */
@@ -2502,15 +2501,6 @@ function makeMarker(iconName: string, text: string, color: string, badge?: strin
   return s
 }
 
-
-function buildProbe(): THREE.Group {
-  const g = new THREE.Group()
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.25, 1, 10), new THREE.MeshStandardMaterial({ color: 0xd0d4da, metalness: 0.7, roughness: 0.3 }))
-  body.rotation.x = Math.PI
-  body.position.y = 0.5
-  g.add(body)
-  return g
-}
 
 /** Lamp glows on a landed recon lander: a mast floodlight, cabin windows and beacon (lander units, 1 ≈ its height). */
 function landerLamps(): THREE.Group {
