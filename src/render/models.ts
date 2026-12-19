@@ -217,8 +217,36 @@ function moduleMesh(id: string, len: number): THREE.Object3D {
   return o
 }
 
-/** A satellite: bus, solar wings and whatever its job needs. About 1 unit across. */
+/**
+ * A satellite: bus, solar wings and whatever its job needs. About 1 unit across,
+ * +Z along the flight path, +Y away from the planet. Uses the Blender models
+ * (tools/blender/orbital.py) once loaded; the primitives below are the fallback.
+ */
 export function buildSatellite(id: string): THREE.Group {
+  const model = cloneModel(`Sat_${id}`) ?? cloneModel('Sat_relay')
+  if (model) {
+    const g = new THREE.Group()
+    g.add(model)
+    if (id === 'shipyard') {
+      // The next ark, revealed from the engine forward as the yard works (setYardProgress).
+      const hull = cloneModel('Sat_shipyard_hull')
+      if (hull) {
+        const plane = new THREE.Plane()
+        hull.traverse(o => {
+          const m = o as THREE.Mesh
+          if (!m.isMesh) return
+          const clip = (mat: THREE.Material) => { const c = mat.clone(); c.clippingPlanes = [plane]; return c }
+          m.material = Array.isArray(m.material) ? m.material.map(clip) : clip(m.material)
+        })
+        hull.position.z = -2.7
+        hull.name = 'hull'
+        hull.userData.clip = plane
+        hull.userData.len = 5.4
+        g.add(hull)
+      }
+    }
+    return g
+  }
   const g = new THREE.Group()
   if (id === 'shipyard') {
     // An open truss cradle with work pods; the new ark's hull grows inside it.
@@ -269,6 +297,38 @@ export function buildSatellite(id: string): THREE.Group {
     arr.rotation.x = Math.PI / 2
     g.add(arr)
   }
+  return g
+}
+
+/** Show how far the next ark has come along in the shipyard (0 to 1). Call after the yard has moved. */
+export function setYardProgress(yard: THREE.Object3D, progress: number): void {
+  const hull = yard.getObjectByName('hull')
+  if (!hull) return
+  const plane = hull.userData.clip as THREE.Plane | undefined
+  if (!plane) {
+    // Primitive stand-in: the hull cylinder stretches.
+    hull.scale.y = Math.max(0.001, progress)
+    return
+  }
+  hull.visible = progress > 0.001
+  hull.updateWorldMatrix(true, false)
+  const front = new THREE.Vector3(0, 0, Math.max(0.001, progress) * (hull.userData.len as number)).applyMatrix4(hull.matrixWorld)
+  const fwd = new THREE.Vector3(0, 0, 1).transformDirection(hull.matrixWorld)
+  plane.setFromNormalAndCoplanarPoint(fwd.negate(), front)
+}
+
+/** Recon penetrator probe, nose at y = 0 and tail up; the Blender model when loaded, a cone otherwise. */
+export function buildProbe(): THREE.Group {
+  const g = new THREE.Group()
+  const model = cloneModel('Probe')
+  if (model) {
+    g.add(model)
+    return g
+  }
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.25, 1, 10), new THREE.MeshStandardMaterial({ color: 0xd0d4da, metalness: 0.7, roughness: 0.3 }))
+  body.rotation.x = Math.PI
+  body.position.y = 0.5
+  g.add(body)
   return g
 }
 
@@ -543,13 +603,45 @@ const warmGlass = new THREE.MeshStandardMaterial({ color: 0xffd9a0, transparent:
 const padMat = new THREE.MeshStandardMaterial({ color: 0x5a5550, roughness: 0.95 })
 const reactorGlow = new THREE.MeshBasicMaterial({ color: 0x66ccff })
 
+/** A rotor model on its tower's hub, turned by the scene (userData.spin, radians per second). */
+function addRotor(g: THREE.Group, name: string, x: number, y: number, z: number, spin: number): void {
+  const rotor = cloneModel(name)
+  if (!rotor) return
+  const hub = new THREE.Group()
+  hub.position.set(x, y, z)
+  hub.rotation.z = Math.random() * Math.PI
+  hub.userData.spin = spin
+  hub.add(rotor)
+  g.add(hub)
+}
+
+/** A steam plume the scene animates rising from height y. */
+function addPlume(g: THREE.Group, x: number, y: number, z: number): void {
+  const steam = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xeef6ff, transparent: true, opacity: 0.3, depthWrite: false }))
+  steam.position.set(x, y, z)
+  steam.userData.plume = true
+  steam.userData.plumeY = y
+  g.add(steam)
+}
+
+/** A world's own building from the Blender kit (tools/blender/worlds.py), with its moving parts, or null. */
+function worldModel(prefix: 'I' | 'T', def: string): THREE.Group | null {
+  const model = cloneModel(`${prefix}_${def}`)
+  if (!model) return null
+  const g = new THREE.Group()
+  g.add(model)
+  if (prefix === 'I' && def === 'borehole') addPlume(g, 0, 1.1, 0)
+  if (prefix === 'T' && def === 'wind') addRotor(g, 'T_wind_rotor', 0, 1.06, 0.14, 0.35)
+  return g
+}
+
 export function buildBuilding(def: string): THREE.Group {
   if (worldStyle === 'methaneSea') {
-    const own = buildMethaneBuilding(def)
+    const own = worldModel('T', def) ?? buildMethaneBuilding(def)
     if (own) return own
   }
   if (worldStyle === 'iceShell') {
-    const own = buildIceBuilding(def)
+    const own = worldModel('I', def) ?? buildIceBuilding(def)
     if (own) return own
     if (ON_STILTS.has(def)) return onStilts(buildBuildingBase(def))
   }
@@ -564,6 +656,8 @@ function buildBuildingBase(def: string): THREE.Group {
   if (model) {
     const g = new THREE.Group()
     g.add(model)
+    if (def === 'wind') addRotor(g, 'B_wind_rotor', 0, 0.86, 0.12, 0.6)
+    if (def === 'geothermal') addPlume(g, -0.05, 0.5, 0.2)
     return g
   }
   return buildBuildingProcedural(def)
