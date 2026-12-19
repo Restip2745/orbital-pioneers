@@ -412,6 +412,84 @@ EVENTS.push({
   },
 })
 
+// ── Heavy worlds (super-Earths) ──────────────────────────────────────────
+
+EVENTS.push(
+  {
+    id: 'quake',
+    art: 'impact',
+    // A big rocky planet keeps more of its heat: its crust moves, and it shakes.
+    weight: (g, b) => (g.planet.gravity > 12 && b.buildings.filter(x => x.done && x.def !== 'outpost' && x.def !== 'arkhull').length >= 2 ? 1.2 : 0),
+    create: (g, b) => {
+      const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost' && y.def !== 'arkhull'))
+      const p = g.pickOne(g.peopleAt(b.id))
+      return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, m: g.roll(0.3) ? 6.4 : g.roll(0.5) ? 5.8 : 5.3 } } : null
+    },
+    title: () => '地震',
+    text: (g, ev, b) => `規模 ${ev.vars.m} 的地震從斷層帶傳到「${b.name}」，持續了將近一分鐘。在 ${(g.planet.gravity / 9.81).toFixed(2)} g 下，什麼東西倒下來都特別重：${g.buildingDef(String(ev.vars.def)).name}的基座裂了，管線也鬆脫了。${who(g, ev)}請示怎麼處理。`,
+    options: (g, ev, b) => {
+      const x = b.buildings.find(y => y.uid === ev.vars.uid)
+      const name = g.buildingDef(String(ev.vars.def)).name
+      return [
+        {
+          label: '全員搶修', detail: '消耗 2 t 零件，三天內建造人力減半。', blocked: b.stock.parts < 2 ? '基地零件不到 2 t。' : '', trust: 2,
+          resolve: () => { b.stock.parts -= 2; g.addLaborMod(b, 0.5, 3, '地震搶修'); return `${nm(g, ev)}帶人灌漿補基座、重接管線，${name}恢復運轉。` },
+        },
+        {
+          label: '改建隔震基座', detail: '消耗 3 t 金屬與 2 t 零件，停機 5 sol，之後比較不怕餘震。',
+          blocked: b.stock.metals < 3 || b.stock.parts < 2 ? '基地材料不足。' : '', trust: 4,
+          resolve: () => {
+            b.stock.metals -= 3; b.stock.parts -= 2
+            if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 5 }
+            return `${name}拆下來架到橡膠與鋼板疊成的隔震墊上，五天後重新上線。`
+          },
+        },
+        {
+          label: '先停機，等餘震過去', detail: `${name}停機 12 sol。`,
+          resolve: () => { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 12 } return `${name}關機隔離，等餘震平息再處理。` },
+        },
+      ]
+    },
+  },
+  {
+    id: 'gravity_strain',
+    art: 'medical',
+    // Above 1 g people wear out: backs, knees, hearts. Robots don't mind.
+    weight: (g, b) => (g.humanLaborMul() < 0.9 && b.adults >= 10 ? 0.8 : 0),
+    create: (g, b) => {
+      const p = g.pickOne(g.peopleAt(b.id).filter(x => x.kind === 'human'))
+      return p ? { people: [p.id], vars: { n: Math.max(2, Math.round(b.adults * 0.12)) } } : null
+    },
+    title: () => '高重力勞損',
+    text: (g, ev, b) => `「${b.name}」的醫務室這週收了 ${ev.vars.n} 個人：椎間盤突出、膝蓋積水，還有兩個人站起來就頭暈。${who(g, ev)}說，在 ${(g.planet.gravity / 9.81).toFixed(2)} g 下扛了幾個月的建材，身體開始討債了。`,
+    options: (g, ev, b) => {
+      const n = Number(ev.vars.n)
+      return [
+        {
+          label: '輪班休養', detail: '20 sol 內建造人力 −30%，大家把身體養回來。', trust: 4,
+          resolve: () => { g.addLaborMod(b, 0.7, 20, '高重力輪休'); remember(g, b, 3, '高重力勞損時，指揮部讓大家輪班休養', ev.people); return `排班表重新排過，每個人每三天休一天。${nm(g, ev)}說，大家終於睡得著了。` },
+        },
+        {
+          label: '做外骨骼', detail: '消耗 4 t 零件與 1 t 聚合物，替重活的人做動力外骨骼。', trust: 2,
+          blocked: b.stock.parts < 4 || b.stock.polymers < 1 ? '基地材料不足。' : '',
+          resolve: () => { b.stock.parts -= 4; b.stock.polymers -= 1; return `工坊趕出 ${n} 套下肢外骨骼，搬運和登高的活都靠它們撐腰。` },
+        },
+        {
+          label: '照常趕工', detail: '不影響進度，但可能有人傷得更重。', trust: -4,
+          resolve: () => {
+            if (g.roll(0.25)) {
+              const p = alive(g, ev)
+              g.addLaborMod(b, 0.8, 30, '高重力傷病')
+              return `${p ? p.name : '一名隊員'}在搬運時腰椎骨折，接下來一個月好幾個人都只能做輕活。`
+            }
+            return '大家咬著牙撐過去了，只是醫務室的止痛藥少得很快。'
+          },
+        },
+      ]
+    },
+  },
+)
+
 // ── Ice-shell worlds ──────────────────────────────────────────────────────
 
 const OCEAN_CHOICE = { protect: '保護海洋', study: '謹慎研究', exploit: '照樣開採' } as const

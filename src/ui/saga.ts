@@ -4,9 +4,10 @@
  */
 import type { Game } from '../sim/game'
 import type { BaseState } from '../sim/state'
-import { MILESTONES, OVERHAUL, MAINT_PARTS, condition, conditionWord, fabFactor, reactorFactor, recall, saga, trustWord, yearSols } from '../sim/saga'
+import { milestonesFor, optionalMilestone, OVERHAUL, MAINT_PARTS, condition, conditionWord, fabFactor, reactorFactor, recall, saga, trustWord, yearSols } from '../sim/saga'
 import { icon } from './icons'
 import { yardPanel } from './yard'
+import { liftoffPanel } from './liftoff'
 import { landingPanel } from './landing'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
@@ -16,17 +17,19 @@ export function sagaPanel(g: Game, sel?: { col: number; row: number } | null): s
   const s = g.state
   const sg = saga(s)
   const sol = (t: number) => `第 ${Math.floor(t / g.solSeconds)} sol`
-  const rows = MILESTONES.filter(m => m.id !== 'arkLanded' || sg.done[m.id] !== undefined).map(m => {
+  const ms = milestonesFor(g)
+  const rows = ms.filter(m => !optionalMilestone(g, m.id) || sg.done[m.id] !== undefined).map(m => {
     const at = sg.done[m.id]
     return `<div class="milestone ${at !== undefined ? 'done' : ''}">${icon('flag')}<span><b>${m.name}</b><small>${at !== undefined ? sol(at) : esc(m.goal)}</small></span></div>`
   }).join('')
-  const doneN = MILESTONES.filter(m => sg.done[m.id] !== undefined).length
+  const doneN = ms.filter(m => sg.done[m.id] !== undefined).length
+  const optional = ms.filter(m => optionalMilestone(g, m.id) && sg.done[m.id] === undefined).length
   return `
-    <div class="hint">殖民可以一直經營下去。主線目標是在軌道上建造第二艘方舟：完工後可以帶人出發開新一局，也可以留下繼續經營。${sg.gen && sg.gen > 1 ? `<br>這是第 <b>${sg.gen}</b> 代方舟。` : ''}</div>
-    <h3>里程碑 <span class="muted num">${doneN} / ${MILESTONES.length - (sg.done.arkLanded === undefined ? 1 : 0)}</span></h3>
+    <div class="hint">殖民可以一直經營下去。${g.planet.liftoff ? `在 ${esc(g.planet.name)} 這口重力井裡，第二艘方舟造不起來：光是把它送上軌道就要上萬噸液氫。主線目標是早點讓方舟降落、在地面擴張，最後用殖民地自己造的核熱火箭重新回到軌道。` : '主線目標是在軌道上建造第二艘方舟：完工後可以帶人出發開新一局，也可以留下繼續經營。'}${sg.gen && sg.gen > 1 ? `<br>這是第 <b>${sg.gen}</b> 代方舟。` : ''}</div>
+    <h3>里程碑 <span class="muted num">${doneN} / ${ms.length - optional}</span></h3>
     <div class="milestones">${rows}</div>
     ${arkCare(g)}
-    ${yardPanel(g)}
+    ${g.planet.liftoff && !s.yard ? liftoffPanel(g) : yardPanel(g)}
     ${landingPanel(g, sel)}
     ${sg.history?.length ? `<h3>前幾代</h3>${sg.history.map((h, i) => `<div class="card compact"><div class="title"><b>第 ${i + 1} 代 · ${esc(h.planet)}</b><span class="muted num">${Math.round(h.sols)} sol</span></div><div class="meta">出發時地面 ${h.population} 人 · ${h.colonies.map(esc).join('、')}</div></div>`).join('')}` : ''}`
 }

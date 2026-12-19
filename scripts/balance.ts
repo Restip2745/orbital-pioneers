@@ -61,6 +61,15 @@ if (planetId === 'tidally-locked') {
     lines.push(`| ${name} (\`${id}\`) | ${pct(at.length)} | ${f(median(at))} |`)
   }
 }
+if (planetId === 'super-earth') {
+  lines.push('', '## Super-Earth (gravity well)', '', '| First finished | Reached | Median sol |', '|---|---|---|')
+  for (const [id, name] of [['geothermal', '地熱電廠'], ['sabatier', '電解製氫廠'], ['reactor', '小型核分裂堆'], ['cleanroom', '無塵電子廠'], ['launchpad', '核熱發射場']]) {
+    const at = runs.map(r => r.firstBuilt[id]).filter((v): v is number => v !== undefined)
+    lines.push(`| ${name} (\`${id}\`) | ${pct(at.length)} | ${f(median(at))} |`)
+  }
+  const landed = runs.filter(r => r.arkLanded)
+  lines.push('', `- Ark landed in ${pct(landed.length)} of runs (median sol ${f(median(landed.map(r => r.arkLanded!.sol)))}, ${f(median(landed.map(r => r.arkLanded!.aboard)))} aboard); outposts at the end (median) ${f(median(runs.map(r => r.final.bases)))}`)
+}
 const wiped = runs.filter(r => r.wipedSol !== undefined)
 lines.push('', '## Survival', '')
 lines.push(`- Ground population wiped out at some point: ${pct(wiped.length)}${wiped.length ? ` (median sol ${f(median(wiped.map(r => r.wipedSol!)))})` : ''}`)

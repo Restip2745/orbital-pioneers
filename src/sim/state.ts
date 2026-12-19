@@ -111,6 +111,9 @@ export interface BaseRates {
 
 export interface BaseState {
   id: number
+  /** Sleepers still in the landed ark's stasis pods, woken as the base can take them (PlanetArchetype.arkPodsLand). */
+  stasis?: number
+  nextWakeT?: number
   name: string
   col: number
   row: number
@@ -488,4 +491,6 @@ export interface GameState {
   /** Events that come back later. */
   followups?: import('./saga').FollowUp[]
   yard?: YardState
+  /** Gravity-well worlds: the colony's first own rocket to orbit. */
+  liftoff?: import('./liftoff').LiftoffState
 }

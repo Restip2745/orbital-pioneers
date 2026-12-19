@@ -10,6 +10,7 @@ import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
 import { maybeStartEvent, proposeBuilding, startFollowup, startOceanEvent, startFuelWarning } from './events'
 import { createYard, stepYard } from './shipyard'
+import { stepLiftoff } from './liftoff'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
   ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
@@ -189,7 +190,8 @@ export class Game {
         stock: {
           metals: bp.stock.metals, polymers: bp.stock.polymers, parts: bp.stock.parts,
           water: bp.stock.water, food: bp.stock.food, oxygen: bp.stock.oxygen,
-          methalox: bp.stock.methalox,
+          // Tanks built for methalox hold less of a lighter propellant (liquid hydrogen on a gravity-well world).
+          methalox: bp.stock.methalox * (p.landerFuelMul ?? 1),
         },
         reactorYears: stats.reactorYears,
         crew: bp.crew,
@@ -279,7 +281,21 @@ export class Game {
 
   /** What the ark's modules add up to. */
   caps(): ShipCaps {
-    return shipCaps(this.state.ship.modules ?? [])
+    return this.planetCaps(shipCaps(this.state.ship.modules ?? []))
+  }
+
+  /** Module capacities as they work around this planet (lander tanks holding a lighter propellant). */
+  planetCaps(c: ShipCaps): ShipCaps {
+    const mul = this.planet.landerFuelMul
+    return mul ? { ...c, methaloxT: c.methaloxT * mul } : c
+  }
+
+  /**
+   * How much a person gets done under this planet's gravity (1 up to Earth's).
+   * Above 1 g every step and every lift costs more: about −40% of a day's work per extra g.
+   */
+  humanLaborMul(): number {
+    return Math.max(0.5, Math.min(1, 1.4 - 0.4 * this.planet.gravity / 9.81))
   }
 
   shipDeltaV(): number {
@@ -686,6 +702,31 @@ export class Game {
     for (let i = 0; i < n; i++) if (this.rng.chance(p)) ok++
     s.ship.stasis -= n
     if (ok < n) this.log('bad', `喚醒程序：${n - ok} 名休眠者未能甦醒。`, { to: 'ship', who: WHO.med, say: `喚醒程序結束……很遺憾，有 ${n - ok} 名休眠者沒能醒過來。` })
+    return ok
+  }
+
+  /**
+   * Sleepers in a landed ark's pods: wake a few each step while the base has
+   * a free bed, spare air, water, food and power for them. Returns how many
+   * woke.
+   */
+  wakeGround(b: BaseState): number {
+    const left = b.stasis ?? 0
+    if (left <= 0) return 0
+    const r = b.rates
+    const beds = Math.floor(r.housing - b.adults - b.children.reduce((a, c) => a + c.count, 0))
+    const air = r.net.oxygen / PERSON.oxygen, water = r.net.water / PERSON.water, food = r.net.food / PERSON.food
+    // Stores count too, a few months' worth: the farm and the air plant catch up as people arrive.
+    const stores = Math.min(b.stock.oxygen / PERSON.oxygen, b.stock.water / PERSON.water, b.stock.food / PERSON.food) / 120
+    const power = (r.powerGen - r.powerUse) / this.personKw
+    const n = Math.min(left, 8, beds, Math.floor(Math.min(air, water, food) + stores), Math.floor(power))
+    if (n <= 0) return 0
+    const p = this.caps().medical ? 0.99 : REVIVAL_SUCCESS
+    let ok = 0
+    for (let i = 0; i < n; i++) if (this.rng.chance(p)) ok++
+    b.stasis = left - n
+    b.adults += ok
+    if (ok < n) this.log('bad', `「${b.name}」的喚醒程序：${n - ok} 名休眠者未能甦醒。`, { to: `b:${b.id}`, who: WHO.med })
     return ok
   }
 
@@ -1756,7 +1797,10 @@ export class Game {
     const base = [...pads].sort((a, b) => b.stock.methalox - a.stock.methalox)[0] ?? s.bases[0]
     if (!base) return { early: 0, last: 0, trip: 0 }
     const trip = this.landerEstimate(base.col, base.row, 0).total
-    return { early: Math.max(0.25 * this.caps().methaloxT, 10 * trip), last: 2 * trip, trip, base }
+    const cap = this.caps().methaloxT
+    // Small hydrogen tanks on a gravity-well world hold only a few trips: warn at a quarter, not from the start.
+    const early = this.planet.landerFuelMul ? Math.max(0.25 * cap, Math.min(10 * trip, 0.4 * cap)) : Math.max(0.25 * cap, 10 * trip)
+    return { early, last: 2 * trip, trip, base }
   }
 
   /** Warn when the ark's tanks drop under each line, once per line; re-arm as they recover. */
@@ -1780,6 +1824,11 @@ export class Game {
     const s = this.state
     this.checkArkFuel()
     for (const b of s.bases) {
+      // A landed ark wakes its sleepers as the base can take them, twice a sol.
+      if (b.stasis && s.t >= (b.nextWakeT ?? 0)) {
+        b.nextWakeT = s.t + this.solSeconds * 0.5
+        this.wakeGround(b)
+      }
       // Planned buildings start as soon as their materials are on hand.
       if (b.plan?.length) {
         for (const id of [...b.plan]) {
@@ -1922,7 +1971,7 @@ export class Game {
     const i = sh.modules.indexOf(id)
     const d = MODULE_MAP.get(id)
     if (i < 0 || !d) return fail('方舟上沒有這個模組。')
-    const after = shipCaps(sh.modules.filter((_, j) => j !== i))
+    const after = this.planetCaps(shipCaps(sh.modules.filter((_, j) => j !== i)))
     const bulk = BULK_KEYS.reduce((a, k) => a + sh.stock[k], 0)
     if (sh.stasis > after.stasisCap) return fail('拆掉後休眠艙放不下所有休眠者。')
     if (sh.embryos > after.embryoCap) return fail('拆掉後胚胎庫放不下所有胚胎。')
@@ -1988,7 +2037,7 @@ export class Game {
   /** Every living human, frozen or not. */
   totalHumans(): number {
     const s = this.state
-    let n = s.ship.crew + s.ship.stasis + this.groundPopulation()
+    let n = s.ship.crew + s.ship.stasis + this.groundPopulation() + s.bases.reduce((a, b) => a + (b.stasis ?? 0), 0)
     for (const m of s.missions) n += m.payload.colonists + m.payload.crew
     for (const c of s.convoys ?? []) n += c.adults
     return n
@@ -2024,6 +2073,7 @@ export class Game {
     if (allGood) s.selfSufficientSols += dtSols
     else s.selfSufficientSols = 0
     stepYard(this, dtSols)
+    stepLiftoff(this)
     stepSaga(this, dtSols)
     this.checkOutcome()
   }
@@ -2253,13 +2303,13 @@ export class Game {
     const freeHumans = Math.max(0, b.adults - staffNeed * staffRatio)
     const freeRobots = Math.max(0, b.robots - Math.max(0, staffNeed * staffRatio - b.adults))
     b.mods = b.mods?.filter(m => m.until > s.t)
-    // The landed ark's pod bays are pressurised living space too.
-    const arkRoom = b.ark && defs.some(d => d.id === 'arkhull') ? this.caps().stasisCap : 0
+    // The landed ark's pod bays are pressurised living space too (those not still holding sleepers).
+    const arkRoom = b.ark && defs.some(d => d.id === 'arkhull') ? Math.max(0, this.caps().stasisCap - (b.stasis ?? 0)) : 0
     const housingNow = defs.reduce((a, d) => a + (d.housing ?? 0), 0) + arkRoom
     const crowd = housingNow > 0 ? Math.max(0, (b.adults + b.children.reduce((a, c) => a + c.count, 0)) / housingNow - 1) : 0
     // Crowding wears people down: up to −30% work at the limit.
     const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6)) * networkLaborMul(this, b) * trustLaborMul(this, b)
-    const labor = (freeHumans * HUMAN_LABOR + freeRobots * ROBOT.labor * robotEff) * laborMul
+    const labor = (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul
 
     // Power.
     const { factor: solar, inStorm } = this.solarFactor(b)
@@ -2292,7 +2342,9 @@ export class Game {
     const lineKw = powerLinkKw(this, b)
     gen = Math.max(0, gen + lineKw)
     const pop = this.basePopulation(b)
-    const lifeUse = pop * this.personKw + b.robots * ROBOT.powerKw
+    // Sleepers in pods on the ground (a landed ark) draw standby power: their life support too.
+    const podKw = (b.stasis ?? 0) * (this.tier.cargo.find(c => c.id === 'stasis')?.standbyKw ?? 0)
+    const lifeUse = pop * this.personKw + b.robots * ROBOT.powerKw + podKw
     const lifeRatio = lifeUse === 0 ? 1 : Math.min(1, gen / lifeUse)
     const indRatio = indUse === 0 ? 1 : Math.max(0, Math.min(1, (gen - lifeUse) / indUse))
     const opRatio = indRatio * staffRatio
@@ -2425,7 +2477,8 @@ export class Game {
           x.broken = false
           this.log('info', `「${b.name}」的${this.buildingDef(x.def).name}已用 0.5 t 零件修復。`, { to: `b:${b.id}`, say: `${this.buildingDef(x.def).name}修好了，用掉 0.5 t 零件。` })
         }
-      } else if (x.def !== 'outpost' && this.rng.chance(0.0015 * (this.buildingDef(x.def).wear ?? 1) * dtSols)) {
+      // The landed core and the landed ark's hull don't break down as a whole: everyone's beds are in them.
+      } else if (x.def !== 'outpost' && x.def !== 'arkhull' && this.rng.chance(0.0015 * (this.buildingDef(x.def).wear ?? 1) * dtSols)) {
         x.broken = true
         this.log('warn', `「${b.name}」的${this.buildingDef(x.def).name}故障，等待零件修復。`, { to: `b:${b.id}`, say: `${this.buildingDef(x.def).name}故障了，等零件來修。` })
       }
@@ -2868,6 +2921,8 @@ export type { BuildingState }
 /** An archetype resized for one game: radius × scale, gravity × scale (constant density). */
 export function sizedPlanet(p: PlanetArchetype, scale: number): PlanetArchetype {
   if (scale === 1) return p
+  // A world built around one number (a gravity well) varies less from seed to seed.
+  if (p.sizeSpread !== undefined) scale = 1 + (scale - 1) * p.sizeSpread / 0.2
   return { ...p, radiusKm: Math.round(p.radiusKm * scale / 10) * 10, gravity: Math.round(p.gravity * scale * 100) / 100 }
 }
 

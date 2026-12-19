@@ -1,11 +1,11 @@
 import { FUEL_RUN_MIN_GAIN, Game } from './game'
-import { baseAdvice, topSites } from './advisor'
+import { assessSite, baseAdvice, topSites } from './advisor'
 import { eventDef, resolveEvent } from './events'
 import { MILESTONES } from './saga'
 import { arkLandingCheck, landArk } from './landing'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import { transferToYard, moveYardCrew, yardNeed, yardProgress, segments as arkSegments, YARD_FULL_CREW } from './shipyard'
-import { keepTarget } from './network'
+import { buildRoute, keepTarget, launchPioneers, pioneerPlan, routesOf } from './network'
 import { levelOf } from './hinterland'
 
 /**
@@ -81,9 +81,16 @@ export interface RunReport {
  *   electronics and hands its hold over (late: only once the ground makes
  *   electronics). yard-robots adds robots-first; yard-max also lifts parts and
  *   polymers by lander on ark fuel and adds Sabatier plants at launch pads.
+ * land-early: the gravity-well play. Probe the best sites, land the ark on the
+ *   best one that passes the landing check (no outposts by lander first),
+ *   then grow from the ground: the ark base builds what its advice says, sends
+ *   a pioneer team to the best free site in reach every 60 sols once it has
+ *   people to spare, and plans the launch-complex chain (geothermal power,
+ *   pad, fuel plant, lab, fab, chem, clean room, reactor, launch complex) plus
+ *   extra fuel plants with their own power once the complex stands.
  */
-export type Strategy = 'eager' | 'fuel-first' | 'robots-first' | 'ark-landing' | 'yard-early' | 'yard-late' | 'yard-robots' | 'yard-max'
-export const STRATEGIES: Strategy[] = ['eager', 'fuel-first', 'robots-first', 'ark-landing', 'yard-early', 'yard-late', 'yard-robots', 'yard-max']
+export type Strategy = 'eager' | 'fuel-first' | 'robots-first' | 'ark-landing' | 'yard-early' | 'yard-late' | 'yard-robots' | 'yard-max' | 'land-early'
+export const STRATEGIES: Strategy[] = ['eager', 'fuel-first', 'robots-first', 'ark-landing', 'yard-early', 'yard-late', 'yard-robots', 'yard-max', 'land-early']
 
 export interface AutoOptions {
   sols: number
@@ -118,6 +125,11 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   let landingProbed = false
   const yardPlay = rep.strategy.startsWith('yard-')
   const yardMax = rep.strategy === 'yard-max'
+  const landEarly = rep.strategy === 'land-early'
+  let lastPioneer = -Infinity
+  let landProbes = 0
+  /** land-early: what the ark base plans toward its own rocket to orbit. */
+  const LIFT_PLAN = ['geothermal', 'pad', 'sabatier', 'lab', 'fab', 'chem', 'geothermal', 'cleanroom', 'reactor', 'launchpad']
   const robotsFirst = rep.strategy === 'robots-first' || rep.strategy === 'yard-robots' || yardMax
   /** yard-max: an outpost already makes its own electronics. */
   const hasCleanroom = () => g.state.bases.some(b => b.buildings.some(x => x.def === 'cleanroom' && x.done))
@@ -227,12 +239,12 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       probed = true
     }
     const outpostFlying = g.state.missions.some(m => m.kind === 'outpost')
-    if (probed && !g.state.bases.length && !outpostFlying && sol() > 3) {
+    if (!landEarly && probed && !g.state.bases.length && !outpostFlying && sol() > 3) {
       if (foundAt()) lastFound = sol()
     }
 
     // Fuel first: the first cargo brings what makes fuel on the ground.
-    if (frugal && !holding && !fuelKitSent && g.state.bases.length && g.landersFree() > 0) {
+    if (frugal && !landEarly && !holding && !fuelKitSent && g.state.bases.length && g.landersFree() > 0 && !g.state.ship.landed) {
       const b = g.state.bases[0]
       const start = FUEL_START.map(id => (id === 'solar' ? powerFor(b) : id))
       for (const id of start) g.planBuilding(b.id, id)
@@ -278,6 +290,74 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
           const aboard = sh.crew + sh.stasis
           if (!landArk(g, best.c, best.r)) rep.arkLanded = { sol: Math.floor(sol()), aboard }
         }
+      }
+    }
+    // Gravity well: bring the ark down as soon as a probed site will take it.
+    if (landEarly && probed && !g.state.ship.landed && !g.state.missions.length) {
+      let best = null as { c: number; r: number; score: number } | null
+      g.state.surveyed.forEach((v, i) => {
+        if (!v) return
+        const c = i % TILE_COLS, r = Math.floor(i / TILE_COLS)
+        const a = assessSite(g, c, r)
+        if (a && (!best || a.score > best.score) && arkLandingCheck(g, c, r).ok) best = { c, r, score: a.score }
+      })
+      if (best) {
+        const aboard = g.state.ship.crew + g.state.ship.stasis
+        if (!landArk(g, best.c, best.r)) rep.arkLanded = { sol: Math.floor(sol()), aboard }
+      } else if (g.state.ship.probes > 0 && landProbes < 4) {
+        // None of the probed sites will do: probe the next few.
+        landProbes++
+        for (const x of topSites(g, 3 + landProbes * 3).slice(-3)) spend('probe', () => g.launchProbe(x.col, x.row))
+      }
+    }
+    if (landEarly && g.state.ship.landed) {
+      const s = g.state
+      for (const b of s.bases) {
+        const lv = levelOf(b)
+        if (b.ark || lv >= 3) {
+          for (const id of LIFT_PLAN) {
+            if (!g.hasBuildingDef(id)) continue
+            const n = LIFT_PLAN.filter(x => x === id).length
+            const have = b.buildings.filter(x => x.def === id).length + (b.plan ?? []).filter(x => x === id).length
+            if (have >= n) continue
+            if (g.canBuild(b, id).startsWith('需先達到')) continue
+            if (id === 'launchpad' && !b.ark) continue
+            g.planBuilding(b.id, id)
+          }
+        }
+        if (b.ark) {
+          // Metal is what everything here waits on (pioneer kits, routes, the launch complex): keep adding mines.
+          if (b.rates.net.metals < 1.5 && b.buildings.filter(x => x.def === 'mine').length < 10 && !b.plan?.includes('mine') && !b.buildings.some(x => x.def === 'mine' && !x.done)) g.planBuilding(b.id, 'mine')
+          // Children grow up and need beds.
+          const pop = b.adults + b.children.reduce((a, c) => a + c.count, 0)
+          if (b.rates.housing - pop < 24 && !b.plan?.includes('habitat') && !b.buildings.some(x => x.def === 'habitat' && !x.done)) g.planBuilding(b.id, 'habitat')
+        }
+        // The launch complex burns hydrogen: up to 8 electrolysis plants, each with geothermal power.
+        if (b.buildings.some(x => x.def === 'launchpad' && x.done) && !s.liftoff && b.buildings.filter(x => x.def === 'sabatier').length < 8 && !b.plan?.includes('sabatier') && !g.canBuild(b, 'sabatier')) {
+          g.planBuilding(b.id, 'sabatier')
+          for (let i = 0; i < 4; i++) g.planBuilding(b.id, 'geothermal')
+        }
+      }
+      // Pioneers from the biggest base to the best free site in reach.
+      const home = [...s.bases].sort((a, c) => c.adults - a.adults)[0]
+      if (home && sol() - lastPioneer > 60 && home.adults >= 60 && s.bases.length < 8 && !(s.convoys ?? []).some(c => c.kind === 'pioneer')) {
+        // Regions are big on a big planet: a pioneer team reaches only the next few, so pick the best of those.
+        let pick = null as { c: number; r: number; score: number } | null
+        for (let r = 0; r < TILE_ROWS; r++) for (let c = 0; c < TILE_COLS; c++) {
+          const a = assessSite(g, c, r)
+          if (!a || a.blockers.length || (pick && a.score <= pick.score)) continue
+          if (!pioneerPlan(g, home.id, c, r, 8).why) pick = { c, r, score: a.score }
+        }
+        if (pick && launchPioneers(g, home.id, pick.c, pick.r, g.suggestBaseName(), 8, Math.min(2, home.robots)).ok) lastPioneer = sol()
+      }
+      // No landers to supply them: every new outpost gets a convoy route from the base that sent it,
+      // and plans what its advice says next (the route hauls the materials for a plan).
+      for (const b of s.bases) {
+        if (b === home) continue
+        if (!routesOf(g, b.id).length) { buildRoute(g, home.id, b.id); continue }
+        if (b.plan?.length || b.buildings.some(x => !x.done)) continue
+        const next = baseAdvice(g, b).find(a => a.build && !g.canBuild(b, a.build).startsWith('需先達到'))
+        if (next?.build) g.planBuilding(b.id, next.build)
       }
     }
     // The landed ark is run by hand: build what the advice says, keeping every crew busy.
@@ -416,7 +496,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     const gained = g.state.ship.stock.methalox - before
     if (gained > 0) rep.fuel.returned += gained
     if (rep.fuel.emptySol === undefined && g.state.ship.stock.methalox < 50) rep.fuel.emptySol = Math.floor(sol())
-    for (const id of ['pad', 'sabatier', 'thermal', 'borehole', 'seawater', 'hydro', 'wind', 'reactor', 'chem']) {
+    for (const id of ['pad', 'sabatier', 'thermal', 'borehole', 'seawater', 'hydro', 'wind', 'reactor', 'chem', 'geothermal', 'cleanroom', 'launchpad']) {
       if (rep.firstBuilt[id] === undefined && g.state.bases.some(b => b.buildings.some(x => x.def === id && x.done))) rep.firstBuilt[id] = Math.floor(sol())
     }
     // Ice worlds: the first borehole to break through to the ocean.

@@ -14,7 +14,7 @@ import { eventDef, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
 import { relationsCard, sagaPanel } from './saga'
-import { MILESTONES, OVERHAUL, condition, conditionWord, saga } from '../sim/saga'
+import { milestonesFor, optionalMilestone, OVERHAUL, condition, conditionWord, saga } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
 import { confirmLanding } from './landing'
@@ -1113,7 +1113,7 @@ export class Hud {
     const c = s.climate
     const wp = g.winProgress()
     const done = saga(s).done
-    const next = MILESTONES.find(m => m.id !== 'arkLanded' && done[m.id] === undefined)
+    const next = milestonesFor(g).find(m => !optionalMilestone(g, m.id) && done[m.id] === undefined)
     const humans = g.totalHumans()
     this.set(this.topbar, `
       <div class="brand">ORBITAL DAWN<small data-tip="${esc(g.planet.name)}|半徑 ${g.planet.radiusKm.toLocaleString()} km · 表面重力 ${(g.planet.gravity / 9.81).toFixed(2)} g">${esc(g.planet.name)}</small></div>
