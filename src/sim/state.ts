@@ -244,6 +244,8 @@ export interface Mission {
   col: number
   row: number
   baseId?: number
+  /** Touched down and handed its people over to the base (still in 'descent' for that step). */
+  delivered?: boolean
   phase: MissionPhase
   launchT: number
   phaseStart: number

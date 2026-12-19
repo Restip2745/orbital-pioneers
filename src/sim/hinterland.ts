@@ -13,6 +13,7 @@
  */
 import type { BuildingDef, BuildCategory } from '../data/types'
 import type { Game, Result } from './game'
+import { WHO } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import { routeCost, tileKm } from './network'
 import type { Annex, BaseState, BuildingState, Stock } from './state'
@@ -236,7 +237,7 @@ export function startAnnex(g: Game, baseId: number, col: number, row: number): R
   const a: Annex = { id: g.state.nextId++, col, row, km: Math.round(km), labor, progress: 0, done: false }
   ;(b.annexes ??= []).push(a)
   g.log('info', `「${b.name}」開始修築通往${annexName(b, a)}的運輸道路與集散站（${Math.round(km)} km）。`, {
-    to: `b:${b.id}`, say: `往${annexName(b, a)}的運輸道路開工了，${Math.round(km)} km，修好後就能在那裡蓋採集設施。`,
+    to: `b:${b.id}`, who: WHO.build, say: `往${annexName(b, a)}的運輸道路開工了，${Math.round(km)} km，修好後就能在那裡蓋採集設施。`,
   })
   return ok()
 }
@@ -262,13 +263,13 @@ export function annexSites(b: BaseState): Annex[] {
 
 export function addAnnexLabor(g: Game, b: BaseState, a: Annex, workerSols: number): void {
   if (a.done) return
-  if (a.progress === 0 && workerSols > 0) g.say(`b:${b.id}`, `施工隊出發去修往${annexName(b, a)}的道路了。`)
+  if (a.progress === 0 && workerSols > 0) g.say(`b:${b.id}`, `施工隊出發去修往${annexName(b, a)}的道路了。`, { who: WHO.build })
   a.progress = Math.min(1, a.progress + workerSols / Math.max(1, a.labor))
   if (a.progress >= 0.9999) {
     a.progress = 1
     a.done = true
     g.log('good', `${annexTitle(b, a)}的運輸道路與集散站完工，可以在那裡建造採集設施了。`, {
-      to: `b:${b.id}`, say: `${annexName(b, a)}的道路和集散站完工！冰層開採機、礦場、太陽能陣列都能蓋過去了。`,
+      to: `b:${b.id}`, who: WHO.build, say: `${annexName(b, a)}的道路和集散站完工！冰層開採機、礦場、太陽能陣列都能蓋過去了。`,
     })
     g.onEvent('annexDone', { base: b, annex: a })
   }
@@ -316,7 +317,7 @@ export function stepWorkshops(g: Game, b: BaseState, output: Map<string, number>
           const n = Math.floor(b.works[key])
           b.works[key] -= n
           b.items[item] = (b.items[item] ?? 0) + n
-          g.say(`b:${b.id}`, `${d.name}產出 ${n} 個${g.itemName(item)}。`, { merge: `works:${b.id}:${item}` })
+          g.say(`b:${b.id}`, `${d.name}產出 ${n} 個${g.itemName(item)}。`, { who: WHO.build, merge: `works:${b.id}:${item}` })
         }
       }
     }
@@ -331,7 +332,7 @@ export function stepWorkshops(g: Game, b: BaseState, output: Map<string, number>
         if (!b.worksWarned[key]) {
           b.worksWarned[key] = true
           const what = shortChip ? g.itemName('electronics') : g.stockName(shortStock!)
-          g.log('warn', `「${b.name}」的${d.name}缺${what}，組裝暫停。`, { to: `b:${b.id}`, say: `機器人組裝線停了，缺${what}${shortChip ? '，要請方舟運下來，或者等我們自己的無塵電子廠' : ''}。` })
+          g.log('warn', `「${b.name}」的${d.name}缺${what}，組裝暫停。`, { to: `b:${b.id}`, who: WHO.build, say: `機器人組裝線停了，缺${what}${shortChip ? '，要請方舟運下來，或者等我們自己的無塵電子廠' : ''}。` })
         }
         continue
       }
@@ -340,7 +341,7 @@ export function stepWorkshops(g: Game, b: BaseState, output: Map<string, number>
       for (const k of Object.keys(ROBOT_COST) as (keyof Stock)[]) b.stock[k] -= ROBOT_COST[k] ?? 0
       b.items.electronics -= 1
       b.robots += 1
-      g.log('good', `「${b.name}」的${d.name}組裝出一台工作機器人（現有 ${b.robots} 台）。`, { to: `b:${b.id}`, say: `新的機器人下線了，現在有 ${b.robots} 台。`, merge: `robot:${b.id}` })
+      g.log('good', `「${b.name}」的${d.name}組裝出一台工作機器人（現有 ${b.robots} 台）。`, { to: `b:${b.id}`, who: WHO.build, say: `新的機器人下線了，現在有 ${b.robots} 台。`, merge: `robot:${b.id}` })
     }
   }
 }

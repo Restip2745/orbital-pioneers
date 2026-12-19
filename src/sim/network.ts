@@ -6,7 +6,7 @@
  * that trade over the ground can stand on its own.
  */
 import type { Game, Result } from './game'
-import { PERSON } from './game'
+import { PERSON, WHO } from './game'
 import { Terrain, TILE_COLS, TILE_ROWS, type TileTruth } from './terrain'
 import { DEG, angularDistance, dirFromLatLon, latLonFromDir } from './geo'
 import { STOCK_KEYS, emptyStock, type BaseState, type Convoy, type Route, type Stock } from './state'
@@ -248,7 +248,7 @@ export function buildRoute(g: Game, fromId: number, toId: number): Result {
   for (const k of Object.keys(cost) as (keyof Stock)[]) a.stock[k] -= cost[k] ?? 0
   s.routes ??= []
   s.routes.push({ id: s.nextId++, a: a.id, b: b.id, km, labor, progress: 0, done: false, auto: true })
-  g.log('info', `「${a.name}」開始修建通往「${b.name}」的車隊路線（${Math.round(km)} km，兩端同時施工）。`, { to: [`b:${a.id}`, `b:${b.id}`], say: `通往「${a.name}」與「${b.name}」之間的車隊路線開工了，全長 ${Math.round(km)} km，兩端同時施工。` })
+  g.log('info', `「${a.name}」開始修建通往「${b.name}」的車隊路線（${Math.round(km)} km，兩端同時施工）。`, { to: [`b:${a.id}`, `b:${b.id}`], who: WHO.build, say: `通往「${a.name}」與「${b.name}」之間的車隊路線開工了，全長 ${Math.round(km)} km，兩端同時施工。` })
   return ok()
 }
 
@@ -297,7 +297,7 @@ export function addRouteLabor(g: Game, r: Route, workerSols: number): void {
     r.done = true
     const s = g.state
     const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
-    g.log('good', `「${a?.name}」與「${b?.name}」之間的車隊路線通車！物資會自動調度，人員可以經路線遷移。`, { to: [`b:${r.a}`, `b:${r.b}`], say: `「${a?.name}」—「${b?.name}」路線通車了！之後物資會自動調度，人員也能走這條路遷移。` })
+    g.log('good', `「${a?.name}」與「${b?.name}」之間的車隊路線通車！物資會自動調度，人員可以經路線遷移。`, { to: [`b:${r.a}`, `b:${r.b}`], who: WHO.build, say: `「${a?.name}」—「${b?.name}」路線通車了！之後物資會自動調度，人員也能走這條路遷移。` })
   }
 }
 
