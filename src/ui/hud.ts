@@ -8,6 +8,7 @@ import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
 import { Terrain } from '../sim/terrain'
+import { SITE_CLASS, fmtSlope, type SitePlan } from '../sim/localTerrain'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
 import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
 import { Tutorial } from './tutorial'
@@ -978,7 +979,9 @@ export class Hud {
       disabled = sh.outpostKits < 1 || g.landersFree() < 1 || !!v.polarCap
     } else if (d.kind === 'build' && base && d.defId) {
       const def = g.buildingDef(d.defId)
-      const cost = g.buildingCost(def)
+      const plan = def.onSea ? undefined : g.sitePlan(base, d.defId)
+      const cost = g.buildingCost(def, plan?.metalMul)
+      const work = def.labor * (plan?.laborMul ?? 1)
       const why = g.canBuild(base, d.defId)
       const sf = g.shortfall(base, [d.defId])
       const short = Object.keys(sf.stock).length > 0 || Object.keys(sf.items).length > 0
@@ -990,7 +993,8 @@ export class Hud {
         return st(STOCK_ICON[k], STOCK_NAMES[k], `${t(cost[k] ?? 0)} t`, { cls: miss ? 'bad' : 'good', sub: miss ? `缺 ${t(miss)} t` : `庫存 ${t(base.stock[k])}` })
       })
       if (def.requiresItem) cells.push(st(ITEMS[def.requiresItem]?.icon ?? 'core', ITEMS[def.requiresItem]?.name ?? def.requiresItem, '1', { cls: sf.items[def.requiresItem] ? 'bad' : 'good', sub: sf.items[def.requiresItem] ? '在方舟上' : '基地已有', tip: ITEMS[def.requiresItem]?.tip }))
-      cells.push(st('labor', '工作量', `${def.labor} 工`, { sub: `約 ${f1(def.labor / Math.max(0.1, base.rates.labor))} sol`, tip: `目前建造人力 ${f1(base.rates.labor)} 工/sol` }))
+      cells.push(st('labor', '工作量', `${f0(work)} 工`, { sub: `約 ${f1(work / Math.max(0.1, base.rates.labor))} sol`, tip: `目前建造人力 ${f1(base.rates.labor)} 工/sol` }))
+      if (plan) cells.push(st('slope', '地基', `${SITE_CLASS[plan.cls].name} ${fmtSlope(plan.slopeDeg)}`, { cls: plan.cls >= 2 ? 'bad' : plan.cls === 1 ? '' : 'good', sub: groundSub(plan), tip: plan.note }))
       body = `<h3>所需材料</h3>${grid(cells)}
         <div class="hint">${buildingEffects(def)}</div>
         ${envBlock ? `<div class="hint bad">${why}</div>` : ''}
@@ -2244,6 +2248,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const g = this.game
     const cost = (c: Partial<Stock>) => Object.entries(c).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${(+v!).toFixed(1).replace(/\.0$/, '')}`).join('、') || '免費'
     const why = g.canBuild(b, d.id, annexId)
+    const plan = d.onSea ? undefined : g.sitePlan(b, d.id, annexId)
     const out = [
       d.power ? `${d.power > 0 ? '+' : ''}${d.power} kW` : '',
       d.solarPeakKw ? `峰值 ${d.solarPeakKw} kW` : '',
@@ -2259,7 +2264,8 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       : `<button data-action="annexbuild" data-arg="${annexId}:${d.id}" ${why ? 'disabled' : ''}>建造</button>`
     return `<div class="card"><div class="title"><b>${d.name}</b>${btn}</div>
       ${annexId === undefined ? `<div class="desc">${d.description}</div>` : ''}
-      <div class="meta">${cost(g.buildingCost(d))}${d.requiresItem ? ` ＋ ${g.itemName(d.requiresItem)} 1` : ''} · ${d.labor} 工</div>
+      <div class="meta">${cost(g.buildingCost(d, plan?.metalMul))}${d.requiresItem ? ` ＋ ${g.itemName(d.requiresItem)} 1` : ''} · ${Math.round(d.labor * (plan?.laborMul ?? 1))} 工</div>
+      ${plan && plan.cls > 0 ? `<div class="meta">${icon('slope')} ${esc(plan.note)}</div>` : ''}
       <div class="meta">${out}</div>
       ${why ? `<div class="meta warn">${esc(why)}</div>` : ''}</div>`
   }
@@ -2763,4 +2769,12 @@ function levelTip(b: BaseState): string {
 /** A full-screen panel (menu, briefing, confirm, help...) is up: notices and dialogs wait for it. */
 function overlayUp(): boolean {
   return !!document.querySelector('.modal-bg, .title-screen')
+}
+
+/** Ground work in a few words: the extra labour and metal it costs. */
+function groundSub(p: SitePlan): string {
+  const bits: string[] = []
+  if (p.laborMul !== 1) bits.push(`工作量 ${p.laborMul > 1 ? '+' : '−'}${Math.round(Math.abs(p.laborMul - 1) * 100)}%`)
+  if (p.metalMul !== 1) bits.push(`金屬 +${Math.round((p.metalMul - 1) * 100)}%`)
+  return bits.join('、') || '不需額外工程'
 }

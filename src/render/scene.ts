@@ -15,13 +15,14 @@ import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
   atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
-import { ConstructionSite, buildLinks, type SiteSlot } from './baseSite'
+import { ConstructionSite, buildLinks, buildPiles, siteLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
 import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
 import { buildLandedArk } from './arkLanded'
 import { buildBuilding, buildFlame, buildLander, buildSatellite, buildShip, buildModules, setWorldStyle } from './models'
 import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
-import { addSurfaceDetail, type SurfaceUniforms } from './surface'
+import { MAX_SITE_HOLES, addSurfaceDetail, type SurfaceUniforms } from './surface'
+import { SitePatch, type Pad, type RoadBed } from './sitePatch'
 import { loadModels } from './assets'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
 import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
@@ -59,6 +60,8 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0)
 const CAMERA_FOV = 45
 const SHIP_KM = 0.36 // ship model ≈ 1.1 units → ≈ 400 m
 const BUILDING_KM = 0.06 // one module ≈ 60 m
+/** Radius of the real-relief ground round each base site, metres. */
+const SITE_PATCH_M = 3000
 const LANDER_KM = 0.021 // lander ≈ 25 m tall
 const PROBE_KM = 0.003
 /** Below this on-screen size (px) a unit is marked by its icon. */
@@ -68,8 +71,12 @@ interface BaseVisual {
   group: THREE.Group
   /** The landed ark's base: the hull stands in the middle, so the first ring of slots stays clear. */
   ark?: boolean
-  buildings: Map<number, { obj: THREE.Group; site?: ConstructionSite; def: string; x: number; z: number }>
+  buildings: Map<number, { obj: THREE.Group; site?: ConstructionSite; def: string; x: number; z: number; y: number; cls: number; piles?: THREE.Group }>
   links?: THREE.Group
+  /** The site's ground as real relief, graded under the buildings and roads (none out on a methane sea). */
+  patch?: SitePatch
+  /** Index of the hole the planet mesh cuts for the patch. */
+  hole?: number
   linksKey?: string
   beacon: THREE.Sprite
   label: THREE.Sprite
@@ -139,6 +146,9 @@ export class SceneView {
   private trackLine!: THREE.Line
   private beam!: THREE.Mesh
   private bases = new Map<number, BaseVisual>()
+  /** Holes the planet mesh cuts where base-site patches lie (centre xyz, radius w; planet frame). */
+  private holes = { value: Array.from({ length: MAX_SITE_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }
+  private patchMat?: THREE.MeshStandardMaterial
   /** Hinterland regions: their own small cluster of facilities, a marker and the haul road. */
   private annexVis = new Map<number, BaseVisual & { road?: THREE.Line; roadKey: string }>()
   private missions = new Map<number, MissionVisual>()
@@ -263,7 +273,10 @@ export class SceneView {
     const planetMat = new THREE.MeshStandardMaterial({
       map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0,
     })
-    this.surface = addSurfaceDetail(planetMat, g.planet.radiusKm, sea)
+    this.surface = addSurfaceDetail(planetMat, g.planet.radiusKm, sea, { holes: this.holes })
+    // Base sites: the same ground, as displaced geometry (sitePatch.ts).
+    this.patchMat = new THREE.MeshStandardMaterial({ map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0 })
+    addSurfaceDetail(this.patchMat, g.planet.radiusKm, sea, { shared: this.surface, patch: true })
     this.sky.uniforms.uColor.value.setRGB(...g.planet.palette.atmosphere)
     this.planetMesh = new THREE.Mesh(geo, planetMat)
     this.planetMesh.receiveShadow = true
@@ -972,9 +985,11 @@ export class SceneView {
     for (const b of g.state.bases) {
       let v = this.bases.get(b.id)
       if (!v) v = this.createBaseVisual(b)
+      g.layoutBase(b)
       this.syncBuildingSet(v, b.buildings.filter(x => x.annex === undefined))
       // Floodlight masts, and how dark it is there.
-      const ring = Math.ceil((Math.sqrt(Math.max(1, v.buildings.size + (v.ark ? 8 : 0))) - 1) / 2)
+      let ring = v.ark ? 1 : 0
+      for (const bv of v.buildings.values()) ring = Math.max(ring, Math.round(Math.max(Math.abs(bv.x), Math.abs(bv.z)) / 1.25))
       if (v.mastRing !== ring) this.buildMasts(v, ring)
       const up = this.planetGroup.localToWorld(v.group.position.clone()).normalize()
       const night = nightLevel(up.dot(SUN_DIR))
@@ -1013,7 +1028,7 @@ export class SceneView {
     const g = new THREE.Group()
     for (const [x, z] of mastSpots(ring)) {
       const m = buildMast(glowTexture())
-      m.position.set(x, 0, z)
+      m.position.set(x, v.patch?.ground(x, z) ?? 0, z)
       // Lamps face the middle of the base.
       m.rotation.y = Math.atan2(-x, -z)
       castsShadow(m)
@@ -1046,11 +1061,24 @@ export class SceneView {
       let bv = v.buildings.get(x.uid)
       if (!bv) {
         const obj = x.def === 'arkhull' ? this.landedArk() : buildBuilding(x.def)
-        const idx = v.buildings.size + (v.ark && v.buildings.size ? 8 : 0)
-        const [ox, oz] = slot(idx)
-        obj.position.set(ox, 0, oz)
+        let ox: number, oz: number
+        if (x.x !== undefined && x.z !== undefined) [ox, oz] = [x.x, x.z]
+        else [ox, oz] = slot(v.buildings.size + (v.ark && v.buildings.size ? 8 : 0))
+        const cls = x.cls ?? 0
+        // Flat and graded ground: a pad cut to the level of the middle. Steep: piles up to the highest corner.
+        const nat = (dx: number, dz: number) => v.patch?.natural(ox + dx, oz + dz) ?? 0
+        const corners = [[-0.42, -0.42], [0.42, -0.42], [0.42, 0.42], [-0.42, 0.42]]
+        const oy = cls >= 2 ? Math.max(...corners.map(([dx, dz]) => nat(dx, dz))) + 0.02 : nat(0, 0)
+        obj.position.set(ox, oy, oz)
         v.group.add(obj)
-        bv = { obj, def: x.def, x: ox, z: oz }
+        bv = { obj, def: x.def, x: ox, z: oz, y: oy, cls }
+        if (cls >= 2 && v.patch) {
+          const piles = buildPiles(corners.map(([dx, dz]) => oy - nat(dx, dz)), this.game.terrain.iceShell)
+          piles.position.set(ox, oy, oz)
+          castsShadow(piles)
+          v.group.add(piles)
+          bv.piles = piles
+        }
         v.buildings.set(x.uid, bv)
       }
       if (!x.done) {
@@ -1076,17 +1104,25 @@ export class SceneView {
       if (!list.some(x => x.uid === uid)) {
         bv.site?.dispose()
         v.group.remove(bv.obj)
+        if (bv.piles) v.group.remove(bv.piles)
         v.buildings.delete(uid)
       }
     }
     // Roads between neighbours (graded from the start), then pipes and walkway tubes once both ends work.
     const slots: SiteSlot[] = []
     const done = new Map(list.map(x => [x.uid, x.done]))
-    for (const [uid, bv] of v.buildings) slots.push({ uid, def: bv.def, done: done.get(uid) ?? true, x: bv.x, z: bv.z })
+    // Roads meet a building at its floor, or at the foot of its piles.
+    for (const [uid, bv] of v.buildings) slots.push({ uid, def: bv.def, done: done.get(uid) ?? true, x: bv.x, z: bv.z, y: bv.cls >= 2 ? (v.patch?.natural(bv.x, bv.z) ?? 0) : bv.y })
     const linksKey = slots.map(s => `${s.uid}${s.done ? 'd' : ''}`).join(',')
     if (linksKey !== v.linksKey) {
       if (v.links) {
         v.group.remove(v.links)
+      }
+      if (v.patch) {
+        const pads: Pad[] = [...v.buildings.values()].map(bv => ({ x: bv.x, z: bv.z, y: bv.y, graded: bv.cls < 2 }))
+        const roads: RoadBed[] = siteLinks(slots).map(([a, b]) => ({ ax: a.x, az: a.z, ay: a.y ?? 0, bx: b.x, bz: b.z, by: b.y ?? 0 }))
+        v.patch.setLayout(pads, roads)
+        if (v.masts) v.masts.children.forEach(m => { m.position.y = v.patch!.ground(m.position.x, m.position.z) })
       }
       v.links = buildLinks(slots)
       castsShadow(v.links)
@@ -1117,6 +1153,7 @@ export class SceneView {
           label.position.copy(p).multiplyScalar(1 + this.km(0.05))
           this.planetGroup.add(label)
           v = { group, buildings: new Map(), beacon, label, roadKey: '' }
+          this.addPatch(v, a.col, a.row)
           this.annexVis.set(a.id, v)
         }
         this.syncBuildingSet(v, b.buildings.filter(x => x.annex === a.id))
@@ -1161,8 +1198,33 @@ export class SceneView {
       if (live.has(id)) continue
       this.planetGroup.remove(v.group, v.beacon, v.label)
       if (v.road) { this.planetGroup.remove(v.road); v.road.geometry.dispose() }
+      this.removePatch(v)
       this.annexVis.delete(id)
     }
+  }
+
+  /** Real relief round a site, and a hole in the planet mesh for it to sit in. */
+  private addPatch(v: BaseVisual, col: number, row: number): void {
+    const g = this.game
+    if (!this.patchMat || g.tile(col, row).liquid) return
+    const hole = this.holes.value.findIndex(h => h.w === 0)
+    if (hole < 0) return
+    v.group.updateMatrix()
+    const patch = new SitePatch(g.localTerrain(col, row), v.group.matrix.clone(), SITE_PATCH_M, this.patchMat)
+    this.planetGroup.add(patch.mesh)
+    const c = v.group.position
+    this.holes.value[hole].set(c.x, c.y, c.z, this.km(SITE_PATCH_M / 1000) * 0.985)
+    v.patch = patch
+    v.hole = hole
+  }
+
+  private removePatch(v: BaseVisual): void {
+    if (!v.patch) return
+    this.planetGroup.remove(v.patch.mesh)
+    v.patch.dispose()
+    if (v.hole !== undefined) this.holes.value[v.hole].set(0, 0, 0, 0)
+    v.patch = undefined
+    v.hole = undefined
   }
 
   private createBaseVisual(b: BaseState): BaseVisual {
@@ -1179,6 +1241,7 @@ export class SceneView {
     label.position.copy(p).multiplyScalar(1 + this.km(0.05))
     this.planetGroup.add(label)
     const v: BaseVisual = { group, buildings: new Map(), beacon, label, ark: !!b.ark }
+    this.addPatch(v, b.col, b.row)
     this.bases.set(b.id, v)
     return v
   }

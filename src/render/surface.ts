@@ -26,12 +26,32 @@ export interface SurfaceUniforms {
   uSunObj: { value: THREE.Vector3 }
 }
 
-export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: number, seaMap?: THREE.Texture): SurfaceUniforms {
-  const uniforms: SurfaceUniforms & { uSeaMap?: { value: THREE.Texture } } = {
+/** Most base-site terrain patches the planet surface cuts holes for. */
+export const MAX_SITE_HOLES = 32
+
+export interface SurfaceOptions {
+  /** Share these uniforms (haze, sun) with the planet material instead of making new ones. */
+  shared?: SurfaceUniforms
+  /**
+   * A base-site terrain patch (sitePatch.ts): its geometry already carries the
+   * relief above ~250 m, so those octaves and the big craters are left out, except
+   * toward the rim (attribute aRim 0→1) where it hands over to the planet mesh.
+   */
+  patch?: boolean
+  /** The planet mesh: cut round holes where site patches lie (uHoles: centre xyz, radius w; object space). */
+  holes?: { value: THREE.Vector4[] }
+}
+
+export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: number, seaMap?: THREE.Texture, opts: SurfaceOptions = {}): SurfaceUniforms {
+  const uniforms: SurfaceUniforms & { uSeaMap?: { value: THREE.Texture }; uHoles?: { value: THREE.Vector4[] } } = opts.shared ? { ...opts.shared } : {
     uHazeColor: { value: new THREE.Color(0.8, 0.6, 0.45) },
     uHazeDensity: { value: 0 },
     uSunObj: { value: new THREE.Vector3(1, 0, 0) },
   }
+  const patch = !!opts.patch
+  if (opts.holes) uniforms.uHoles = opts.holes
+  const holes = !!opts.holes
+  mat.customProgramCacheKey = () => `surface:${patch ? 'patch' : 'planet'}:${holes ? 'holes' : ''}:${seaMap ? 'sea' : ''}`
   const radiusM = radiusKm * 1000
   // Methane-sea worlds: a liquid mask (red channel) makes the seas smooth and glossy, with no rocks or craters.
   const sea = !!seaMap
@@ -40,7 +60,8 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvObjPos = position;${patch ? '\nvRim = aRim;\nvTint = aTint;' : ''}`)
+      .replace('#include <common>', `#include <common>${patch ? '\nattribute float aRim;\nattribute float aTint;\nvarying float vRim;\nvarying float vTint;' : ''}`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vObjPos;
@@ -48,6 +69,8 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
         uniform float uHazeDensity;
         uniform vec3 uSunObj;
         const float RADIUS_M = ${radiusM.toFixed(1)};
+        ${patch ? 'varying float vRim;\nvarying float vTint;' : 'const float vRim = 1.0;\nconst float vTint = 1.0;'}
+        ${holes ? `uniform vec4 uHoles[${MAX_SITE_HOLES}];` : ''}
         ${sea ? 'uniform sampler2D uSeaMap;' : ''}
         float gSea;
 
@@ -106,7 +129,10 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
         }
         float gDetailH;
       `)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        ${holes ? `for (int i = 0; i < ${MAX_SITE_HOLES}; i++) { vec4 hl = uHoles[i]; if (hl.w > 0.0 && distance(vObjPos, hl.xyz) < hl.w) discard; }` : ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
+        diffuseColor.rgb *= vTint;
         gSea = ${sea ? 'texture2D(uSeaMap, vMapUv).r' : '0.0'};
         if (gSea < 0.5) {
           vec3 pm = vObjPos * RADIUS_M;           // metres, planet-fixed
@@ -117,6 +143,8 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
           for (int o = 0; o < 11; o++) {
             vec3 q = pm / L;
             float w = lod(q);
+            // On a site patch the geometry already has the long wavelengths.
+            if (L > 250.0) w *= vRim;
             if (w > 0.0) {
               float n = vnoise(q + float(o) * 13.7) - 0.5;
               h += n * amp * w;
@@ -127,11 +155,11 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
           }
           // Craters: a few kilometre-scale, many small ones.
           vec3 qa = pm / 2600.0, qb = pm / 320.0;
-          float wa = lod(qa * 4.0), wb = lod(qb * 4.0);
+          float wa = lod(qa * 4.0) * vRim, wb = lod(qb * 4.0);
           vec2 ca = wa > 0.0 ? craters(pm, 2600.0, 0.22) : vec2(0.0);
           vec2 cb = wb > 0.0 ? craters(pm, 320.0, 0.2) : vec2(0.0);
           vec3 qc = pm / 18000.0;
-          float wc = lod(qc * 4.0);
+          float wc = lod(qc * 4.0) * vRim;
           vec2 cc = wc > 0.0 ? craters(pm, 18000.0, 0.16) : vec2(0.0);
           h += cc.x * 900.0 * wc + ca.x * 180.0 * wa + cb.x * 18.0 * wb;
           // Boulders: ~12 m and ~4 m cells, thicker on small-crater rims; they stand up and catch the light.

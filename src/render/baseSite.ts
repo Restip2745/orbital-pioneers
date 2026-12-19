@@ -21,6 +21,8 @@ export interface SiteSlot {
   /** Grid position in the base's frame. */
   x: number
   z: number
+  /** Ground level where links meet it (the site has relief). */
+  y?: number
 }
 
 const roadMat = new THREE.MeshStandardMaterial({ color: 0x5c534c, roughness: 1 })
@@ -45,103 +47,144 @@ function reach(s: SiteSlot): number {
   return s.def === 'arkhull' ? ARK_REACH : 0.38
 }
 
-/** A link joins each building to the neighbour nearest the base centre (a tree, so no doubled roads). */
+/**
+ * A link joins each building to its nearest neighbour that is closer to the
+ * base centre (a tree, so no doubled roads). Buildings go where the ground
+ * allows, so a neighbour may be a diagonal or a few steps away.
+ */
 export function siteLinks(slots: SiteSlot[]): [SiteSlot, SiteSlot][] {
-  const byPos = new Map(slots.map(s => [key(s.x, s.z), s]))
   const step = 1.25
   const out: [SiteSlot, SiteSlot][] = []
   // The landed ark leaves the first ring empty: the next ring reaches across to it along the axes.
   const hub = slots.find(s => s.def === 'arkhull' && s.x === 0 && s.z === 0)
   for (const s of slots) {
-    const here = Math.abs(s.x) + Math.abs(s.z)
-    let best: SiteSlot | undefined
+    const here = Math.hypot(s.x, s.z)
     if (hub && s !== hub && (s.x === 0 || s.z === 0) && Math.abs(here - 2 * step) < 1e-6) { out.push([s, hub]); continue }
-    for (const [dx, dz] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
-      const n = byPos.get(key(s.x + dx, s.z + dz))
-      if (!n) continue
-      const d = Math.abs(n.x) + Math.abs(n.z)
-      if (d >= here - 1e-6) continue
-      if (!best || d < Math.abs(best.x) + Math.abs(best.z) || (d === Math.abs(best.x) + Math.abs(best.z) && n.uid < best.uid)) best = n
+    let best: SiteSlot | undefined, bestD = Infinity
+    for (const n of slots) {
+      if (n === s || Math.hypot(n.x, n.z) >= here - 1e-6) continue
+      const d = Math.hypot(n.x - s.x, n.z - s.z)
+      if (d < bestD - 1e-6 || (Math.abs(d - bestD) < 1e-6 && best && n.uid < best.uid)) { best = n; bestD = d }
     }
     if (best) out.push([s, best])
   }
   return out
 }
 
-function key(x: number, z: number): string {
-  return `${Math.round(x * 4)},${Math.round(z * 4)}`
-}
-
 /** Roads always (graded first); pipes once both ends work; a walkway tube between two pressurised buildings. */
 export function buildLinks(slots: SiteSlot[]): THREE.Group {
   const g = new THREE.Group()
+  const X = new THREE.Vector3(1, 0, 0)
   for (const [a, b] of siteLinks(slots)) {
+    const ay = a.y ?? 0, by = b.y ?? 0
     const dx = b.x - a.x, dz = b.z - a.z
     const len = Math.hypot(dx, dz)
     const ux = dx / len, uz = dz / len
-    const yaw = Math.atan2(-uz, ux)
-    const mid = (k: number) => new THREE.Vector3(a.x + dx * k, 0, a.z + dz * k)
+    // Along the link, climbing or dropping with the graded road bed.
+    const along = new THREE.Vector3(dx, by - ay, dz).normalize()
+    const len3 = len / Math.max(1e-6, Math.hypot(along.x, along.z))
+    const tilt = new THREE.Quaternion().setFromUnitVectors(X, along)
+    const mid = (k: number) => new THREE.Vector3(a.x + dx * k, ay + (by - ay) * k, a.z + dz * k)
+    const lay = (m: THREE.Object3D, at: THREE.Vector3, lift: number) => {
+      m.position.copy(at).setY(at.y + lift)
+      m.quaternion.copy(tilt)
+      g.add(m)
+    }
     // Road: compacted regolith with lighter shoulders, centre to centre (to the airlock for the ark).
-    const roadLen = len - (b.def === 'arkhull' ? reach(b) - 0.08 : 0)
-    const roadMid = mid(roadLen / 2 / len)
+    const roadK = (len - (b.def === 'arkhull' ? reach(b) - 0.08 : 0)) / len
+    const roadMid = mid(roadK / 2)
     const road = new THREE.Mesh(unitBox, roadMat)
-    road.scale.set(roadLen, 0.006, 0.18)
-    road.position.copy(roadMid).setY(0.003)
-    road.rotation.y = yaw
-    g.add(road)
-    for (const side of [-1, 1]) {
+    road.scale.set(len3 * roadK, 0.006, 0.18)
+    lay(road, roadMid, 0.003)
+    const side = new THREE.Vector3(-uz, 0, ux)
+    for (const sd of [-1, 1]) {
       const edge = new THREE.Mesh(unitBox, roadEdgeMat)
-      edge.scale.set(roadLen, 0.004, 0.03)
-      edge.position.copy(roadMid).add(new THREE.Vector3(-uz, 0, ux).multiplyScalar(side * 0.105)).setY(0.002)
-      edge.rotation.y = yaw
-      g.add(edge)
+      edge.scale.set(len3 * roadK, 0.004, 0.03)
+      lay(edge, roadMid.clone().addScaledVector(side, sd * 0.105), 0.002)
     }
     if (!a.done || !b.done) continue
     // The gap between the two footprints (buildings are about 1 wide on a 1.25 grid), plus a little into each.
     const ra = reach(a), rb = reach(b)
     const span = len - ra - rb
+    if (span <= 0.02) continue
     const centre = mid((ra + span / 2) / len)
-    const side = new THREE.Vector3(-uz, 0, ux)
+    const spanK = span / len
     // Utility pipes on low trestles: water/fuel (white-grey) and a hot loop (gold).
     for (const [off, mat, r] of [[0.13, pipeMat, 0.012], [0.16, pipeHotMat, 0.009]] as const) {
       const p = new THREE.Mesh(unitCyl, mat)
-      p.scale.set(span, r, r)
-      p.position.copy(centre).addScaledVector(side, off).setY(0.05)
-      p.rotation.y = yaw
-      g.add(p)
+      p.scale.set(span * len3 / len, r, r)
+      lay(p, centre.clone().addScaledVector(side, off), 0.05)
     }
     for (const k of [-0.3, 0, 0.3]) {
       const t = new THREE.Mesh(unitBox, trestleMat)
       t.scale.set(0.012, 0.05, 0.06)
-      t.position.copy(centre).addScaledVector(new THREE.Vector3(ux, 0, uz), k * span).addScaledVector(side, 0.145).setY(0.025)
-      t.rotation.y = yaw
+      const at = mid((ra + span / 2) / len + k * spanK).addScaledVector(side, 0.145)
+      t.position.copy(at).setY(at.y + 0.025)
+      t.rotation.y = Math.atan2(-uz, ux)
       g.add(t)
     }
     if (PRESSURISED.has(a.def) && PRESSURISED.has(b.def)) {
       const tube = new THREE.Mesh(unitCyl, tubeMat)
-      tube.scale.set(span, 0.05, 0.05)
-      tube.position.copy(centre).setY(0.06)
-      tube.rotation.y = yaw
-      g.add(tube)
+      tube.scale.set(span * len3 / len, 0.05, 0.05)
+      lay(tube, centre, 0.06)
       for (const k of [-0.5, 0, 0.5]) {
         const c = new THREE.Mesh(unitCyl, collarMat)
         c.scale.set(0.02, 0.056, 0.056)
-        c.position.copy(centre).addScaledVector(new THREE.Vector3(ux, 0, uz), k * span).setY(0.06)
-        c.rotation.y = yaw
-        g.add(c)
+        lay(c, mid((ra + span / 2) / len + k * spanK), 0.06)
       }
       for (const k of [-0.25, 0.25]) {
         const l = new THREE.Mesh(unitBox, lampMat)
         l.scale.set(0.03, 0.012, 0.004)
-        l.position.copy(centre).addScaledVector(new THREE.Vector3(ux, 0, uz), k * span).addScaledVector(side, 0.05).setY(0.07)
-        l.rotation.y = yaw
-        g.add(l)
+        lay(l, mid((ra + span / 2) / len + k * spanK).addScaledVector(side, 0.05), 0.07)
       }
     }
   }
   g.traverse(o => { o.castShadow = false })
   return g
 }
+
+const pileMat = new THREE.MeshStandardMaterial({ color: 0x6d6a66, metalness: 0.5, roughness: 0.6 })
+const insulatedMat = new THREE.MeshStandardMaterial({ color: 0xd9dcd6, metalness: 0.1, roughness: 0.7 })
+const deckMat = new THREE.MeshStandardMaterial({ color: 0x55524e, metalness: 0.4, roughness: 0.8 })
+
+/**
+ * Foundation for a building on a steep slope: a deck at floor level on piles
+ * down to the ground at each corner (white lagging on ice, so the piles don't
+ * melt their way into the shell). `drops` are the corner depths below the
+ * floor, building units, in the order (−,−) (+,−) (+,+) (−,+).
+ */
+export function buildPiles(drops: number[], insulated: boolean): THREE.Group {
+  const g = new THREE.Group()
+  const deck = new THREE.Mesh(unitBox, deckMat)
+  deck.scale.set(0.92, 0.025, 0.92)
+  deck.position.y = -0.0125
+  g.add(deck)
+  const corners = [[-0.4, -0.4], [0.4, -0.4], [0.4, 0.4], [-0.4, 0.4]]
+  corners.forEach(([x, z], i) => {
+    const h = Math.max(0.03, drops[i] + 0.06)
+    const p = new THREE.Mesh(unitCylY, insulated ? insulatedMat : pileMat)
+    p.scale.set(0.035, h, 0.035)
+    p.position.set(x, -h / 2, z)
+    g.add(p)
+  })
+  // Cross-bracing on the two tallest sides.
+  const tall = Math.max(...drops)
+  if (tall > 0.12) {
+    for (const [x0, z0, x1, z1] of [[-0.4, -0.4, 0.4, -0.4], [0.4, -0.4, 0.4, 0.4], [0.4, 0.4, -0.4, 0.4], [-0.4, 0.4, -0.4, -0.4]]) {
+      const b = new THREE.Mesh(unitBox, pileMat)
+      const h = tall * 0.6
+      const L = Math.hypot(0.8, h)
+      b.scale.set(L, 0.012, 0.012)
+      b.position.set((x0 + x1) / 2, -tall * 0.35, (z0 + z1) / 2)
+      b.rotation.y = Math.atan2(-(z1 - z0), x1 - x0)
+      b.rotateZ(Math.atan2(h, 0.8))
+      g.add(b)
+    }
+  }
+  return g
+}
+
+const unitCylY = new THREE.CylinderGeometry(1, 1, 1, 10)
 
 // ── Construction site ─────────────────────────────────────────────────────
 

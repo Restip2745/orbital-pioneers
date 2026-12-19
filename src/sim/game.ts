@@ -5,6 +5,7 @@ import { stepRecon, reconResearch, reconDock, reconPreview, missionTraits, findA
 import { MODULE_MAP, fabLine, shipCaps, LINE_NAMES, type ShipCaps } from '../data/modules'
 import { BULK_KEYS, blueprintOf, blueprintStats, type Blueprint } from './blueprint'
 import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terrain'
+import { LocalTerrain, planSite, type SitePlan } from './localTerrain'
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
@@ -1361,10 +1362,66 @@ export class Game {
     return base.buildings.some(b => b.def === id && b.done)
   }
 
-  buildingCost(def: BuildingDef): ResourceBag {
+  buildingCost(def: BuildingDef, metalMul = 1): ResourceBag {
     const c = { ...def.cost }
     if (this.state.unlocked.includes('sintering') && c.metals) c.metals = c.metals * 0.75
+    if (c.metals && metalMul !== 1) c.metals = Math.round(c.metals * metalMul * 10) / 10
     return c
+  }
+
+  // ── Local ground: where each building stands, and what the slope costs ──
+
+  private localCache = new Map<string, LocalTerrain>()
+
+  /** The ground of one region at base scale (deterministic from the seed). */
+  localTerrain(col: number, row: number): LocalTerrain {
+    const key = `${col},${row}`
+    let lt = this.localCache.get(key)
+    if (!lt) {
+      lt = new LocalTerrain(this.planet, this.tile(col, row), `${this.state.seed}/site/${key}`)
+      this.localCache.set(key, lt)
+    }
+    return lt
+  }
+
+  /** The buildings of one cluster: the base itself (annexId undefined) or one hinterland region. */
+  private cluster(base: BaseState, annexId?: number): BuildingState[] {
+    return base.buildings.filter(x => x.annex === annexId)
+  }
+
+  private clusterSite(base: BaseState, annexId?: number): { col: number; row: number } {
+    const a = findAnnex(base, annexId)
+    return a ?? base
+  }
+
+  /** Give every building of a base a spot on the ground (older saves had none). */
+  layoutBase(base: BaseState): void {
+    const ids = new Set<number | undefined>([undefined, ...(base.annexes ?? []).map(a => a.id)])
+    for (const id of ids) {
+      const list = this.cluster(base, id)
+      if (list.every(x => x.x !== undefined)) continue
+      const site = this.clusterSite(base, id)
+      const lt = this.localTerrain(site.col, site.row)
+      const ark = list.some(x => x.def === 'arkhull')
+      for (const x of list) {
+        if (x.x !== undefined) continue
+        const taken = list.filter(y => y.x !== undefined) as { x: number; z: number }[]
+        const plan = planSite(lt, this.buildingDef(x.def), taken, ark && x.def !== 'arkhull')
+          ?? planSite(lt, { ...this.buildingDef(x.def), id: '_any' }, taken, false)
+        if (!plan) continue
+        // Already paid for: the spot is cosmetic, the ground work is not charged again.
+        Object.assign(x, { x: plan.x, z: plan.z, cls: plan.cls, slopeDeg: plan.slopeDeg })
+      }
+    }
+  }
+
+  /** Where a new building of this type would go, and the ground work it needs; undefined if no spot is left that it can stand on. */
+  sitePlan(base: BaseState, defId: string, annexId?: number): SitePlan | undefined {
+    this.layoutBase(base)
+    const list = this.cluster(base, annexId)
+    const site = this.clusterSite(base, annexId)
+    const taken = list.filter(y => y.x !== undefined) as { x: number; z: number }[]
+    return planSite(this.localTerrain(site.col, site.row), this.buildingDef(defId), taken, list.some(x => x.def === 'arkhull'))
   }
 
   /** Why a building cannot be placed at this base (or in one of its hinterland regions), or '' if it can. */
@@ -1381,7 +1438,9 @@ export class Game {
       if (base.buildings.filter(x => x.annex === a.id).length >= ANNEX_SLOTS) return `每個腹地區域最多 ${ANNEX_SLOTS} 座設施`
       site = a
     }
-    const cost = this.buildingCost(def)
+    const plan = def.onSea ? undefined : this.sitePlan(base, defId, annexId)
+    if (!plan && !def.onSea) return '附近已沒有夠平的空地（剩下的都是陡坡或懸崖）'
+    const cost = this.buildingCost(def, plan?.metalMul)
     for (const k of Object.keys(cost) as (keyof Stock)[]) {
       if ((base.stock[k] ?? 0) < (cost[k] ?? 0) - 1e-9) return `基地${STOCK_NAMES[k]}不足`
     }
@@ -1654,7 +1713,8 @@ export class Game {
     const items: Record<string, number> = {}
     for (const id of defIds) {
       const def = this.buildingDef(id)
-      const cost = this.buildingCost(def)
+      // One building: the spot it would get is known, so is the ground work.
+      const cost = this.buildingCost(def, defIds.length === 1 && !def.onSea ? this.sitePlan(base, id)?.metalMul : undefined)
       for (const k of Object.keys(cost) as (keyof Stock)[]) need[k] = (need[k] ?? 0) + (cost[k] ?? 0)
       if (def.requiresItem) items[def.requiresItem] = (items[def.requiresItem] ?? 0) + 1
     }
@@ -1927,11 +1987,13 @@ export class Game {
     const why = this.canBuild(base, defId, annexId)
     if (why) return fail(why)
     const def = this.buildingDef(defId)
-    const cost = this.buildingCost(def)
+    const plan = def.onSea ? undefined : this.sitePlan(base, defId, annexId)
+    const cost = this.buildingCost(def, plan?.metalMul)
     for (const k of Object.keys(cost) as (keyof Stock)[]) base.stock[k] -= cost[k] ?? 0
     if (def.requiresItem) base.items[def.requiresItem] -= 1
     const a = findAnnex(base, annexId)
-    base.buildings.push({ uid: this.state.nextId++, def: defId, progress: 0, done: false, broken: false, ...(a ? { annex: a.id } : {}) })
+    const ground = plan ? { x: plan.x, z: plan.z, cls: plan.cls, slopeDeg: plan.slopeDeg, laborMul: plan.laborMul, metalMul: plan.metalMul } : {}
+    base.buildings.push({ uid: this.state.nextId++, def: defId, progress: 0, done: false, broken: false, ...(a ? { annex: a.id } : {}), ...ground })
     if (!quiet) this.log('info', `「${base.name}」開始建造${def.name}${a ? `（${annexName(base, a)}）` : ''}。`)
     return ok()
   }
@@ -1942,7 +2004,7 @@ export class Game {
     const b = base.buildings.find(x => x.uid === uid)
     if (!b || b.done) return fail('只能取消尚未完工的建築。')
     const def = this.buildingDef(b.def)
-    const cost = this.buildingCost(def)
+    const cost = this.buildingCost(def, b.metalMul)
     // Refund half of what has not been built.
     for (const k of Object.keys(cost) as (keyof Stock)[]) base.stock[k] += (cost[k] ?? 0) * (1 - b.progress) * 0.5
     if (def.requiresItem) base.items[def.requiresItem] = (base.items[def.requiresItem] ?? 0) + 1
@@ -2463,13 +2525,14 @@ export class Game {
     for (let i = 0; i < sites.length && left > 1e-12; i++) {
       const x = sites[i]
       const d = this.buildingDef(x.def)
-      const need = (1 - x.progress) * d.labor
+      const work = d.labor * (x.laborMul ?? 1)
+      const need = (1 - x.progress) * work
       // An even share of what is left; whatever a nearly finished site doesn't need rolls on.
       const use = Math.min(need, left / (sites.length - i))
       const where = findAnnex(b, x.annex)
       const at = where ? `（${annexName(b, where)}）` : ''
       if (x.progress === 0 && use > 0) this.say(`b:${b.id}`, `${d.name}${at}開工了。`, { who: WHO.build })
-      x.progress += use / Math.max(1e-9, d.labor)
+      x.progress += use / Math.max(1e-9, work)
       left -= use
       if (x.progress >= 0.9999) {
         x.progress = 1

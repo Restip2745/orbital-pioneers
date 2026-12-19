@@ -64,6 +64,17 @@ export interface BuildingState {
   downUntil?: number
   /** Built out in this hinterland region (Annex id) instead of at the outpost itself. */
   annex?: number
+  /** Where it stands, building units (60 m) in the site's frame; assigned when it is queued (or on first layout for old saves). */
+  x?: number
+  z?: number
+  /** Slope class of its footprint: 0 flat, 1 graded, 2 piled / terraced. */
+  cls?: number
+  /** Slope of its footprint, degrees. */
+  slopeDeg?: number
+  /** Extra labour for the ground work (1 = none). */
+  laborMul?: number
+  /** Extra metal for piles and footings (1 = none); refunds follow it. */
+  metalMul?: number
 }
 
 /**
