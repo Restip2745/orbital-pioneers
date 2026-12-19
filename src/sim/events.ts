@@ -158,8 +158,8 @@ export const EVENTS: EventDef[] = [
     create: (g, b) => {
       const p = g.pickOne(g.peopleAt(b.id).filter(x => /地質|工程/.test(x.role))) ?? g.pickOne(g.peopleAt(b.id))
       if (!p) return null
-      // There's no ice lens worth the name where the whole ground is ice.
-      const ice = !g.terrain.iceShell && g.roll(0.5)
+      // There's no ice lens worth the name where the whole ground (or the bedrock) is ice.
+      const ice = !g.terrain.iceShell && !g.terrain.methaneSea && g.roll(0.5)
       return { people: [p.id], vars: { ice: ice ? 1 : 0 } }
     },
     title: (_g, ev) => (ev.vars.ice ? '發現淺層冰透鏡' : '發現高品位礦脈'),
@@ -258,7 +258,8 @@ export const EVENTS: EventDef[] = [
   {
     id: 'flare',
     art: 'flare',
-    weight: (g, b) => (g.peopleAt(b.id).length >= 1 ? 1.5 : 0),
+    // Under a thick atmosphere (and a giant planet's magnetosphere) flare protons never reach the ground.
+    weight: (g, b) => (g.planet.surfaceRadiation >= 0.05 && g.peopleAt(b.id).length >= 1 ? 1.5 : 0),
     create: (g, b) => {
       const p = g.pickOne(g.peopleAt(b.id))
       return p ? { people: [p.id], vars: {} } : null
@@ -279,8 +280,9 @@ export const EVENTS: EventDef[] = [
   {
     id: 'impact',
     art: 'impact',
-    // Thick air burns small meteoroids up long before they reach the ground.
-    weight: (g, b) => (g.planet.pressureKPa < 50 && b.buildings.filter(x => x.done && x.def !== 'outpost').length >= 3 ? 1 : 0),
+    // Any real atmosphere burns small meteoroids up or slows them to a harmless fall: even
+    // Mars-thin air stops most. Only near-vacuum worlds see fist-sized rocks hit at speed.
+    weight: (g, b) => (g.planet.pressureKPa < 5 && b.buildings.filter(x => x.done && x.def !== 'outpost').length >= 3 ? 1 : 0),
     create: (g, b) => {
       const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
       const p = g.pickOne(g.peopleAt(b.id))

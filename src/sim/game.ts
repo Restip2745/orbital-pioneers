@@ -718,7 +718,7 @@ export class Game {
     const air = r.net.oxygen / PERSON.oxygen, water = r.net.water / PERSON.water, food = r.net.food / PERSON.food
     // Stores count too, a few months' worth: the farm and the air plant catch up as people arrive.
     const stores = Math.min(b.stock.oxygen / PERSON.oxygen, b.stock.water / PERSON.water, b.stock.food / PERSON.food) / 120
-    const power = (r.powerGen - r.powerUse) / this.personKw
+    const power = (r.powerGen - r.powerUse) / this.personKwAt(b)
     const n = Math.min(left, 8, beds, Math.floor(Math.min(air, water, food) + stores), Math.floor(power))
     if (n <= 0) return 0
     const p = this.caps().medical ? 0.99 : REVIVAL_SUCCESS
@@ -2253,6 +2253,13 @@ export class Game {
     return PERSON.powerKw * (this.planet.lifePowerMul ?? 1)
   }
 
+  /** Life-support power per person at a base: a cave (lava tube, karst) keeps the wind off, halving the extra heating. */
+  personKwAt(b: BaseState): number {
+    const extra = (this.planet.lifePowerMul ?? 1) - 1
+    const cave = findAt(this, b.col, b.row)?.kind === 'lavaTube'
+    return PERSON.powerKw * (1 + (cave ? extra / 2 : extra))
+  }
+
   /** Text written for Arden, in this world's words. */
   loc(text: string): string {
     return localize(this.planet, text)
@@ -2344,7 +2351,7 @@ export class Game {
     const pop = this.basePopulation(b)
     // Sleepers in pods on the ground (a landed ark) draw standby power: their life support too.
     const podKw = (b.stasis ?? 0) * (this.tier.cargo.find(c => c.id === 'stasis')?.standbyKw ?? 0)
-    const lifeUse = pop * this.personKw + b.robots * ROBOT.powerKw + podKw
+    const lifeUse = pop * this.personKwAt(b) + b.robots * ROBOT.powerKw + podKw
     const lifeRatio = lifeUse === 0 ? 1 : Math.min(1, gen / lifeUse)
     const indRatio = indUse === 0 ? 1 : Math.max(0, Math.min(1, (gen - lifeUse) / indUse))
     const opRatio = indRatio * staffRatio

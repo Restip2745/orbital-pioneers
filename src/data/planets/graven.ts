@@ -84,6 +84,8 @@ export const GRAVEN: PlanetArchetype = {
     ['冰層深度', '地下水位'], ['冰層深', '水位深'], ['含冰量', '含水量'], ['越亮越多冰', '越亮水越多'],
     ['淺層冰脈', '淺層含水層'], ['冰礦產量 +50%', '水井產量 +50%'], ['冰脈', '含水層'], ['發現淺層冰透鏡', '發現淺層含水層'],
     ['覆土屏蔽', '防震基座'],
+    // Lava tubes form here too (narrower under 1.65 g), but with background radiation their shielding changes nothing.
+    ['天然輻射屏蔽：在這裡建的哨站，所有居民都算有屏蔽', '天然掩體：雷暴和地震時可以躲進去；這裡的輻射本來就接近背景值，屏蔽派不上用場'],
   ],
   // Nuclear-thermal: the only engine that climbs out of this well. Heavier, for the reactor and the 1.65 g legs.
   lander: { name: '重力井級核熱登陸艇', isp: 880, dryMassT: 18, descentDvFactor: 0.05, ascentDvFactor: 1.15 },

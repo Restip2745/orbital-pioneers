@@ -1,3 +1,4 @@
+import { paintedScene, plateFilter } from './scenes/index'
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
 import { ROLE_INFO, FIND_INFO, reconRole, reconPreview, findAt } from '../sim/recon'
@@ -978,7 +979,7 @@ export class Hud {
     // Re-rendering the same dialog (a crew pick, a field change) keeps the body where the player scrolled it.
     const keep = this.dlgEl.hidden ? 0 : this.dlgEl.querySelector('.dlg-main')?.scrollTop ?? 0
     this.dlgEl.innerHTML = g.loc(`<div class="dlg panel">
-      <div class="dlg-art">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind === 'stormnew' ? 'storm' : d.kind)}</div>
+      <div class="dlg-art" style="--plate-filter:${plateFilter(g.planet.palette)}">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind === 'stormnew' ? 'storm' : d.kind)}</div>
       <div class="dlg-main">
         <div class="dlg-head"><h2>${title}</h2><span class="muted">${place}</span></div>
         ${speaker ? `<div class="sayrow"><div class="sayface">${talkingFace(speaker)}</div><div><div class="saywho"><b>${esc(speaker.name)}</b> <span class="muted">${esc(speaker.role)}</span></div><p class="hint">${desc}</p></div></div>` : `<p class="hint">${desc}</p>`}
@@ -2361,81 +2362,9 @@ function gradeClass(a: SiteAssessment): string {
 const FACTOR_ICON: Record<string, string> = { 水源: 'ice', 日照: 'sun', 金屬礦: 'metal', 平坦度: 'slope', 溫度: 'temp', 土壤毒性: 'toxic', 冰殼: 'depth', 碳: 'polymers', 河流: 'power', 海岸: 'fuel', 有機物: 'polymers', 冰岩: 'ice' }
 
 /** Animated SVG vignette for an action dialog. */
+/** The dialog's art strip: a painted scene for the dialog or event kind, the shuttle for any other. */
 function illustration(kind: string): string {
-  const sky = `<defs>
-      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#02050c"/><stop offset="1" stop-color="#1b1410"/></linearGradient>
-      <linearGradient id="gnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5a3a"/><stop offset="1" stop-color="#3a2416"/></linearGradient>
-      <radialGradient id="fl" cx=".5" cy="0" r="1"><stop offset="0" stop-color="#fff6c8"/><stop offset=".5" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff5a1e" stop-opacity="0"/></radialGradient>
-    </defs>
-    <rect width="440" height="150" fill="url(#sky)"/>
-    ${[[30, 20], [90, 45], [150, 15], [210, 38], [270, 22], [330, 50], [400, 18], [60, 70], [370, 80], [250, 65]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".9" fill="#cfe3ff" opacity=".7"/>`).join('')}
-    <path d="M0 118 Q60 108 120 114 T240 110 T360 116 T440 112 V150 H0z" fill="url(#gnd)"/>
-    <path d="M0 126 Q90 120 180 124 T440 122" stroke="#5a3a26" fill="none"/>`
-  const lander = `<g class="lander"><path d="M-9 0 L-5 -16 H5 L9 0 Z" fill="#c9d3de" stroke="#8796a6"/><path d="M-9 0 L-13 7 M9 0 L13 7" stroke="#8796a6" stroke-width="1.5"/><ellipse class="flame" cx="0" cy="4" rx="4" ry="9" fill="url(#fl)"/></g>`
-  let scene = ''
-  if (kind === 'storm') {
-    // A wall of dust rolling in over a lander on the ground.
-    scene = `<g transform="translate(300 112)"><path d="M-9 0 L-5 -16 H5 L9 0 Z" fill="#c9d3de" stroke="#8796a6"/><path d="M-9 0 L-13 7 M9 0 L13 7" stroke="#8796a6" stroke-width="1.5"/></g>
-      <g transform="translate(270 120)"><rect x="-6" y="-8" width="12" height="8" rx="2" fill="#9fb3c4"/><circle cx="-3" cy="1" r="2" fill="#333"/><circle cx="3" cy="1" r="2" fill="#333"/></g>
-      <g class="anim-dust">${[0, 1, 2, 3, 4, 5].map(i => `<ellipse cx="${-40 + i * 34}" cy="${60 + (i % 2) * 18}" rx="70" ry="${46 + (i % 3) * 8}" fill="#b07a4a" opacity="${0.35 + (i % 3) * 0.12}"/>`).join('')}</g>`
-    return `<svg viewBox="0 0 440 150" preserveAspectRatio="xMidYMid slice">${sky}${scene}</svg>`
-  }
-  if (kind === 'probe') {
-    scene = `<g class="anim-probe"><path d="M0 -26 L0 0" stroke="#9fe3ff" stroke-width="2" opacity=".5"/><path d="M-3 -6 L0 2 L3 -6 Z" fill="#e8f4ff"/></g>
-      <circle class="anim-impact" cx="220" cy="114" r="3" fill="#ffd28a"/>`
-  } else if (kind === 'recon') {
-    scene = `<g transform="translate(200 0)"><g class="anim-descend">${lander}</g></g>
-      <g class="anim-rover"><rect x="-6" y="-5" width="12" height="5" rx="1" fill="#d7dde4"/><circle cx="-4" cy="1" r="1.6" fill="#555"/><circle cx="4" cy="1" r="1.6" fill="#555"/></g>`
-  } else if (kind === 'outpost') {
-    scene = `<g transform="translate(150 0)"><g class="anim-descend">${lander}</g></g>
-      <g transform="translate(270 114)"><path class="anim-dome" d="M-26 0 A26 20 0 0 1 26 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/>
-      <g class="anim-solar"><rect x="34" y="-10" width="22" height="8" fill="#2b4f86" stroke="#7fa6d8" transform="skewX(-20)"/><rect x="62" y="-10" width="22" height="8" fill="#2b4f86" stroke="#7fa6d8" transform="skewX(-20)"/></g></g>`
-  } else if (kind === 'build') {
-    scene = `<g transform="translate(220 114)">
-      <path d="M-60 0 V-78 H40" stroke="#f2b84b" stroke-width="3" fill="none"/><path d="M-60 -78 L-48 -66 M-60 -66 L-48 -78" stroke="#f2b84b" stroke-width="1.2"/>
-      <g class="anim-hook"><path d="M20 -78 V-40" stroke="#ccc" stroke-width="1"/><rect x="12" y="-40" width="16" height="10" fill="#9aa7b4"/></g>
-      <g class="anim-rise"><rect x="-30" y="-24" width="44" height="24" fill="#c7d0da" stroke="#8796a6"/></g>
-      <path d="M-34 0 V-30 M18 0 V-30 M-34 -30 H18 M-34 -15 H18" stroke="#6b7785" stroke-width="1.2" fill="none"/></g>`
-  } else if (kind === 'medical') {
-    scene = `<g transform="translate(220 114)"><path d="M-30 0 A30 22 0 0 1 30 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/>
-      <g class="anim-pulse"><rect x="-4" y="-17" width="8" height="14" fill="#ff5a5a"/><rect x="-7" y="-14" width="14" height="8" fill="#ff5a5a"/></g></g>
-      <g transform="translate(120 0)"><g class="anim-descend">${lander}</g></g>`
-  } else if (kind === 'repair') {
-    scene = `<g transform="translate(220 114)"><rect x="-34" y="-30" width="68" height="30" fill="#5c6670" stroke="#8796a6"/>
-      <circle cx="10" cy="-16" r="7" fill="none" stroke="#9aa7b4" stroke-width="3"/>
-      <g class="anim-spark"><path d="M10 -16 l14 -10 M10 -16 l16 2 M10 -16 l8 -16" stroke="#ffd27a" stroke-width="1.6"/></g>
-      <circle cx="-48" cy="-10" r="4" fill="#d7dde4"/><path d="M-48 -6 v8 M-52 -2 h8" stroke="#d7dde4" stroke-width="2"/></g>`
-  } else if (kind === 'discovery') {
-    scene = `<g transform="translate(220 116)"><path d="M-50 0 Q0 -18 50 0" fill="#5a3a26"/>
-      <g class="anim-glint"><path d="M-14 -6 l8 -10 l8 10 l-8 6 z" fill="#bfefff" stroke="#e8fbff"/></g>
-      <circle cx="30" cy="-14" r="4" fill="#d7dde4"/><path d="M30 -10 v8 M26 -6 h8" stroke="#d7dde4" stroke-width="2"/></g>`
-  } else if (kind === 'robot') {
-    scene = `<g transform="translate(200 112)"><g class="anim-circle"><rect x="-10" y="-14" width="20" height="12" rx="2" fill="#d7dde4"/><circle cx="-6" cy="0" r="3" fill="#555"/><circle cx="6" cy="0" r="3" fill="#555"/><circle cx="0" cy="-18" r="2" fill="#6fd8ff"/></g>
-      <path d="M40 0 l10 -14 l12 14 z" fill="#6b4a33"/><text x="20" y="-34" fill="#ffd27a" font-size="18" font-family="sans-serif">?</text></g>`
-  } else if (kind === 'people') {
-    scene = `<g transform="translate(220 114)"><path d="M-60 0 A30 22 0 0 1 0 0 Z" fill="#e3ecf4" stroke="#9fb2c4" transform="translate(30 0)"/>
-      <g class="anim-sway"><circle cx="-24" cy="-26" r="5" fill="#d7dde4"/><path d="M-24 -21 v14 M-30 -16 h12" stroke="#d7dde4" stroke-width="3"/></g>
-      <g class="anim-sway d2"><circle cx="24" cy="-26" r="5" fill="#ffd2a8"/><path d="M24 -21 v14 M18 -16 h12" stroke="#ffd2a8" stroke-width="3"/></g></g>`
-  } else if (kind === 'flare') {
-    scene = `<g class="anim-flare"><circle cx="360" cy="40" r="20" fill="#ffd27a"/><circle cx="360" cy="40" r="34" fill="#ffb347" opacity=".25"/></g>
-      <path d="M330 52 L240 100 M336 60 L260 112 M326 44 L220 86" stroke="#ffd27a" stroke-width="1.2" opacity=".6" class="anim-rays"/>
-      <g transform="translate(160 114)"><path d="M-26 0 A26 20 0 0 1 26 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/></g>`
-  } else if (kind === 'impact') {
-    scene = `<g class="anim-meteor"><path d="M0 0 L-30 -18" stroke="#ffd27a" stroke-width="2"/><circle r="3" fill="#fff2c8"/></g>
-      <g transform="translate(240 114)"><rect x="-30" y="-24" width="60" height="24" fill="#5c6670" stroke="#8796a6"/></g>
-      <circle class="anim-impact2" cx="248" cy="96" r="3" fill="#ffd28a"/>`
-  } else if (kind === 'request') {
-    scene = `<g transform="translate(200 114)"><path d="M-26 0 A26 20 0 0 1 26 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/>
-      <path d="M34 0 V-40" stroke="#aab6c2" stroke-width="2"/><path d="M26 -46 A10 10 0 0 1 42 -46" stroke="#aab6c2" fill="none" stroke-width="2"/>
-      <g class="anim-wave"><path d="M44 -58 A18 18 0 0 1 58 -44" stroke="#6fd8ff" fill="none" stroke-width="2"/></g>
-      <g class="anim-wave d2"><path d="M48 -70 A30 30 0 0 1 70 -48" stroke="#6fd8ff" fill="none" stroke-width="2"/></g>
-      <g class="anim-wave d3"><path d="M52 -82 A42 42 0 0 1 82 -52" stroke="#6fd8ff" fill="none" stroke-width="2"/></g></g>
-      <g class="anim-ship"><path d="M0 0 h26 l6 4 -6 4 h-26z" fill="#c9d3de"/></g>`
-  } else {
-    scene = `<g transform="translate(250 112)"><path d="M-24 0 A24 18 0 0 1 24 0 Z" fill="#e3ecf4" stroke="#9fb2c4"/><rect x="30" y="-8" width="30" height="8" fill="#5c6670"/></g>
-      <g transform="translate(160 0)"><g class="anim-shuttle">${lander}</g></g>`
-  }
-  return `<svg viewBox="0 0 440 150" preserveAspectRatio="xMidYMid slice">${sky}${scene}</svg>`
+  return paintedScene(kind) ?? paintedScene('shuttle')!
 }
 
 function toForm(p: TransportPayload): Record<string, number> {
