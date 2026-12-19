@@ -62,20 +62,49 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* Top bar */
 #topbar {
   position: absolute; top: 10px; left: 10px; right: 10px; height: 46px; display: flex; align-items: center;
-  gap: 18px; padding: 0 14px;
+  gap: 18px; padding: 0 14px; z-index: 7; /* above the side panels so the ☰ menu drops over them */
 }
 #topbar .brand { font-weight: 700; letter-spacing: 0.12em; color: var(--accent); white-space: nowrap; }
 #topbar .brand small { color: var(--muted); font-weight: 400; letter-spacing: 0.02em; margin-left: 6px; }
 #topbar .clock { font-family: var(--mono); white-space: nowrap; }
-#topbar .speeds { display: flex; gap: 3px; }
-#topbar .speeds button { padding: 3px 7px; font-size: var(--fs-sm); }
-/* Time slowed for a crew report: the speed it will return to is outlined. */
-#topbar .speeds button.resume { box-shadow: inset 0 0 0 1px rgba(255, 211, 107, 0.7); }
-#topbar .stats { display: flex; gap: 16px; margin-left: auto; white-space: nowrap; }
+/* Time control: pause + slower / current speed / faster, one group. */
+#topbar .timectl { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-m); background: rgba(0, 0, 0, 0.25); flex: none; }
+#topbar .timectl button { min-height: 0; padding: 4px 8px; font-size: var(--fs-sm); line-height: 1; }
+#topbar .timectl .pp { width: 34px; padding: 4px 0; letter-spacing: -0.1em; }
+#topbar .timectl.paused .pp { letter-spacing: 0; }
+#topbar .timectl .step { padding: 4px 6px; color: var(--muted); border-color: transparent; background: transparent; }
+#topbar .timectl .step:hover:not(:disabled) { color: var(--text); }
+#topbar .timectl .now { min-width: 74px; text-align: center; font-family: var(--mono); font-size: var(--fs-sm); white-space: nowrap; padding: 3px 4px; border-radius: var(--r-s); }
+#topbar .timectl .now em { font-style: normal; color: var(--warn); }
+/* Time slowed for a crew report: outlined until it returns to the player's speed. */
+#topbar .timectl .now.resume { box-shadow: inset 0 0 0 1px rgba(255, 211, 107, 0.7); }
+/* Key resources with their change over the last sol. */
+#topbar .res { display: flex; gap: 16px; margin-left: auto; white-space: nowrap; }
+#topbar .res .r { display: grid; grid-template-columns: auto 1fr; justify-items: start; grid-template-rows: auto auto; column-gap: 5px; align-items: center; line-height: 1.1; cursor: default; }
+#topbar .res .r svg { grid-row: span 2; width: 15px; height: 15px; color: var(--muted); }
+#topbar .res .r .nm { display: none; }
+#topbar .res .r b { font-family: var(--mono); font-weight: 500; }
+#topbar .res .r b small { color: var(--muted); font-weight: 400; }
+#topbar .res .r i { font-style: normal; font-family: var(--mono); font-size: var(--fs-cap); color: var(--muted); }
+#topbar .res .r i.up { color: var(--good); }
+#topbar .res .r i.down { color: var(--warn); }
+#topbar .goal { display: flex; flex-direction: column; line-height: 1.15; white-space: nowrap; max-width: 150px; }
+#topbar .goal b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+#topbar .goal span { font-size: var(--fs-cap); color: var(--muted); }
 #topbar .stat { display: flex; flex-direction: column; line-height: 1.15; }
 #topbar .stat b { font-family: var(--mono); font-weight: 500; }
 #topbar .stat span { font-size: var(--fs-cap); color: var(--muted); }
-#topbar .actions { display: flex; gap: 4px; }
+#topbar .topmore { flex: none; font-size: var(--fs-lg, 16px); width: 38px; padding: 4px 0; }
+/* The ☰ menu: drops down under the bar on every screen size. */
+#topbar .tmenu { display: none; }
+#topbar .tmenu.open {
+  display: flex; flex-direction: column; gap: 12px; position: absolute; top: 52px; right: 0; width: min(320px, calc(100vw - 12px));
+  padding: 12px; background: var(--bg-solid); border: 1px solid var(--line-strong); border-radius: var(--r-m); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); z-index: 5;
+}
+#topbar .tmenu .res { display: none; }
+#topbar .tmenu .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#topbar .tmenu .menu-goal { display: none; }
+#topbar .tmenu .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
 /* Side panels */
 #left, #right {
@@ -287,9 +316,7 @@ button.act.primary small { color: #bfe9ff; }
 .sw-wind { background: repeating-linear-gradient(170deg, transparent 0 5px, rgba(220,245,255,0.55) 5px 7px), linear-gradient(135deg, #1d2b38, #5d8ca8 55%, #1a2430); }
 .sw-flow { background: radial-gradient(ellipse at 30% 30%, #8ff0ff, transparent 40%), linear-gradient(150deg, #1b2a3a, #3aa6c8 50%, #12202c); }
 
-/* Desktop: the top-bar menu is inline and the phone dock is hidden. */
-#topbar .tmenu { display: contents; }
-#topbar .topmore { display: none; }
+/* Desktop: the phone dock is hidden. */
 #dock { display: none; }
 @media (hover: none) {
   /* Without hover the layer row opens on tap only (sticky :hover would keep it open). */
@@ -322,17 +349,20 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   #topbar .brand { display: none; }
   #topbar .clock { font-size: var(--fs-sm); }
   #topbar .clock .muted { display: none; }
-  #topbar .speeds { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  #topbar .speeds::-webkit-scrollbar { display: none; }
-  #topbar .speeds button { flex: none; min-height: 32px; padding: 4px 8px; }
-  #topbar .topmore { display: block; flex: none; font-size: var(--fs-xl); width: 40px; padding: 0; }
-  #topbar .tmenu { display: none; }
-  #topbar .tmenu.open {
-    display: flex; flex-direction: column; gap: 12px; position: absolute; top: 52px; right: 0; width: min(320px, calc(100vw - 12px));
-    padding: 12px; background: var(--bg-solid); border: 1px solid var(--line-strong); border-radius: var(--r-m); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); z-index: 5;
-  }
-  #topbar .tmenu .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; white-space: normal; }
-  #topbar .tmenu .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #topbar .timectl { margin-left: auto; }
+  #topbar .timectl button { min-height: 34px; }
+  #topbar .timectl .pp { width: 40px; }
+  #topbar .timectl .step { padding: 4px 9px; }
+  #topbar .timectl .now { min-width: 70px; }
+  #topbar > .res, #topbar > .goal { display: none; }
+  #topbar .topmore { font-size: var(--fs-xl); width: 40px; padding: 0; }
+  /* On phones the resources and the next milestone live in the ☰ menu. */
+  #topbar .tmenu .res { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+  #topbar .tmenu .res .r { grid-template-rows: auto auto auto; }
+  #topbar .tmenu .res .r svg { grid-row: span 3; }
+  #topbar .tmenu .res .r .nm { display: block; font-size: var(--fs-cap); color: var(--muted); }
+  #topbar .tmenu .menu-goal { display: flex; }
+  #topbar .tmenu .stats { white-space: normal; }
 
   #dock {
     display: flex; position: absolute; left: 6px; right: 6px; bottom: calc(6px + env(safe-area-inset-bottom)); height: 58px;
@@ -400,8 +430,9 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   #log { right: 320px; }
   #mapnav { left: 322px; right: 322px; }
   #tutorial { left: 320px; width: 360px; }
-  #topbar .stats { gap: 10px; }
-  #topbar .stat span { display: none; }
+  #topbar { gap: 12px; }
+  #topbar .res { gap: 10px; }
+  #topbar .clock .muted, #topbar > .goal { display: none; }
 }
 
 .mission.sos { color: #ffb0a6; align-items: center; }

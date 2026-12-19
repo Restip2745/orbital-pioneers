@@ -764,7 +764,7 @@ function showHelp(fromStart = false): void {
     左鍵拖曳旋轉視角，滾輪縮放；點一下星球選取地區，雙擊拉近到那個區域；點飛船或按「飛船」鏡頭可跟隨方舟號。<br>
     <kbd>空白鍵</kbd> 暫停／繼續 · <kbd>1</kbd>–<kbd>6</kbd> 時間倍率 · <kbd>M</kbd> 切換地圖模式 · <kbd>F</kbd> 切換鏡頭 · <kbd>Esc</kbd> 取消選取
     <h3>起手建議</h3>
-    不確定怎麼開始？按上方「引導」會一步步帶你玩。<br>
+    不確定怎麼開始？按右上角 ☰ 裡的「引導」會一步步帶你玩。<br>
     1. 先用 1 sol/秒讓飛船繞幾圈，把星球掃描出來（左側「軌道」可以降低高度提高解析度）。<br>
     2. 切到「登陸適性」地圖模式：金色編號是依飛船科技自動推薦的地點。好地點通常是冰多、中低緯度、平坦、有金屬礦。<br>
     3. 對候選地點投放探測器或派偵查隊，確認地基承載力與毒性——未確認的地面登陸風險高。<br>
@@ -972,7 +972,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault()
     hud.cancelReportSlow()
     sfx.play(ctl.speedIndex === 0 ? 'resume' : 'pause')
-    ctl.setSpeed(ctl.speedIndex === 0 ? 3 : 0)
+    ctl.setSpeed(ctl.speedIndex === 0 ? hud.resumeSpeed : 0)
   } else if (/^Digit[1-6]$/.test(e.code)) {
     hud.cancelReportSlow()
     ctl.setSpeed(Number(e.code.slice(5)))
