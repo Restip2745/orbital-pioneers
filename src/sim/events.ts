@@ -3,6 +3,7 @@ import { FUEL_RUN_MIN_GAIN } from './game'
 import type { BaseState, GameEvent, TransportPayload } from './state'
 import type { Person } from './roster'
 import { levelOf } from './hinterland'
+import { fmtBag, migrate, routeBetween, routeCut } from './network'
 import { recall, remember, scheduleFollowup, shiftTrust, trustOf } from './saga'
 
 /**
@@ -72,10 +73,52 @@ function payload(stock: TransportPayload['stock']): TransportPayload {
   return { colonists: 0, crew: 0, robots: 0, embryos: 0, stock, items: {} }
 }
 
-function sendHelp(g: Game, b: BaseState, stock: TransportPayload['stock']): { blocked: string; send: () => boolean } {
-  const p = payload(stock)
-  const blocked = g.transportCheck(b.id, p)
-  return { blocked, send: () => g.transport(b.id, p).ok }
+/** The landed ark's base, if the ark has come down. */
+function arkBase(g: Game): BaseState | undefined {
+  const l = g.state.ship.landed
+  return l ? g.state.bases.find(x => x.id === l.baseId) : undefined
+}
+
+/** Why the ark base can't reach this base overland, or ''. */
+function overland(g: Game, ark: BaseState, b: BaseState): string {
+  const r = routeBetween(g, ark.id, b.id)
+  if (!r?.done) return `方舟已經降落，「${b.name}」和方舟基地之間還沒有通車的路線。`
+  if (r.cut || routeCut(g, r)) return `通往方舟基地的路線被風暴切斷了。`
+  return ''
+}
+
+/**
+ * Help from the ark. In orbit a lander flies it down; once the ark has landed
+ * it comes out of the ark base's own stores ('here'), or by road from the ark
+ * base to another base ('ground').
+ */
+type ArkHelp = { via: 'orbit' | 'here' | 'ground'; blocked: string; send: () => boolean }
+function sendHelp(g: Game, b: BaseState, stock: TransportPayload['stock']): ArkHelp {
+  const ark = arkBase(g)
+  if (!ark) {
+    const p = payload(stock)
+    return { via: 'orbit', blocked: g.transportCheck(b.id, p), send: () => g.transport(b.id, p).ok }
+  }
+  const keys = Object.keys(stock) as (keyof typeof stock)[]
+  const short = keys.some(k => ark.stock[k] < (stock[k] ?? 0)) ? `方舟基地的庫存不夠（需要 ${fmtBag(stock)}）。` : ''
+  const via = ark.id === b.id ? 'here' : 'ground'
+  const blocked = (via === 'ground' ? overland(g, ark, b) : '') || short
+  return {
+    via, blocked,
+    send: () => {
+      if (blocked) return false
+      for (const k of keys) {
+        ark.stock[k] -= stock[k] ?? 0
+        if (via === 'ground') b.stock[k] += stock[k] ?? 0
+      }
+      return true
+    },
+  }
+}
+
+/** Pick wording by where the ark's help comes from. */
+function by(h: ArkHelp, orbit: string, here: string, ground: string): string {
+  return h.via === 'orbit' ? orbit : h.via === 'here' ? here : ground
 }
 
 export const EVENTS: EventDef[] = [
@@ -90,29 +133,43 @@ export const EVENTS: EventDef[] = [
     title: (g, ev) => `${nm(g, ev)}病倒了`,
     // The base doctor reports; with no doctor, the manager, unless the manager is the one who's sick.
     reporter: (g, ev, b) => byRole(g, b, /醫/, ev.people) ?? (g.manager(b)?.id !== ev.people[0] ? g.manager(b) : byRole(g, b, /./, ev.people)),
-    text: (g, ev, b) => `${who(g, ev)}高燒不退，呼吸困難。「${b.name}」的醫療艙判斷可能是細粉塵引起的肺部感染，基地裡沒有對應的抗生素。`,
+    text: (g, ev, b) => `${who(g, ev)}高燒不退，呼吸困難。「${b.name}」的醫療艙判斷可能是細粉塵引起的肺部感染，${arkBase(g)?.id === b.id ? '對症的抗生素要從方舟的醫療艙庫存撥出來。' : '基地裡沒有對應的抗生素。'}`,
     options: (g, ev, b) => {
       const med = sendHelp(g, b, { parts: 0.5, food: 0.5 })
-      const doc = g.peopleAt('ship').find(p => p.role === '船醫')
-      return [
+      const ark = arkBase(g)
+      // The ship's doctor: aboard in orbit, at the ark base once landed.
+      const doc = g.peopleAt(ark ? ark.id : 'ship').find(p => p.role === '船醫')
+      const hasDoc = g.peopleAt(b.id).some(p => p.role.startsWith('醫師') || p.role === '船醫')
+      const opts: EventOption[] = [
         {
-          label: '從方舟送藥品下去', detail: '派登陸艇送 1 t 醫療物資，幾乎一定能治好。', blocked: med.blocked, trust: 6,
-          resolve: () => (med.send() ? `醫療物資隨登陸艇送達，${nm(g, ev)}在三天後退燒。` : '登陸艇無法出發。'),
+          label: by(med, '從方舟送藥品下去', '動用方舟醫療艙的藥品', '從方舟基地送藥品過去'),
+          detail: by(med, '派登陸艇送 1 t 醫療物資，幾乎一定能治好。', '從方舟基地的庫存撥出 1 t 醫療物資，幾乎一定能治好。', '車隊從方舟基地運 1 t 醫療物資過去，幾乎一定能治好。'),
+          blocked: med.blocked, trust: med.via === 'here' ? 0 : 6,
+          resolve: () => (med.send()
+            ? by(med, `醫療物資隨登陸艇送達，${nm(g, ev)}在三天後退燒。`, `方舟醫療艙的抗生素派上用場，${nm(g, ev)}在三天後退燒。`, `車隊把藥品送到「${b.name}」，${nm(g, ev)}在三天後退燒。`)
+            : by(med, '登陸艇無法出發。', '方舟基地的藥品不夠。', '車隊無法出發。')),
         },
-        {
-          label: doc ? `讓船醫${doc.name}隨艇下去` : '讓船醫隨艇下去', detail: '船醫會留在基地，之後基地的病號都能就地治療。', trust: 10,
-          blocked: !doc ? '方舟號上沒有船醫了。' : med.blocked,
+      ]
+      // At the ark base the ship's doctor is already on hand: no one needs to travel.
+      if (med.via !== 'here') {
+        const lift = med.via === 'orbit'
+        opts.push({
+          label: doc ? `讓船醫${doc.name}${lift ? '隨艇下去' : '從方舟基地趕過去'}` : (lift ? '讓船醫隨艇下去' : '請船醫從方舟基地趕過去'),
+          detail: '船醫會留在基地，之後基地的病號都能就地治療。', trust: 10,
+          blocked: !doc ? (lift ? '方舟號上沒有船醫了。' : '方舟基地沒有船醫了。') : med.blocked,
           resolve: () => {
-            if (!doc || !med.send()) return '登陸艇無法出發。'
+            if (!doc || !med.send()) return lift ? '登陸艇無法出發。' : '車隊無法出發。'
             g.movePerson(doc.id, b.id)
-            return `船醫${doc.name}帶著藥品降落「${b.name}」，${nm(g, ev)}脫離險境。${doc.name}決定留下來當基地的醫生。`
+            return `船醫${doc.name}帶著藥品${lift ? '降落' : '趕到'}「${b.name}」，${nm(g, ev)}脫離險境。${doc.name}決定留下來當基地的醫生。`
           },
-        },
+        })
+      }
+      return [
+        ...opts,
         {
-          label: '就地隔離治療', detail: '不動用方舟資源。約七成機會康復，期間基地人力下降。',
+          label: '就地隔離治療', detail: hasDoc ? '不動用藥品庫存，由基地的醫師照護。九成以上機會康復，期間基地人力下降。' : '不動用方舟資源。約七成機會康復，期間基地人力下降。',
           resolve: () => {
             g.addLaborMod(b, 0.9, 5, `${nm(g, ev)}隔離治療`)
-            const hasDoc = g.peopleAt(b.id).some(p => p.role.startsWith('醫師') || p.role === '船醫')
             if (g.roll(hasDoc ? 0.92 : 0.7)) {
               // Without a doctor the lungs may not fully recover.
               if (!hasDoc && g.roll(0.5)) scheduleFollowup(g, b, 'illness_after', 15 + g.random() * 20, ev.people, { n0: nm(g, ev) })
@@ -148,14 +205,16 @@ export const EVENTS: EventDef[] = [
           label: '用基地庫存零件修', detail: '消耗 1.5 t 零件，立即恢復運轉。', blocked: b.stock.parts < 1.5 ? '基地零件不到 1.5 t。' : '',
           resolve: () => { b.stock.parts -= 1.5; return `${nm(g, ev)}換上備品，${name}恢復運轉。` },
         },
-        {
-          label: '方舟緊急空投零件', detail: '派登陸艇送 2 t 零件，停機約 1 sol。', blocked: ship.blocked, trust: 4,
+        // At the landed ark's own base the ark's spares are the base stock above.
+        ...(ship.via === 'here' ? [] : [{
+          label: by(ship, '方舟緊急空投零件', '', '從方舟基地調零件過來'),
+          detail: by(ship, '派登陸艇送 2 t 零件，停機約 1 sol。', '', '車隊從方舟基地運 2 t 零件過來，停機約 1 sol。'), blocked: ship.blocked, trust: 4,
           resolve: () => {
-            if (!ship.send()) return '登陸艇無法出發。'
+            if (!ship.send()) return by(ship, '登陸艇無法出發。', '', '車隊無法出發。')
             if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds }
             return `零件在路上。${name}停機等待，到貨後就會修好。`
           },
-        },
+        }]),
         {
           label: `讓${nm(g, ev)}拆舊件湊合`, detail: '不花零件，但九成機會只撐得住一陣子；一成機會出意外。', trust: -2,
           resolve: () => {
@@ -265,7 +324,7 @@ export const EVENTS: EventDef[] = [
         resolve: () => { g.addLaborMod(b, 0.85, 5, '重新排班'); return `新的輪班表讓${nm(g, ev, 0)}與${nm(g, ev, 1)}不再同時上工，衝突平息。` },
       },
       {
-        label: '由你從方舟親自調解', detail: '不花資源，但結果難料。',
+        label: g.state.ship.landed ? '由你親自調解' : '由你從方舟親自調解', detail: '不花資源，但結果難料。',
         resolve: () => {
           if (g.roll(0.5)) {
             shiftTrust(g, b, 4, '指揮官親自調解')
@@ -324,14 +383,15 @@ export const EVENTS: EventDef[] = [
           label: '用基地庫存修補', detail: '消耗 2 t 零件。', blocked: b.stock.parts < 2 ? '基地零件不到 2 t。' : '',
           resolve: () => { b.stock.parts -= 2; return `${nm(g, ev)}補好了破口，${name}繼續運轉。` },
         },
-        {
-          label: '請方舟送修補材料', detail: '派登陸艇送 4 t 材料，停機 2 sol。', blocked: ship.blocked, trust: 3,
+        ...(ship.via === 'here' ? [] : [{
+          label: by(ship, '請方舟送修補材料', '', '從方舟基地調修補材料'),
+          detail: by(ship, '派登陸艇送 4 t 材料，停機 2 sol。', '', '車隊從方舟基地運 4 t 材料過來，停機 2 sol。'), blocked: ship.blocked, trust: 3,
           resolve: () => {
-            if (!ship.send()) return '登陸艇無法出發。'
+            if (!ship.send()) return by(ship, '登陸艇無法出發。', '', '車隊無法出發。')
             if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 2 }
             return `修補材料在路上，${name}暫時停機。`
           },
-        },
+        }]),
         {
           label: '先封起來，之後再說', detail: `${name}停機 10 sol。`,
           resolve: () => { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 10 } return `${name}被封鎖，等有空再修。` },
@@ -677,24 +737,35 @@ EVENTS.push(
     options: (g, ev, b) => {
       const hab = g.canBuild(b, 'habitat')
       const n = Math.max(1, g.basePopulation(b) - b.rates.housing)
+      const ark = arkBase(g)
+      // Once the ark has landed nobody goes back to sleep in orbit: crowded outposts send people to the ark base by road instead.
+      const relieve: EventOption[] = !ark ? [{
+        label: `送 ${n} 人回方舟休眠`, detail: '派登陸艇接人，回到休眠艙等擴建完成。',
+        blocked: g.landersFree() < 1 ? '沒有可用的登陸艇。' : '',
+        resolve: () => {
+          const r = g.sendToStasis(b.id, n)
+          return r.ok ? `${n} 人回到方舟號休眠，「${b.name}」鬆了一口氣。` : r.msg
+        },
+      }] : ark.id === b.id ? [] : [{
+        label: `送 ${n} 人去方舟基地暫住`, detail: '搭車隊遷到方舟基地，等擴建完成。',
+        blocked: overland(g, ark, b) || (n > b.adults - 1 ? `「${b.name}」至少要留 1 人。` : ''),
+        resolve: () => {
+          const r = migrate(g, b.id, ark.id, n, 0)
+          return r.ok ? `${n} 人搭車隊前往方舟基地，「${b.name}」鬆了一口氣。` : r.msg
+        },
+      }]
+      const from = ark && ark.id !== b.id ? '方舟基地' : '方舟'
       return [
         {
-          label: '全力趕工加蓋居住艙', trust: 2, detail: hab ? `材料不足（${hab}），先排入計畫並請方舟補料。` : '立刻開工，接下來五天大家輪班趕工（效率 +15%）。',
+          label: '全力趕工加蓋居住艙', trust: 2, detail: hab ? `材料不足（${hab}），先排入計畫${ark?.id === b.id ? '' : `並請${from}補料`}。` : '立刻開工，接下來五天大家輪班趕工（效率 +15%）。',
           resolve: () => {
-            if (hab) { g.planBuilding(b.id, 'habitat'); return `居住艙已排入計畫，${nm(g, ev)}正在列材料清單給方舟。` }
+            if (hab) { g.planBuilding(b.id, 'habitat'); return ark?.id === b.id ? `居住艙已排入計畫，${nm(g, ev)}正在列材料清單。` : `居住艙已排入計畫，${nm(g, ev)}正在列材料清單給${from}。` }
             g.queueBuilding(b.id, 'habitat')
             g.addLaborMod(b, 1.15, 5, '趕工擴建')
             return '新的居住艙開工了，大家知道有盡頭，抱怨少了很多。'
           },
         },
-        {
-          label: `送 ${n} 人回方舟休眠`, detail: '派登陸艇接人，回到休眠艙等擴建完成。',
-          blocked: g.landersFree() < 1 ? '沒有可用的登陸艇。' : '',
-          resolve: () => {
-            const r = g.sendToStasis(b.id, n)
-            return r.ok ? `${n} 人回到方舟號休眠，「${b.name}」鬆了一口氣。` : r.msg
-          },
-        },
+        ...relieve,
         {
           label: '先忍耐一下', detail: '十天內效率 −10%，衝突更容易發生。', trust: -4,
           resolve: () => { g.addLaborMod(b, 0.9, 10, '擁擠'); return `${nm(g, ev)}說會盡量安撫大家，但不保證能撐多久。` },
@@ -753,8 +824,11 @@ EVENTS.push(
       const help = sendHelp(g, b, { food: 2, parts: 1 })
       return [
         {
-          label: '送一批補給下去表達誠意', detail: '派登陸艇送 2 t 食物和 1 t 零件。', blocked: help.blocked, trust: 12,
-          resolve: () => (help.send() ? '補給降落時，有人在登陸墊旁邊舉起了手寫的「謝謝」。' : '登陸艇無法出發。'),
+          label: by(help, '送一批補給下去表達誠意', '從方舟庫存加發配給表達誠意', '從方舟基地送一批補給過去表達誠意'),
+          detail: by(help, '派登陸艇送 2 t 食物和 1 t 零件。', '從方舟基地的庫存撥出 2 t 食物和 1 t 零件。', '車隊從方舟基地運 2 t 食物和 1 t 零件過去。'), blocked: help.blocked, trust: 12,
+          resolve: () => (help.send()
+            ? by(help, '補給降落時，有人在登陸墊旁邊舉起了手寫的「謝謝」。', '加發的配給讓大家的晚餐豐盛了好幾天，有人在方舟艙門上貼了手寫的「謝謝」。', '車隊開進基地時，有人在路口舉起了手寫的「謝謝」。')
+            : by(help, '登陸艇無法出發。', '方舟基地的庫存不夠。', '車隊無法出發。')),
         },
         {
           label: '親自通話，承諾優先處理他們的請求', detail: '他們的請求排到最前面。', trust: 6,
@@ -802,9 +876,9 @@ EVENTS.push(
           },
         },
         {
-          label: '談判：送物資，指揮權保留', detail: '派登陸艇送 3 t 零件和 2 t 食物，換取時間。', blocked: help.blocked, trust: 6,
+          label: '談判：送物資，指揮權保留', detail: by(help, '派登陸艇送 3 t 零件和 2 t 食物，換取時間。', '撥出 3 t 零件和 2 t 食物，換取時間。', '車隊從方舟基地送 3 t 零件和 2 t 食物，換取時間。'), blocked: help.blocked, trust: 6,
           resolve: () => {
-            if (!help.send()) return '登陸艇無法出發。'
+            if (!help.send()) return by(help, '登陸艇無法出發。', '方舟基地的庫存不夠。', '車隊無法出發。')
             b.charterAskT = g.state.t + 90 * g.solSeconds
             return '物資讓談判氣氛緩和下來。請願暫時擱置，但沒有撤回。'
           },
@@ -860,8 +934,9 @@ EVENTS.push(
       const med = sendHelp(g, b, { parts: 0.5, food: 0.5 })
       return [
         {
-          label: '送復健設備和藥物下去', detail: '派登陸艇送 1 t 醫療物資。', blocked: med.blocked, trust: 5,
-          resolve: () => (med.send() ? `${nm(g, ev)}的呼吸慢慢順了，三週後回到原本的工作。` : '登陸艇無法出發。'),
+          label: by(med, '送復健設備和藥物下去', '動用方舟醫療艙的復健設備和藥物', '從方舟基地送復健設備和藥物過去'),
+          detail: by(med, '派登陸艇送 1 t 醫療物資。', '從方舟基地的庫存撥出 1 t 醫療物資。', '車隊從方舟基地運 1 t 醫療物資過去。'), blocked: med.blocked, trust: med.via === 'here' ? 0 : 5,
+          resolve: () => (med.send() ? `${nm(g, ev)}的呼吸慢慢順了，三週後回到原本的工作。` : by(med, '登陸艇無法出發。', '方舟基地的庫存不夠。', '車隊無法出發。')),
         },
         {
           label: '調去做輕鬆的工作', detail: '二十天內基地效率 −3%。',
