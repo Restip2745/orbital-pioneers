@@ -1105,6 +1105,43 @@ export class Hud {
     this.checkRequests()
   }
 
+  /** The last running speed, so 繼續 (and Space) return to it after a pause. */
+  private lastRun = 3
+  /** Recent resource readings for the top bar's per-sol change. */
+  private resLog: { t: number; v: number[] }[] = []
+
+  /** The speed that un-pausing goes back to. */
+  get resumeSpeed(): number { return this.lastRun }
+
+  /** Top-bar resources: [icon, name, value, tip]. Order matches resLog's values. */
+  private topRes(): { ic: string; name: string; v: number; unit: string; tip: string; low?: boolean }[] {
+    const g = this.game
+    const s = g.state
+    const sh = s.ship
+    const sum = (k: keyof Stock) => sh.stock[k] + s.bases.reduce((a, b) => a + b.stock[k], 0)
+    const wp = g.winProgress()
+    return [
+      { ic: 'person', name: '存活人類', v: g.totalHumans(), unit: '', tip: `清醒船員、休眠者與地面居民的總和（不含胚胎）· 地面人口 ${f0(wp.population)}` },
+      { ic: 'food', name: '食物', v: sum('food'), unit: 't', tip: '方舟號加上所有基地的存糧' },
+      { ic: 'methalox', name: '甲烷液氧', v: sh.stock.methalox, unit: 't', tip: '方舟號的推進劑：登陸艇下降、返航和變軌都靠它', low: sh.stock.methalox < 300 },
+      { ic: 'parts', name: '零件', v: sum('parts'), unit: 't', tip: '方舟號加上所有基地的零件：維修、建造和保養都會用到' },
+    ]
+  }
+
+  /** Change over the last sol for each top-bar resource (null until a sol of history exists). */
+  private resDeltas(vals: number[]): (number | null)[] {
+    const t = this.game.state.t
+    const sol = this.game.solSeconds
+    const log = this.resLog
+    if (log.length && t < log[log.length - 1].t) log.length = 0 // loaded an older save
+    if (!log.length || t - log[log.length - 1].t >= sol / 24) log.push({ t, v: vals })
+    while (log.length > 2 && log[1].t <= t - sol) log.shift()
+    const old = log[0]
+    if (!old || t - old.t < sol * 0.95) return vals.map(() => null)
+    const k = sol / (t - old.t)
+    return vals.map((v, i) => (v - old.v[i]) * k)
+  }
+
   private renderTop(): void {
     const g = this.game
     const s = g.state
@@ -1115,28 +1152,48 @@ export class Hud {
     const wp = g.winProgress()
     const done = saga(s).done
     const next = MILESTONES.find(m => m.id !== 'arkLanded' && done[m.id] === undefined)
-    const humans = g.totalHumans()
+    const cur = this.ctl.speedIndex
+    if (cur > 0 && this.slowPrev === null) this.lastRun = cur
+    const run = cur || this.lastRun
+    const slowed = this.slowPrev !== null && cur === REPORT_SPEED
+    const res = this.topRes()
+    const deltas = this.resDeltas(res.map(r => r.v))
+    const resHtml = `<div class="res">${res.map((r, i) => {
+      const d = deltas[i]
+      const dTxt = d === null ? '' : Math.abs(d) < 0.05 ? '±0' : `${d > 0 ? '+' : '−'}${Math.abs(d) >= 100 ? f0(Math.abs(d)) : f1(Math.abs(d))}`
+      const left = d !== null && d < -0.05 && r.v > 0 ? ` · 照目前速度約 ${f0(r.v / -d)} sol 後用完` : ''
+      const val = r.unit ? (r.v >= 100 ? f0(r.v) : f1(r.v)) : f0(r.v)
+      return `<div class="r" data-tip="${esc(r.name)}|${esc(r.tip)}${d === null ? '' : ` · 過去一個 sol ${dTxt}${r.unit ? ' ' + r.unit : ''}`}${left}">${icon(r.ic)}<span class="nm">${esc(r.name)}</span><b class="${r.low ? 'warn' : ''}">${val}${r.unit ? `<small> ${r.unit}</small>` : ''}</b>${d === null ? '' : `<i class="${d < -0.05 ? 'down' : d > 0.05 ? 'up' : ''}">${dTxt}/sol</i>`}</div>`
+    }).join('')}</div>`
+    const slowTip = slowed ? ` data-tip="報告中|有人在報告，暫時放慢到 ${SPEEDS[REPORT_SPEED].label}；報告結束後回到 ${SPEEDS[this.slowPrev!].label}。"` : ''
     this.set(this.topbar, `
-      <div class="brand">ORBITAL DAWN<small data-tip="${esc(g.planet.name)}|半徑 ${g.planet.radiusKm.toLocaleString()} km · 表面重力 ${(g.planet.gravity / 9.81).toFixed(2)} g">${esc(g.planet.name)}</small></div>
+      <div class="brand">ORBITAL DAWN<small data-tip="${esc(g.planet.name)}|半徑 ${g.planet.radiusKm.toLocaleString()} km · 表面重力 ${(g.planet.gravity / 9.81).toFixed(2)} g · 全球均溫 ${f1(c.temperatureK - 273.15)} °C · 大氣壓 ${f2(c.pressureKPa)} kPa">${esc(g.planet.name)}</small></div>
       <div class="clock">Sol ${Math.floor(sol)} · ${String(Math.floor(hours)).padStart(2, '0')}:${String(Math.floor((hours % 1) * 60)).padStart(2, '0')}
         <span class="muted">（地球 ${years.toFixed(2)} 年）</span></div>
-      <div class="speeds">${SPEEDS.map((sp, i) => `<button data-action="speed" data-arg="${i}" class="${i === this.ctl.speedIndex ? 'active' : ''}${this.slowPrev !== null && i === this.slowPrev ? ' resume' : ''}"${this.slowPrev !== null && i === this.ctl.speedIndex ? ' data-tip="報告中|有人在報告，暫時放慢到 1 分/秒；報告結束後回到原本的速度。"' : ''}>${sp.label}</button>`).join('')}</div>
-      <button class="topmore ${this.topMenu ? 'active' : ''}" data-action="topmenu" aria-label="更多">☰</button>
+      <div class="timectl${cur === 0 ? ' paused' : ''}">
+        <button class="pp${cur === 0 ? ' active' : ''}" data-action="speed" data-arg="${cur === 0 ? run : 0}" data-tip="${cur === 0 ? '繼續|回到 ' + SPEEDS[run].label + '（空白鍵）' : '暫停|空白鍵也可以暫停'}" aria-label="${cur === 0 ? '繼續' : '暫停'}">${cur === 0 ? '▶' : '❚❚'}</button>
+        <button class="step" data-action="speed" data-arg="${Math.max(1, run - 1)}" ${run <= 1 ? 'disabled' : ''} data-tip="放慢|數字鍵 1–6 可以直接選速度" aria-label="放慢">◀</button>
+        <span class="now${slowed ? ' resume' : ''}"${slowTip}>${cur === 0 ? `<em>已暫停</em>` : SPEEDS[cur].label}</span>
+        <button class="step" data-action="speed" data-arg="${Math.min(SPEEDS.length - 1, run + 1)}" ${run >= SPEEDS.length - 1 ? 'disabled' : ''} data-tip="加快|數字鍵 1–6 可以直接選速度" aria-label="加快">▶</button>
+      </div>
+      ${resHtml}
+      ${next ? `<div class="goal link" data-action="lefttab" data-arg="saga" data-tip="${esc(next.name)}|${esc(next.goal)}"><span>下一個里程碑</span><b>${esc(next.name)}</b></div>` : ''}
+      <button class="topmore ${this.topMenu ? 'active' : ''}" data-action="topmenu" aria-label="更多" data-tip="更多|存檔、引導、說明、音樂、選單與星球環境">☰</button>
       <div class="tmenu ${this.topMenu ? 'open' : ''}">
-      <div class="stats">
-        <div class="stat"><b>${f1(c.temperatureK - 273.15)} °C</b><span>全球均溫</span></div>
-        <div class="stat"><b>${f2(c.pressureKPa)} kPa</b><span>大氣壓</span></div>
-        <div class="stat"><b>${f0(humans)}</b><span>存活人類（含休眠）</span></div>
-        <div class="stat"><b>${f0(wp.population)}</b><span>地面人口</span></div>
-        ${next ? `<div class="stat link" data-action="lefttab" data-arg="saga" data-tip="${esc(next.name)}|${esc(next.goal)}"><b>${esc(next.name)}</b><span>下一個里程碑</span></div>` : ''}
-      </div>
-      <div class="actions">
-        <button data-action="save" title="快速存檔到最近用過的存檔位置（選單可選其他位置）">存檔</button>
-        <button data-action="tutorial" class="${this.tutorial.enabled ? 'active' : ''}">引導</button>
-        <button data-action="help">說明</button>
-        <button data-action="music" class="${this.ctl.musicOn ? 'active' : ''}" title="背景音樂開關" aria-label="背景音樂">♪</button>
-        <button data-action="menu">選單</button>
-      </div>
+        ${resHtml}
+        <div class="stats">
+          <div class="stat"><b>${f1(c.temperatureK - 273.15)} °C</b><span>全球均溫</span></div>
+          <div class="stat"><b>${f2(c.pressureKPa)} kPa</b><span>大氣壓</span></div>
+          <div class="stat"><b>${f0(wp.population)}</b><span>地面人口</span></div>
+          ${next ? `<div class="stat link menu-goal" data-action="lefttab" data-arg="saga"><b>${esc(next.name)}</b><span>下一個里程碑</span></div>` : ''}
+        </div>
+        <div class="actions">
+          <button data-action="save" title="快速存檔到最近用過的存檔位置（選單可選其他位置）">存檔</button>
+          <button data-action="tutorial" class="${this.tutorial.enabled ? 'active' : ''}">引導</button>
+          <button data-action="help">說明</button>
+          <button data-action="music" class="${this.ctl.musicOn ? 'active' : ''}" title="背景音樂開關" aria-label="背景音樂">♪ 音樂</button>
+          <button data-action="menu">選單</button>
+        </div>
       </div>`)
   }
 
