@@ -830,7 +830,7 @@ export class SceneView {
       smokeColor: new THREE.Color(pal.mid).lerp(new THREE.Color(0xd8d0c8), 0.6),
       glow: glowTexture(),
       vOrbit: Math.round(circularSpeed(g.planet, g.state.orbit.altKm)),
-      dvEngine: Math.round(circularSpeed(g.planet, g.state.orbit.altKm) * ARK_ENTRY_ENGINE_SHARE),
+      dvEngine: Math.round(circularSpeed(g.planet, g.state.orbit.altKm) * (g.planet.arkEntryShare ?? ARK_ENTRY_ENGINE_SHARE)),
     })
     const { point, normal } = this.tileGround(landed.col, landed.row)
     d.group.position.copy(point).addScaledVector(normal, this.km(0.0005))
