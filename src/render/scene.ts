@@ -1884,6 +1884,11 @@ export class SceneView {
 
   // ── Overlay ─────────────────────────────────────────────────────────────
 
+  private fogSmall?: HTMLCanvasElement
+  private fogBig?: HTMLCanvasElement
+  private fogSig = NaN
+  private wispData?: Float32Array
+
   private drawOverlay(): void {
     const g = this.game
     const s = g.state
@@ -1896,11 +1901,8 @@ export class SceneView {
         const i = row * TILE_COLS + col
         const scan = s.scan[i]
         const x = col * cw, y = row * ch
-        if (scan <= 0) {
-          ctx.fillStyle = 'rgba(4,8,16,0.72)'
-          ctx.fillRect(x, y, cw, ch)
-          continue
-        }
+        // Unscanned and barely scanned land is fogged below, with soft edges.
+        if (scan <= 0) continue
         if (this.mapMode !== 'terrain') {
           const v = g.tileView(col, row)
           let c = ''
@@ -1923,12 +1925,10 @@ export class SceneView {
           else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
           ctx.fillStyle = c.replace('rgb', 'rgba').replace(')', `,${this.mapMode === 'survey' ? (v.surveyed ? 0.55 : 0.25) : 0.6})`)
           ctx.fillRect(x, y, cw, ch)
-        } else if (scan < 0.5) {
-          ctx.fillStyle = `rgba(4,8,16,${0.35 * (1 - scan * 2)})`
-          ctx.fillRect(x, y, cw, ch)
         }
       }
     }
+    this.drawFog(ctx)
     // Grid every tile, faint (data layers only: the plain terrain view stays clean).
     if (this.mapMode !== 'terrain') {
     ctx.strokeStyle = 'rgba(140,200,255,0.10)'
@@ -1979,6 +1979,91 @@ export class SceneView {
     }
     ctx.setLineDash([])
     this.overlay.texture.needsUpdate = true
+  }
+
+  /**
+   * Fog over land the ark has not scanned: one alpha value per region, scaled
+   * up with smoothing and blurred so the edge is a soft mist instead of a
+   * staircase of rectangles, then broken up by a fixed wisp pattern.
+   */
+  private drawFog(ctx: CanvasRenderingContext2D): void {
+    const s = this.game.state
+    const terrainView = this.mapMode === 'terrain'
+    // The fog only changes when the scan does (or the view switches between terrain and data layers):
+    // keep the finished layer and redraw it from cache otherwise.
+    let sig = terrainView ? 1 : 0
+    for (let i = 0; i < s.scan.length; i++) sig = (sig * 31 + Math.round(Math.min(0.5, s.scan[i]) * 40)) | 0
+    const big = this.fogBig ??= Object.assign(document.createElement('canvas'), { width: OVERLAY_W, height: OVERLAY_H })
+    if (sig === this.fogSig) { ctx.drawImage(big, 0, 0); return }
+    this.fogSig = sig
+    const MAX = 0.74
+    // Fog cover per region, 0–1.
+    const cover = (col: number, row: number) => {
+      const scan = s.scan[Math.max(0, Math.min(TILE_ROWS - 1, row)) * TILE_COLS + ((col % TILE_COLS) + TILE_COLS) % TILE_COLS]
+      return scan <= 0 ? 1 : terrainView && scan < 0.5 ? (0.35 / MAX) * (1 - scan * 2) : 0
+    }
+    // A finer grid (SUB px per region): cover is interpolated between region centres, and where it is
+    // part-way (the edge) a fixed cloud pattern pushes it in or out, so the edge wanders like mist.
+    // Fully fogged and fully clear land are left as they are, so the fog never gives away hidden terrain.
+    const SUB = 4
+    const MW = TILE_COLS * SUB, MH = TILE_ROWS * SUB
+    const mid = this.fogSmall ??= Object.assign(document.createElement('canvas'), { width: MW, height: MH })
+    const mx = mid.getContext('2d')!
+    const img = mx.createImageData(MW, MH)
+    const wisp = this.wisps(MW, MH)
+    for (let y = 0; y < MH; y++) {
+      const v = (y + 0.5) / SUB - 0.5
+      const r0 = Math.floor(v), ty = v - r0
+      for (let x = 0; x < MW; x++) {
+        const u = (x + 0.5) / SUB - 0.5
+        const c0 = Math.floor(u), tx = u - c0
+        const top = cover(c0, r0) + (cover(c0 + 1, r0) - cover(c0, r0)) * tx
+        const bot = cover(c0, r0 + 1) + (cover(c0 + 1, r0 + 1) - cover(c0, r0 + 1)) * tx
+        const f = top + (bot - top) * ty
+        const edge = 4 * f * (1 - f)
+        const g = Math.max(0, Math.min(1, f + (wisp[y * MW + x] - 0.5) * 0.9 * edge))
+        const o = (y * MW + x) * 4
+        img.data[o] = 4; img.data[o + 1] = 8; img.data[o + 2] = 16
+        img.data[o + 3] = Math.round(g * MAX * 255)
+      }
+    }
+    mx.putImageData(img, 0, 0)
+    // Scale up with smoothing and a light blur so nothing of the pixel grid shows.
+    const bx = big.getContext('2d')!
+    bx.clearRect(0, 0, OVERLAY_W, OVERLAY_H)
+    bx.imageSmoothingEnabled = true
+    bx.imageSmoothingQuality = 'high'
+    bx.filter = `blur(${Math.round(OVERLAY_W / MW)}px)`
+    bx.drawImage(mid, 0, 0, OVERLAY_W, OVERLAY_H)
+    bx.filter = 'none'
+    ctx.drawImage(big, 0, 0)
+  }
+
+  /** A fixed cloud pattern (0–1 per pixel), seamless east–west, used to make the fog's edge wander. */
+  private wisps(W: number, H: number): Float32Array {
+    if (this.wispData?.length === W * H) return this.wispData
+    const out = new Float32Array(W * H)
+    let seed = 1337
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    // Value noise on lattices that wrap east–west, summed over a few octaves.
+    const octaves = [9, 18, 36, 72].map(n => ({ n, m: n / 2, v: Array.from({ length: n * (n / 2 + 1) }, rnd) }))
+    const smooth = (t: number) => t * t * (3 - 2 * t)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0, amp = 0.5, tot = 0
+      for (const o of octaves) {
+        const gx = (x / W) * o.n, gy = (y / H) * o.m
+        const x0 = Math.floor(gx), y0 = Math.floor(gy)
+        const tx = smooth(gx - x0), ty = smooth(gy - y0)
+        const at = (i: number, j: number) => o.v[Math.min(o.m, j) * o.n + ((i % o.n) + o.n) % o.n]
+        const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx
+        const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx
+        sum += (a + (b - a) * ty) * amp
+        tot += amp
+        amp *= 0.5
+      }
+      out[y * W + x] = sum / tot
+    }
+    return (this.wispData = out)
   }
 
   /**

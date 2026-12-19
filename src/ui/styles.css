@@ -108,7 +108,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* Side panels */
 #left, #right {
-  position: absolute; top: 66px; bottom: 210px; width: 340px; display: flex; flex-direction: column; overflow: hidden;
+  position: absolute; top: 66px; bottom: 10px; width: 340px; display: flex; flex-direction: column; overflow: hidden;
 }
 #left { left: 10px; }
 #right { right: 10px; }
@@ -141,13 +141,55 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 .estimate { font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); margin: 4px 0 6px; line-height: 1.5; }
 .empty { color: var(--muted); padding: 24px 6px; text-align: center; line-height: 1.6; }
 
-/* Bottom */
-#log { position: absolute; left: 10px; right: 360px; bottom: 10px; height: 190px; display: flex; flex-direction: column; }
+/* Event log: on desktop a feed of the newest notices over the map; the full log opens above it. */
+#log { position: absolute; left: 438px; bottom: 14px; width: min(560px, calc(100vw - 438px - 420px)); height: min(46vh, 420px); display: flex; flex-direction: column; }
+#log .panel-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+#log .logclose { min-height: 0; padding: 2px 10px; font-size: var(--fs-sm); }
+#log .feed, #log .logbtn { display: none; }
+#log.collapsed { height: auto; background: none; border: 0; box-shadow: none; backdrop-filter: none; pointer-events: none; flex-direction: row; align-items: flex-end; gap: 8px; }
+#log.collapsed .panel-head, #log.collapsed .entries { display: none; }
+#log.collapsed .logbtn { order: -1; display: flex; align-items: center; gap: 5px; flex: none; pointer-events: auto; padding: 6px 10px; background: rgba(12,18,28,0.88); border-color: var(--line); box-shadow: 0 2px 10px rgba(0,0,0,0.55); }
+#log.collapsed .logbtn svg { width: 16px; height: 16px; }
+#log.collapsed .feed { display: flex; flex-direction: column; gap: 4px; min-width: 0; pointer-events: auto; cursor: pointer; }
+#log .feed .fe { padding: 5px 10px; border-radius: var(--r-m); background: rgba(8,14,24,0.86); border: 1px solid var(--line); font-size: var(--fs-sm); line-height: 1.45; box-shadow: 0 2px 10px rgba(0,0,0,0.45); animation: fe-in .3s ease-out; transition: opacity .6s; }
+#log .feed .fe.old { opacity: 0; }
+#log .feed .fe .t, #log .entries .t { font-family: var(--mono); color: var(--muted); margin-right: 8px; font-size: var(--fs-cap); }
+#log .feed .fe.good { border-color: rgba(111, 211, 154, 0.5); }
+#log .feed .fe.warn { border-color: rgba(255, 211, 107, 0.6); }
+#log .feed .fe.bad { border-color: rgba(255, 120, 100, 0.7); }
+@keyframes fe-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 #log .entries { overflow-y: auto; flex: 1; padding: 6px 12px 10px; font-size: var(--fs-sm); line-height: 1.55; }
 #log .entries div { padding: 1px 0; }
-#log .entries .t { font-family: var(--mono); color: var(--muted); margin-right: 8px; font-size: var(--fs-cap); }
-#missions { position: absolute; right: 10px; bottom: 10px; width: 340px; height: 190px; display: flex; flex-direction: column; }
+#missions { position: absolute; display: flex; flex-direction: column; }
 #missions .list { overflow-y: auto; padding: 4px 12px 10px; flex: 1; }
+#missions .panel-head h2 { font-size: var(--fs-body); }
+
+/* Map's top-left corner (desktop): the guide, the goal card and running missions, stacked. */
+#tl { position: absolute; top: 66px; left: 362px; width: 340px; max-height: calc(100vh - 150px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+#tl > * { pointer-events: auto; flex: none; }
+@media (min-width: 821px) and (min-height: 501px) {
+  #tl > #tutorial, #tl > #missions { position: static; width: auto; }
+  #tl > #tutorial { max-height: 52vh; }
+  #tl > #missions { max-height: 28vh; }
+  #tl > #missions.none { display: none; }
+}
+#goal { padding: 0; overflow: hidden; }
+#goal[hidden] { display: none; }
+#goal .gh { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; }
+#goal .gh svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
+#goal .gl { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
+#goal .gl small { font-size: var(--fs-cap); color: var(--muted); }
+#goal .gl b { font-weight: 600; }
+#goal .gh i { font-style: normal; color: var(--muted); }
+#goal .gb { padding: 0 12px 10px 38px; font-size: var(--fs-sm); }
+#goal .gb p { margin: 0 0 6px; color: var(--muted); line-height: 1.5; }
+#goal ul { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+#goal li { display: flex; gap: 6px; align-items: baseline; }
+#goal li span { color: var(--muted); width: 12px; flex: none; }
+#goal li.done { color: var(--muted); }
+#goal li.done span { color: var(--good); }
+#goal li em { font-style: normal; font-family: var(--mono); font-size: var(--fs-cap); color: var(--muted); margin-left: auto; padding-left: 8px; white-space: nowrap; }
+#goal .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-size: var(--fs-cap); }
 .mission { display: flex; justify-content: space-between; gap: 6px; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: var(--fs-sm); }
 
 /* Toasts & modals */
@@ -181,7 +223,7 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 .help kbd { font-family: var(--mono); border: 1px solid var(--line-strong); border-radius: var(--r-s); padding: 0 5px; font-size: var(--fs-cap); }
 
 /* Tutorial */
-#tutorial { position: absolute; top: 66px; left: 360px; width: 400px; max-height: calc(100vh - 290px); overflow-y: auto; padding: 10px 14px 12px; border-color: var(--accent); }
+#tutorial { position: absolute; top: 66px; left: 362px; width: 340px; max-height: calc(100vh - 290px); overflow-y: auto; padding: 10px 14px 12px; border-color: var(--accent); }
 #tutorial .tut-head { display: flex; justify-content: space-between; font-size: var(--fs-cap); color: var(--accent); letter-spacing: 0.08em; }
 #tutorial h3 { margin: 6px 0 6px; font-size: var(--fs-lg); color: var(--text, #e6eef8); }
 #tutorial .tut-body { font-size: var(--fs-body); line-height: 1.6; }
@@ -269,7 +311,7 @@ button.act.primary small { color: #bfe9ff; }
 
 /* Floating map navigation (layer switcher + camera), over the main view */
 /* Unit picker: a column of icon buttons at the top right of the map, styled like the camera buttons. */
-#units { position: absolute; top: 66px; right: 362px; display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 300px); overflow-y: auto; scrollbar-width: none; }
+#units { position: absolute; top: 66px; right: 362px; display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 220px); overflow-y: auto; scrollbar-width: none; }
 #units[hidden] { display: none; }
 #units::-webkit-scrollbar { display: none; }
 #units .ugroup { display: flex; flex-direction: column; border-radius: var(--r-l); overflow: hidden; background: rgba(12,18,28,0.88); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,0.55); flex: none; }
@@ -279,9 +321,9 @@ button.act.primary small { color: #bfe9ff; }
 #units button.active { color: var(--accent); background: rgba(80,160,255,0.12); }
 #units button.warn { color: var(--warn); }
 #units button i { position: absolute; right: 3px; bottom: 2px; font-style: normal; font-size: 9px; line-height: 1; color: var(--muted); font-family: var(--mono); }
-#mapnav { position: absolute; left: 362px; right: 362px; bottom: 214px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-end; }
+#mapnav { position: absolute; left: 362px; right: 362px; bottom: 14px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-end; }
 #mapnav > * { pointer-events: auto; }
-#mapnav .layers { display: flex; align-items: flex-end; pointer-events: none !important; }
+#mapnav .layers { display: flex; align-items: flex-end; min-width: 0; pointer-events: none !important; }
 #mapnav .layers > * { pointer-events: auto; }
 #mapnav .lyr { position: relative; width: 64px; height: 64px; padding: 0; border-radius: var(--r-l); overflow: hidden; border: 2px solid rgba(255,255,255,0.85);
   box-shadow: 0 2px 10px rgba(0,0,0,0.55); background: #111; display: block; }
@@ -299,7 +341,7 @@ button.act.primary small { color: #bfe9ff; }
 #mapnav .more .lyr { width: 56px; height: 56px; border-color: transparent; box-shadow: none; }
 #mapnav .more .lyr.active { border-color: var(--accent); }
 #mapnav .more .lyr:hover { border-color: rgba(255,255,255,0.7); }
-#mapnav .cams { display: flex; flex-direction: column; border-radius: var(--r-l); overflow: hidden; background: rgba(12,18,28,0.88); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,0.55); }
+#mapnav .cams { flex: none; display: flex; flex-direction: column; border-radius: var(--r-l); overflow: hidden; background: rgba(12,18,28,0.88); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,0.55); }
 #mapnav .cams button { width: 38px; height: 36px; padding: 0; border: 0; border-radius: 0; background: transparent; display: grid; place-items: center; }
 #mapnav .cams button + button { border-top: 1px solid var(--line); }
 #mapnav .cams button svg { width: 20px; height: 20px; }
@@ -385,6 +427,14 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   #hud[data-drawer='left'] #left, #hud[data-drawer='right'] #right,
   #hud[data-drawer='log'] #log, #hud[data-drawer='missions'] #missions { display: flex; }
   #hud[data-drawer] #units { display: none; }
+  /* The desktop corner stack dissolves: its parts are drawers (missions) or float on their own (guide). */
+  #tl { display: contents; }
+  #goal { display: none; }
+  #log.collapsed { flex-direction: column; align-items: stretch; background: var(--bg); border: 1px solid var(--line); backdrop-filter: blur(6px); pointer-events: auto; height: min(62dvh, calc(100dvh - 140px)); }
+  #log.collapsed .panel-head { display: flex; }
+  #log.collapsed .entries { display: block; }
+  #log.collapsed .feed, #log.collapsed .logbtn { display: none; }
+  #log .logclose { display: none; }
   /* Above the camera buttons, clear of the report card and tutorial at the top. */
   #units { top: auto; bottom: calc(260px + env(safe-area-inset-bottom)); right: 8px; max-height: calc(100dvh - 480px); }
   #units button { width: 44px; height: 42px; }
@@ -427,9 +477,9 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
 @media (min-width: 821px) and (max-width: 1200px) and (min-height: 501px) {
   #left, #right, #missions { width: 300px; }
   #units { right: 322px; }
-  #log { right: 320px; }
+  #log { left: 398px; width: min(520px, calc(100vw - 398px - 380px)); }
   #mapnav { left: 322px; right: 322px; }
-  #tutorial { left: 320px; width: 360px; }
+  #tl { left: 322px; width: 300px; }
   #topbar { gap: 12px; }
   #topbar .res { gap: 10px; }
   #topbar .clock .muted, #topbar > .goal { display: none; }
@@ -581,7 +631,7 @@ a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }
 .pf.mgr { width: 20px; height: 20px; vertical-align: -5px; }
 /* Floating comm card over the main view (unit reports). */
 .comm {
-  position: absolute; left: 50%; bottom: 222px; transform: translateX(-50%); z-index: 6; width: min(560px, calc(100vw - 740px));
+  position: absolute; left: 50%; bottom: 130px; transform: translateX(-50%); z-index: 6; width: min(560px, calc(100vw - 740px));
   display: flex; gap: 14px; align-items: flex-end; padding: 12px 14px; cursor: pointer;
   background: rgba(8, 14, 24, 0.9); border: 1px solid rgba(120, 170, 255, 0.3); border-radius: var(--r-l); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.55);
   animation: comm-in .25s ease-out; transition: opacity .4s, transform .4s;
