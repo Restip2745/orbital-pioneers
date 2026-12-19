@@ -15,7 +15,7 @@ import { eventDef, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
 import { relationsCard, sagaPanel } from './saga'
-import { MILESTONES, OVERHAUL, condition, conditionWord, saga } from '../sim/saga'
+import { MILESTONES, OVERHAUL, STANDING_POPULATION, condition, conditionWord, saga, yearSols } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
 import { confirmLanding } from './landing'
@@ -53,6 +53,8 @@ export interface Controller {
 
 /** Speed used while a crew report is showing. */
 const REPORT_SPEED = 1
+/** How long a notice stays in the map feed before it has faded out, ms. */
+const FEED_LIFE_MS = 9000
 /** A queued report waiting for the comm card. */
 interface QueuedReport { p: Person; lines: string[]; level: UnitReport['level']; merge?: string }
 
@@ -115,6 +117,7 @@ export class Hud {
   private moveForm: Record<string, number> = {}
   private upForm: Record<string, number> = {}
   private lastLogLen = -1
+  private logSeenInit = false
   private rightKey = ''
   private dlgFace: PortraitAnimator | null = null
   private dlgSaid = ''
@@ -152,6 +155,15 @@ export class Hud {
   private logEl: HTMLElement
   private missionsEl: HTMLElement
   private unitsEl: HTMLElement
+  private goalEl: HTMLElement
+  private feedEl: HTMLElement
+  /** The goal card is expanded (remembered per browser). */
+  private goalOpen = true
+  /** Desktop: the full event log is open (otherwise only the recent-notice feed shows). */
+  private logOpen = false
+  /** When each log entry was first seen (real time, ms), for the fading feed; entries present at load count as old. */
+  private logSeen = new WeakMap<object, number>()
+  private lastLogEntry: object | null = null
   readonly tutorial: Tutorial
 
   constructor(root: HTMLElement, private game: Game, private view: SceneView, private ctl: Controller) {
@@ -161,8 +173,10 @@ export class Hud {
       <div id="right" class="panel"></div>
       <div id="mapnav"></div>
       <div id="units" class="panel"></div>
-      <div id="log" class="panel"><div class="panel-head"><h2>事件日誌</h2></div><div class="entries"></div></div>
-      <div id="missions" class="panel"><div class="panel-head"><h2>進行中的任務</h2></div><div class="list"></div></div>
+      <div id="log" class="panel collapsed"><div class="panel-head"><h2>事件日誌</h2><button class="logclose" data-action="logtoggle" data-tip="收起日誌|只在地圖上留下最新的幾則通知">收起</button></div><div class="entries"></div>
+        <div class="feed" data-action="logtoggle"></div><button class="logbtn" data-action="logtoggle" data-tip="事件日誌|打開完整的事件紀錄">${icon('clock')}<span>日誌</span></button></div>
+      <div id="tl"><div id="goal" class="panel"></div>
+      <div id="missions" class="panel"><div class="panel-head"><h2>進行中的任務</h2></div><div class="list"></div></div></div>
       <nav id="dock"></nav>`
     this.root = root
     this.dock = root.querySelector('#dock')!
@@ -173,6 +187,9 @@ export class Hud {
     this.logEl = root.querySelector('#log .entries')!
     this.missionsEl = root.querySelector('#missions .list')!
     this.unitsEl = root.querySelector('#units')!
+    this.goalEl = root.querySelector('#goal')!
+    this.feedEl = root.querySelector('#log .feed')!
+    try { this.goalOpen = localStorage.getItem('op-goal-open') !== '0' } catch { /* storage off */ }
     this.orbitForm.alt = Math.round(game.state.orbit.altKm)
     this.orbitForm.inc = Math.round(game.state.orbit.inc / DEG)
     this.outpostForm.name = '新曙光'
@@ -182,6 +199,8 @@ export class Hud {
     root.addEventListener('input', e => this.onInput(e))
     root.addEventListener('change', e => this.onInput(e))
     this.tutorial = new Tutorial(root, game, view, () => this.render(true))
+    // Desktop: the guide, the goal card and the mission list stack in the map's top-left corner.
+    root.querySelector('#tl')!.prepend(root.querySelector('#tutorial')!)
     this.dlgEl = document.createElement('div')
     this.dlgEl.className = 'dlg-bg'
     this.dlgEl.hidden = true
@@ -302,6 +321,18 @@ export class Hud {
       case 'music': this.ctl.toggleMusic(); break
       case 'tutorial': this.tutorial.open(); break
       case 'lefttab': this.leftTab = arg as LeftTab; this.renderLeft(); break
+      case 'logtoggle':
+        if (this.phone) { this.showDrawer(this.drawer === 'log' ? null : 'log'); break }
+        this.logOpen = !this.logOpen
+        this.root.querySelector('#log')!.classList.toggle('collapsed', !this.logOpen)
+        this.lastLogEntry = null
+        this.renderLog()
+        break
+      case 'goaltoggle':
+        this.goalOpen = !this.goalOpen
+        try { localStorage.setItem('op-goal-open', this.goalOpen ? '1' : '0') } catch { /* storage off */ }
+        this.renderGoal()
+        break
       case 'basetab': this.baseTab = arg as BaseTab; this.renderRight(true); break
       case 'map': this.view.setMapMode(arg as MapMode); this.navOpen = false; this.renderMapbar(); break
       case 'layers': this.navOpen = !this.navOpen; this.renderMapbar(); break
@@ -1098,6 +1129,8 @@ export class Hud {
     this.renderRight(force)
     this.renderMapbar()
     this.renderLog()
+    this.renderFeed()
+    this.renderGoal()
     this.renderMissions()
     this.renderUnits()
     this.renderDock()
@@ -1177,7 +1210,6 @@ export class Hud {
         <button class="step" data-action="speed" data-arg="${Math.min(SPEEDS.length - 1, run + 1)}" ${run >= SPEEDS.length - 1 ? 'disabled' : ''} data-tip="加快|數字鍵 1–6 可以直接選速度" aria-label="加快">▶</button>
       </div>
       ${resHtml}
-      ${next ? `<div class="goal link" data-action="lefttab" data-arg="saga" data-tip="${esc(next.name)}|${esc(next.goal)}"><span>下一個里程碑</span><b>${esc(next.name)}</b></div>` : ''}
       <button class="topmore ${this.topMenu ? 'active' : ''}" data-action="topmenu" aria-label="更多" data-tip="更多|存檔、引導、說明、音樂、選單與星球環境">☰</button>
       <div class="tmenu ${this.topMenu ? 'open' : ''}">
         ${resHtml}
@@ -2371,11 +2403,54 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
 
   private renderLog(): void {
     const log = this.game.state.log
-    if (log.length === this.lastLogLen) return
+    const lastEntry = log[log.length - 1] ?? null
+    // The log is capped (old entries drop off the front), so watch the newest entry, not the length.
+    if (lastEntry === this.lastLogEntry && this.lastLogLen !== -1) return
+    const first = this.lastLogLen === -1 && this.lastLogEntry === null && !this.logSeenInit
+    this.lastLogEntry = lastEntry
     this.lastLogLen = log.length
+    const now = performance.now()
+    for (let i = log.length - 1; i >= 0 && !this.logSeen.has(log[i]); i--) this.logSeen.set(log[i], first ? 0 : now)
+    this.logSeenInit = true
     const solS = this.game.solSeconds
     this.logEl.innerHTML = log.slice(-120).map(e => `<div class="${e.level === 'info' ? '' : e.level}"><span class="t">Sol ${Math.floor(e.t / solS)}</span>${esc(e.text)}</div>`).join('')
     this.logEl.scrollTop = this.logEl.scrollHeight
+  }
+
+  /** Desktop, log closed: the newest notices float over the map for a few seconds, then fade. */
+  private renderFeed(): void {
+    if (this.logOpen || this.phone) { this.set(this.feedEl, ''); return }
+    const log = this.game.state.log
+    const now = performance.now()
+    const solS = this.game.solSeconds
+    const recent: { e: typeof log[number]; age: number }[] = []
+    for (let i = log.length - 1; i >= 0 && recent.length < 4; i--) {
+      const seen = this.logSeen.get(log[i]) ?? 0
+      // Warnings stay a little longer than routine notices.
+      const life = log[i].level === 'bad' || log[i].level === 'warn' ? FEED_LIFE_MS * 1.6 : FEED_LIFE_MS
+      const age = (now - seen) / life
+      if (!seen || age >= 1) break
+      recent.unshift({ e: log[i], age })
+    }
+    this.set(this.feedEl, recent.map(({ e, age }) => `<div class="fe ${e.level === 'info' ? '' : e.level}${age > 0.8 ? ' old' : ''}"><span class="t">Sol ${Math.floor(e.t / solS)}</span>${esc(e.text)}</div>`).join(''))
+  }
+
+  /** The pinned goal card: the next milestone, how far along it is, and how many are done. */
+  private renderGoal(): void {
+    const g = this.game
+    const done = saga(g.state).done
+    const list = MILESTONES.filter(m => m.id !== 'arkLanded')
+    const next = list.find(m => done[m.id] === undefined)
+    const n = list.filter(m => done[m.id] !== undefined).length
+    if (!next) { this.set(this.goalEl, ''); this.goalEl.hidden = true; return }
+    this.goalEl.hidden = false
+    const steps = goalSteps(g, next.id)
+    this.set(this.goalEl, `
+      <div class="gh" data-action="goaltoggle" role="button" aria-expanded="${this.goalOpen}" data-tip="${this.goalOpen ? '收起' : '展開'}|主線目標卡；完整的里程碑在左側「主線」分頁">
+        ${icon('flag')}<span class="gl"><small>下一個里程碑 · ${n}/${list.length}</small><b>${esc(next.name)}</b></span><i>${this.goalOpen ? '▴' : '▾'}</i></div>
+      ${this.goalOpen ? `<div class="gb"><p>${esc(next.goal)}</p>
+        ${steps.length ? `<ul>${steps.map(st => `<li class="${st.done ? 'done' : ''}"><span>${st.done ? '✓' : '○'}</span>${esc(st.label)}${st.prog ? `<em>${esc(st.prog)}</em>` : ''}</li>`).join('')}</ul>` : ''}
+        <button class="link" data-action="lefttab" data-arg="saga">查看全部里程碑</button></div>` : ''}`)
   }
 
   private renderMissions(): void {
@@ -2396,7 +2471,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         <span>${n ? `<span class="${left < 3 ? 'bad' : 'warn'}">剩 ${f1(Math.max(0, left))} sol</span>` : ''}
         ${coming ? '<span class="muted">救援中</span>' : `<button data-action="rescuedlg" data-arg="${st.id}">救援</button>`}</span></div>`
     }).join('')
-    if (!s.missions.length && !stranded && !convoys) {
+    const none = !s.missions.length && !stranded && !convoys
+    this.missionsEl.parentElement!.classList.toggle('none', none)
+    if (none) {
       this.set(this.missionsEl, '<div class="hint mt-1">沒有進行中的任務。</div>')
       return
     }
@@ -2409,6 +2486,39 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       const name = `${kinds[m.kind]} · ${g.tileName(m.col, m.row)}`
       return `<div class="mission"><span>${m.phase === 'scheduled' ? name : `<a class="unitlink" data-action="focusunit" data-arg="m:${m.id}" title="鏡頭跟隨">${name}</a>`}${prog}</span><span class="muted">${held}${recall}</span></div>`
     }).join(''))
+  }
+}
+
+/** Checkable steps toward a milestone, where the game can count them. */
+function goalSteps(g: Game, id: string): { label: string; done: boolean; prog?: string }[] {
+  const s = g.state
+  const bases = s.bases
+  switch (id) {
+    case 'outpost': {
+      const scan = g.scannedFraction()
+      return [
+        { label: '從軌道掃描地表', done: scan >= 0.25, prog: `${Math.round(scan * 100)}% / 25%` },
+        { label: '投放探測器或派偵查隊確認地面', done: bases.length > 0 || s.surveyed.some(v => v > 0) },
+        { label: '派登陸艇建立前哨', done: bases.length > 0 },
+      ]
+    }
+    case 'selfOutpost': {
+      const best = Math.max(0, ...bases.map(b => b.okSols ?? 0))
+      return [{ label: '一座哨站連續自給', done: best >= 30, prog: `${Math.floor(best)} / 30 sol` }]
+    }
+    case 'town': {
+      const lv = Math.max(0, ...bases.map(b => levelOf(b)))
+      return [{ label: '最高的哨站等級', done: lv >= 4, prog: `Lv${lv} / Lv4` }]
+    }
+    case 'standing': {
+      const pop = g.groundPopulation()
+      const ys = yearSols(g)
+      return [
+        { label: '地面人口', done: pop >= STANDING_POPULATION, prog: `${f0(pop)} / ${STANDING_POPULATION}` },
+        { label: '連續不靠方舟維生', done: s.selfSufficientSols >= ys, prog: `${f0(s.selfSufficientSols)} / ${f0(ys)} sol` },
+      ]
+    }
+    default: return []
   }
 }
 
