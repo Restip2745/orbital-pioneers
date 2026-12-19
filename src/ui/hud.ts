@@ -18,6 +18,7 @@ import { relationsCard, sagaPanel } from './saga'
 import { milestonesFor, optionalMilestone, OVERHAUL, STANDING_POPULATION, condition, conditionWord, saga, yearSols } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
+import { playArkCine } from './arkCine'
 import { confirmLanding } from './landing'
 import { landArk } from '../sim/landing'
 import { face, talkingFace } from './faces'
@@ -547,10 +548,20 @@ export class Hud {
         this.ctl.setSpeed(0)
         confirmLanding(g, sel.col, sel.row, () => {
           const why = landArk(g, sel.col, sel.row)
-          if (why) this.toast(why, 'bad')
           this.view.markOverlayDirty()
-          this.ctl.setSpeed(was)
-          this.render(true)
+          if (why) {
+            this.toast(why, 'bad')
+            this.ctl.setSpeed(was)
+            this.render(true)
+            return
+          }
+          // The descent plays with time stopped; then the view goes to the new base.
+          const id = g.state.ship.landed!.baseId
+          playArkCine(this.view, g.tier.ship.name, () => {
+            this.focusUnit(`b:${id}`)
+            this.ctl.setSpeed(was)
+            this.render(true)
+          })
         }, () => this.ctl.setSpeed(was))
         break
       }
