@@ -372,6 +372,9 @@ export class SceneView {
   }
 
   setFocus(f: Focus): void {
+    // Once the ark has landed it stands at its base: looking at "the ark" goes there.
+    const landed = this.game.state.ship.landed
+    if (f.kind === 'ship' && landed) f = { kind: 'unit', key: `b:${landed.baseId}` }
     this.focus = f
     this.focusBlend = 0
     if (f.kind === 'planet') {

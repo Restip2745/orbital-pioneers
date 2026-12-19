@@ -1489,6 +1489,9 @@ export class Hud {
    * camera looks at it from an angle.
    */
   focusUnit(key: string): void {
+    // The landed ark is a base on the ground now: "the ark" means that base.
+    const landed = this.game.state.ship.landed
+    if (key === 'ship' && landed) key = `b:${landed.baseId}`
     const b = key.startsWith('b:') ? this.game.state.bases.find(x => x.id === Number(key.slice(2))) : undefined
     if (key.startsWith('b:') && !b) return
     this.view.select(b ? { col: b.col, row: b.row } : null)
