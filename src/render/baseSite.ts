@@ -36,14 +36,26 @@ const unitBox = new THREE.BoxGeometry(1, 1, 1)
 const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 12)
 unitCyl.rotateZ(Math.PI / 2) // along X
 
+/**
+ * Half-width of a building's footprint where links meet it (building units).
+ * The landed ark stands in a cleared ring: its links end at its ground airlocks.
+ */
+const ARK_REACH = 1.12
+function reach(s: SiteSlot): number {
+  return s.def === 'arkhull' ? ARK_REACH : 0.38
+}
+
 /** A link joins each building to the neighbour nearest the base centre (a tree, so no doubled roads). */
 export function siteLinks(slots: SiteSlot[]): [SiteSlot, SiteSlot][] {
   const byPos = new Map(slots.map(s => [key(s.x, s.z), s]))
   const step = 1.25
   const out: [SiteSlot, SiteSlot][] = []
+  // The landed ark leaves the first ring empty: the next ring reaches across to it along the axes.
+  const hub = slots.find(s => s.def === 'arkhull' && s.x === 0 && s.z === 0)
   for (const s of slots) {
     const here = Math.abs(s.x) + Math.abs(s.z)
     let best: SiteSlot | undefined
+    if (hub && s !== hub && (s.x === 0 || s.z === 0) && Math.abs(here - 2 * step) < 1e-6) { out.push([s, hub]); continue }
     for (const [dx, dz] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
       const n = byPos.get(key(s.x + dx, s.z + dz))
       if (!n) continue
@@ -69,23 +81,26 @@ export function buildLinks(slots: SiteSlot[]): THREE.Group {
     const ux = dx / len, uz = dz / len
     const yaw = Math.atan2(-uz, ux)
     const mid = (k: number) => new THREE.Vector3(a.x + dx * k, 0, a.z + dz * k)
-    // Road: compacted regolith with lighter shoulders, centre to centre.
+    // Road: compacted regolith with lighter shoulders, centre to centre (to the airlock for the ark).
+    const roadLen = len - (b.def === 'arkhull' ? reach(b) - 0.08 : 0)
+    const roadMid = mid(roadLen / 2 / len)
     const road = new THREE.Mesh(unitBox, roadMat)
-    road.scale.set(len, 0.006, 0.18)
-    road.position.copy(mid(0.5)).setY(0.003)
+    road.scale.set(roadLen, 0.006, 0.18)
+    road.position.copy(roadMid).setY(0.003)
     road.rotation.y = yaw
     g.add(road)
     for (const side of [-1, 1]) {
       const edge = new THREE.Mesh(unitBox, roadEdgeMat)
-      edge.scale.set(len, 0.004, 0.03)
-      edge.position.copy(mid(0.5)).add(new THREE.Vector3(-uz, 0, ux).multiplyScalar(side * 0.105)).setY(0.002)
+      edge.scale.set(roadLen, 0.004, 0.03)
+      edge.position.copy(roadMid).add(new THREE.Vector3(-uz, 0, ux).multiplyScalar(side * 0.105)).setY(0.002)
       edge.rotation.y = yaw
       g.add(edge)
     }
     if (!a.done || !b.done) continue
     // The gap between the two footprints (buildings are about 1 wide on a 1.25 grid), plus a little into each.
-    const span = len - 0.76
-    const centre = mid(0.5)
+    const ra = reach(a), rb = reach(b)
+    const span = len - ra - rb
+    const centre = mid((ra + span / 2) / len)
     const side = new THREE.Vector3(-uz, 0, ux)
     // Utility pipes on low trestles: water/fuel (white-grey) and a hot loop (gold).
     for (const [off, mat, r] of [[0.13, pipeMat, 0.012], [0.16, pipeHotMat, 0.009]] as const) {

@@ -340,7 +340,7 @@ function ambientScene(g: Game, v: SceneView): AmbientScene | null {
 /** What the world sounds like: game events → sound effects. */
 const WORLD_SOUND: Record<string, SfxId> = {
   launch: 'launch', landed: 'landing', built: 'built', facility: 'built', baseFounded: 'founded', surveyed: 'survey',
-  find: 'find', levelUp: 'levelUp', module: 'module', unloaded: 'unload', arkLanded: 'arkLanding', annexDone: 'good',
+  find: 'find', levelUp: 'levelUp', module: 'module', unloaded: 'unload', annexDone: 'good',
 }
 
 /** Play the music of the stage the colony has reached. */
@@ -887,6 +887,8 @@ async function startGame(g: Game): Promise<void> {
   }
   v.onPickUnit = key => h.focusUnit(key)
   v.onPickShip = () => h.focusUnit('ship')
+  // The ark landing scene times its own sounds (burn, then the rumble that ends in touchdown).
+  v.onCue = id => sfx.play(id)
   // Handle for debugging and automated play-testing from the console.
   ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net, music: score, sfx, ambience }
   let outcomeShown = !!g.state.outcome

@@ -105,6 +105,7 @@ export function landArk(g: Game, col: number, row: number): string {
   sh.landed = { baseId: b.id, t: s.t, col, row }
   g.computeRates(b, 0)
   if (hard) {
+    sh.landed.hard = true
     sh.condition = Math.max(0, condition(g) - 0.3)
     const lost = Math.max(1, Math.round(b.adults * 0.05))
     b.adults = Math.max(0, b.adults - lost)

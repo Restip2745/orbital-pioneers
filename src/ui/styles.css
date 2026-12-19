@@ -830,3 +830,27 @@ ul.steps { margin: 6px 0 0 18px; padding: 0; }
   .sc-flame, .sc-puff, .sc-streak, .sc-flash, .sc-smoke { display: none; }
   .sc-rollout, .sc-raise, .sc-walkout { opacity: 1; }
 }
+
+/* Ark landing scene: letterbox, caption and readout; the HUD steps aside. */
+body.cine-on #hud, body.cine-on #toasts, body.cine-on #tip { opacity: 0; pointer-events: none; transition: opacity .4s; }
+.cine { position: fixed; inset: 0; z-index: 60; pointer-events: auto; transition: opacity .5s; }
+.cine.out { opacity: 0; pointer-events: none; }
+.cine-bar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; animation: cine-bar .6s ease-out; }
+.cine-bar.top { top: 0; }
+.cine-bar.bot { bottom: 0; }
+@keyframes cine-bar { from { height: 0; } }
+.cine-fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.cine-cap { position: absolute; left: 0; right: 0; bottom: calc(9vh + 18px); text-align: center; color: #e8f4ff; text-shadow: 0 1px 6px rgba(0,0,0,.9); pointer-events: none; }
+.cine-ship { font-size: 12px; letter-spacing: .3em; opacity: .65; }
+.cine-phase { font-size: 22px; font-weight: 600; letter-spacing: .08em; margin: 4px 0; }
+.cine-phase.in { animation: cine-cap .5s ease-out; }
+@keyframes cine-cap { from { opacity: 0; transform: translateY(6px); } }
+.cine-tele { font-size: 13px; opacity: .85; font-variant-numeric: tabular-nums; }
+.cine-skip { position: absolute; right: 16px; bottom: calc(9vh - 44px); background: transparent; border: 1px solid rgba(255,255,255,.35); color: #dfe9f3; padding: 6px 14px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+.cine-skip:hover { border-color: #fff; color: #fff; }
+@media (max-width: 640px) {
+  .cine-bar { height: 7vh; }
+  .cine-cap { bottom: calc(7vh + 12px); }
+  .cine-phase { font-size: 18px; }
+  .cine-skip { bottom: calc(7vh - 40px); right: 10px; }
+}

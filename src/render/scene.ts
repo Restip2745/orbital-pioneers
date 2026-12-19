@@ -6,16 +6,19 @@ import { FIND_INFO, surveyOrder } from '../sim/recon'
 import { yardProgress } from '../sim/shipyard'
 import { MODULE_MAP } from '../data/modules'
 import { Terrain, TILE_COLS, TILE_ROWS } from '../sim/terrain'
-import { inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint, type Orbit } from '../sim/orbit'
+import { circularSpeed, inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint, type Orbit } from '../sim/orbit'
 import { DEG, dirFromLatLon, latLonFromDir, type Vec3 } from '../sim/geo'
 import type { BaseState, BuildingState, Mission } from '../sim/state'
 import { annexName } from '../sim/hinterland'
+import { ARK_ENTRY_ENGINE_SHARE } from '../sim/landing'
 import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
   atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
 import { ConstructionSite, buildLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
+import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
+import { buildLandedArk } from './arkLanded'
 import { buildBuilding, buildFlame, buildLander, buildSatellite, buildShip, buildModules, setWorldStyle } from './models'
 import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { addSurfaceDetail, type SurfaceUniforms } from './surface'
@@ -53,6 +56,7 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0)
  * unit is one planet radius); when a unit is too small to see, a screen-space
  * icon marks it instead.
  */
+const CAMERA_FOV = 45
 const SHIP_KM = 0.36 // ship model ≈ 1.1 units → ≈ 400 m
 const BUILDING_KM = 0.06 // one module ≈ 60 m
 const LANDER_KM = 0.021 // lander ≈ 25 m tall
@@ -62,6 +66,8 @@ const ICON_BELOW_PX = 14
 
 interface BaseVisual {
   group: THREE.Group
+  /** The landed ark's base: the hull stands in the middle, so the first ring of slots stays clear. */
+  ark?: boolean
   buildings: Map<number, { obj: THREE.Group; site?: ConstructionSite; def: string; x: number; z: number }>
   links?: THREE.Group
   linksKey?: string
@@ -176,6 +182,20 @@ export class SceneView {
   onPick: (tile: { col: number; row: number } | null, button: 'click' | 'dbl') => void = () => {}
   onPickShip: () => void = () => {}
   onPickUnit: (key: string) => void = () => {}
+  /** Sound cues from the ark landing scene. */
+  onCue: (id: 'launch' | 'arkLanding') => void = () => {}
+  /** The ark landing scene while it plays (see playArkLanding). */
+  private cine: {
+    d: ArkDescent
+    t: number
+    baseId: number
+    info: DescentInfo
+    shipFlame: THREE.Mesh
+    cues: Set<string>
+    done: () => void
+    /** Radius of the drawn ground where the camera stands (planet frame). */
+    camGround: number
+  } | null = null
 
   /** 'low' is the phone/battery mode: lower resolution, no MSAA, 30 fps (see main loop). */
   quality: Quality
@@ -199,7 +219,7 @@ export class SceneView {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.camera = new THREE.PerspectiveCamera(45, 1, 1e-6, 5000)
+    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 1e-6, 5000)
     this.camera.position.set(0.6, 1.4, 3.6)
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
@@ -400,8 +420,11 @@ export class SceneView {
   /** How far across an outpost's buildings spread (km), for framing it. */
   private baseSpanKm(key: string): number {
     if (!key.startsWith('b:')) return 0
-    const n = this.bases.get(Number(key.slice(2)))?.buildings.size ?? 4
-    return BUILDING_KM * 1.25 * (Math.ceil(Math.sqrt(n)) + 1)
+    const v = this.bases.get(Number(key.slice(2)))
+    const n = (v?.buildings.size ?? 4) + (v?.ark ? 8 : 0)
+    const span = BUILDING_KM * 1.25 * (Math.ceil(Math.sqrt(n)) + 1)
+    // The standing ark is 400 m tall: frame all of it.
+    return v?.ark ? Math.max(0.45, span) : span
   }
 
   select(tile: { col: number; row: number } | null): void {
@@ -458,6 +481,7 @@ export class SceneView {
     this.beam.visible = up
     this.trackLine.visible = up
     if (!up) this.shipMarker.visible = false
+    if (this.cine) this.cineShip(shipPos)
 
     // Orbit line (inertial) when the orbit changes.
     const key = `${s.orbit.altKm.toFixed(2)}:${s.orbit.inc.toFixed(4)}:${s.orbit.raan.toFixed(4)}`
@@ -511,11 +535,14 @@ export class SceneView {
     this.syncBases(realDt)
     this.syncAnnexes()
     this.syncMissions(s.missions, gameDt, realDt)
+    if (this.cine) this.stepCine(realDt)
     this.syncStranded()
     this.syncNetwork()
     this.syncFinds()
     this.syncRanks()
     this.syncOutlines()
+    // Map lines (region outlines) would cut across the sky in the landing scene.
+    this.selection.visible = !this.cine
     this.stackPins()
 
     const now = performance.now()
@@ -532,7 +559,7 @@ export class SceneView {
     // Fade the map overlay when close to the ground so the terrain reads.
     const camAlt = this.camera.position.length() - 1
     ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
-    if (!this.oblique) this.controls.update()
+    if (!this.oblique && !this.cine) this.controls.update()
     // Unit views: "up" is away from the planet, so the horizon doesn't roll as the unit goes round.
     if (this.focusPoint) {
       this.camera.up.copy(this.focusPoint).normalize()
@@ -587,9 +614,9 @@ export class SceneView {
     if (k === 'b') {
       const b = this.game.state.bases.find(x => x.id === Number(id))
       if (!b) return null
-      // Aim a little above the ground, at the middle of the buildings.
+      // Aim a little above the ground, at the middle of the buildings (higher up the standing ark).
       const p = this.tileWorld(b.col, b.row)
-      return { point: p.add(p.clone().normalize().multiplyScalar(this.km(0.02))), quat: null, planetFrame: true, sizeKm: this.baseSpanKm(f.key) }
+      return { point: p.add(p.clone().normalize().multiplyScalar(this.km(b.ark ? 0.12 : 0.02))), quat: null, planetFrame: true, sizeKm: this.baseSpanKm(f.key) }
     }
     return null
   }
@@ -614,6 +641,7 @@ export class SceneView {
   }
 
   private updateCamera(shipPos: THREE.Vector3, rot: number, realDt: number): void {
+    if (this.cine) { this.cineCamera(shipPos, rot); return }
     let f = this.focus
     const controls = this.controls
     let pose = this.focusPose(f, shipPos)
@@ -762,6 +790,169 @@ export class SceneView {
     return new THREE.Vector3(...dir).normalize().multiplyScalar(r)
   }
 
+  // ── Ark landing scene ─────────────────────────────────────────────────
+
+  /** The landed ark as a base building (ship units → building units). */
+  private landedArk(): THREE.Group {
+    const s = this.game.state
+    const g = new THREE.Group()
+    const ark = buildLandedArk(s.ship.modules ?? [], id => MODULE_MAP.get(id)?.slots ?? 1, !!s.ship.landed?.hard)
+    ark.scale.setScalar(SHIP_KM / BUILDING_KM)
+    g.add(ark)
+    return g
+  }
+
+  /**
+   * Play the ark coming down onto the site it has just landed on (the game has
+   * already made it a base; this only shows how it got there). Real time,
+   * about half a minute; the base appears when the ark stands on its legs.
+   * `done` runs when it ends or is skipped.
+   */
+  playArkLanding(done: () => void): boolean {
+    const g = this.game
+    const landed = g.state.ship.landed
+    if (!landed || this.cine) return false
+    const pal = g.planet.palette
+    const pressure = g.planet.airless ? 0 : g.state.climate.pressureKPa
+    const d = new ArkDescent({
+      modules: g.state.ship.modules ?? [],
+      slotsOf: id => MODULE_MAP.get(id)?.slots ?? 1,
+      hard: !!landed.hard,
+      pressureKPa: pressure,
+      gravity: g.planet.gravity,
+      dustColor: g.planet.style === 'iceShell' ? new THREE.Color(pal.low).lerp(new THREE.Color(pal.mid), 0.55) : new THREE.Color(pal.mid).lerp(new THREE.Color(pal.high), 0.6),
+      smokeColor: new THREE.Color(pal.mid).lerp(new THREE.Color(0xd8d0c8), 0.6),
+      glow: glowTexture(),
+      vOrbit: Math.round(circularSpeed(g.planet, g.state.orbit.altKm)),
+      dvEngine: Math.round(circularSpeed(g.planet, g.state.orbit.altKm) * ARK_ENTRY_ENGINE_SHARE),
+    })
+    const { point, normal } = this.tileGround(landed.col, landed.row)
+    d.group.position.copy(point).addScaledVector(normal, this.km(0.0005))
+    d.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal)
+    d.group.scale.setScalar(this.km(0.001))
+    this.planetGroup.add(d.group)
+    // Deorbit burn: a plume from the orbit model's engine.
+    const shipFlame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.06, 0.5, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x8fb8ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    )
+    // Apex at the nozzle, opening aft (-Z).
+    shipFlame.rotation.x = -Math.PI / 2
+    shipFlame.position.z = -0.52 - 0.25
+    shipFlame.visible = false
+    this.ship.group.add(shipFlame)
+    // The drawn terrain under the camera's stand (the height field alone can sit below the mesh's faces).
+    d.group.updateMatrix()
+    let camGround = 0
+    for (const t of [CINE.start, CINE.end]) {
+      const dir = d.camera(t).pos.applyMatrix4(d.group.matrix).normalize()
+      this.surfaceRay.set(dir.clone().multiplyScalar(1.2), dir.clone().negate())
+      const hit = this.surfaceRay.intersectObject(new THREE.Mesh(this.planetMesh.geometry, this.planetMesh.material))[0]
+      camGround = Math.max(camGround, hit ? hit.point.length() : 0)
+    }
+    this.cine = { d, t: 0, baseId: landed.baseId, info: { caption: '', altM: NaN, speed: 0, fade: 0 }, shipFlame, cues: new Set(), done, camGround }
+    return true
+  }
+
+  /** What the landing scene shows now (for the caption and readout), or null. */
+  get cineInfo(): (DescentInfo & { t: number; end: number }) | null {
+    return this.cine ? { ...this.cine.info, t: this.cine.t, end: CINE.end } : null
+  }
+
+  /** Jump to the end of the landing scene. */
+  skipCine(): void {
+    if (this.cine) this.cine.t = CINE.end
+  }
+
+  /** The orbit shot: the ark turns engine-first and burns, then leaves orbit. */
+  private cineShip(shipPos: THREE.Vector3): void {
+    const c = this.cine!
+    const inOrbit = c.t < CINE.cut
+    this.ship.group.visible = inOrbit
+    this.shipMarker.visible = false
+    this.beam.visible = false
+    if (!inOrbit) { c.shipFlame.visible = false; return }
+    const turn = THREE.MathUtils.smoothstep(c.t, 0, CINE.turnEnd)
+    this.ship.group.rotateY(Math.PI * turn)
+    const burn = c.t >= CINE.turnEnd && c.t < CINE.burnEnd
+    c.shipFlame.visible = burn
+    if (burn) c.shipFlame.scale.set(1, 0.85 + Math.random() * 0.3, 1)
+    void shipPos
+  }
+
+  /** Advance the landing scene by a frame. */
+  private stepCine(realDt: number): void {
+    const c = this.cine!
+    const dt = Math.min(0.1, realDt)
+    c.t += dt
+    if (c.t >= CINE.turnEnd && !c.cues.has('burn')) { c.cues.add('burn'); this.onCue('launch') }
+    if (c.t >= CINE.touch - 4.9 && c.t < CINE.touch && !c.cues.has('touch')) { c.cues.add('touch'); this.onCue('arkLanding') }
+    const grp = c.d.group
+    grp.updateMatrixWorld()
+    const h = this.canvas.clientHeight || 800
+    const pxPerMetre = this.km(0.001) * (h / (2 * Math.tan((this.camera.fov * DEG) / 2)))
+    const up = this.planetGroup.localToWorld(grp.position.clone()).normalize()
+    const light = THREE.MathUtils.clamp((up.dot(SUN_DIR) + 0.05) / 0.25, 0, 1)
+    c.info = c.d.update(c.t, dt, pxPerMetre, light)
+    // The engine lights up the ground at night.
+    if (c.d.burning) {
+      this.siteFlood.position.copy(grp.localToWorld(c.d.arkPos.add(new THREE.Vector3(0, -30, 0))))
+      this.siteFlood.distance = this.km(1.6)
+      this.siteFlood.intensity = 6 * Math.max(0.2, 1 - light)
+    }
+    if (c.t >= CINE.end) this.finishCine()
+  }
+
+  private finishCine(): void {
+    const c = this.cine
+    if (!c) return
+    this.cine = null
+    this.planetGroup.remove(c.d.group)
+    c.d.dispose()
+    this.ship.group.remove(c.shipFlame)
+    c.shipFlame.geometry.dispose()
+    ;(c.shipFlame.material as THREE.Material).dispose()
+    this.siteFlood.intensity = 0
+    this.camera.fov = CAMERA_FOV
+    this.camera.updateProjectionMatrix()
+    c.done()
+  }
+
+  /** Scene camera: riding with the ark in orbit, then standing on the ground watching it come down. */
+  private cineCamera(shipPos: THREE.Vector3, rot: number): void {
+    const c = this.cine!
+    const controls = this.controls
+    controls.enabled = false
+    if (c.t < CINE.cut) {
+      // Off the ark's side and a little above, drifting round as it turns.
+      const q = this.ship.group.quaternion
+      const dist = this.km(SHIP_KM * 3)
+      const a = 0.9 + c.t * 0.08
+      const off = new THREE.Vector3(Math.cos(a), 0.45, Math.sin(a) * 0.8).applyQuaternion(q).multiplyScalar(dist)
+      this.camera.position.copy(shipPos).add(off)
+      controls.target.copy(shipPos)
+      this.focusPoint = shipPos.clone()
+    } else {
+      const { pos, look } = c.d.camera(c.t)
+      const grp = c.d.group
+      grp.updateMatrixWorld()
+      const p = grp.localToWorld(pos)
+      // Stay above the ground where the camera stands.
+      const { lat, lon } = latLonFromDir(p.x, p.y, p.z)
+      const ground = Math.max(surfaceRadius(heightAt(this.heights, lat, lon - rot), this.game.planet.radiusKm), c.camGround) + this.km(0.04)
+      if (p.length() < ground) p.setLength(ground)
+      this.camera.position.copy(p)
+      controls.target.copy(grp.localToWorld(look))
+      this.focusPoint = this.planetGroup.localToWorld(grp.position.clone())
+      // A tracking telephoto: the far-off ark is held at a readable size, widening as it comes close.
+      const distM = p.distanceTo(grp.localToWorld(c.d.arkPos.add(new THREE.Vector3(0, 180, 0)))) / this.km(0.001)
+      const fov = THREE.MathUtils.clamp(2 * Math.atan(1100 / Math.max(1, distM)) / DEG, 3, CAMERA_FOV)
+      if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix() }
+    }
+    this.lastRot = rot
+    this.lastUnitQuat = null
+  }
+
   // ── Bases ──────────────────────────────────────────────────────────────
 
   private syncBases(realDt: number): void {
@@ -772,7 +963,7 @@ export class SceneView {
       if (!v) v = this.createBaseVisual(b)
       this.syncBuildingSet(v, b.buildings.filter(x => x.annex === undefined))
       // Floodlight masts, and how dark it is there.
-      const ring = Math.ceil((Math.sqrt(Math.max(1, v.buildings.size)) - 1) / 2)
+      const ring = Math.ceil((Math.sqrt(Math.max(1, v.buildings.size + (v.ark ? 8 : 0))) - 1) / 2)
       if (v.mastRing !== ring) this.buildMasts(v, ring)
       const up = this.planetGroup.localToWorld(v.group.position.clone()).normalize()
       const night = nightLevel(up.dot(SUN_DIR))
@@ -781,6 +972,12 @@ export class SceneView {
       }))
       const d = this.camera.position.distanceTo(this.tileWorld(b.col, b.row))
       const spanKm = BUILDING_KM * 1.25 * (2 * ring + 2)
+      // The ark coming down: its base appears once it stands there.
+      if (this.cine?.baseId === b.id) {
+        const show = this.cine.t >= CINE.swap
+        v.group.visible = show
+        if (!show) { v.label.visible = v.beacon.visible = false; continue }
+      } else v.group.visible = true
       if (night > 0.02 && d < this.km(60) && (!lit || d < lit.dist)) lit = { v, night, dist: d, span: spanKm }
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300)
       const broken = b.buildings.some(x => x.broken)
@@ -837,8 +1034,8 @@ export class SceneView {
     for (const x of list) {
       let bv = v.buildings.get(x.uid)
       if (!bv) {
-        const obj = buildBuilding(x.def)
-        const idx = v.buildings.size
+        const obj = x.def === 'arkhull' ? this.landedArk() : buildBuilding(x.def)
+        const idx = v.buildings.size + (v.ark && v.buildings.size ? 8 : 0)
         const [ox, oz] = slot(idx)
         obj.position.set(ox, 0, oz)
         v.group.add(obj)
@@ -970,7 +1167,7 @@ export class SceneView {
     const label = makeMarker('house', b.name, '#9dffd9')
     label.position.copy(p).multiplyScalar(1 + this.km(0.05))
     this.planetGroup.add(label)
-    const v: BaseVisual = { group, buildings: new Map(), beacon, label }
+    const v: BaseVisual = { group, buildings: new Map(), beacon, label, ark: !!b.ark }
     this.bases.set(b.id, v)
     return v
   }
