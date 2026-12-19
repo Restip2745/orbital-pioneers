@@ -765,7 +765,7 @@ function showHelp(fromStart = false): void {
     <kbd>空白鍵</kbd> 暫停／繼續 · <kbd>1</kbd>–<kbd>6</kbd> 時間倍率 · <kbd>M</kbd> 切換地圖模式 · <kbd>F</kbd> 切換鏡頭 · <kbd>Esc</kbd> 取消選取
     <h3>起手建議</h3>
     不確定怎麼開始？按右上角 ☰ 裡的「引導」會一步步帶你玩。<br>
-    1. 先用 1 sol/秒讓飛船繞幾圈，把星球掃描出來（左側「軌道」可以降低高度提高解析度）。<br>
+    1. 先用 1 sol/秒讓飛船繞幾圈，把星球掃描出來（「方舟」面板的「軌道」可以降低高度提高解析度）。<br>
     2. 切到「登陸適性」地圖模式：金色編號是依飛船科技自動推薦的地點。好地點通常是冰多、中低緯度、平坦、有金屬礦。<br>
     3. 對候選地點投放探測器或派偵查隊，確認地基承載力與毒性——未確認的地面登陸風險高。<br>
     4. 建立前哨，接著運下建材、反應爐芯、機器人，蓋冰層開採機、大氣處理機、溫室。基地「概況」頁的「下一步建議」會告訴你目前最缺什麼。<br>
@@ -773,7 +773,7 @@ function showHelp(fromStart = false): void {
     基地預設自治，會自己蓋設施；缺東西時跳出請求，發生意外時跳出事件，讓你決定怎麼處理。<br>
     哨站越蓋越大會升格（前哨 → 聚落 → 基地 → 殖民鎮），解鎖更高級的設施（例如機器人組裝廠、無塵電子廠），也能把鄰近區域納入腹地，在那裡採冰採礦運回哨站。見基地的「發展」分頁。<br>
     6. 用覆土屏蔽保護居民不受輻射；在軌道上建造通訊中繼、微波輸電衛星與反射鏡支援地面。<br>
-    7. 遊戲沒有結束畫面，可以一直玩下去。主線目標是在軌道上建造第二艘方舟（見左側「主線」分頁）：先建軌道船塢，從地面把材料送上去組裝，完工後可以出發開新一局，也可以留下。一路上有里程碑，例如第一個自給哨站、第一個在星球出生的孩子。<br>
+    7. 遊戲沒有結束畫面，可以一直玩下去。主線目標是在軌道上建造第二艘方舟（見「方舟」面板的「主線」分頁）：先建軌道船塢，從地面把材料送上去組裝，完工後可以出發開新一局，也可以留下。一路上有里程碑，例如第一個自給哨站、第一個在星球出生的孩子。<br>
     8. 方舟會老化：船況一年年下降，維修材料越來越要靠地面。也可以讓方舟降落成為地面基地，但會失去軌道能力（不可逆）。<br>
     9. 每座哨站對指揮部有自己的看法：答應請求、在事件中伸出援手會讓他們更信任你；拒絕、見死不救會讓他們不滿，甚至怠工、要求自治。他們也會記得你過去的決定。<br>
     失敗條件：所有人類死亡，而且沒有還能培育的胚胎。
@@ -883,10 +883,13 @@ async function startGame(g: Game): Promise<void> {
     if (tile && kind === 'dbl') v.setFocus({ kind: 'tile', ...tile })
     // On a phone the region panel is a drawer: open it when a region is tapped.
     if (tile && kind === 'click') h.showDrawer('right')
+    // Desktop: a click off the planet puts away the drawers that aren't pinned.
+    if (!tile && kind === 'click' && !h.phone) h.showDrawer(null)
     h.render(true)
   }
   v.onPickUnit = key => h.focusUnit(key)
   v.onPickShip = () => h.focusUnit('ship')
+  v.onHover = (tile, x, y) => h.hover(tile, x, y)
   // The ark landing scene times its own sounds (burn, then the rumble that ends in touchdown).
   v.onCue = id => sfx.play(id)
   // Handle for debugging and automated play-testing from the console.
@@ -1002,6 +1005,8 @@ window.addEventListener('keydown', e => {
   } else if (e.key === 'Escape') {
     if (hud.closeDialog()) return
     view.select(null)
+    hud.hover(null)
+    hud.showDrawer(null)
     hud.render(true)
   }
 })
