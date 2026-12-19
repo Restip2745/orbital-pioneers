@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Game } from '../src/sim/game'
 import { topSites } from '../src/sim/advisor'
-import { EVENTS, eventDef, resolveEvent } from '../src/sim/events'
+import { EVENTS, eventDef, eventReporter, resolveEvent } from '../src/sim/events'
 
 function colony(seed: string) {
   const g = new Game({ seed, missionId: 'hibernation', arrivalIncDeg: 50 })
@@ -206,5 +206,41 @@ describe('roster bookkeeping', () => {
       expect(landed.length).toBe(2)
       for (const n of landed) expect(robots).toContain(n)
     }
+  })
+})
+
+describe('event reporters', () => {
+  it('the person whose job it is reports, not always the manager', () => {
+    const g = colony('reporters1')
+    const b = g.state.bases[0]
+    const mgr = g.manager(b)!
+    const mk = (defId: string, people: number[]) => ({ id: 998, defId, baseId: b.id, t: g.state.t, people, vars: {} })
+    const ppl = g.peopleAt(b.id)
+    const other = ppl.find(p => p.id !== mgr.id)!
+    // A find is reported by whoever found it.
+    expect(eventReporter(g, mk('discovery', [other.id]), b)?.id).toBe(other.id)
+    // A sick person doesn't report their own illness.
+    expect(eventReporter(g, mk('illness', [mgr.id]), b)?.id).not.toBe(mgr.id)
+    expect(eventReporter(g, mk('illness', [other.id]), b)?.id).not.toBe(other.id)
+    // Base-wide matters stay with the manager.
+    expect(eventReporter(g, mk('dispute', [other.id, mgr.id]), b)?.id).toBe(mgr.id)
+    // Someone who's gone falls back to the manager.
+    expect(eventReporter(g, mk('discovery', [123456]), b)?.id).toBe(mgr.id)
+  })
+})
+
+describe('roster on touchdown', () => {
+  it('founders are the people who rode down, even if someone reports as the base is set up', () => {
+    const g = new Game({ seed: 'reporters2', missionId: 'hibernation', arrivalIncDeg: 50 })
+    g.peopleAt('ship')
+    // The comm card asks who's talking the moment a report comes in (roster reconciles then).
+    g.onEvent = kind => { if (kind === 'report') g.peopleAt('ship') }
+    g.advance(g.solSeconds * 10)
+    const s = topSites(g, 1)[0]
+    expect(g.foundOutpost(s.col, s.row, g.suggestBaseName(), 8, 2).ok).toBe(true)
+    for (let i = 0; i < 20000 && !g.state.bases.length; i++) { g.advance(120); g.peopleAt('ship') }
+    const ppl = g.peopleAt(g.state.bases[0].id)
+    expect(ppl.length).toBe(g.state.bases[0].adults)
+    expect(ppl.every(p => p.origin === 'awoken')).toBe(true)
   })
 })

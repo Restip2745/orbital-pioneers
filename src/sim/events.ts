@@ -38,6 +38,11 @@ export interface EventDef {
   title: (g: Game, ev: GameEvent, b: BaseState) => string
   text: (g: Game, ev: GameEvent, b: BaseState) => string
   options: (g: Game, ev: GameEvent, b: BaseState) => EventOption[]
+  /**
+   * Who brings this to the commander (the face on the dialog). Default: the first person
+   * involved, if they're still around and able to talk; 'manager' for base-wide matters.
+   */
+  reporter?: 'manager' | ((g: Game, ev: GameEvent, b: BaseState) => Person | undefined)
 }
 
 // Names are also kept on the event, so the outcome text still works after someone dies.
@@ -47,6 +52,21 @@ const who = (g: Game, ev: GameEvent, i = 0): string => {
 }
 const nm = (g: Game, ev: GameEvent, i = 0): string => g.person(ev.people[i])?.name ?? String(ev.vars[`n${i}`] ?? '那名隊員')
 const alive = (g: Game, ev: GameEvent, i = 0): Person | undefined => g.person(ev.people[i])
+/** Someone at the base whose role fits, humans first; `not` excludes people (the patient, the culprit). */
+const byRole = (g: Game, b: BaseState, re: RegExp, not: number[] = []): Person | undefined =>
+  g.peopleAt(b.id).find(p => re.test(p.role) && !not.includes(p.id)) ?? g.peopleAt(b.id, 'robot').find(p => re.test(p.role) && !not.includes(p.id))
+/** Prefer someone whose job this is, else anyone at the base (event creation, uses the game RNG). */
+const pickFor = (g: Game, b: BaseState, re: RegExp): Person | undefined =>
+  g.pickOne(g.peopleAt(b.id).filter(p => re.test(p.role))) ?? g.pickOne(g.peopleAt(b.id))
+/** Who handles structural damage: builders and technicians, else whoever is there. */
+const FIXERS = /工程|技師|建造|維修/
+
+/** The person who reports this event to the commander (see EventDef.reporter). */
+export function eventReporter(g: Game, ev: GameEvent, b: BaseState, def = eventDef(ev.defId)): Person | undefined {
+  const r = def?.reporter
+  const p = r === 'manager' ? undefined : r ? r(g, ev, b) : alive(g, ev)
+  return p ?? g.manager(b) ?? g.peopleAt(b.id, 'robot')[0]
+}
 
 function payload(stock: TransportPayload['stock']): TransportPayload {
   return { colonists: 0, crew: 0, robots: 0, embryos: 0, stock, items: {} }
@@ -68,6 +88,8 @@ export const EVENTS: EventDef[] = [
       return p ? { people: [p.id], vars: {} } : null
     },
     title: (g, ev) => `${nm(g, ev)}病倒了`,
+    // The base doctor reports; with no doctor, the manager, unless the manager is the one who's sick.
+    reporter: (g, ev, b) => byRole(g, b, /醫/, ev.people) ?? (g.manager(b)?.id !== ev.people[0] ? g.manager(b) : byRole(g, b, /./, ev.people)),
     text: (g, ev, b) => `${who(g, ev)}高燒不退，呼吸困難。「${b.name}」的醫療艙判斷可能是細粉塵引起的肺部感染，基地裡沒有對應的抗生素。`,
     options: (g, ev, b) => {
       const med = sendHelp(g, b, { parts: 0.5, food: 0.5 })
@@ -190,6 +212,8 @@ export const EVENTS: EventDef[] = [
       const r = g.pickOne(g.peopleAt(b.id, 'robot'))
       return r ? { people: [r.id], vars: {} } : null
     },
+    // The robot is the subject; a technician who looks after the robots reports it.
+    reporter: (g, ev, b) => byRole(g, b, /技師|工程|系統/, ev.people) ?? g.manager(b),
     title: (g, ev) => `${nm(g, ev)} 行為異常`,
     text: (g, ev, b) => `${who(g, ev)}這兩天在「${b.name}」外圍反覆繞著同一塊岩石打轉，還把附近的工具排成一列。日誌顯示它的路徑規劃模組出現了奇怪的自我修改。`,
     options: (g, ev, b) => [
@@ -222,6 +246,7 @@ export const EVENTS: EventDef[] = [
     art: 'people',
     // Crowded quarters make quarrels far more likely.
     weight: (g, b) => (g.peopleAt(b.id).length >= 6 ? 2 + g.crowding(b) * 16 : 0),
+    reporter: 'manager',
     create: (g, b) => {
       const ppl = g.peopleAt(b.id)
       const a = g.pickOne(ppl)
@@ -261,7 +286,7 @@ export const EVENTS: EventDef[] = [
     // Under a thick atmosphere (and a giant planet's magnetosphere) flare protons never reach the ground.
     weight: (g, b) => (g.planet.surfaceRadiation >= 0.05 && g.peopleAt(b.id).length >= 1 ? 1.5 : 0),
     create: (g, b) => {
-      const p = g.pickOne(g.peopleAt(b.id))
+      const p = pickFor(g, b, /醫|通訊|系統/)
       return p ? { people: [p.id], vars: {} } : null
     },
     title: () => '太陽閃焰警報',
@@ -285,7 +310,7 @@ export const EVENTS: EventDef[] = [
     weight: (g, b) => (g.planet.pressureKPa < 5 && b.buildings.filter(x => x.done && x.def !== 'outpost').length >= 3 ? 1 : 0),
     create: (g, b) => {
       const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
-      const p = g.pickOne(g.peopleAt(b.id))
+      const p = pickFor(g, b, FIXERS)
       return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
     },
     title: () => '微隕石撞擊',
@@ -329,7 +354,7 @@ EVENTS.push({
   },
   create: (g, b) => {
     const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost' && !y.annex))
-    const p = g.pickOne(g.peopleAt(b.id))
+    const p = pickFor(g, b, FIXERS)
     return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
   },
   title: () => '甲烷山洪',
@@ -380,7 +405,7 @@ EVENTS.push({
   },
   create: (g, b) => {
     const x = g.pickOne(exposed(g, b))
-    const p = g.pickOne(g.peopleAt(b.id))
+    const p = pickFor(g, b, FIXERS)
     return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, gust: Math.round(150 + g.random() * 90) } } : null
   },
   title: () => '暴風撲向哨站',
@@ -424,7 +449,7 @@ EVENTS.push(
     weight: (g, b) => (g.planet.gravity > 12 && b.buildings.filter(x => x.done && x.def !== 'outpost' && x.def !== 'arkhull').length >= 2 ? 1.2 : 0),
     create: (g, b) => {
       const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost' && y.def !== 'arkhull'))
-      const p = g.pickOne(g.peopleAt(b.id))
+      const p = pickFor(g, b, FIXERS)
       return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, m: g.roll(0.3) ? 6.4 : g.roll(0.5) ? 5.8 : 5.3 } } : null
     },
     title: () => '地震',
@@ -459,7 +484,7 @@ EVENTS.push(
     // Above 1 g people wear out: backs, knees, hearts. Robots don't mind.
     weight: (g, b) => (g.humanLaborMul() < 0.9 && b.adults >= 10 ? 0.8 : 0),
     create: (g, b) => {
-      const p = g.pickOne(g.peopleAt(b.id).filter(x => x.kind === 'human'))
+      const p = pickFor(g, b, /醫/)
       return p ? { people: [p.id], vars: { n: Math.max(2, Math.round(b.adults * 0.12)) } } : null
     },
     title: () => '高重力勞損',
@@ -480,9 +505,8 @@ EVENTS.push(
           label: '照常趕工', detail: '不影響進度，但可能有人傷得更重。', trust: -4,
           resolve: () => {
             if (g.roll(0.25)) {
-              const p = alive(g, ev)
               g.addLaborMod(b, 0.8, 30, '高重力傷病')
-              return `${p ? p.name : '一名隊員'}在搬運時腰椎骨折，接下來一個月好幾個人都只能做輕活。`
+              return `一名隊員在搬運時腰椎骨折，${nm(g, ev)}說接下來一個月好幾個人都只能做輕活。`
             }
             return '大家咬著牙撐過去了，只是醫務室的止痛藥少得很快。'
           },
@@ -507,7 +531,7 @@ EVENTS.push(
     },
     create: (g, b) => {
       const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
-      const p = g.pickOne(g.peopleAt(b.id))
+      const p = pickFor(g, b, FIXERS)
       return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
     },
     title: () => '冰震',
@@ -613,8 +637,10 @@ EVENTS.push(
 /** The ark's tanks are running low (see Game.arkFuelLines): level 1 early, 2 last call. */
 export function startFuelWarning(g: Game, b: BaseState, level: number, trip: number): void {
   const s = g.state
-  const p = g.pickOne((s.roster ?? []).filter(x => x.loc === 'ship' && x.kind === 'human' && /駕駛|領航/.test(x.role)))
-    ?? g.pickOne((s.roster ?? []).filter(x => x.loc === 'ship' && x.kind === 'human'))
+  // The supply officer keeps the tank books; else a pilot, who knows what a round trip burns.
+  const crew = (s.roster ?? []).filter(x => x.loc === 'ship' && x.kind === 'human')
+  const p = crew.find(x => /補給/.test(x.role)) ?? g.pickOne(crew.filter(x => /駕駛|領航/.test(x.role)))
+    ?? g.pickOne(crew)
   s.events ??= []
   const ev: GameEvent = { id: s.nextId++, defId: 'ark_fuel', baseId: b.id, t: s.t, people: p ? [p.id] : [], vars: { fuel: s.ship.stock.methalox, trip, level } }
   ev.people.forEach((id, i) => { ev.vars[`n${i}`] = g.person(id)?.name ?? '' })
@@ -802,6 +828,7 @@ EVENTS.push(
     art: 'people',
     followOnly: true,
     weight: () => 0,
+    reporter: 'manager',
     create: () => null,
     title: (g, ev) => `為${nm(g, ev)}追思`,
     text: (g, ev, b) => `「${b.name}」的大家想在基地旁邊為${nm(g, ev)}立一塊紀念碑，用的是當地的石頭和一小塊金屬銘牌。`,
@@ -825,6 +852,7 @@ EVENTS.push(
     art: 'medical',
     followOnly: true,
     weight: () => 0,
+    reporter: (g, ev, b) => byRole(g, b, /醫/, ev.people),
     create: () => null,
     title: (g, ev) => `${nm(g, ev)}的後遺症`,
     text: (g, ev, b) => `${who(g, ev)}撐過了上次的肺部感染，但肺功能沒有完全恢復，重活做不了多久就喘。「${b.name}」的人說，要是當時有藥就好了。`,
@@ -847,6 +875,7 @@ EVENTS.push(
     art: 'people',
     followOnly: true,
     weight: () => 0,
+    reporter: 'manager',
     create: () => null,
     title: (g, ev) => (ev.vars.good ? `${nm(g, ev, 0)}與${nm(g, ev, 1)}成了搭檔` : `${nm(g, ev, 0)}與${nm(g, ev, 1)}的舊怨又爆發了`),
     text: (g, ev, b) => ev.vars.good

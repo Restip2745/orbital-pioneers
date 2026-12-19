@@ -11,7 +11,7 @@ import { Terrain } from '../sim/terrain'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
 import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
 import { Tutorial } from './tutorial'
-import { eventDef, resolveEvent } from '../sim/events'
+import { eventDef, eventReporter, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
 import { relationsCard, sagaPanel } from './saga'
@@ -970,7 +970,7 @@ export class Hud {
     } else if (d.kind === 'event' && base) {
       const ev = g.state.events?.find(x => x.id === d.evId)
       const def = ev && eventDef(ev.defId)
-      speaker = g.manager(base)
+      speaker = ev ? eventReporter(g, ev, base) : g.manager(base)
       if (d.outcome !== undefined || !ev || !def) {
         title = '結果'
         desc = esc(d.outcome ?? '')
@@ -980,7 +980,8 @@ export class Hud {
         desc = esc(def.text(g, ev, base))
         const people = ev.people.map(id => g.person(id)).filter((p): p is Person => !!p)
         const mgr = g.manager(base)
-        speaker = mgr ?? people[0]
+        // The one whose job this is reports it, not always the manager (see EventDef.reporter).
+        speaker = eventReporter(g, ev, base, def) ?? people[0]
         body = `${people.length ? `<div class="chips">${people.map(p => chip(p, p.id === mgr?.id ? '管理者' : '')).join('')}</div>` : ''}
           ${this.baseSnapshot(base)}
           <div class="evopts">${def.options(g, ev, base).map((o, i) => `<button class="act ${i === 0 ? 'primary' : ''}" data-action="evopt" data-arg="${i}" ${o.blocked ? `disabled title="${esc(o.blocked)}"` : ''}>
@@ -1539,8 +1540,12 @@ export class Hud {
         ?? (m?.baseId !== undefined && m.kind === 'transport' ? undefined : pick(g.peopleAt('ship').filter(p => /駕駛|領航|通訊/.test(p.role))) ?? g.peopleAt('ship')[0])
     }
     if (k === 'b') {
+      // A base line with a role pattern comes from whoever does that job there (builders on
+      // construction, the doctor on births), else from the manager.
       const b = g.state.bases.find(x => x.id === Number(id))
-      return b ? g.manager(b) ?? g.peopleAt(b.id, 'robot')[0] : undefined
+      if (!b) return undefined
+      const hit = re && (g.peopleAt(b.id).find(p => re.test(p.role)) ?? g.peopleAt(b.id, 'robot').find(p => re.test(p.role)))
+      return hit || g.manager(b) || g.peopleAt(b.id, 'robot')[0]
     }
     if (k === 'c') {
       const c = g.state.convoys?.find(x => x.id === Number(id))
