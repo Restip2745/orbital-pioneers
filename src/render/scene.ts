@@ -182,6 +182,8 @@ export class SceneView {
   onPick: (tile: { col: number; row: number } | null, button: 'click' | 'dbl') => void = () => {}
   onPickShip: () => void = () => {}
   onPickUnit: (key: string) => void = () => {}
+  /** The mouse rests over a region (null: off the planet, over a unit, or dragging). */
+  onHover: (tile: { col: number; row: number } | null, x: number, y: number) => void = () => {}
   /** Sound cues from the ark landing scene. */
   onCue: (id: 'launch' | 'arkLanding') => void = () => {}
   /** The ark landing scene while it plays (see playArkLanding). */
@@ -2197,6 +2199,24 @@ export class SceneView {
       const { lat, lon } = latLonFromDir(local.x, local.y, local.z)
       return Terrain.tileAt(lat, lon)
     }
+    // Hover: one pick at most every 80 ms, mouse only, never while a button is held.
+    let hoverAt = 0
+    let hoverTimer = 0
+    let hoverEv: PointerEvent | null = null
+    const doHover = () => {
+      hoverTimer = 0
+      const e = hoverEv
+      if (!e) return
+      hoverAt = performance.now()
+      const r = pick(e)
+      this.onHover(r && r !== 'ship' && !('unit' in r) ? r : null, e.clientX, e.clientY)
+    }
+    this.canvas.addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse' || e.buttons) { hoverEv = null; this.onHover(null, 0, 0); return }
+      hoverEv = e
+      if (!hoverTimer) hoverTimer = window.setTimeout(doHover, Math.max(0, 80 - (performance.now() - hoverAt)))
+    })
+    this.canvas.addEventListener('pointerleave', () => { hoverEv = null; this.onHover(null, 0, 0) })
     // Touch has no dblclick: a second tap close in time and place counts as one.
     let lastTap = { t: 0, x: 0, y: 0 }
     let fingers = 0

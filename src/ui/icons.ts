@@ -4,6 +4,8 @@
  */
 const P: Record<string, string> = {
   flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
+  pin: '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v8"/>',
+  next: '<path d="M5 12h13"/><path d="M13 6l6 6-6 6"/>',
   wrench: '<path d="M14.5 4.5a4.5 4.5 0 0 0-5.8 5.8L3.5 15.5a2 2 0 0 0 2.8 2.8l5.2-5.2a4.5 4.5 0 0 0 5.8-5.8l-2.8 2.8-2.2-.6-.6-2.2z"/>',
   yard: '<path d="M3 20h18"/><path d="M5 20V8l7-4 7 4v12"/><path d="M9 20v-6h6v6"/><path d="M5 8h14"/>',
   handshake: '<path d="M3 12l4-4 4 2 3-2 4 1 3 3"/><path d="M7 8v6l4 4 2-2 2 2 3-3-4-4"/>',

@@ -112,6 +112,44 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 }
 #left { left: 10px; }
 #right { right: 10px; }
+#left .pc, #right .pc { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+#left .dctl, #right .dctl { display: none; }
+#dtabs { display: none; }
+#hovercard { display: none; }
+/* Desktop: the side panels are drawers floating over the map, opened on demand, optionally pinned. */
+@media (min-width: 821px) and (min-height: 501px) {
+  #hud { --lw: 62px; --rw: 62px; --dw: 362px; }
+  #hud.lo { --lw: var(--dw); }
+  #hud.ro { --rw: var(--dw); }
+  #left, #right { display: none; bottom: auto; max-height: calc(100vh - 76px); background: rgba(10, 16, 26, 0.86); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5); }
+  #hud.lo #left, #hud.ro #right { display: flex; }
+  #hud.lo #left { animation: dl .16s ease-out; }
+  #hud.ro #right { animation: dr .16s ease-out; }
+  #left .dctl, #right .dctl { display: flex; gap: 2px; position: absolute; top: 7px; right: 8px; z-index: 1; }
+  .dctl button { width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; background: none; color: var(--muted); font-size: 14px; }
+  .dctl button:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+  .dctl button.active { color: var(--accent); }
+  .dctl button svg { width: 16px; height: 16px; }
+  #left .panel-head, #right .panel-head { padding-right: 72px; }
+  #dtabs { display: contents; }
+  #dtabs button { position: absolute; top: 66px; width: 46px; padding: 6px 0 5px; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: auto;
+    background: rgba(12,18,28,0.88); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: 0 2px 10px rgba(0,0,0,0.55); font-size: var(--fs-cap); color: var(--muted); }
+  #dtabs button:hover { color: var(--text); border-color: var(--line-strong); }
+  #dtabs button svg { width: 20px; height: 20px; color: var(--text); }
+  #dtabs .lt { left: 10px; }
+  #dtabs .rt { right: 10px; }
+  #dtabs button i { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; border-radius: var(--r-m); background: var(--bad); color: #fff; font-style: normal; font-size: var(--fs-cap); line-height: 16px; padding: 0 4px; }
+  #hovercard { display: block; position: fixed; z-index: 8; width: 230px; padding: 8px 10px; pointer-events: none; font-size: var(--fs-sm); background: rgba(8, 14, 24, 0.92); box-shadow: 0 6px 22px rgba(0,0,0,0.55); }
+  #hovercard[hidden] { display: none; }
+  #hovercard .hh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #hovercard .hh b { font-weight: 600; }
+  #hovercard .hb { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 4px; }
+  #hovercard .hl { color: var(--muted); line-height: 1.45; }
+  #hovercard .hl svg { width: 13px; height: 13px; vertical-align: -2px; }
+  #hovercard .hf { margin-top: 5px; padding-top: 4px; border-top: 1px solid var(--line); font-size: var(--fs-cap); color: var(--muted); }
+}
+@keyframes dl { from { transform: translateX(-16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes dr { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
 .panel-head { padding: 10px 12px 0; }
 .tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); }
 .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 10px; color: var(--muted); }
@@ -142,7 +180,7 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 .empty { color: var(--muted); padding: 24px 6px; text-align: center; line-height: 1.6; }
 
 /* Event log: on desktop a feed of the newest notices over the map; the full log opens above it. */
-#log { position: absolute; left: 438px; bottom: 14px; width: min(560px, calc(100vw - 438px - 420px)); height: min(46vh, 420px); display: flex; flex-direction: column; }
+#log { position: absolute; left: calc(var(--lw, 362px) + 76px); bottom: 14px; width: min(560px, max(260px, calc(100vw - var(--lw, 362px) - var(--rw, 362px) - 370px))); height: min(46vh, 420px); display: flex; flex-direction: column; }
 #log .panel-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 #log .logclose { min-height: 0; padding: 2px 10px; font-size: var(--fs-sm); }
 #log .feed, #log .logbtn { display: none; }
@@ -165,7 +203,7 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 #missions .panel-head h2 { font-size: var(--fs-body); }
 
 /* Map's top-left corner (desktop): the guide, the goal card and running missions, stacked. */
-#tl { position: absolute; top: 66px; left: 362px; width: 340px; max-height: calc(100vh - 150px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+#tl { position: absolute; top: 66px; left: var(--lw, 362px); width: 340px; max-height: calc(100vh - 150px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 #tl > * { pointer-events: auto; flex: none; }
 @media (min-width: 821px) and (min-height: 501px) {
   #tl > #tutorial, #tl > #missions { position: static; width: auto; }
@@ -311,7 +349,7 @@ button.act.primary small { color: #bfe9ff; }
 
 /* Floating map navigation (layer switcher + camera), over the main view */
 /* Unit picker: a column of icon buttons at the top right of the map, styled like the camera buttons. */
-#units { position: absolute; top: 66px; right: 362px; display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 220px); overflow-y: auto; scrollbar-width: none; }
+#units { position: absolute; top: 66px; right: var(--rw, 362px); display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 220px); overflow-y: auto; scrollbar-width: none; }
 #units[hidden] { display: none; }
 #units::-webkit-scrollbar { display: none; }
 #units .ugroup { display: flex; flex-direction: column; border-radius: var(--r-l); overflow: hidden; background: rgba(12,18,28,0.88); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,0.55); flex: none; }
@@ -321,7 +359,7 @@ button.act.primary small { color: #bfe9ff; }
 #units button.active { color: var(--accent); background: rgba(80,160,255,0.12); }
 #units button.warn { color: var(--warn); }
 #units button i { position: absolute; right: 3px; bottom: 2px; font-style: normal; font-size: 9px; line-height: 1; color: var(--muted); font-family: var(--mono); }
-#mapnav { position: absolute; left: 362px; right: 362px; bottom: 14px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-end; }
+#mapnav { position: absolute; left: var(--lw, 362px); right: var(--rw, 362px); bottom: 14px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-end; }
 #mapnav > * { pointer-events: auto; }
 #mapnav .layers { display: flex; align-items: flex-end; min-width: 0; pointer-events: none !important; }
 #mapnav .layers > * { pointer-events: auto; }
@@ -341,6 +379,19 @@ button.act.primary small { color: #bfe9ff; }
 #mapnav .more .lyr { width: 56px; height: 56px; border-color: transparent; box-shadow: none; }
 #mapnav .more .lyr.active { border-color: var(--accent); }
 #mapnav .more .lyr:hover { border-color: rgba(255,255,255,0.7); }
+#mapnav .layers .lyr.main { flex: none; }
+#mapnav .rcol { flex: none; margin-left: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none !important; }
+#mapnav .rcol > * { pointer-events: auto; }
+.nextact { display: flex; align-items: center; gap: 10px; max-width: min(290px, calc(100vw - var(--lw, 362px) - var(--rw, 362px) - 90px)); min-height: 0; padding: 8px 10px 8px 12px; text-align: left;
+  background: rgba(16, 52, 84, 0.94); border: 1px solid var(--accent); border-radius: var(--r-l); box-shadow: 0 4px 18px rgba(0,0,0,0.55), 0 0 0 3px rgba(111, 216, 255, 0.08); }
+.nextact:hover { background: rgba(22, 66, 104, 0.96); }
+.nextact > svg { width: 22px; height: 22px; flex: none; color: var(--accent); }
+.nextact > svg:last-child { width: 18px; height: 18px; }
+.nextact span { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.nextact b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nextact small { font-size: var(--fs-cap); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nextact.warn { border-color: var(--warn); } .nextact.warn > svg { color: var(--warn); }
+.nextact.bad { border-color: var(--bad); } .nextact.bad > svg { color: var(--bad); }
 #mapnav .cams { flex: none; display: flex; flex-direction: column; border-radius: var(--r-l); overflow: hidden; background: rgba(12,18,28,0.88); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,0.55); }
 #mapnav .cams button { width: 38px; height: 36px; padding: 0; border: 0; border-radius: 0; background: transparent; display: grid; place-items: center; }
 #mapnav .cams button + button { border-top: 1px solid var(--line); }
@@ -445,6 +496,7 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   #mapnav .more { overflow-x: auto; max-width: calc(100vw - 150px); scrollbar-width: none; }
   #mapnav .more .lyr { flex: none; }
   #mapnav .cams button { width: 44px; height: 42px; }
+  .nextact { max-width: calc(100vw - 100px); }
 
   #tutorial { top: calc(58px + env(safe-area-inset-top)); left: 6px; right: 6px; width: auto; max-height: 38dvh; z-index: 4; }
   #toasts { top: calc(60px + env(safe-area-inset-top)); width: calc(100vw - 24px); align-items: center; }
@@ -476,10 +528,8 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
 /* Mid-size screens (small laptops, tablets in landscape): slimmer side panels. */
 @media (min-width: 821px) and (max-width: 1200px) and (min-height: 501px) {
   #left, #right, #missions { width: 300px; }
-  #units { right: 322px; }
-  #log { left: 398px; width: min(520px, calc(100vw - 398px - 380px)); }
-  #mapnav { left: 322px; right: 322px; }
-  #tl { left: 322px; width: 300px; }
+  #hud { --dw: 322px; }
+  #tl { width: 300px; }
   #topbar { gap: 12px; }
   #topbar .res { gap: 10px; }
   #topbar .clock .muted, #topbar > .goal { display: none; }
@@ -631,7 +681,7 @@ a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }
 .pf.mgr { width: 20px; height: 20px; vertical-align: -5px; }
 /* Floating comm card over the main view (unit reports). */
 .comm {
-  position: absolute; left: 50%; bottom: 130px; transform: translateX(-50%); z-index: 6; width: min(560px, calc(100vw - 740px));
+  position: absolute; left: 50%; bottom: 130px; transform: translateX(-50%); z-index: 6; width: min(560px, calc(100vw - 2 * max(var(--lw, 362px), var(--rw, 362px)) - 20px));
   display: flex; gap: 14px; align-items: flex-end; padding: 12px 14px; cursor: pointer;
   background: rgba(8, 14, 24, 0.9); border: 1px solid rgba(120, 170, 255, 0.3); border-radius: var(--r-l); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.55);
   animation: comm-in .25s ease-out; transition: opacity .4s, transform .4s;
@@ -658,7 +708,7 @@ a.unitlink svg { width: 12px; height: 12px; vertical-align: -2px; }
 .comm.ms-notice .comm-hint button svg { width: 12px; height: 12px; }
 .comm-line + .comm-line { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(120, 170, 255, 0.15); }
 @keyframes comm-in { from { opacity: 0; transform: translateX(-50%) translateY(14px); } }
-@media (min-width: 821px) and (max-width: 1200px) and (min-height: 501px) { .comm { width: min(520px, calc(100vw - 660px)); } .comm-face { width: 140px; height: 140px; } }
+@media (min-width: 821px) and (max-width: 1200px) and (min-height: 501px) { .comm { width: min(520px, calc(100vw - 2 * max(var(--lw), var(--rw)) - 20px)); } .comm-face { width: 140px; height: 140px; } }
 @media (max-width: 820px), (max-height: 500px) {
   .comm { top: calc(60px + env(safe-area-inset-top)); bottom: auto; width: calc(100vw - 12px); padding: 10px; gap: 10px; z-index: 5; }
   .comm-flag { width: 56px; } .comm-flag svg { width: 40px; height: 40px; } .comm-title { font-size: var(--fs-xl); }
