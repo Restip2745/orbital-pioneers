@@ -316,8 +316,9 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   if (!has('atmo')) add({ text: '建造大氣處理機', why: '前哨沒有製氧能力，氧氣庫存會先用完。', build: 'atmo', essential: true })
   if (!has('icemine')) add({ text: '建造冰層開採機', why: '水是生命維持、溫室與燃料廠的原料。', build: 'icemine', essential: true })
   // Every lander trip after this costs the ark a third as much fuel.
-  if (!has('pad')) add({ text: '建造登陸墊', why: '消除登陸風險，並讓登陸艇能在地面加注回程燃料。', build: 'pad', essential: true })
-  if (!has('sabatier')) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧：登陸艇在地面加注回程燃料，每趟省下近 30 t 飛船燃料，盈餘還能送回飛船。', build: 'sabatier', essential: true })
+  // Pads serve landers from orbit: nothing to land once the ark is down.
+  if (!has('pad') && !g.state.ship.landed) add({ text: '建造登陸墊', why: '消除登陸風險，並讓登陸艇能在地面加注回程燃料。', build: 'pad', essential: true })
+  if (!has('sabatier') && !g.state.ship.landed) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧：登陸艇在地面加注回程燃料，每趟省下近 30 t 飛船燃料，盈餘還能送回飛船。', build: 'sabatier', essential: true })
   // 6. Beds for the people still asleep on the ark: more people means more hands.
   const room = r.housing - pop - g.incomingPeople(b.id)
   if (sh.stasis > 0 && plannedHousing - pop - g.incomingPeople(b.id) < 6) {
@@ -382,5 +383,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     add({ text: '加蓋居住艙', why: '人手都在顧設施，沒有人能建造了。多一些床位，就能接更多人下來幫忙。', build: 'habitat' })
   }
   if (out.length === 0) add({ text: '建造溫室氣體工廠', why: '基礎已經穩固，可以開始長期的地球化工程。', build: 'pfc' })
+  // The ark has landed: nothing comes down from orbit any more, so no shipping suggestions.
+  if (g.state.ship.landed) return out.filter(a => !a.transport)
   return out
 }

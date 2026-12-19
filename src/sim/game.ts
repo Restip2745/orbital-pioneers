@@ -1830,7 +1830,7 @@ export class Game {
     this.checkArkFuel()
     for (const b of s.bases) {
       // A landed ark wakes its sleepers as the base can take them, twice a sol.
-      if (b.stasis && s.t >= (b.nextWakeT ?? 0)) {
+      if (b.stasis && !b.wakePaused && s.t >= (b.nextWakeT ?? 0)) {
         b.nextWakeT = s.t + this.solSeconds * 0.5
         this.wakeGround(b)
       }

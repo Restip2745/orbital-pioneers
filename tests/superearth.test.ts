@@ -110,6 +110,20 @@ describe('high-gravity super-Earth', () => {
     expect(b.adults).toBeLessThanOrEqual(Math.ceil(b.rates.housing))
   })
 
+  it('the player can pause and resume waking the sleepers on the ground', () => {
+    const g = world()
+    const site = landingSite(g)
+    expect(landArk(g, site.col, site.row)).toBe('')
+    const b = g.state.bases[0]
+    b.wakePaused = true
+    const asleep = b.stasis!
+    for (let i = 0; i < 40; i++) g.advance(g.solSeconds / 2)
+    expect(b.stasis).toBe(asleep)
+    b.wakePaused = false
+    for (let i = 0; i < 40; i++) g.advance(g.solSeconds / 2)
+    expect(b.stasis!).toBeLessThan(asleep)
+  })
+
   it('the second ark gives way to breaking out of the gravity well', () => {
     const g = world()
     const ids = milestonesFor(g).map(m => m.id)

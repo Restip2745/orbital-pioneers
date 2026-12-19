@@ -145,6 +145,12 @@ export class Hud {
   /** Phone layout: which panel is open as a bottom drawer. */
   private drawer: Drawer | null = null
   private topMenu = false
+  /** Desktop: which side drawers are open, and which are pinned to stay open (remembered per browser). */
+  private open = { left: false, right: false }
+  private pin = { left: false, right: false }
+  private hoverEl!: HTMLElement
+  private hoverKey = ''
+  private nextCache: { t: number; html: string } = { t: -1, html: '' }
   private root: HTMLElement
   private dock!: HTMLElement
   private cache = new WeakMap<HTMLElement, string>()
@@ -170,8 +176,10 @@ export class Hud {
   constructor(root: HTMLElement, private game: Game, private view: SceneView, private ctl: Controller) {
     root.innerHTML = `
       <div id="topbar" class="panel"></div>
-      <div id="left" class="panel"></div>
-      <div id="right" class="panel"></div>
+      <div id="left" class="panel"><div class="dctl"></div><div class="pc"></div></div>
+      <div id="right" class="panel"><div class="dctl"></div><div class="pc"></div></div>
+      <div id="dtabs"></div>
+      <div id="hovercard" class="panel" hidden></div>
       <div id="mapnav"></div>
       <div id="units" class="panel"></div>
       <div id="log" class="panel collapsed"><div class="panel-head"><h2>事件日誌</h2><button class="logclose" data-action="logtoggle" data-tip="收起日誌|只在地圖上留下最新的幾則通知">收起</button></div><div class="entries"></div>
@@ -182,8 +190,11 @@ export class Hud {
     this.root = root
     this.dock = root.querySelector('#dock')!
     this.topbar = root.querySelector('#topbar')!
-    this.left = root.querySelector('#left')!
-    this.right = root.querySelector('#right')!
+    this.left = root.querySelector('#left .pc')!
+    this.right = root.querySelector('#right .pc')!
+    this.hoverEl = root.querySelector('#hovercard')!
+    try { const p = JSON.parse(localStorage.getItem('op-pin') ?? '{}'); this.pin = { left: !!p.left, right: !!p.right } } catch { /* storage off */ }
+    this.open = { ...this.pin }
     this.mapbar = root.querySelector('#mapnav')!
     this.logEl = root.querySelector('#log .entries')!
     this.missionsEl = root.querySelector('#missions .list')!
@@ -221,6 +232,7 @@ export class Hud {
     this.installTooltip(root)
     root.hidden = false
     this.render()
+    if (!this.phone) this.applyDesk()
   }
 
   /** True when the phone layout (bottom dock and drawers) is in use. */
@@ -230,7 +242,14 @@ export class Hud {
 
   /** Open one panel as a drawer on the phone layout (no-op on desktop). */
   showDrawer(d: Drawer | null): void {
-    if (d && !this.phone) return
+    if (!this.phone) {
+      // Desktop: the side panels are drawers over the map. Null closes the ones not pinned.
+      if (d === null) { this.open.left = this.pin.left; this.open.right = this.pin.right }
+      else if (d === 'left' || d === 'right') this.open[d] = true
+      else return
+      this.applyDesk()
+      return
+    }
     this.drawer = d
     if (d) this.root.dataset.drawer = d
     else delete this.root.dataset.drawer
@@ -240,9 +259,42 @@ export class Hud {
     this.shiftView()
   }
 
+  /** Desktop drawer state onto the page: classes for CSS, the tabs, the pin buttons and the camera shift. */
+  private applyDesk(): void {
+    const c = this.root.classList
+    c.toggle('lo', this.open.left)
+    c.toggle('ro', this.open.right)
+    this.renderDeskCtl()
+    if (this.open.right) this.renderRight(true)
+    if (this.open.left) this.renderLeft()
+    this.shiftView()
+  }
+
+  /** The pin and close buttons on each drawer, and the tabs that reopen closed ones. */
+  private renderDeskCtl(): void {
+    for (const side of ['left', 'right'] as const) {
+      const el = this.root.querySelector<HTMLElement>(`#${side} .dctl`)!
+      const pinned = this.pin[side]
+      this.set(el, `<button class="${pinned ? 'active' : ''}" data-action="dpin" data-arg="${side}" data-tip="${pinned ? '取消釘選' : '釘選'}|${pinned ? '點地圖空白處或按 Esc 時會收起' : '一直開著，不會自動收起'}" aria-label="釘選">${icon('pin')}</button><button data-action="dclose" data-arg="${side}" data-tip="收起|按 Esc 或點地圖空白處也會收起" aria-label="收起">✕</button>`)
+    }
+    const g = this.game
+    const nReq = g.state.requests?.length ?? 0
+    const sel = this.view.selected
+    const base = sel && g.baseAt(sel.col, sel.row)
+    this.set(this.root.querySelector<HTMLElement>('#dtabs')!, `
+      ${this.open.left ? '' : `<button class="lt" data-action="dopen" data-arg="left" data-tip="${esc(g.tier.ship.name)}|飛船狀態、軌道、模組與製造、請求、主線">${icon('ship')}<span>方舟</span>${nReq ? `<i>${nReq}</i>` : ''}</button>`}
+      ${this.open.right ? '' : `<button class="rt" data-action="dopen" data-arg="right" data-tip="${base ? '基地' : sel ? '地區' : '地表'}|${base ? esc(base.name) : sel ? g.tileName(sel.col, sel.row) : '推薦登陸地點與基地列表'}">${icon(base ? 'house' : 'target')}<span>${base ? '基地' : sel ? '地區' : '地表'}</span></button>`}`)
+  }
+
   /** Phone: keep what the camera looks at in the strip of map left above (or beside) an open drawer. */
   private shiftView(): void {
     requestAnimationFrame(() => {
+      if (!this.phone) {
+        // Desktop: centre the planet in the map left between open drawers.
+        const w = (side: 'left' | 'right') => (this.open[side] ? this.root.querySelector<HTMLElement>(`#${side}`)!.offsetWidth + 10 : 0)
+        this.view.setViewShift(Math.round((w('right') - w('left')) / 2), 0)
+        return
+      }
       const el = this.drawer ? this.root.querySelector<HTMLElement>(`#${this.drawer}`) : null
       const r = el?.getBoundingClientRect()
       if (!r || !r.width) { this.view.setViewShift(0, 0); return }
@@ -315,13 +367,17 @@ export class Hud {
     switch (a) {
       case 'speed': this.cancelReportSlow(); this.ctl.setSpeed(Number(arg)); break
       case 'drawer': this.showDrawer(this.drawer === arg ? null : (arg as Drawer)); break
+      case 'dopen': this.showDrawer(arg as Drawer); break
+      case 'dclose': { const k = arg as 'left' | 'right'; this.open[k] = false; this.pin[k] = false; this.savePins(); this.applyDesk(); break }
+      case 'dpin': { const k = arg as 'left' | 'right'; this.pin[k] = !this.pin[k]; this.open[k] = true; this.savePins(); this.applyDesk(); break }
+      case 'next': this.doNext(arg); break
       case 'topmenu': this.topMenu = !this.topMenu; this.renderTop(); break
       case 'save': this.ctl.save(); break
       case 'menu': this.ctl.openMenu(); break
       case 'help': this.ctl.openHelp(); break
       case 'music': this.ctl.toggleMusic(); break
       case 'tutorial': this.tutorial.open(); break
-      case 'lefttab': this.leftTab = arg as LeftTab; this.renderLeft(); break
+      case 'lefttab': this.leftTab = arg as LeftTab; this.renderLeft(); if (!this.phone && !this.open.left) this.showDrawer('left'); break
       case 'logtoggle':
         if (this.phone) { this.showDrawer(this.drawer === 'log' ? null : 'log'); break }
         this.logOpen = !this.logOpen
@@ -502,6 +558,7 @@ export class Hud {
         if (base) { g.setAuto(base.id, !g.isAuto(base)); this.render(true) }
         break
       }
+      case 'wakepause': { const base = sel && g.baseAt(sel.col, sel.row); if (base) { base.wakePaused = !base.wakePaused; this.render(true) } break }
       case 'askbuild': {
         const base = sel && g.baseAt(sel.col, sel.row)
         if (base) { base.askBuild = base.askBuild === false; this.render(true) }
@@ -1146,6 +1203,7 @@ export class Hud {
     this.renderMissions()
     this.renderUnits()
     this.renderDock()
+    if (!this.phone) this.renderDeskCtl()
     this.tutorial.render()
     this.checkRequests()
   }
@@ -1881,14 +1939,14 @@ export class Hud {
       `<button class="act ${primary ? 'primary' : ''}" data-action="dlg" data-arg="${kind}" ${disabled ? 'disabled' : ''}>${icon(ic)}<span><b>${label}</b><small>${note}</small></span></button>`
     const sos = g.state.stranded?.find(x => x.col === col && x.row === row)
     const sosCard = sos ? `<div class="card warnlist sos"><div>${icon('risk')}受困 ${sos.crew + sos.colonists} 人${sos.robots ? `、${sos.robots} 台機器人` : ''}，避難艙還能撐 ${f1(Math.max(0, (sos.until - g.state.t) / g.solSeconds))} sol。</div>
-      ${g.state.missions.some(m => m.rescueId === sos.id) ? '<div class="hint">救援登陸艇已在路上。</div>' : `<button class="primary" data-action="rescuedlg" data-arg="${sos.id}">派出救援登陸艇</button>`}</div>` : ''
+      ${g.state.missions.some(m => m.rescueId === sos.id) ? '<div class="hint">救援登陸艇已在路上。</div>' : sh.landed ? '' : `<button class="primary" data-action="rescuedlg" data-arg="${sos.id}">派出救援登陸艇</button>`}</div>` : ''
     const fd = findAt(g, col, row)
     const findCard = fd ? `<div class="card find">${icon(FIND_INFO[fd.kind].icon)}<div><b>實地發現：${FIND_INFO[fd.kind].name}</b><small>${FIND_INFO[fd.kind].effect}</small></div></div>` : ''
     return `${sosCard}${findCard}${this.annexTileCard(col, row)}<h3>行動</h3>
       <div class="acts">
-        ${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
+        ${sh.landed ? '' : `${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
         ${act('recon', 'robot', '派遣偵查隊', `由近而遠調查 · 可能有實地發現`, free < 1)}
-        ${act('outpost', 'kit', '建立前哨', `套件 ${sh.outpostKits} · 8 人居住艙`, sh.outpostKits < 1 || free < 1 || !!v.polarCap, true)}
+        ${act('outpost', 'kit', '建立前哨', `套件 ${sh.outpostKits} · 8 人居住艙`, sh.outpostKits < 1 || free < 1 || !!v.polarCap, true)}`}
         ${g.state.bases.length ? (() => {
           const o = pioneerOrigins(g, col, row)[0]
           return act('pioneer', 'person', '派遣拓荒隊', o ? `從「${esc(o.base.name)}」陸路 ${f0(o.km)} km` : `${OVERLAND.maxKm} km 內沒有可派人的哨站`, !o || !!v.polarCap, !!o)
@@ -2029,7 +2087,7 @@ export class Hud {
         ${why && !far ? `<div class="meta warn">${esc(why)}</div>` : ''}
         <div class="row tight mt-1">
           ${far ? '' : `<button data-action="buildroute" data-arg="${o.x.id}" ${why ? 'disabled' : ''}>修建路線</button>`}
-          <button data-action="liftdlg" data-arg="${o.x.id}" ${g.landersFree() < 1 ? 'disabled' : ''}>登陸艇空運</button>
+          ${g.state.ship.landed ? '' : `<button data-action="liftdlg" data-arg="${o.x.id}" ${g.landersFree() < 1 ? 'disabled' : ''}>登陸艇空運</button>`}
         </div></div>`
     }).join('')
     const convoys = (s.convoys ?? []).filter(c => c.from === b.id || c.to === b.id).map(c =>
@@ -2039,7 +2097,7 @@ export class Hud {
     const next = via === 'none' ? nextPass(g, b.col, b.row, COMM_ELEV) : null
     return `
       <h3>通訊</h3>
-      <div class="card compact"><div class="title"><b>${icon('orbit')} ${via === 'relay' ? '中繼衛星連線' : via === 'tower' ? '經地面中繼塔連上方舟' : via === 'pass' ? '方舟正經過上空' : '失聯'}</b>
+      <div class="card compact"><div class="title"><b>${icon('orbit')} ${b.ark ? '指揮部就在這裡' : via === 'relay' ? '中繼衛星連線' : via === 'tower' ? (s.ship.landed ? '經地面中繼塔連上方舟基地' : '經地面中繼塔連上方舟') : via === 'pass' ? '方舟正經過上空' : '失聯'}</b>
         <span class="muted">${next !== null ? `約 ${f1((next - s.t) / 3600)} 小時後過頂` : ''}</span></div>
         <div class="meta">${hasTower(g, b) ? '這裡有地面中繼塔。' : '蓋一座地面中繼塔（建造分頁），就能和附近有中繼塔的哨站互相轉發。'}${via === 'none' ? ` 失聯時機器人效率 ${pct(OFFLINE_ROBOT_EFF)}。` : ''}</div></div>
       <h3>專長</h3>
@@ -2127,6 +2185,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         st('dose', '平均累積劑量', `${f0(b.dose)} mSv`, { cls: b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : '' }),
         ...(gest || b.embryos ? [st('embryo', '培育中 / 庫存胚胎', `${gest} / ${f0(b.embryos)}`, { wide: true })] : []),
       ])}
+      ${b.stasis ? `<div class="autorow ${b.wakePaused ? '' : 'on'}" data-tip="喚醒程序|每半 sol 依空床位、氧氣、水、食物與電力的餘裕喚醒最多 8 人。暫停時休眠者留在艙裡（休眠艙仍要耗電），等基地自給後再繼續。">
+        <span>${icon('stasis')} 休眠艙 <b>${f0(b.stasis)}</b> 人 · 喚醒程序：<b>${b.wakePaused ? '暫停中' : '進行中'}</b></span>
+        <button data-action="wakepause">${b.wakePaused ? '繼續喚醒' : '暫停喚醒'}</button></div>` : ''}
       <h3>電力與人力</h3>
       ${grid([
         st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true }),
@@ -2326,6 +2387,99 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
    * switcher): a thumbnail of the current layer that opens a row of the
    * others, and a small stack of camera buttons.
    */
+  private savePins(): void {
+    try { localStorage.setItem('op-pin', JSON.stringify(this.pin)) } catch { /* storage off */ }
+  }
+
+  /**
+   * The one thing most worth doing now, for the button in the map's bottom-right
+   * corner: answer requests, rescue, fix an outpost in trouble, then the next
+   * step toward the current milestone.
+   */
+  private nextAction(): { ic: string; label: string; sub: string; arg: string; cls?: string } | null {
+    const g = this.game
+    const s = g.state
+    const nReq = s.requests?.length ?? 0
+    if (nReq) return { ic: 'handshake', label: '回應請求', sub: `${nReq} 件等你決定`, arg: 'requests', cls: 'warn' }
+    const sos = (s.stranded ?? []).find(st => st.crew + st.colonists > 0 && !s.missions.some(m => m.rescueId === st.id))
+    if (sos) return { ic: 'risk', label: '救援受困人員', sub: `${sos.crew + sos.colonists} 人在 ${g.tileName(sos.col, sos.row)}`, arg: `rescue:${sos.id}`, cls: 'bad' }
+    for (const b of s.bases) {
+      const a = baseAdvice(g, b).find(x => x.urgent)
+      if (a) return { ic: 'house', label: `${b.name}：${a.text}`, sub: '打開哨站處理', arg: `base:${b.id}`, cls: 'warn' }
+    }
+    const done = saga(s).done
+    const next = milestonesFor(g).filter(m => !optionalMilestone(g, m.id)).find(m => done[m.id] === undefined)
+    if (next?.id === 'outpost') {
+      const steps = goalSteps(g, 'outpost')
+      const rec = this.view.recommended
+      if (!steps[0].done) return { ic: 'scan', label: '從軌道掃描地表', sub: `已掃描 ${steps[0].prog} · 加快時間或調整軌道`, arg: 'orbit' }
+      const site = rec[0]
+      if (!steps[1].done && site) return { ic: 'probe', label: '確認登陸地點', sub: `推薦 #1 ${g.tileName(site.col, site.row)} · 派探測器或偵查隊`, arg: `site:${site.col},${site.row}` }
+      const best = rec.find(r => !r.unknowns.length && !r.blockers.length) ?? site
+      if (best) return { ic: 'lander', label: '建立第一座前哨', sub: `${g.tileName(best.col, best.row)} · 登陸適性 ${best.grade}`, arg: `site:${best.col},${best.row}` }
+    }
+    if (next) return { ic: 'flag', label: next.name, sub: '下一個里程碑 · 查看主線', arg: 'saga' }
+    return null
+  }
+
+  private doNext(arg: string): void {
+    const [k, v] = arg.split(':')
+    if (k === 'requests' || k === 'orbit' || k === 'saga') {
+      this.leftTab = k
+      this.renderLeft()
+      this.showDrawer('left')
+    } else if (k === 'rescue') {
+      const st = (this.game.state.stranded ?? []).find(x => x.id === Number(v))
+      if (st) { this.view.select({ col: st.col, row: st.row }); this.view.setFocus({ kind: 'tile', col: st.col, row: st.row }); this.showDrawer('right') }
+    } else if (k === 'base') {
+      this.baseTab = 'overview'
+      this.focusUnit(`b:${v}`)
+    } else if (k === 'site') {
+      const [col, row] = v.split(',').map(Number)
+      this.view.select({ col, row })
+      this.view.setFocus({ kind: 'tile', col, row })
+      this.showDrawer('right')
+    }
+    this.render(true)
+  }
+
+  /** The next-step button: recomputed at most twice a second (base advice is not free). */
+  private nextButton(): string {
+    const now = performance.now()
+    if (now - this.nextCache.t < 500) return this.nextCache.html
+    const a = this.nextAction()
+    const html = a ? `<button class="nextact ${a.cls ?? ''}" data-action="next" data-arg="${a.arg}" data-tip="下一步|依目前狀況建議最值得做的事：先處理請求與危機，再推進主線里程碑。">${icon(a.ic)}<span><b>${esc(a.label)}</b><small>${esc(a.sub)}</small></span>${icon('next')}</button>` : ''
+    this.nextCache = { t: now, html }
+    return html
+  }
+
+  /** Mouse over a region of the planet: a small card beside the pointer. Null hides it. */
+  hover(tile: { col: number; row: number } | null, x = 0, y = 0): void {
+    const el = this.hoverEl
+    if (!tile || this.dialog || this.phone) { el.hidden = true; this.hoverKey = ''; return }
+    const g = this.game
+    const v = g.tileView(tile.col, tile.row)
+    const base = g.baseAt(tile.col, tile.row)
+    const key = `${tile.col},${tile.row},${v.scan.toFixed(2)},${v.surveyed},${base?.id ?? ''}`
+    if (key !== this.hoverKey) {
+      this.hoverKey = key
+      const a = v.scan > 0 || v.surveyed ? assessSite(g, tile.col, tile.row) : null
+      const sp = a ? tileSpecialty(g, tile.col, tile.row) : null
+      const status = v.surveyed ? '<span class="badge good">地面已確認</span>' : v.scan > 0 ? `<span class="badge">軌道掃描 ${pct(v.scan)}</span>` : '<span class="badge warn">未測繪</span>'
+      const rank = this.view.recommended.findIndex(r => r.col === tile.col && r.row === tile.row)
+      el.innerHTML = `<div class="hh"><b>${base ? esc(base.name) : g.tileName(tile.col, tile.row)}</b>${a ? `<span class="badge grade ${gradeClass(a)}" title="登陸適性">${a.grade}</span>` : ''}</div>
+        <div class="hb">${status}${rank >= 0 ? ` <span class="badge good">推薦 #${rank + 1}</span>` : ''}${base ? ` <span class="badge">Lv${levelOf(base)} ${levelDef(base).name} · ${g.basePopulation(base)} 人</span>` : ''}</div>
+        ${a ? `<div class="hl">${a.blockers.length ? `<span class="bad">✕ ${esc(a.blockers[0])}</span>` : esc(a.factors.filter(f => f.value >= 0.6).map(f => f.label).join('、') || '條件普通')}</div>` : '<div class="hl muted">還沒有掃描資料</div>'}
+        ${sp ? `<div class="hl">${icon(sp.sp.icon)} ${esc(sp.sp.name)}${sp.sure ? '' : '（推估）'}</div>` : ''}
+        <div class="hf">點一下看詳情 · 雙擊拉近</div>`
+    }
+    el.hidden = false
+    const W = window.innerWidth, H = window.innerHeight
+    const w = el.offsetWidth, h = el.offsetHeight
+    el.style.left = `${Math.min(W - w - 8, x + 16)}px`
+    el.style.top = `${Math.min(H - h - 8, y + 18)}px`
+  }
+
   private renderMapbar(): void {
     const m = this.view.currentMapMode
     const f = this.view.currentFocus.kind
@@ -2363,12 +2517,14 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         <button class="lyr main" data-action="layers" data-tip="圖層|${cur[2]}（M 鍵切換）"><i class="sw sw-${m}"></i>${icon('layers')}<span>${cur[1]}</span></button>
         <div class="more">${modes.map(x => tile(x)).join('')}</div>
       </div>
+      <div class="rcol">
       <div class="cams">
         ${cam('planet', 'planet', '看整顆星球')}
         ${cam('ship', 'ship', '跟隨方舟號')}
         ${cam('tile', 'target', '拉近到選取的地區', !this.view.selected)}
         ${tilt}
-      </div>`)
+      </div>
+      ${this.nextButton()}</div>`)
   }
 
   /**
@@ -2465,7 +2621,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     this.goalEl.hidden = false
     const steps = goalSteps(g, next.id)
     this.set(this.goalEl, `
-      <div class="gh" data-action="goaltoggle" role="button" aria-expanded="${this.goalOpen}" data-tip="${this.goalOpen ? '收起' : '展開'}|主線目標卡；完整的里程碑在左側「主線」分頁">
+      <div class="gh" data-action="goaltoggle" role="button" aria-expanded="${this.goalOpen}" data-tip="${this.goalOpen ? '收起' : '展開'}|主線目標卡；完整的里程碑在「方舟」的「主線」分頁">
         ${icon('flag')}<span class="gl"><small>下一個里程碑 · ${n}/${list.length}</small><b>${esc(next.name)}</b></span><i>${this.goalOpen ? '▴' : '▾'}</i></div>
       ${this.goalOpen ? `<div class="gb"><p>${esc(next.goal)}</p>
         ${steps.length ? `<ul>${steps.map(st => `<li class="${st.done ? 'done' : ''}"><span>${st.done ? '✓' : '○'}</span>${esc(st.label)}${st.prog ? `<em>${esc(st.prog)}</em>` : ''}</li>`).join('')}</ul>` : ''}
