@@ -2265,7 +2265,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     return `<div class="card"><div class="title"><b>${d.name}</b>${btn}</div>
       ${annexId === undefined ? `<div class="desc">${d.description}</div>` : ''}
       <div class="meta">${cost(g.buildingCost(d, plan?.metalMul))}${d.requiresItem ? ` ＋ ${g.itemName(d.requiresItem)} 1` : ''} · ${Math.round(d.labor * (plan?.laborMul ?? 1))} 工</div>
-      ${plan && plan.cls > 0 ? `<div class="meta">${icon('slope')} ${esc(plan.note)}</div>` : ''}
+      ${plan && plan.cls > 0 ? `<div class="meta">${esc(plan.note)}</div>` : ''}
       <div class="meta">${out}</div>
       ${why ? `<div class="meta warn">${esc(why)}</div>` : ''}</div>`
   }
