@@ -1141,6 +1141,8 @@ export class Hud {
       x = Math.max(6, Math.min(window.innerWidth - w - 6, x))
       let y = r.bottom + 6
       if (y + h > window.innerHeight - 6) y = r.top - h - 6
+      // Phone: the layers open right above their button, so its tip goes beside them.
+      if (this.phone && el.matches('.lyr.main')) x = r.right + 14
       tip.style.left = `${x}px`
       tip.style.top = `${Math.max(6, y)}px`
     }
@@ -2518,7 +2520,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const tilt = this.view.oblique
       ? `<button class="${this.view.topDown ? '' : 'active'}" data-action="focus" data-arg="topdown" data-tip="鏡頭|${this.view.topDown ? '改回斜角鏡頭' : '改成從正上方俯視'}（拖曳也可以調整角度）">${icon(this.view.topDown ? 'tilt' : 'topdown')}</button>`
       : ''
-    this.set(this.mapbar, `
+    // The next-step text can change while the layer list is open: keep its scroll position.
+    const scroll = this.mapbar.querySelector('.more')?.scrollTop ?? 0
+    const redrawn = this.set(this.mapbar, `
       <div class="layers ${this.navOpen ? 'open' : ''}">
         <button class="lyr main" data-action="layers" data-tip="圖層|${cur[2]}（M 鍵切換）"><i class="sw sw-${m}"></i>${icon('layers')}<span>${cur[1]}</span></button>
         <div class="more">${modes.map(x => tile(x)).join('')}</div>
@@ -2531,6 +2535,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         ${tilt}
       </div>
       ${this.nextButton()}</div>`)
+    if (redrawn && scroll) this.mapbar.querySelector('.more')!.scrollTop = scroll
   }
 
   /**

@@ -516,6 +516,20 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   .modal .foot { flex-wrap: wrap; }
   .modal .foot label.check { flex-basis: 100%; }
 }
+/* Phone held upright: the next-step button takes the width beside the thumbnail, so the
+   layers open as a column above it instead. The first layers sit nearest the thumb, and the
+   column scrolls when it does not fit. (In landscape there is no height for this: it stays a row.) */
+@media (max-width: 820px) and (min-height: 501px), (max-width: 820px) and (orientation: portrait) {
+  #mapnav .layers { position: relative; flex: none; }
+  #mapnav .more {
+    position: absolute; left: 0; bottom: calc(100% + 6px); margin-left: 0; padding: 3px; gap: 4px;
+    flex-direction: column-reverse; border-radius: calc(var(--r-l) + 3px); max-width: none;
+    max-height: calc(100dvh - 204px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y;
+  }
+  /* Stop below the tutorial card, which asks for one of these layers. */
+  #hud:has(#tutorial:not([hidden])) #mapnav .more { max-height: calc(62dvh - 210px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+}
 @keyframes drawer { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 /* Phone in landscape: the drawer takes the right side instead of covering the planet. */
 @media (max-height: 500px) and (orientation: landscape) {
