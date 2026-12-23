@@ -24,6 +24,7 @@ import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { MAX_SITE_HOLES, addSurfaceDetail, type SurfaceUniforms } from './surface'
 import { SitePatch, type Pad, type RoadBed } from './sitePatch'
 import { loadModels } from './assets'
+import { TiltShift, tiltBand, type TiltBand, type TiltLevel } from './tiltShift'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
 import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
 import { icon } from '../ui/icons'
@@ -53,6 +54,8 @@ const SUN_BASE = new THREE.Vector3(1, 0.12, 0.35).normalize()
  */
 const SUN_DIR = SUN_BASE.clone()
 const Y_AXIS = new THREE.Vector3(0, 1, 0)
+/** Layer for the map's own marks (unit icons, region outlines, orbits): drawn after the tilt-shift blur, so they stay sharp. */
+const MARK_LAYER = 1
 /**
  * True sizes, km per model unit. Everything is drawn at real scale (the world
  * unit is one planet radius); when a unit is too small to see, a screen-space
@@ -185,6 +188,7 @@ export class SceneView {
    * the player's drag and zoom are taking it; `cur` eases towards it.
    */
   private obl = { cur: { heading: 0, pitch: OBL_PITCH, dist: 0 }, goal: { heading: 0, pitch: OBL_PITCH, dist: 0 } }
+  private tilt = new TiltShift()
   private focusBlend = 1
   private lastFocusPoint = new THREE.Vector3()
   private lastRot = 0
@@ -234,6 +238,7 @@ export class SceneView {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 1e-6, 5000)
     this.camera.position.set(0.6, 1.4, 3.6)
+    this.camera.layers.enable(MARK_LAYER)
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.08
@@ -252,6 +257,8 @@ export class SceneView {
     this.scene.add(this.sky.mesh)
     this.scene.add(this.stars)
     this.scene.add(buildNebula())
+    // The lights count on both layers: drawing the marks on their own must not change the light setup (materials would rebuild).
+    for (const l of [this.ambient, this.sunLight, this.siteFlood, this.teamFlood, ...this.baseLights]) l.layers.enable(MARK_LAYER)
     const star = game.planet.palette.sunColor
     this.sunSprite = buildSun(SUN_DIR, star ? { color: star, size: 2.6 } : undefined)
     this.scene.add(this.sunSprite)
@@ -328,8 +335,10 @@ export class SceneView {
     this.shipMarker = makeMarker('ship', g.tier.ship.name, 'ship')
     this.scene.add(this.shipMarker)
     this.orbitLine = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: mapLook().orbit, transparent: true, opacity: 0.45 }))
+    this.orbitLine.layers.set(MARK_LAYER)
     this.scene.add(this.orbitLine)
     this.trackLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: mapLook().ship, dashSize: 0.01, gapSize: 0.008, transparent: true, opacity: 0.55 }))
+    this.trackLine.layers.set(MARK_LAYER)
     this.planetGroup.add(this.trackLine)
     this.beam = new THREE.Mesh(
       new THREE.ConeGeometry(1, 1, 24, 1, true),
@@ -602,7 +611,48 @@ export class SceneView {
       this.camera.up.set(0, 1, 0)
       this.camera.lookAt(this.controls.target)
     }
-    this.renderer.render(this.scene, this.camera)
+    this.draw()
+  }
+
+  /** Tilt-shift strength for close-up views of outposts and ground units. */
+  setTiltShift(level: TiltLevel): void {
+    this.tilt.level = level
+    if (level === 'off') this.tilt.free()
+  }
+
+  /** Draw the frame; close to an outpost or a ground unit, with the top and bottom of the view softly out of focus. */
+  private draw(): void {
+    const r = this.renderer, cam = this.camera
+    const band = this.tiltShiftBand()
+    if (!band) { r.render(this.scene, cam); return }
+    const mask = cam.layers.mask
+    cam.layers.set(0)
+    r.render(this.scene, cam)
+    r.autoClear = false
+    r.shadowMap.autoUpdate = false
+    this.tilt.apply(r, band)
+    // The marks go on top, against the depth the scene left behind.
+    cam.layers.set(MARK_LAYER)
+    r.render(this.scene, cam)
+    r.shadowMap.autoUpdate = true
+    r.autoClear = true
+    cam.layers.mask = mask
+  }
+
+  /** What the tilt-shift keeps in focus this frame, or null when it doesn't apply. */
+  private tiltShiftBand(): TiltBand | null {
+    const f = this.focus
+    if (this.tilt.level === 'off' || this.cine || f.kind !== 'unit' || !isOblique(f)) return null
+    const target = this.controls.target
+    const dist = this.camera.position.distanceTo(target)
+    const span = this.baseSpanKm(f.key)
+    this.camera.updateMatrixWorld()
+    const y = target.clone().project(this.camera).y * 0.5 + 0.5
+    const size = this.pixels(this.km(span || unitSizeKm(f.key)), dist) / (this.canvas.clientHeight || 800)
+    const band = tiltBand(y, size, this.obl.cur.pitch, dist / this.km(obliqueDistKm(f.key, span)))
+    // Flying there: come into focus on arrival.
+    band.amount *= Math.max(0, this.focusBlend * 2 - 1)
+    return band.amount > 0.01 ? band : null
   }
 
   /**
@@ -611,7 +661,7 @@ export class SceneView {
    */
   snapshot(w = 192, h = 108): string {
     try {
-      this.renderer.render(this.scene, this.camera)
+      this.draw()
       const src = this.renderer.domElement
       const c = document.createElement('canvas')
       c.width = w
@@ -1735,6 +1785,7 @@ export class SceneView {
         const pts: THREE.Vector3[] = []
         for (let i = 0; i <= 192; i++) pts.push(new THREE.Vector3(...orbitPositionAtU(g.planet, orbit, (i / 192) * Math.PI * 2)))
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: o.color, transparent: true, opacity: 0.18, depthWrite: false }))
+        line.layers.set(MARK_LAYER)
         this.scene.add(line)
         v = { group, marker, line, orbit }
         this.sats.set(id, v)
@@ -1933,6 +1984,7 @@ export class SceneView {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4))
     const obj = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }))
     obj.renderOrder = 2
+    obj.layers.set(MARK_LAYER)
     this.selection.add(obj)
     this.nearGrid = { key, obj }
   }
@@ -1956,6 +2008,7 @@ export class SceneView {
     edge(lat1, lon0, lat0, lon0)
     const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }))
     line.renderOrder = 3
+    line.layers.set(MARK_LAYER)
     return line
   }
 
@@ -2243,6 +2296,7 @@ export class SceneView {
 
   private installPicking(): void {
     const ray = new THREE.Raycaster()
+    ray.layers.enable(MARK_LAYER)
     let down: { x: number; y: number } | null = null
     const pick = (e: MouseEvent): { col: number; row: number } | null | 'ship' | { unit: string } => {
       const rect = this.canvas.getBoundingClientRect()
@@ -2596,6 +2650,7 @@ function makeMarker(iconName: string, text: string, tone: string, badge?: string
   s.center.set(32 / 320, 0.5)
   s.scale.set(0.2, 0.04, 1)
   s.renderOrder = 10
+  s.layers.set(MARK_LAYER)
   return s
 }
 

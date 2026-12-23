@@ -21,6 +21,7 @@ import { Ambience, type AmbientScene } from './audio/ambient'
 import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality, MapMode } from './render/scene'
+import { TILT_LEVELS, type TiltLevel } from './render/tiltShift'
 
 /** Settings live in the same storage as saves (localStorage in the browser). */
 const store = { get: (k: string) => localBackend.get(k), set: (k: string, v: string) => localBackend.set(k, v) }
@@ -144,10 +145,17 @@ function effectiveQuality(): Quality {
   const p = qualityPref()
   return p === 'auto' ? autoQuality() : p
 }
+/** Tilt-shift on close-ups; until the player picks, on (soft) in high quality only. */
+const TILT_KEY = 'orbital-dawn-tilt'
+function tiltLevel(): TiltLevel {
+  const v = store.get(TILT_KEY)
+  return TILT_LEVELS.find(l => l.id === v)?.id ?? (effectiveQuality() === 'low' ? 'off' : 'soft')
+}
 function applyQuality(): void {
   const q = effectiveQuality()
   document.body.classList.toggle('lowfx', q === 'low')
   view?.setQuality(q)
+  view?.setTiltShift(tiltLevel())
 }
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
@@ -503,6 +511,7 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
           <option value="high">高</option>
           <option value="low">省電（低解析度、30 fps）</option>
         </select></label>
+        <label class="ts-row"><span>近景移軸模糊</span><select id="ts-tilt">${TILT_LEVELS.map(l => `<option value="${l.id}">${l.name}</option>`).join('')}</select></label>
         <label class="ts-row"><span>自動存檔</span><select id="ts-auto">
           <option value="1">每 1 Sol</option>
           <option value="5">每 5 Sol</option>
@@ -517,7 +526,11 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
       th.onchange = () => { const t = parseTheme(th.value); store.set(THEME_KEY, t); setTheme(t); view?.applyLook() }
       const qs = panel.querySelector<HTMLSelectElement>('#ts-quality')!
       qs.value = qualityPref()
-      qs.onchange = () => { store.set(QUALITY_KEY, qs.value); applyQuality() }
+      const ts = panel.querySelector<HTMLSelectElement>('#ts-tilt')!
+      ts.value = tiltLevel()
+      // Until it is set by hand the blur follows the quality.
+      qs.onchange = () => { store.set(QUALITY_KEY, qs.value); applyQuality(); ts.value = tiltLevel() }
+      ts.onchange = () => { store.set(TILT_KEY, ts.value); view?.setTiltShift(tiltLevel()) }
       const as = panel.querySelector<HTMLSelectElement>('#ts-auto')!
       as.value = String(autosaveEvery())
       as.onchange = () => store.set(AUTOSAVE_KEY, as.value)
