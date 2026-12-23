@@ -71,6 +71,7 @@ html[data-theme='star'] {
 }
 @media (min-width: 821px) and (min-height: 501px) {
   html[data-theme='star'] {
+    #mapnav .more .lyr { border-radius: 20px; }
     #topbar .clock { position: absolute; right: calc(50% + 76px); } #topbar .timectl { position: absolute; left: 50%; transform: translateX(-64px); }
     #hud { --dw: 400px; } #left, #right { width: 400px; top: 0; bottom: 0; max-height: none; padding-top: 78px; }
     #left { left: 0; padding-left: 10px; background: linear-gradient(90deg, rgba(var(--ink), 0.95) 55%, rgba(var(--ink), 0.7) 80%, transparent); } #right { right: 0; padding-left: 34px; background: linear-gradient(270deg, rgba(var(--ink), 0.95) 55%, rgba(var(--ink), 0.7) 80%, transparent); }
