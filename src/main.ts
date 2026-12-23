@@ -1,5 +1,8 @@
 import './ui/styles.css'
-import { mountSkinPreview } from './ui/skins'
+import './ui/fonts.css'
+import './ui/dawn.css'
+import './ui/starchart.css'
+import { THEMES, parseTheme, setTheme, theme } from './ui/theme'
 import { Game, type UnitReport } from './sim/game'
 import * as net from './sim/network'
 import { SceneView } from './render/scene'
@@ -19,10 +22,12 @@ import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality, MapMode } from './render/scene'
 
-mountSkinPreview()
-
 /** Settings live in the same storage as saves (localStorage in the browser). */
 const store = { get: (k: string) => localBackend.get(k), set: (k: string, v: string) => localBackend.set(k, v) }
+
+/** The HUD's look, picked in 設定. */
+const THEME_KEY = 'orbital-dawn-theme'
+setTheme(parseTheme(store.get(THEME_KEY)))
 
 const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 
@@ -492,6 +497,7 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
       showHelp(true)
     } else if (id === 'settings') {
       showPanel(`<h2>設定</h2>
+        <label class="ts-row"><span>介面風格</span><select id="ts-theme">${THEMES.map(t => `<option value="${t.id}">${t.name}</option>`).join('')}</select></label>
         <label class="ts-row"><span>畫質</span><select id="ts-quality">
           <option value="auto">自動（${autoQuality() === 'low' ? '省電' : '高'}）</option>
           <option value="high">高</option>
@@ -506,6 +512,9 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
         <label class="ts-row"><span>背景音樂音量</span><input id="ts-vol" type="range" min="0" max="100" value="${Math.round(music.volume * 100)}"><b id="ts-volv">${Math.round(music.volume * 100)}%</b></label>
         <label class="ts-row"><span>音效音量</span><input id="ts-sfx" type="range" min="0" max="100" value="${Math.round(sfx.volume * 100)}"><b id="ts-sfxv">${Math.round(sfx.volume * 100)}%</b></label>
         <label class="ts-row"><span>環境音音量</span><input id="ts-amb" type="range" min="0" max="100" value="${Math.round(ambience.volume * 100)}"><b id="ts-ambv">${Math.round(ambience.volume * 100)}%</b></label>`)
+      const th = panel.querySelector<HTMLSelectElement>('#ts-theme')!
+      th.value = theme()
+      th.onchange = () => { const t = parseTheme(th.value); store.set(THEME_KEY, t); setTheme(t); view?.applyLook() }
       const qs = panel.querySelector<HTMLSelectElement>('#ts-quality')!
       qs.value = qualityPref()
       qs.onchange = () => { store.set(QUALITY_KEY, qs.value); applyQuality() }

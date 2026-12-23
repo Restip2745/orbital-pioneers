@@ -1,7 +1,7 @@
 // Orbital Dawn service worker: lets the installed app start offline.
 // Pages: network first (so updates show up), falling back to the cache.
 // Other same-origin files: served from cache, refreshed in the background.
-const CACHE = 'orbital-dawn-v3'
+const CACHE = 'orbital-dawn-v4'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png']
 
 self.addEventListener('install', e => {

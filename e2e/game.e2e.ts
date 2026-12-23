@@ -150,3 +150,16 @@ test('a broken save falls back to the autosave', async ({ page }) => {
   await expect(page.locator('.toast', { hasText: '已損毀' })).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('the interface look is picked in settings and remembered', async ({ page }) => {
+  await page.goto('/')
+  const look = () => page.evaluate(() => document.documentElement.dataset.theme)
+  expect(await look()).toBe('dawn')
+  await page.locator('.title-screen').click()
+  await page.locator('[data-menu="settings"]').click()
+  await page.locator('#ts-theme').selectOption('star')
+  expect(await look()).toBe('star')
+  await page.reload()
+  expect(await look()).toBe('star')
+  expect(errors).toEqual([])
+})

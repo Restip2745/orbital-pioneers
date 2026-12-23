@@ -1,9 +1,9 @@
-/* C「曙光」: named after the game. Dusk-violet plates whose upper edge catches a rising sun; serif titles. */
-html[data-skin='c'] {
-  --bg: #17131f; --bg-solid: #17131f; --line: rgba(233, 196, 160, 0.16); --line-strong: rgba(240, 190, 140, 0.42);
-  --text: #f4ece6; --muted: #a99bb0; --accent: #ffbe7d; --good: #8fd9b6; --warn: #ffd06a; --bad: #ff7468;
-  --r-s: 2px; --r-m: 2px; --r-l: 3px; --r-pill: 2px;
-  --serif: 'Marcellus', 'Noto Serif TC', serif; font-family: 'Barlow Semi Condensed', 'Noto Sans TC', sans-serif; --mono: 'Barlow Semi Condensed', 'Noto Sans TC', sans-serif;
+/*
+ * 「曙光」, the look of the game: dusk-violet plates whose upper edge catches a rising sun,
+ * serif titles, narrow figures. styles.css holds the layout and this look's colours (the default
+ * tokens); this file holds the material. The other look is starchart.css; ui/theme.ts switches them.
+ */
+html[data-theme='dawn'] {
   --plate: linear-gradient(180deg, rgba(58, 39, 58, 0.97) 0, rgba(33, 25, 43, 0.97) 70px, rgba(20, 16, 29, 0.97) 100%);
   --dawn: linear-gradient(90deg, transparent, #c9634d 18%, #ffcf8f 50%, #c9634d 82%, transparent);
   --glow: radial-gradient(ellipse 60% 70px at 50% 0, rgba(255, 150, 90, 0.34), transparent);
@@ -56,10 +56,10 @@ html[data-skin='c'] {
   .dlg-head h2 { font-size: 23px; } .dlg-foot { background: rgba(10, 7, 15, 0.5); }
   .modal h1 { font-size: 34px; }
   .dctl button, .dctl button.active { background: none; box-shadow: none; }
-  .ts-logo h1 { font-family: var(--serif); font-weight: 400; letter-spacing: 0.16em; padding-left: 0.16em; color: #ffe9cf; text-shadow: 0 0 40px rgba(255, 150, 90, 0.7); } .ts-item { background: linear-gradient(90deg, rgba(58, 39, 58, 0.9), rgba(26, 20, 36, 0.8)); border: 1px solid rgba(233, 196, 160, 0.25); font-family: var(--serif); } .ts-item small { font-family: 'Noto Sans TC'; } .ts-item.primary { background: linear-gradient(90deg, rgba(201, 99, 77, 0.85), rgba(120, 60, 70, 0.75)); border-color: #ffcf8f; }
+  .ts-logo h1 { font-family: var(--serif); font-weight: 400; letter-spacing: 0.16em; padding-left: 0.16em; color: #ffe9cf; text-shadow: 0 0 40px rgba(255, 150, 90, 0.7); } .ts-item { background: linear-gradient(90deg, rgba(58, 39, 58, 0.9), rgba(26, 20, 36, 0.8)); border: 1px solid rgba(233, 196, 160, 0.25); font-family: var(--serif); } .ts-item small { font-family: 'Noto Sans TC'; } .ts-item.primary { background: linear-gradient(#ffd9a0, #f0935f 55%, #cf5f4a); border-color: #ffe0b0; }
 }
 @media (min-width: 821px) and (min-height: 501px) {
-  html[data-skin='c'] {
+  html[data-theme='dawn'] {
     #topbar .clock { position: absolute; right: calc(50% + 96px); }
     #topbar .timectl { position: absolute; left: 50%; top: 0; transform: translateX(-50%); height: 62px; width: 190px; justify-content: center; padding-bottom: 8px; z-index: 1; }
     #topbar .timectl::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(#ffcf8f, #ffcf8f) bottom / 38% 2px no-repeat, radial-gradient(ellipse 60% 60% at 50% 100%, rgba(255, 140, 90, 0.65), transparent), linear-gradient(#1b1424, #45293a); clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 22px 100%); }
@@ -69,9 +69,33 @@ html[data-skin='c'] {
   }
 }
 @media (max-width: 820px), (max-height: 500px) {
-  html[data-skin='c'] {
+  html[data-theme='dawn'] {
     #topbar { height: calc(50px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 6px 0 14px; } #topbar .timectl .now { min-width: 58px; }
     #dock { left: 0; right: 0; bottom: 0; border: 0; border-radius: 0; height: calc(62px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--dawn) top / 100% 2px no-repeat, linear-gradient(#2e2035, #120e1a); } #dock button { background: none; box-shadow: none; } #dock button.active { color: #ffe3c0; background: radial-gradient(ellipse 60% 80% at 50% 0, rgba(255, 150, 90, 0.5), transparent); }
     .comm { padding: 12px; } .comm-say { font-size: 15px; }
   }
+}
+
+/* Everything the shared rules above do not reach. */
+html[data-theme='dawn'] {
+  .ts-item.primary, .ts-item.primary:hover { color: #2c0f14; } .ts-item.primary small { color: #5b2320; }
+  .nextact.warn, .nextact.bad { border-color: #ffe0b0; }
+  .dctl button { border: 0; }
+  #tip, #hovercard, #topbar .tmenu.open, .toast { background: var(--dawn) top / 100% 1px no-repeat, #1d1727; border: 0; box-shadow: inset 0 0 0 1px rgba(233, 196, 160, 0.26), 0 10px 30px rgba(0, 0, 0, 0.6); }
+  .toast.bad { box-shadow: inset 0 0 0 1px var(--bad), 0 10px 30px rgba(0, 0, 0, 0.6); } .toast.good { box-shadow: inset 0 0 0 1px var(--good), 0 10px 30px rgba(0, 0, 0, 0.6); }
+  .profile, .ae-mod, .save-row, .milestone, .seg, .bf-steps li { border: 1px solid rgba(233, 196, 160, 0.14); background: linear-gradient(135deg, rgba(255, 190, 140, 0.09), rgba(255, 190, 140, 0.015) 60%); box-shadow: none; }
+  .profile b, .save-text b { font-family: var(--serif); font-weight: 700; color: #ffeedd; }
+  .profile:hover, .ae-mod:hover:not(:disabled) { border-color: var(--line-strong); }
+  .profile.sel { border-color: #ffcf8f; background: radial-gradient(ellipse 80% 90% at 50% 0, rgba(255, 150, 90, 0.36), transparent), rgba(255, 190, 140, 0.05); box-shadow: inset 0 2px 0 #ffcf8f; }
+  .ae-slot { background: linear-gradient(#4a3547, #2e2337); } .ae-slot.empty { background: rgba(0, 0, 0, 0.25); box-shadow: none; }
+  .slotbar i { background: rgba(255, 176, 120, 0.12); }
+  .milestone.done, .seg.done { border-color: rgba(143, 217, 182, 0.55); }
+  .lvstep.now { background: linear-gradient(90deg, rgba(255, 176, 90, 0.18), transparent); }
+  .chips.pick .chip.on { background: linear-gradient(#7a4a4d, #55323f); box-shadow: inset 0 0 0 1px #ffcf8f; }
+  button.danger { border-color: var(--bad); color: #ffb3a8; }
+  input, select { background: rgba(0, 0, 0, 0.38); border-color: rgba(240, 190, 140, 0.3); } select option { background: #1d1727; }
+  :focus-visible { outline: 2px solid #ffcf8f; outline-offset: 2px; }
+  h3 { flex-wrap: wrap; row-gap: 2px; } h3 .muted, h3 .num, h3 .badge { font-family: var(--mono); font-weight: 400; letter-spacing: 0; }
+  #topbar .tmenu.open { top: 60px; right: 8px; }
+  .cine-phase, .ts-press { font-family: var(--serif); }
 }
