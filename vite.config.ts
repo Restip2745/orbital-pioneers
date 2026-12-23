@@ -5,6 +5,7 @@ import { viteSingleFile } from 'vite-plugin-singlefile'
 // can be opened from disk or shared as a single file.
 export default defineConfig(({ mode }) => ({
   base: './',
+  assetsInclude: ['**/*.gz'],
   plugins: mode === 'single' ? [viteSingleFile()] : [],
   build: { outDir: mode === 'single' ? 'dist-single' : 'dist' },
   test: { include: ['tests/**/*.test.ts'] },

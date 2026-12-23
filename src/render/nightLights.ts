@@ -13,6 +13,8 @@ import * as THREE from 'three'
  */
 
 let shadowInstalled = false
+/** What is left of the light from all round on the night side. */
+const NIGHT_SKY = '0.10'
 
 /**
  * Sharper logarithmic depth near the camera. Three's log depth stores
@@ -41,7 +43,7 @@ export function installPlanetShadow(): void {
   const key = 'getDirectionalLightInfo( directionalLight, directLight );'
   const chunk = THREE.ShaderChunk.lights_fragment_begin
   if (!chunk.includes(key)) return
-  THREE.ShaderChunk.lights_fragment_begin = chunk.replace(key, `${key}
+  THREE.ShaderChunk.lights_fragment_begin = 'float planetLit = 1.0;\n' + chunk.replace(key, `${key}
 		{
 			// Planet shadow: the planet is the unit sphere at the world origin.
 			vec3 pcV = ( viewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
@@ -50,7 +52,18 @@ export function installPlanetShadow(): void {
 			float perp = length( rel - along * directLight.direction );
 			float lit = along > 0.0 ? 1.0 : smoothstep( 0.9965, 1.0008, perp );
 			directLight.color *= lit;
+			planetLit = min( planetLit, lit );
 		}`)
+  // The models' reflected surroundings (surfaces.ts) go dark with the sun.
+  THREE.ShaderChunk.lights_fragment_maps += `
+#if defined( USE_ENVMAP ) && defined( STANDARD ) && defined( ENVMAP_TYPE_CUBE_UV )
+	#if defined( RE_IndirectDiffuse )
+		iblIrradiance *= mix( ${NIGHT_SKY}, 1.0, planetLit );
+	#endif
+	#if defined( RE_IndirectSpecular )
+		radiance *= mix( ${NIGHT_SKY}, 1.0, planetLit );
+	#endif
+#endif`
 }
 
 const poleMat = new THREE.MeshStandardMaterial({ color: 0x8a8f96, metalness: 0.6, roughness: 0.5 })

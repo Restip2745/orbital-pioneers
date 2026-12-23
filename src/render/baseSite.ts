@@ -208,7 +208,7 @@ export class ConstructionSite {
   private readonly height: number
   private readonly jib?: THREE.Object3D
   private readonly rovers: THREE.Object3D[] = []
-  private readonly cage: THREE.LineSegments
+  private readonly cage?: THREE.LineSegments
   /** Offset into the work cycle, game seconds, so sites don't move in step. */
   private readonly t0 = Math.random() * 3600
 
@@ -245,9 +245,15 @@ export class ConstructionSite {
     }
     // Scaffold cage around the whole intended volume.
     const h = this.height + 0.05
-    this.cage = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.9, h, 0.9, 3, Math.max(2, Math.round(h / 0.15)), 3)), cageMat)
-    this.cage.position.y = h / 2
-    this.add(this.cage)
+    const scaffold = cloneModel('Scaffold')
+    if (scaffold) {
+      scaffold.scale.set(0.9, h, 0.9)
+      this.add(scaffold)
+    } else {
+      this.cage = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.9, h, 0.9, 3, Math.max(2, Math.round(h / 0.15)), 3)), cageMat)
+      this.cage.position.y = h / 2
+      this.add(this.cage)
+    }
     // Tower crane at a corner, tall enough to clear the building.
     const mast = cloneModel('CraneMast')
     const jib = cloneModel('CraneJib')
@@ -303,7 +309,7 @@ export class ConstructionSite {
 
   dispose(): void {
     for (const o of this.added) this.obj.remove(o)
-    this.cage.geometry.dispose()
+    this.cage?.geometry.dispose()
     for (const s of this.swapped) {
       const cur = s.mesh.material
       ;(Array.isArray(cur) ? cur : [cur]).forEach(m => m.dispose())

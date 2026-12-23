@@ -24,6 +24,7 @@ import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { MAX_SITE_HOLES, addSurfaceDetail, type SurfaceUniforms } from './surface'
 import { SitePatch, type Pad, type RoadBed } from './sitePatch'
 import { loadModels } from './assets'
+import { setSurfaceDetail } from './surfaces'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
 import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
 import { icon } from '../ui/icons'
@@ -215,6 +216,7 @@ export class SceneView {
 
   constructor(private canvas: HTMLCanvasElement, private game: Game, quality: Quality = 'high') {
     this.quality = quality
+    setSurfaceDetail(quality !== 'low')
     setWorldStyle(game.planet.style)
     SUN_DIR.copy(SUN_BASE)
     installPlanetShadow()
@@ -350,6 +352,7 @@ export class SceneView {
 
   setQuality(q: Quality): void {
     this.quality = q
+    setSurfaceDetail(q !== 'low')
     this.renderer.setPixelRatio(pixelRatioFor(q))
   }
 

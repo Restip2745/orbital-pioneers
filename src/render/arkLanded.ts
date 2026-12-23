@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { cloneModel } from './assets'
 import { buildModules, buildShip } from './models'
 
 /**
@@ -50,7 +51,7 @@ interface Leg {
   /** Unit direction outward from the axis (standing frame). */
   out: THREE.Vector3
   strut: THREE.Mesh
-  pad: THREE.Mesh
+  pad: THREE.Object3D
   /** Broken in a hard landing. */
   broken: boolean
 }
@@ -103,16 +104,23 @@ export function buildStandingArk(modules: string[], slotsOf: (id: string) => num
     const pivot = new THREE.Group()
     pivot.position.copy(out).multiplyScalar(HINGE_R).setY(HINGE_Y)
     body.add(pivot)
-    // The leg itself: a tapered box girder, light grey with a dark spine.
-    const leg = new THREE.Mesh(unitCyl, legLight)
-    leg.scale.set(0.012, LEG_LEN, 0.012)
-    pivot.add(leg)
-    const spine = new THREE.Mesh(unitBox, legMat)
-    spine.scale.set(0.006, LEG_LEN * 0.9, 0.02)
-    spine.position.y = LEG_LEN * 0.5
-    spine.rotation.y = -a
-    pivot.add(spine)
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.008, 16), padMat)
+    const leg = cloneModel('ArkLeg')
+    if (leg) {
+      leg.rotation.y = -a
+      pivot.add(leg)
+    } else {
+      // Stand-in: a light grey tube with a dark spine.
+      const tube = new THREE.Mesh(unitCyl, legLight)
+      tube.scale.set(0.012, LEG_LEN, 0.012)
+      pivot.add(tube)
+      const spine = new THREE.Mesh(unitBox, legMat)
+      spine.scale.set(0.006, LEG_LEN * 0.9, 0.02)
+      spine.position.y = LEG_LEN * 0.5
+      spine.rotation.y = -a
+      pivot.add(spine)
+    }
+    const pad = new THREE.Group()
+    pad.add(cloneModel('ArkFoot') ?? new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.008, 16), padMat))
     pad.position.y = LEG_LEN
     pivot.add(pad)
     // Telescopic strut from higher on the skirt to the middle of the leg.
@@ -242,6 +250,11 @@ function gantry(): THREE.Group {
   const az = 112 * Math.PI / 180
   g.position.set(Math.cos(az) * R, 0, Math.sin(az) * R)
   g.rotation.y = Math.PI / 2 - az // local +Z points away from the hull
+  const model = cloneModel('ArkGantry')
+  if (model) {
+    g.add(model)
+    return g
+  }
   for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
     const post = new THREE.Mesh(unitBox, gantryMat)
     post.scale.set(0.004, H, 0.004)
@@ -307,6 +320,11 @@ function airlock(a: number): THREE.Group {
   const r = ARK_AIRLOCK_R
   g.position.set(Math.cos(a) * r, 0, Math.sin(a) * r)
   g.rotation.y = -a
+  const model = cloneModel('ArkAirlock')
+  if (model) {
+    g.add(model)
+    return g
+  }
   const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.022, 12), lockMat)
   shell.position.y = 0.011
   g.add(shell)
