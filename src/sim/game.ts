@@ -13,6 +13,7 @@ import { maybeStartEvent, proposeBuilding, startFollowup, startOceanEvent, start
 import { createYard, stepYard } from './shipyard'
 import { stepLiftoff } from './liftoff'
 import { WEAR_PER_SOL, crisisLifePower, crisisLoss, crisisOvercast, crisisPower, crisisSolar, crisisStorms, runsInShelter, sheltering, stepCrisis, wearMul } from './crisis'
+import { AVERAGE, clearsIn, climateAt, flightHold, soiling, stepWeather, weatherAt } from './weather'
 import { policyFx } from './policy'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
@@ -807,6 +808,7 @@ export class Game {
     }
 
     // No landing through a dust storm: hold in orbit and try again later.
+    if (this.heldByWeather(m, m.col, m.row)) return
     if (this.tileInStorm(m.col, m.row)) {
       if (!m.stormHold) this.log('warn', `${where} 正被沙塵暴籠罩，登陸艇在軌道上等待能見度恢復。`, { to: `m:${m.id}`, say: `${where} 被沙塵暴蓋住了，看不到地面。我們先在軌道上盤旋，等能見度恢復。` })
       m.stormHold = true
@@ -958,11 +960,40 @@ export class Game {
     this.toAscentOrSurface(m, 3)
   }
 
+  /**
+   * Ordinary bad weather (fog, a gale, a particle storm) keeps a lander where
+   * it is until it passes, hours rather than sols. Rescues fly anyway, and so
+   * does a team about to run out of supplies.
+   */
+  private heldByWeather(m: Mission, col: number, row: number): boolean {
+    const s = this.state
+    const low = m.kind === 'recon' && m.phase === 'surface' && !!m.supplyUntil && m.supplyUntil - s.t < 1.2 * this.solSeconds
+    const why = this.tileInStorm(col, row) || m.kind === 'rescue' || low ? '' : flightHold(this, col, row)
+    if (!why) {
+      if (m.wxHold && !this.tileInStorm(col, row)) {
+        this.log('info', `${this.tileName(col, row)} 天氣好轉，登陸艇可以飛了。`, { to: `m:${m.id}`, say: '天氣好轉，可以飛了。' })
+        m.stormHold = false
+      }
+      m.wxHold = undefined
+      return false
+    }
+    if (!m.wxHold) {
+      const eta = clearsIn(this, col, row)
+      const wait = eta === undefined ? '預報看不出什麼時候會好轉' : `預報約 ${Math.max(0.1, eta).toFixed(1)} sol 後好轉`
+      this.log('info', `${this.tileName(col, row)} 天氣不適合飛行（${why}），登陸艇等待中，${wait}。`, { to: `m:${m.id}`, say: `${why}，現在飛太冒險。先等等，${wait}。` })
+    }
+    m.wxHold = why
+    m.stormHold = true
+    m.phaseEnd = s.t + 0.1 * this.solSeconds
+    return true
+  }
+
   /** Airlift: take off from the origin on the hop (unless either end is under a storm). */
   private airliftHop(m: Mission): boolean {
     const s = this.state
     const b = s.bases.find(x => x.id === m.baseId)
     if (!b) return false
+    if (this.heldByWeather(m, b.col, b.row)) return true
     if (this.tileInStorm(b.col, b.row)) {
       if (!m.stormHold) this.log('warn', `「${b.name}」被沙塵暴籠罩，空運登陸艇留在原地等待。`, { to: `m:${m.id}`, say: `「${b.name}」那邊被沙塵暴蓋住了，我們留在原地等。` })
       m.stormHold = true
@@ -1106,6 +1137,7 @@ export class Game {
 
   private departSurface(m: Mission): void {
     const s = this.state
+    if (m.kind !== 'probe' && this.heldByWeather(m, m.col, m.row)) return
     // A lander can't lift off into a dust storm: wait it out.
     if (m.kind !== 'probe' && this.tileInStorm(m.col, m.row)) {
       if (!m.stormHold) {
@@ -2130,6 +2162,7 @@ export class Game {
     this.stepShip(dtSols)
     stepCrisis(this, dtSols)
     this.stepStorms(dtSols)
+    stepWeather(this, dtSols)
     stepNetwork(this, dtSols)
     stepAnnexes(this)
     // Self-sufficient means living without the ark: no life support shipped
@@ -2295,8 +2328,8 @@ export class Game {
     return Math.max(0, Math.min(n, Math.round(mean + sd * this.rng.gauss())))
   }
 
-  /** How much a building's site gives it: ice, metal, carbon or ocean heat under a thin shell (with finds there). */
-  groundFactor(d: BuildingDef, site: { col: number; row: number }): number {
+  /** How much a building's site gives it: ice, metal, carbon or ocean heat under a thin shell (with finds there). `wx`: today's rivers and wind; without it, an average day. */
+  groundFactor(d: BuildingDef, site: { col: number; row: number }, wx?: { river: number; turbine: number }): number {
     const st = this.tile(site.col, site.row)
     switch (d.scalesWith) {
       case 'ice': return (0.2 + 1.3 * st.ice * (d.deep ? 1 : Math.min(1, 8 / Math.max(1, st.iceDepthM)))) * findMul(this, site.col, site.row, 'ice')
@@ -2304,9 +2337,9 @@ export class Game {
       case 'carbon': return (0.2 + 1.3 * (st.carbon ?? 0.5)) * findMul(this, site.col, site.row, 'carbon')
       case 'heat': return 0.2 + 1.3 * (st.heat ?? 0)
       // Rain swells the rivers: a storm overhead runs the turbines harder.
-      case 'flow': return (0.15 + 1.3 * (st.flow ?? 0)) * (this.solarFactor(site).inStorm ? 1.5 : 1)
+      case 'flow': return (0.15 + 1.3 * (st.flow ?? 0)) * (this.stormOver(site.col, site.row) ? 1.5 : wx ? wx.river : 1)
       // A gale is past the turbines' cut-out speed: most of them feather and stop.
-      case 'wind': return (0.25 + 1.1 * (st.wind ?? 0)) * (this.solarFactor(site).inStorm ? 0.4 : 1)
+      case 'wind': return (0.25 + 1.1 * (st.wind ?? 0)) * (this.stormOver(site.col, site.row) ? 0.4 : wx ? wx.turbine : 1)
       default: return 1
     }
   }
@@ -2354,14 +2387,19 @@ export class Game {
     return RESEARCH.map(r => ({ ...r, name: this.loc(r.name), effect: this.loc(r.effect) }))
   }
 
+  /** Is a region under a storm, or the whole world under the crisis's? */
+  stormOver(col: number, row: number): boolean {
+    return crisisOvercast(this) || this.tileInStorm(col, row)
+  }
+
+  /** Share of the star's full light a panel gets here on an average day, storms and crisis included (everyday weather comes on top: see computeRates). */
   solarFactor(base: { col: number; row: number }): { factor: number; inStorm: boolean } {
     const { lat, lon } = Terrain.center(base.col, base.row)
     let boost = 0
     for (const id of this.state.ship.facilities) boost += this.tier.orbital.find(o => o.id === id)?.solarBoost ?? 0
     // A dimmed star or an ash-filled sky.
     const sky = crisisSolar(this)
-    let inStorm = crisisOvercast(this)
-    for (const st of this.state.storms) if (angularDistance(lat, lon, st.lat, st.lon) < st.radius) inStorm = true
+    const inStorm = this.stormOver(base.col, base.row)
     const mul = this.planet.storms?.solarMul ?? 0.2
     const dust = inStorm ? Math.min(1, mul * (this.state.unlocked.includes('stormWarning') ? 2 : 1)) : 1
     // Tidally locked: no night, the star always at the same height. Panels tilt to face it,
@@ -2406,30 +2444,47 @@ export class Game {
     // Crowding wears people down: up to −30% work at the limit.
     const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6)) * networkLaborMul(this, b) * trustLaborMul(this, b)
       * pol.labor * (b.lasting ?? []).reduce((a, x) => a * (x.labor ?? 1), 1) * (shelter ? 0.4 : 1)
-    const labor = (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul
+    // Today's weather. Judging how an outpost would get through a crisis goes by an average day.
+    const wxAt = (site: { col: number; row: number }) => (this.crisisPreview ? AVERAGE : weatherAt(this, site.col, site.row))
+    const wx = wxAt(b)
+    const labor = (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul * wx.work
 
     // Power.
-    const { factor: solar, inStorm } = this.solarFactor(b)
-    let gen = 0, indUse = 0
+    const { factor: open, inStorm } = this.solarFactor(b)
+    const clean = 1 - soiling(b)
+    const solar = open * wx.solar * clean
+    // `avg`: the same plants on an average day, so nobody builds a power plant because of one cloudy afternoon.
+    let gen = 0, avg = 0, indUse = 0
     for (let i = 0; i < defs.length; i++) {
       const d = defs[i]
       const site = buildingSite(b, done[i])
-      if (d.solarPeakKw) gen += site.annex
-        ? d.solarPeakKw * this.solarFactor(site).factor * (specialtyFor(this.tile(site.col, site.row), Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1) * (1 - loss)
-        : d.solarPeakKw * solar * specialtyMul(this, b, d.id)
-      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1) * (scalesPower(d) ? this.groundFactor(d, site) * (site.annex ? 1 - loss : 1) : 1) * crisisPower(this, d)
+      if (d.solarPeakKw) {
+        const kw = site.annex
+          ? d.solarPeakKw * this.solarFactor(site).factor * (specialtyFor(this.tile(site.col, site.row), Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1) * (1 - loss)
+          : d.solarPeakKw * open * specialtyMul(this, b, d.id)
+        gen += kw * (site.annex ? wxAt(site).solar : wx.solar) * clean
+        avg += kw * climateAt(this, site.col, site.row).solar
+      }
+      if (d.power > 0) {
+        const kw = d.power * (d.staff > 0 ? staffRatio : 1) * (scalesPower(d) && site.annex ? 1 - loss : 1) * crisisPower(this, d)
+        const now = site.annex ? wxAt(site) : wx
+        // Turbines without a site rating (dense, even air) still turn with today's wind.
+        gen += kw * (scalesPower(d) ? this.groundFactor(d, site, now) : d.id === 'wind' ? now.turbine : 1)
+        avg += kw * (scalesPower(d) ? this.groundFactor(d, site) : 1)
+      }
       if (d.power < 0) indUse += -d.power
     }
     if (defs.some(d => d.rectenna)) {
       let beam = 0
       if (!s.ship.landed) for (const id of s.ship.facilities) beam += this.tier.orbital.find(o => o.id === id)?.beamedPowerKw ?? 0
       const receivers = s.bases.filter(x => x.buildings.some(y => y.done && this.buildingDef(y.def).rectenna)).length
-      if (s.ship.powerGen >= s.ship.powerUse) gen += beam / Math.max(1, receivers)
+      if (s.ship.powerGen >= s.ship.powerUse) { gen += beam / Math.max(1, receivers); avg += beam / Math.max(1, receivers) }
     }
     // The landed ark's reactor: the colony's biggest power plant, burning the fuel it has left.
     if (b.ark && s.ship.landed?.baseId === b.id && s.ship.reactorYears > 0) {
       const kw = this.tier.ship.reactorKw * reactorFactor(this)
       gen += kw
+      avg += kw
       const load = Math.max(0.2, Math.min(1, (indUse + this.basePopulation(b) * this.personKw) / kw))
       s.ship.reactorYears = Math.max(0, s.ship.reactorYears - load * dtSols * (this.planet.dayHours / 24) / 365.25)
       s.ship.powerGen = kw
@@ -2438,10 +2493,11 @@ export class Game {
     // Power lines along the convoy routes (tidally locked worlds): what came in, less what went out.
     const lineKw = powerLinkKw(this, b)
     gen = Math.max(0, gen + lineKw)
+    avg = Math.max(0, avg + lineKw)
     const pop = this.basePopulation(b)
     // Sleepers in pods on the ground (a landed ark) draw standby power: their life support too.
     const podKw = (b.stasis ?? 0) * (this.tier.cargo.find(c => c.id === 'stasis')?.standbyKw ?? 0)
-    const lifeUse = pop * this.personKwAt(b) + b.robots * ROBOT.powerKw + podKw
+    const lifeUse = pop * this.personKwAt(b) * wx.heat + b.robots * ROBOT.powerKw + podKw
     const lifeRatio = lifeUse === 0 ? 1 : Math.min(1, gen / lifeUse)
     const indRatio = indUse === 0 ? 1 : Math.max(0, Math.min(1, (gen - lifeUse) / indUse))
     const opRatio = indRatio * staffRatio
@@ -2489,7 +2545,7 @@ export class Game {
     const shielding = defs.reduce((a, d) => a + (d.shielding ?? 0), 0) + arkRoom + (findAt(this, b.col, b.row)?.kind === 'lavaTube' ? pop : 0)
 
     b.rates = {
-      powerGen: gen, powerUse: lifeUse + indUse, lifePower: lifeUse, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,
+      powerGen: gen, powerUse: lifeUse + indUse, lifePower: lifeUse, powerMean: avg, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,
       ...(lineKw ? { powerLink: lineKw } : {}),
     }
     if (dtSols <= 0) return
@@ -2515,7 +2571,7 @@ export class Game {
       if (pop > limit) this.kill(b, 0.3 * ((pop - limit) / pop) * dtSols, '居住艙嚴重超收，沒有加壓床位')
       // Radiation: hab walls halve the dose, a regolith berm cuts 90%.
       const shielded = Math.min(pop, shielding)
-      const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5) / pop * pol.dose
+      const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5 * wx.dose) / pop * pol.dose
       b.dose += rate * dtSols
       if (b.dose > 500) this.kill(b, (b.dose - 500) * 2e-7 * dtSols, '長期輻射劑量過高')
       if (tox > 0.75 && !s.unlocked.includes('perchlorate')) this.kill(b, 0.00005 * dtSols, '土壤過氯酸鹽中毒')

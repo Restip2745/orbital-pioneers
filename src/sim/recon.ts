@@ -1,4 +1,5 @@
 import type { Game } from './game'
+import { weatherAt } from './weather'
 import { PERSON } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import type { FindKind, Mission } from './state'
@@ -210,8 +211,9 @@ export function stepRecon(g: Game, dtSols: number): void {
     const tr = missionTraits(g, m)
     const p = m.payload
     const where = g.tileName(m.col, m.row)
+    const wx = weatherAt(g, m.col, m.row)
     // Radiation outside the lander.
-    if (p.crew > 0) m.dose = (m.dose ?? 0) + g.terrain.tiles[m.row * TILE_COLS + m.col].radiation * SURVEY.doseFactor * dtSols
+    if (p.crew > 0) m.dose = (m.dose ?? 0) + g.terrain.tiles[m.row * TILE_COLS + m.col].radiation * SURVEY.doseFactor * wx.dose * dtSols
     // Nobody works outside in a storm or once the stay is over (waiting for lift-off).
     if (g.tileInStorm(m.col, m.row) || s.t >= m.phaseEnd) continue
     const healthy = Math.max(0, p.crew - (m.injured ?? 0))
@@ -230,7 +232,7 @@ export function stepRecon(g: Game, dtSols: number): void {
       g.log('warn', `${where} 的偵查隊有一台機器人故障，回到方舟後需要零件維修。`, { to: `m:${m.id}`, say: '一台機器人故障了，只能等回方舟再用零件修。' })
     }
     const hw = p.crew > 0 ? tr.humanWork * Math.max(0, p.crew - (m.injured ?? 0)) / p.crew : 0
-    const rate = (hw + Math.max(0, p.robots - (m.robotsDown ?? 0)) * tr.robotWork) * tr.lead
+    const rate = (hw + Math.max(0, p.robots - (m.robotsDown ?? 0)) * tr.robotWork) * tr.lead * wx.work
     let work = rate * dtSols
     const order = surveyOrder(m.col, m.row)
     m.surveyIdx ??= 0

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { weatherAt } from '../src/sim/weather'
 import { Game } from '../src/sim/game'
 import { assessSite, baseAdvice } from '../src/sim/advisor'
 import { eventDef } from '../src/sim/events'
@@ -82,7 +83,9 @@ describe('methane-sea world', () => {
     const b = g.foundBase(col, row, '霧港', 8, 0, rich)
     b.auto = false
     g.computeRates(b, 0)
-    expect(b.rates.lifePower).toBeCloseTo(8 * 2 * 1.6, 5)
+    // An average day; cold and warm air move it a little.
+    expect(b.rates.lifePower! / (8 * 2 * 1.6)).toBeCloseTo(weatherAt(g, col, row).heat, 5)
+    expect(Math.abs(weatherAt(g, col, row).heat - 1)).toBeLessThan(0.16)
     // The kit's solar panels give next to nothing; the core's fission unit carries the outpost.
     expect(b.rates.powerGen).toBeGreaterThan(45)
     expect(b.rates.powerGen).toBeLessThan(50)
@@ -113,8 +116,9 @@ describe('methane-sea world', () => {
     expect(w.kw).toBeGreaterThan(d.kw * 2)
     const { lat, lon } = Terrain.center(wet.col, wet.row)
     g.state.storms.push({ lat, lon, radius: 0.2, vLat: 0, vLon: 0, until: g.state.t + 1e6 } as never)
-    const calm = w.kw
-    const base0 = w.b.rates.powerGen - calm
+    // Against an average day: rivers already run high after a few wet sols.
+    const base0 = w.b.rates.powerGen - w.kw
+    const calm = g.buildingDef('hydro').power * g.groundFactor(g.buildingDef('hydro'), { col: wet.col, row: wet.row }) / 1.5
     g.computeRates(w.b, 0)
     expect(w.b.rates.powerGen - base0).toBeGreaterThan(calm * 1.3)
   })

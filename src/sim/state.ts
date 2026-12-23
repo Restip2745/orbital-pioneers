@@ -112,6 +112,8 @@ export interface BaseRates {
   powerUse: number
   /** Net power over the power lines, kW: positive in, negative out (tidally locked worlds). */
   powerLink?: number
+  /** What the same plants would give on an average day, kW (today's weather left out). */
+  powerMean?: number
   /** Net change per sol for each stock. */
   net: Stock
   staffRatio: number
@@ -146,6 +148,10 @@ export interface BaseState {
   row: number
   founded: number
   stock: Stock
+  /** Share of sunlight lost to dust or frost on the solar panels (see sim/weather.ts). */
+  soil?: number
+  /** Bad weather already noted in the log (condition id). */
+  wxSaid?: string
   adults: number
   children: Cohort[]
   gestating: Cohort[]
@@ -302,6 +308,8 @@ export interface Mission {
   supplyUntil?: number
   /** Held up by a dust storm (already told the player). */
   stormHold?: boolean
+  /** Held up by ordinary bad weather rather than a storm: its name (see sim/weather.ts). */
+  wxHold?: string
   /** Recon: the player was warned of a storm coming. */
   stormWarned?: boolean
   /** Recon: ordered home early. */
