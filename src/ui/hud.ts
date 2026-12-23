@@ -2311,7 +2311,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         <button data-action="wakepause">${b.wakePaused ? '繼續喚醒' : '暫停喚醒'}</button></div>` : ''}
       <h3>電力與人力</h3>
       ${grid([
-        st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true }),
+        st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true, tip: '會隨天氣起伏。平常的壞天氣，電池會補上一半的缺口；大型風暴與面板髒汙不算在內' }),
         ...(r.powerLink ? [st('power', '輸電線', `${r.powerLink > 0 ? '收到' : '送出'} ${f0(Math.abs(r.powerLink))} kW`, { tip: '沿車隊路線架設的輸電線：電力有餘的哨站自動送電給不足的一方（已算進發電）' })] : []),
         st('sun', '太陽能係數', pct(r.solarFactor), { tip: '隨緯度、晝夜、天氣、沙塵暴與面板髒汙變化' }),
         st('staff', '設施人手', pct(r.staffRatio)),

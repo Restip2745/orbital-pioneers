@@ -149,6 +149,21 @@ describe('everyday weather', () => {
     expect(b.soil).toBeGreaterThan(0)
   })
 
+  it('batteries carry an outpost through half of a dull day, not through dirty panels', () => {
+    const g = world('super-earth')
+    const s = seek(g, x => weatherAt(g, x.col, x.row).kind.id === 'rain')
+    const b = g.foundBase(s.col, s.row, '雨港', 8, 2, rich)
+    for (let i = 0; i < 6; i++) b.buildings.push({ uid: 910 + i, def: 'solar', progress: 1, done: true, broken: false })
+    g.computeRates(b, 0)
+    const { powerGen, powerMean } = b.rates
+    expect(powerGen).toBeLessThan(powerMean!)
+    const panels = powerMean! - 2 * (powerMean! - powerGen)
+    expect(panels).toBeGreaterThan(0)
+    b.soil = 0.3
+    g.computeRates(b, 0)
+    expect(b.rates.powerGen).toBeLessThan(powerGen)
+  })
+
   it('a storm overhead takes over from the day’s weather without counting twice', () => {
     const g = world('cold-arid-rocky')
     const s = sites(g)[20]

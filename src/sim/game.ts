@@ -2454,7 +2454,7 @@ export class Game {
     const clean = 1 - soiling(b)
     const solar = open * wx.solar * clean
     // `avg`: the same plants on an average day, so nobody builds a power plant because of one cloudy afternoon.
-    let gen = 0, avg = 0, indUse = 0
+    let gen = 0, avg = 0, soiled = 0, indUse = 0
     for (let i = 0; i < defs.length; i++) {
       const d = defs[i]
       const site = buildingSite(b, done[i])
@@ -2462,7 +2462,9 @@ export class Game {
         const kw = site.annex
           ? d.solarPeakKw * this.solarFactor(site).factor * (specialtyFor(this.tile(site.col, site.row), Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1) * (1 - loss)
           : d.solarPeakKw * open * specialtyMul(this, b, d.id)
-        gen += kw * (site.annex ? wxAt(site).solar : wx.solar) * clean
+        const lit = kw * (site.annex ? wxAt(site).solar : wx.solar)
+        gen += lit * clean
+        soiled += lit * (1 - clean)
         avg += kw * climateAt(this, site.col, site.row).solar
       }
       if (d.power > 0) {
@@ -2494,6 +2496,8 @@ export class Game {
     const lineKw = powerLinkKw(this, b)
     gen = Math.max(0, gen + lineKw)
     avg = Math.max(0, avg + lineKw)
+    // Batteries charged on good days carry an outpost through half of an ordinary bad one (not a storm, nor dirty panels).
+    if (!inStorm) gen += BATTERY_SHARE * Math.max(0, avg - gen - soiled)
     const pop = this.basePopulation(b)
     // Sleepers in pods on the ground (a landed ark) draw standby power: their life support too.
     const podKw = (b.stasis ?? 0) * (this.tier.cargo.find(c => c.id === 'stasis')?.standbyKw ?? 0)
@@ -3037,6 +3041,9 @@ export class Game {
     return JSON.stringify(this.state)
   }
 }
+
+/** Share of an everyday-weather power dip the outposts' batteries make up. */
+const BATTERY_SHARE = 0.5
 
 /** Smallest net gain (t of ark methalox) that makes an empty fuel run worth a lander trip. */
 export const FUEL_RUN_MIN_GAIN = 5
