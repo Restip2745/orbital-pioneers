@@ -27,6 +27,7 @@ import { loadModels } from './assets'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
 import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
 import { icon } from '../ui/icons'
+import { mapLook, onTheme } from '../ui/theme'
 import { along, convoyPos } from '../sim/network'
 
 export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow' | 'sun' | 'wind'
@@ -324,18 +325,27 @@ export class SceneView {
     this.syncShipModules()
     this.ship.group.scale.setScalar(this.km(SHIP_KM))
     this.scene.add(this.ship.group)
-    this.shipMarker = makeMarker('ship', g.tier.ship.name, '#7fe3ff')
+    this.shipMarker = makeMarker('ship', g.tier.ship.name, 'ship')
     this.scene.add(this.shipMarker)
-    this.orbitLine = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x55c8ff, transparent: true, opacity: 0.45 }))
+    this.orbitLine = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: mapLook().orbit, transparent: true, opacity: 0.45 }))
     this.scene.add(this.orbitLine)
-    this.trackLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0x7fe3ff, dashSize: 0.01, gapSize: 0.008, transparent: true, opacity: 0.55 }))
+    this.trackLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: mapLook().ship, dashSize: 0.01, gapSize: 0.008, transparent: true, opacity: 0.55 }))
     this.planetGroup.add(this.trackLine)
     this.beam = new THREE.Mesh(
       new THREE.ConeGeometry(1, 1, 24, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0x55c8ff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+      new THREE.MeshBasicMaterial({ color: mapLook().orbit, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
     )
     this.scene.add(this.beam)
     onProgress?.(1, '就緒')
+  }
+
+  /** Recolours the ark's orbit lines after the HUD's look changed (markers redraw themselves). */
+  applyLook(): void {
+    if (!this.orbitLine) return
+    const look = mapLook()
+    ;(this.orbitLine.material as THREE.LineBasicMaterial).color.set(look.orbit)
+    ;(this.trackLine.material as THREE.LineDashedMaterial).color.set(look.ship)
+    ;(this.beam.material as THREE.MeshBasicMaterial).color.set(look.orbit)
   }
 
   setQuality(q: Quality): void {
@@ -1237,7 +1247,7 @@ export class SceneView {
     beacon.scale.setScalar(0.035)
     beacon.position.copy(p).multiplyScalar(1 + this.km(0.05))
     this.planetGroup.add(beacon)
-    const label = makeMarker('house', b.name, '#9dffd9')
+    const label = makeMarker('house', b.name, '#a5edca')
     label.position.copy(p).multiplyScalar(1 + this.km(0.05))
     this.planetGroup.add(label)
     const v: BaseVisual = { group, buildings: new Map(), beacon, label, ark: !!b.ark }
@@ -1672,7 +1682,7 @@ export class SceneView {
       }
       const geo = new THREE.BufferGeometry().setFromPoints(pts)
       const colors: number[] = []
-      const col = new THREE.Color(r.cut ? 0xffb060 : 0x9dffd9)
+      const col = new THREE.Color(r.cut ? 0xffb060 : 0xa5edca)
       for (let i = 0; i <= n; i++) {
         const f = i <= upto ? 1 : 0.25
         colors.push(col.r * f, col.g * f, col.b * f)
@@ -1693,7 +1703,7 @@ export class SceneView {
       if (!v || v.key !== key) {
         if (v) this.planetGroup.remove(v.sprite)
         const label = c.kind === 'pioneer' ? `拓荒隊 ${c.adults} 人` : `車隊 ${c.adults} 人`
-        const sprite = makeMarker(c.kind === 'pioneer' ? 'person' : 'staff', label, c.held ? '#ffb060' : '#9dffd9')
+        const sprite = makeMarker(c.kind === 'pioneer' ? 'person' : 'staff', label, c.held ? '#ffb060' : '#a5edca')
         this.planetGroup.add(sprite)
         v = { sprite, key }
         this.convoyMarks.set(c.id, v)
@@ -1998,7 +2008,7 @@ export class SceneView {
     this.drawFog(ctx)
     // Grid every tile, faint (data layers only: the plain terrain view stays clean).
     if (this.mapMode !== 'terrain') {
-    ctx.strokeStyle = 'rgba(140,200,255,0.10)'
+    ctx.strokeStyle = 'rgba(255,205,160,0.10)'
     ctx.lineWidth = 1
     ctx.beginPath()
     for (let c = 0; c <= TILE_COLS; c++) { ctx.moveTo(c * cw, 0); ctx.lineTo(c * cw, OVERLAY_H) }
@@ -2498,32 +2508,45 @@ export function glowTexture(): THREE.Texture {
 const MISSION_MARK: Record<string, [string, string, string]> = {
   probe: ['probe', '探測器', '#ffd25a'],
   recon: ['staff', '偵查隊', '#ffd25a'],
-  outpost: ['kit', '建站', '#9dffd9'],
-  transport: ['lander', '登陸艇', '#7fe3ff'],
+  outpost: ['kit', '建站', '#a5edca'],
+  transport: ['lander', '登陸艇', 'ship'],
   rescue: ['lander', '救援艇', '#ff9a8a'],
-  airlift: ['lander', '空運', '#7fe3ff'],
+  airlift: ['lander', '空運', 'ship'],
 }
+
+/** Redraws of the markers in use, for when the HUD's look changes. */
+const markerPaints = new Set<WeakRef<() => void>>()
+onTheme(() => markerPaints.forEach(r => { const f = r.deref(); if (f) f(); else markerPaints.delete(r) }))
 
 /**
  * Screen-space unit marker: a round icon badge with a name, drawn from the
- * same SVG icons as the HUD. Fixed pixel size at any distance.
+ * same SVG icons as the HUD. Fixed pixel size at any distance. `tone` is a colour, or
+ * 'ship' for the ark's own (which follows the HUD's look).
  */
-function makeMarker(iconName: string, text: string, color: string, badge?: string): THREE.Sprite {
+function makeMarker(iconName: string, text: string, tone: string, badge?: string): THREE.Sprite {
   const c = document.createElement('canvas')
   c.width = 320
   c.height = 64
   const x = c.getContext('2d')!
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace
+  let color = ''
   const draw = (img?: HTMLImageElement) => {
     x.clearRect(0, 0, c.width, c.height)
     x.beginPath()
     x.arc(32, 32, 24, 0, Math.PI * 2)
-    x.fillStyle = 'rgba(6, 12, 22, 0.85)'
+    x.fillStyle = mapLook().back
     x.fill()
     x.lineWidth = 3
     x.strokeStyle = color
     x.stroke()
+    // A second, faint ring: the double rim the panels have.
+    x.beginPath()
+    x.arc(32, 32, 28.5, 0, Math.PI * 2)
+    x.lineWidth = 1
+    x.globalAlpha = 0.45
+    x.stroke()
+    x.globalAlpha = 1
     if (img) x.drawImage(img, 17, 17, 30, 30)
     if (badge) {
       // Small numbered disc on the badge's upper right, like a notification count.
@@ -2532,7 +2555,7 @@ function makeMarker(iconName: string, text: string, color: string, badge?: strin
       x.fillStyle = color
       x.fill()
       x.lineWidth = 2.5
-      x.strokeStyle = 'rgba(6, 12, 22, 0.95)'
+      x.strokeStyle = 'rgba(23, 19, 31, 0.95)'
       x.stroke()
       x.font = 'bold 18px sans-serif'
       x.textAlign = 'center'
@@ -2542,7 +2565,7 @@ function makeMarker(iconName: string, text: string, color: string, badge?: strin
       x.textAlign = 'start'
       x.textBaseline = 'alphabetic'
     }
-    x.font = '600 26px "Noto Sans TC", "Microsoft JhengHei", sans-serif'
+    x.font = mapLook().font
     x.fillStyle = color
     x.shadowColor = 'rgba(0,0,0,0.9)'
     x.shadowBlur = 6
@@ -2550,14 +2573,26 @@ function makeMarker(iconName: string, text: string, color: string, badge?: strin
     x.shadowBlur = 0
     tex.needsUpdate = true
   }
-  draw()
-  if (typeof Image !== 'undefined') {
-    const img = new Image()
-    const svg = icon(iconName).replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" style="color:${color}" `).replace(/currentColor/g, color)
-    img.onload = () => draw(img)
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  const paint = () => {
+    color = tone === 'ship' ? mapLook().ship : tone
+    const { font } = mapLook()
+    let icn: HTMLImageElement | undefined
+    draw()
+    // Canvas text does not wait for web fonts: draw once more when the face is in.
+    if (typeof document !== 'undefined' && document.fonts && !document.fonts.check(font, text)) {
+      document.fonts.load(font, text).then(() => { if (mapLook().font === font) draw(icn) }, () => { /* keeps the fallback face */ })
+    }
+    if (typeof Image !== 'undefined') {
+      const img = new Image()
+      const svg = icon(iconName).replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" style="color:${color}" `).replace(/currentColor/g, color)
+      img.onload = () => { icn = img; draw(img) }
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+    }
   }
+  paint()
+  markerPaints.add(new WeakRef(paint))
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, sizeAttenuation: false }))
+  s.userData.paint = paint // held by the sprite, so the redraw list lets go with it
   s.center.set(32 / 320, 0.5)
   s.scale.set(0.2, 0.04, 1)
   s.renderOrder = 10
