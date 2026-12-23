@@ -18,7 +18,9 @@ export const STEPS: Step[] = [
     body: () => `艦長已經報告完現況。第一個目標是在船上資源耗盡前，讓地面殖民地<b>自給自足</b>。
       遊戲沒有終點，可以一直經營下去；長期的主線是在軌道上建造第二艘方舟（「方舟」面板的「主線」分頁）。<br><br>
       大致流程是：<b>從軌道掃描 → 找好地點 → 派探測器確認 → 建立前哨 → 運物資下去擴建</b>。
-      這份引導會一步步帶你做，完成條件達成時會自動進到下一步。隨時可以按「關閉引導」，之後從右上角 ☰ 的「引導」再打開。`,
+      這份引導會一步步帶你做，完成條件達成時會自動進到下一步。按標題列可以收起成一行，「關閉引導」則完全關掉，之後從右上角 ☰ 的「引導」再打開。`,
+    // Read-and-continue, but once the clock has run a while the player is already under way.
+    done: g => g.sol >= 0.25 || g.state.missions.length > 0 || g.state.bases.length > 0,
   },
   {
     title: '1. 從軌道掃描星球',
@@ -141,12 +143,13 @@ export class Tutorial {
       if (a.dataset.tut === 'next') t.step = Math.min(STEPS.length - 1, t.step + 1)
       if (a.dataset.tut === 'prev') t.step = Math.max(0, t.step - 1)
       if (a.dataset.tut === 'close') t.enabled = false
+      if (a.dataset.tut === 'min') t.min = !t.min
       this.render()
       this.onChange()
     })
   }
 
-  private get state(): { step: number; enabled: boolean } {
+  private get state(): { step: number; enabled: boolean; min?: boolean } {
     const s = this.game.state
     if (!s.tutorial) s.tutorial = { step: 0, enabled: false }
     return s.tutorial
@@ -163,25 +166,30 @@ export class Tutorial {
 
   render(): void {
     const t = this.state
-    // Auto-advance past every step that is already done.
+    // Auto-advance past every step that is already done; a new step unfolds the card again.
+    const was = t.step
     while (t.enabled && t.step < STEPS.length - 1 && STEPS[t.step].done?.(this.game, this.view)) t.step++
+    if (t.step !== was) t.min = false
     let html = ''
     // The captain's briefing comes first; the guide waits until it is over.
     const show = t.enabled && this.game.state.briefing === undefined
     if (show) {
       const st = STEPS[t.step]
       const auto = !!st.done
-      html = `<div class="tut-head"><b>新手引導</b><span class="muted num">${t.step + 1} / ${STEPS.length}</span></div>
-        <h3>${st.title}</h3>
+      // The header row folds the card to one line (and back); it also stays folded while a side panel is open (CSS).
+      html = `<button class="tut-head" data-tut="min" aria-expanded="${!t.min}" aria-label="${t.min ? '展開引導' : '收起引導'}">
+          <b>新手引導</b><span class="tut-t">${st.title}</span><span class="muted num">${t.step + 1} / ${STEPS.length}</span><i>${t.min ? '▸' : '▾'}</i></button>
+        <div class="tut-full"><h3>${st.title}</h3>
         <div class="tut-body">${st.body(this.game, this.view)}</div>
         <div class="tut-foot">
           ${t.step === STEPS.length - 1 ? '' : '<button data-tut="close">關閉引導</button>'}
           <span class="grow muted">${auto ? '完成後自動繼續' : ''}</span>
           <button data-tut="prev" ${t.step === 0 ? 'disabled' : ''}>上一步</button>
           ${t.step < STEPS.length - 1 ? `<button data-tut="next" class="${auto ? '' : 'primary'}">${auto ? '跳過這步' : '下一步'}</button>` : '<button data-tut="close" class="primary">完成</button>'}
-        </div>`
+        </div></div>`
     }
     this.el.hidden = !show
+    this.el.classList.toggle('min', !!t.min)
     if (html === this.last) return
     this.last = html
     this.el.innerHTML = this.game.loc(html)

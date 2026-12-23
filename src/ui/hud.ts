@@ -88,11 +88,11 @@ const pct = (v: number) => `${Math.round(v * 100)}%`
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 /**
- * One cell of a compact stat grid: icon + value. The name (and an optional
- * explanation) shows in a popover on hover, so the grid stays dense.
+ * One cell of a compact stat grid: icon, a small name label and the value. An optional
+ * explanation shows in a popover (hover, or tap on touch).
  */
 function st(ic: string, name: string, value: string, o: { cls?: string; tip?: string; sub?: string; wide?: boolean } = {}): string {
-  return `<div class="st${o.wide ? ' wide' : ''}" data-tip="${esc(name)}${o.tip ? '|' + esc(o.tip) : ''}">${icon(ic)}<span><b class="${o.cls ?? ''}">${value}</b>${o.sub ? `<small>${o.sub}</small>` : ''}</span></div>`
+  return `<div class="st${o.wide ? ' wide' : ''}" data-tip="${esc(name)}${o.tip ? '|' + esc(o.tip) : ''}">${icon(ic)}<span><i class="lbl">${esc(name)}</i><b class="${o.cls ?? ''}">${value}</b>${o.sub ? `<small>${o.sub}</small>` : ''}</span></div>`
 }
 const grid = (cells: string[]) => `<div class="sg">${cells.join('')}</div>`
 const STOCK_ICON: Record<string, string> = { metals: 'metals', polymers: 'polymers', parts: 'parts', water: 'water', food: 'food', oxygen: 'oxygen', methalox: 'methalox' }
@@ -1157,10 +1157,13 @@ export class Hud {
       if (!touch) return
       clearTimeout(hideTimer)
       const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null
-      if (!el || !root.contains(el)) { show(null); return }
+      // A tap on a button acts at once; its tip would only linger over whatever the tap opens.
+      if (!el || !root.contains(el) || el.matches('button, [data-action]')) { show(null); return }
       show(el)
       hideTimer = window.setTimeout(() => show(null), 2600)
     }, true)
+    // A tip is pinned to where its element was: scrolling the panel leaves it behind, so drop it.
+    document.addEventListener('scroll', () => { if (cur) show(null) }, true)
     root.addEventListener('mouseleave', () => { cur = null; tip.hidden = true })
   }
 
@@ -2248,27 +2251,34 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
 
   private buildCard(b: BaseState, d: BuildingDef, annexId?: number): string {
     const g = this.game
-    const cost = (c: Partial<Stock>) => Object.entries(c).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${(+v!).toFixed(1).replace(/\.0$/, '')}`).join('、') || '免費'
     const why = g.canBuild(b, d.id, annexId)
     const plan = d.onSea ? undefined : g.sitePlan(b, d.id, annexId)
-    const out = [
-      d.power ? `${d.power > 0 ? '+' : ''}${d.power} kW` : '',
-      d.solarPeakKw ? `峰值 ${d.solarPeakKw} kW` : '',
-      d.housing ? `居住 ${d.housing}` : '',
-      d.shielding ? `屏蔽 ${d.shielding}` : '',
-      d.staff ? `人手 ${d.staff}` : '',
-      d.produces ? Object.entries(d.produces).map(([k, v]) => `+${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
-      d.consumes ? Object.entries(d.consumes).map(([k, v]) => `−${v} ${STOCK_NAMES[k as keyof Stock]}`).join(' ') : '',
-      d.annex && annexId === undefined ? '可蓋在腹地' : '',
-    ].filter(Boolean).join(' · ')
+    const num = (v: number) => (+v).toFixed(1).replace(/\.0$/, '')
+    // What it takes: one chip per material, the ones this base is short of in amber.
+    const costs = Object.entries(g.buildingCost(d, plan?.metalMul)).map(([k, v]) =>
+      `<span class="bc${b.stock[k as keyof Stock] < v! ? ' lack' : ''}">${STOCK_NAMES[k as keyof Stock]} ${num(v!)}</span>`)
+    if (d.requiresItem) costs.push(`<span class="bc${(b.items[d.requiresItem] ?? 0) < 1 ? ' lack' : ''}">${g.itemName(d.requiresItem)} 1</span>`)
+    costs.push(`<span class="bc">${Math.round(d.labor * (plan?.laborMul ?? 1))} 工</span>`)
+    // What it gives (green) and what it draws (plain).
+    const fx = [
+      d.power ? `<span class="${d.power > 0 ? 'good' : ''}">${d.power > 0 ? '+' : '−'}${Math.abs(d.power)} kW</span>` : '',
+      d.solarPeakKw ? `<span class="good">峰值 ${d.solarPeakKw} kW</span>` : '',
+      d.housing ? `<span class="good">居住 ${d.housing}</span>` : '',
+      d.shielding ? `<span class="good">屏蔽 ${d.shielding}</span>` : '',
+      ...Object.entries(d.produces ?? {}).map(([k, v]) => `<span class="good">+${v} ${STOCK_NAMES[k as keyof Stock]}</span>`),
+      ...Object.entries(d.consumes ?? {}).map(([k, v]) => `<span>−${v} ${STOCK_NAMES[k as keyof Stock]}</span>`),
+      d.staff ? `<span>人手 ${d.staff}</span>` : '',
+      d.annex && annexId === undefined ? '<span>可蓋在腹地</span>' : '',
+    ].filter(Boolean).join('')
+    // Ground that needs work: a short badge by the name, the whole note in its tip.
+    const slope = plan && plan.cls > 0 ? `<span class="badge ${plan.cls > 1 ? 'warn' : ''} slope" data-tip="${esc(plan.note.split(' · ')[0])}|${esc(plan.note)}">${esc(plan.note.split(' · ')[0])}</span>` : ''
     const btn = annexId === undefined
       ? `<button data-action="dlgbuild" data-arg="${d.id}" ${why && !why.includes('不足') && !why.includes('需要從方舟') ? 'disabled' : ''}>建造</button>`
       : `<button data-action="annexbuild" data-arg="${annexId}:${d.id}" ${why ? 'disabled' : ''}>建造</button>`
-    return `<div class="card"><div class="title"><b>${d.name}</b>${btn}</div>
+    return `<div class="card build"><div class="title"><b>${d.name}${slope}</b>${btn}</div>
       ${annexId === undefined ? `<div class="desc">${d.description}</div>` : ''}
-      <div class="meta">${cost(g.buildingCost(d, plan?.metalMul))}${d.requiresItem ? ` ＋ ${g.itemName(d.requiresItem)} 1` : ''} · ${Math.round(d.labor * (plan?.laborMul ?? 1))} 工</div>
-      ${plan && plan.cls > 0 ? `<div class="meta">${icon('slope')} ${esc(plan.note)}</div>` : ''}
-      <div class="meta">${out}</div>
+      <div class="bcs">${costs.join('')}</div>
+      ${fx ? `<div class="bfx">${fx}</div>` : ''}
       ${why ? `<div class="meta warn">${esc(why)}</div>` : ''}</div>`
   }
 

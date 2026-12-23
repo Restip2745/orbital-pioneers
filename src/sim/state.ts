@@ -479,7 +479,8 @@ export interface GameState {
   outcomeText: string
   nextId: number
   /** Optional guided tutorial progress (absent in older saves). */
-  tutorial?: { step: number; enabled: boolean }
+  /** Guide progress; `min` = folded to its one-line header by the player. */
+  tutorial?: { step: number; enabled: boolean; min?: boolean }
   /** Page of the captain's opening briefing while it is still to be shown (absent once done, and in older saves). */
   briefing?: number
   /** Named people and robots (awake crew, colonists on the ground, robots). */
