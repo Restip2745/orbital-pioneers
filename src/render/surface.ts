@@ -24,6 +24,9 @@ export interface SurfaceUniforms {
   uHazeDensity: { value: number }
   /** Sun direction in the planet's own frame (the mesh's object space). */
   uSunObj: { value: THREE.Vector3 }
+  /** Weather on the ground in view: frost or snow lying, and rain-wet, 0–1. */
+  uFrost: { value: number }
+  uWet: { value: number }
 }
 
 /** Most base-site terrain patches the planet surface cuts holes for. */
@@ -47,6 +50,7 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
     uHazeColor: { value: new THREE.Color(0.8, 0.6, 0.45) },
     uHazeDensity: { value: 0 },
     uSunObj: { value: new THREE.Vector3(1, 0, 0) },
+    uFrost: { value: 0 }, uWet: { value: 0 },
   }
   const patch = !!opts.patch
   if (opts.holes) uniforms.uHoles = opts.holes
@@ -68,11 +72,14 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
         uniform vec3 uHazeColor;
         uniform float uHazeDensity;
         uniform vec3 uSunObj;
+        uniform float uFrost;
+        uniform float uWet;
         const float RADIUS_M = ${radiusM.toFixed(1)};
         ${patch ? 'varying float vRim;\nvarying float vTint;' : 'const float vRim = 1.0;\nconst float vTint = 1.0;'}
         ${holes ? `uniform vec4 uHoles[${MAX_SITE_HOLES}];` : ''}
         ${sea ? 'uniform sampler2D uSeaMap;' : ''}
         float gSea;
+        float gPuddle = 0.0;
 
         // pcg3d integer hash: stable for lattice coordinates in the hundreds of thousands.
         vec3 hash3(vec3 p) {
@@ -176,6 +183,14 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
           shade *= 1.0 + 0.14 * clamp(cc.y, 0.0, 1.0) * wc + 0.16 * clamp(ca.y, 0.0, 1.0) * wa + 0.18 * clamp(cb.y, 0.0, 1.0) * wb;   // bright ejecta
           diffuseColor.rgb *= shade * (1.0 - rocks);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + 0.03, dust);
+          // Weather lying on the ground: snow and frost gather in patches first, rain darkens and pools.
+          if (uFrost > 0.01 || uWet > 0.01) {
+            float lie = 0.6 * vnoise(pm / 90.0) + 0.4 * vnoise(pm / 17.0);
+            float cover = smoothstep(0.92 - 1.15 * uFrost, 1.34 - 1.05 * uFrost, lie + 0.12) * (1.0 - 0.55 * rocks);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.84, 0.90), cover * (0.45 + 0.45 * uFrost));
+            gPuddle = uWet * smoothstep(0.62, 0.40, lie) * lod(pm / 17.0);
+            diffuseColor.rgb *= 1.0 - 0.24 * uWet - 0.2 * gPuddle;
+          }
           // Height in planet radii (the view-space unit) for the bump below.
           gDetailH = h * 2.0 / RADIUS_M; // exaggerated like the large-scale relief, so it reads from above
         } else {
@@ -186,10 +201,12 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, radiusKm: numb
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         // Dusty regolith barely glints: damp the grazing-angle Fresnel sheen that otherwise
         // turns the whole plain silver when you look toward a low sun.
-        material.specularColor *= mix(0.35, 1.0, gSea);
-        material.specularF90 = mix(0.25, 1.0, gSea);`)
+        float gloss = max(gSea, max(gPuddle, uWet * 0.35));
+        material.specularColor *= mix(0.35, 1.0, gloss);
+        material.specularF90 = mix(0.25, 1.0, gloss);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.12, gSea);`)
+        roughnessFactor = mix(roughnessFactor, 0.12, gSea);
+        roughnessFactor = mix(roughnessFactor - 0.25 * uWet, 0.2, gPuddle);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           // perturbNormalArb normalises the screen-space position steps, so give it slope (height per unit length), not height per pixel.

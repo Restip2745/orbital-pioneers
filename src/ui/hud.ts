@@ -22,6 +22,8 @@ import { relationsCard, sagaPanel } from './saga'
 import { milestonesFor, optionalMilestone, OVERHAUL, STANDING_POPULATION, condition, conditionWord, saga, yearSols } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
+import { launchWeather, outpostWeather, weatherCard, weatherPill } from './weather'
+import { cleanPanels } from '../sim/weather'
 import { playArkCine } from './arkCine'
 import { confirmLanding } from './landing'
 import { landArk } from '../sim/landing'
@@ -97,6 +99,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 function st(ic: string, name: string, value: string, o: { cls?: string; tip?: string; sub?: string; wide?: boolean } = {}): string {
   return `<div class="st${o.wide ? ' wide' : ''}" data-tip="${esc(name)}${o.tip ? '|' + esc(o.tip) : ''}">${icon(ic)}<span><i class="lbl">${esc(name)}</i><b class="${o.cls ?? ''}">${value}</b>${o.sub ? `<small>${o.sub}</small>` : ''}</span></div>`
 }
+/** What a waiting lander is waiting out. */
+const holdName = (m: { wxHold?: string }) => m.wxHold ?? '沙塵暴'
 const grid = (cells: string[]) => `<div class="sg">${cells.join('')}</div>`
 const STOCK_ICON: Record<string, string> = { metals: 'metals', polymers: 'polymers', parts: 'parts', water: 'water', food: 'food', oxygen: 'oxygen', methalox: 'methalox' }
 
@@ -166,6 +170,7 @@ export class Hud {
   private logEl: HTMLElement
   private missionsEl: HTMLElement
   private unitsEl: HTMLElement
+  private wxEl: HTMLElement
   private goalEl: HTMLElement
   private crisisEl: HTMLElement
   /** The countdown card, recomputed at most twice a second (readiness is not free). */
@@ -189,6 +194,7 @@ export class Hud {
       <div id="hovercard" class="panel" hidden></div>
       <div id="mapnav"></div>
       <div id="units" class="panel"></div>
+      <div id="wxpill" hidden></div>
       <div id="log" class="panel collapsed"><div class="panel-head"><h2>事件日誌</h2><button class="logclose" data-action="logtoggle" data-tip="收起日誌|只在地圖上留下最新的幾則通知">收起</button></div><div class="entries"></div>
         <div class="feed" data-action="logtoggle"></div><button class="logbtn" data-action="logtoggle" data-tip="事件日誌|打開完整的事件紀錄">${icon('clock')}<span>日誌</span></button></div>
       <div id="tl"><div id="goal" class="panel"></div><div id="crisis" class="panel" hidden></div>
@@ -206,6 +212,7 @@ export class Hud {
     this.logEl = root.querySelector('#log .entries')!
     this.missionsEl = root.querySelector('#missions .list')!
     this.unitsEl = root.querySelector('#units')!
+    this.wxEl = root.querySelector('#wxpill')!
     this.goalEl = root.querySelector('#goal')!
     this.crisisEl = root.querySelector('#crisis')!
     this.feedEl = root.querySelector('#log .feed')!
@@ -686,6 +693,20 @@ export class Hud {
         }
         break
       }
+      case 'wxclean': {
+        const b = g.state.bases.find(x => x.id === Number(arg))
+        if (b) { const why = cleanPanels(g, b); this.toast(why || '面板清乾淨了，接下來 2 sol 建造會慢一點。', why ? 'bad' : 'good'); this.renderRight(true) }
+        break
+      }
+      case 'wxopen': {
+        const [col, row] = arg.split(',').map(Number)
+        if (g.baseAt(col, row)) this.baseTab = 'overview'
+        if (this.view.currentFocus.kind !== 'unit' || g.baseAt(col, row)) this.view.select({ col, row })
+        this.showDrawer('right')
+        this.renderRight(true)
+        this.right.querySelector('.card.wx')?.scrollIntoView({ block: 'center' })
+        break
+      }
       case 'gotobase': {
         const b = g.state.bases.find(x => x.id === Number(arg))
         if (b) this.focusUnit(`b:${b.id}`)
@@ -1146,6 +1167,7 @@ export class Hud {
       const soon = now ? undefined : g.knownStormAt(d.col, d.row, g.hasWeatherSat ? 3 : 1)
       if (now || soon) body = `<div class="card warnlist">${icon('risk')}${now ? '這裡目前被沙塵暴籠罩，登陸艇會在軌道上等到能見度恢復才降落。' : '預報沙塵暴即將抵達這裡，降落或停留期間可能被困。'}</div>` + body
     }
+    if (['probe', 'recon', 'outpost', 'transport', 'request', 'build', 'uplift', 'airlift'].includes(d.kind)) body += launchWeather(g, d.col, d.row)
     // Dead ends (nothing left to decide) offer only 知道了; dialogs that must be answered have no 取消.
     const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis'].includes(d.kind)
     const cancel = mustAnswer || buttons === gotIt ? '' : '<button data-action="dlgclose">取消</button>'
@@ -1291,6 +1313,7 @@ export class Hud {
     this.renderFeed()
     this.renderGoal()
     this.renderCrisis()
+    this.renderWeather()
     this.renderMissions()
     this.renderUnits()
     this.renderDock()
@@ -1396,7 +1419,7 @@ export class Hud {
     const s = g.state
     const obs = s.stormObs ?? []
     const sat = g.hasWeatherSat
-    const src = sat ? '氣象衛星即時追蹤，預報 3 sol' : `${esc(g.tier.ship.name)}經過時更新，預報 1 sol`
+    const src = sat ? '氣象衛星即時追蹤，風暴預警 3 sol' : `${esc(g.tier.ship.name)}經過時更新，風暴預警 1 sol`
     const rows = obs.map(o => {
       const p = g.predictStorm(o, s.t)
       const age = (s.t - o.t) / g.solSeconds
@@ -1409,10 +1432,11 @@ export class Hud {
         <div class="meta">${o.global ? '覆蓋全球' : `半徑約 ${f0(o.radius * g.planet.radiusKm)} km · 向${o.vLon >= 0 ? '東' : '西'}${o.vLat > 0.004 ? '北' : o.vLat < -0.004 ? '南' : ''}移動 ${f0(Math.hypot(o.vLat, o.vLon) * g.planet.radiusKm)} km/sol`}${hits.length ? ` · <span class="warn">籠罩 ${hits.join('、')}</span>` : ''}</div></div>`
     }).join('')
     return `<h3>天氣 <span class="muted">${src}</span></h3>
+      ${outpostWeather(g)}
       ${rows || '<div class="hint">目前沒有觀測到沙塵暴。</div>'}
       <div class="hint">新沙塵暴提醒：${([['all', '全部'], ['near', '只限影響我方'], ['off', '只記日誌']] as const).map(([k, l]) =>
         `<button class="${(s.stormNotify ?? 'all') === k ? 'active' : ''}" data-action="stormnotify" data-arg="${k}">${l}</button>`).join(' ')}</div>
-      ${sat ? '' : '<div class="hint">在「製造」建造氣象衛星，可以即時掌握全球沙塵暴並提早預警。</div>'}`
+      ${sat ? '' : '<div class="hint">在「製造」建造氣象衛星，可以即時掌握全球沙塵暴並提早預警，各地的天氣預報也從 3 sol 延長到 6 sol、更準。</div>'}`
   }
 
   private renderLeft(): void {
@@ -1629,7 +1653,9 @@ export class Hud {
       else if (this.baseTab === 'grow') body += this.baseGrow(base)
       else body += this.baseBuild(base)
     } else {
-      body = this.siteSection(sel.col, sel.row) + this.tileInfo(sel.col, sel.row) + this.tileActions(sel.col, sel.row)
+      const known = g.tileView(sel.col, sel.row)
+      body = this.siteSection(sel.col, sel.row) + this.tileInfo(sel.col, sel.row)
+        + this.tileActions(sel.col, sel.row) + (known.scan > 0 || known.surveyed ? weatherCard(g, sel.col, sel.row) : '')
     }
     if (this.set(this.right, `${head}<div class="panel-body">${body}</div>`)) this.right.querySelector('.panel-body')!.scrollTop = scroll
   }
@@ -1866,7 +1892,7 @@ export class Hud {
       const obs = s.stormObs?.length ?? 0
       const linked = s.bases.length
       const say = id === 'relay' ? `中繼鏈路正常，${linked ? `${linked} 座哨站全部在線，` : ''}地面機器人遙控延遲大幅降低。`
-        : id === 'weathersat' ? `全球雲圖更新中，${obs ? `目前追蹤 ${obs} 場沙塵暴` : '目前沒有看到沙塵暴'}，預報可提前 3 sol。`
+        : id === 'weathersat' ? `全球雲圖更新中，${obs ? `目前追蹤 ${obs} 場沙塵暴` : '目前沒有看到沙塵暴'}，沙塵暴可提前 3 sol 預警，各地天氣能預報 6 sol。`
         : id === 'powersat' ? `微波輸電運作中，總功率 ${f0(def.beamedPowerKw ?? 0)} kW，分給有整流天線的哨站。`
         : `${def.name}運作正常。`
       return `${head(def.name, '運作中的軌道設施')}<div class="panel-body">
@@ -1902,7 +1928,7 @@ export class Hud {
       let say = ''
       let extra = ''
       if (m.phase === 'scheduled') say = `我們在船上待命，方舟約 ${hrs(left)}後經過 ${where} 上空就出發。`
-      else if (m.phase === 'descent') say = m.stormHold ? `${where} 被沙塵暴籠罩，我們在軌道上盤旋等待。` : `下降中，約 ${hrs(left)}後在 ${where} 著陸。`
+      else if (m.phase === 'descent') say = m.stormHold ? `${where} 有${holdName(m)}，我們在軌道上盤旋等待。` : `下降中，約 ${hrs(left)}後在 ${where} 著陸。`
       else if (m.phase === 'ascent') say = `任務完成，正在返回${g.tier.ship.name}，約 ${hrs(left)}後對接。`
       else if (m.phase === 'hop') say = `跳躍飛行中，約 ${hrs(left)}後抵達。`
       if (m.kind === 'recon' && m.phase === 'surface') {
@@ -1910,7 +1936,7 @@ export class Hud {
         const finds = (s.finds ?? []).filter(x => x.t >= (m.landT ?? 0) && Math.abs(x.row - m.row) <= 2)
         const supply = m.supplyUntil ? (m.supplyUntil - s.t) / g.solSeconds : 0
         const stay = m.stormHold ? '' : `預定還要停留 ${hrs(left)}。`
-        say = `${m.stormHold ? '沙塵暴中無法起飛，大家待在登陸艇裡。' : ''}目前調查了 ${n} 個區域${finds.length ? `，找到${finds.map(x => FIND_INFO[x.kind].name).join('、')}` : '，還沒有特別的發現'}。${stay}補給還能撐 ${f1(Math.max(0, supply))} sol。${m.injured ? `有 ${m.injured} 人受傷。` : ''}${m.robotsDown ? `${m.robotsDown} 台機器人故障。` : ''}`
+        say = `${m.stormHold ? `${holdName(m)}中無法起飛，大家待在登陸艇裡。` : ''}目前調查了 ${n} 個區域${finds.length ? `，找到${finds.map(x => FIND_INFO[x.kind].name).join('、')}` : '，還沒有特別的發現'}。${stay}補給還能撐 ${f1(Math.max(0, supply))} sol。${m.injured ? `有 ${m.injured} 人受傷。` : ''}${m.robotsDown ? `${m.robotsDown} 台機器人故障。` : ''}`
         extra = `
           <div class="title mt-1"><span>調查進度</span><span class="num">${n} / 25 個區域</span></div>
           <div class="bar"><i style="width:${(n / 25) * 100}%"></i></div>
@@ -1920,6 +1946,7 @@ export class Hud {
             st('food', '補給', `${f1(Math.max(0, supply))} sol`, { cls: supply < 2 ? 'bad' : supply < 4 ? 'warn' : '' }),
             st('dose', '地表劑量', `${f0(m.dose ?? 0)} mSv`),
           ])}
+          ${weatherCard(g, m.col, m.row)}
           ${team.length ? `<div class="chips">${team.map(x => { const r = reconRole(x.role); return `<span class="chip human" data-tip="${esc(x.name)}|${esc(x.role)}${r ? ' · ' + esc(ROLE_INFO[r].effect) : ''}">${icon('person')}${esc(x.name)}${r ? `<i style="font-style:normal;color:#ffd36b;margin-left:3px">${ROLE_INFO[r].label}</i>` : ''}</span>` }).join('')}</div>` : ''}
           ${finds.length ? finds.map(x => `<div class="card find">${icon(FIND_INFO[x.kind].icon)}<div><b>${FIND_INFO[x.kind].name} · ${g.tileName(x.col, x.row)}</b><small>${FIND_INFO[x.kind].effect}</small></div></div>`).join('') : ''}`
       } else if (m.phase === 'surface') {
@@ -2266,6 +2293,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         ${a.build ? `<button class="primary" data-action="dlgbuild" data-arg="${a.build}">建造</button>` : a.transport ? `<button class="primary" data-action="advtr" data-arg="${a.transport}">安排運輸</button>` : ''}</div>
         <div class="desc">${a.why}</div></div>`).join('')}
       ${this.fuelRow(b)}
+      ${weatherCard(g, b.col, b.row, b)}
       <h3>成員 <span class="muted">${b.adults} 人 · ${b.robots} 台機器人</span></h3>
       ${rosterChips(g.peopleAt(b.id), g.peopleAt(b.id, 'robot'), g.manager(b)?.id)}
       <h3>人口與防護</h3>
@@ -2285,7 +2313,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       ${grid([
         st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true }),
         ...(r.powerLink ? [st('power', '輸電線', `${r.powerLink > 0 ? '收到' : '送出'} ${f0(Math.abs(r.powerLink))} kW`, { tip: '沿車隊路線架設的輸電線：電力有餘的哨站自動送電給不足的一方（已算進發電）' })] : []),
-        st('sun', '太陽能係數', pct(r.solarFactor), { tip: '隨緯度、晝夜與沙塵暴變化' }),
+        st('sun', '太陽能係數', pct(r.solarFactor), { tip: '隨緯度、晝夜、天氣、沙塵暴與面板髒汙變化' }),
         st('staff', '設施人手', pct(r.staffRatio)),
         st('labor', '建造人力', `${f1(r.labor)} 工/sol`),
         st('kit', '施工隊', `${g.buildCrews(b)} 隊`, { tip: '每約 4 人份的人力組成一隊，可同時施工的項目數（最多 6）。人越多、機器人越多，越能並行建設。' }),
@@ -2610,6 +2638,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       ] as [MapMode, string, string][] : [
         ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。'],
       ] as [MapMode, string, string][]),
+      ['weather', '天氣', '現在各地的天氣：綠色適合戶外工作，黃色不方便，紅色登陸艇飛不了。看得到的只有掃描過的區域。'],
       ['metal', '金屬', '光譜推估的金屬礦豐度：越亮越豐富。'],
       ['temperature', '溫度', '地表平均溫度：藍冷紅暖。'],
       ['survey', '探勘', '綠色是已取得地面真相的區域，其餘是軌道掃描品質。'],
@@ -2652,7 +2681,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const phases: Record<string, string> = { descent: '下降中', surface: '地面作業', hop: '跳躍飛行', ascent: '返航中' }
     const kinds: Record<string, string> = { outpost: '建站隊', transport: '運輸', rescue: '救援', airlift: '空運' }
     const flying = s.missions.filter(m => m.phase !== 'scheduled')
-    const held = (m: { stormHold?: boolean }) => (m.stormHold ? '沙塵暴中等待' : '')
+    const held = (m: { stormHold?: boolean; wxHold?: string }) => (m.stormHold ? `${holdName(m)}中等待` : '')
     return [
       { title: '方舟', rows: sh.landed ? [] : [{ key: 'ship', ic: 'ship', name: g.tier.ship.name, sub: `軌道 ${f0(s.orbit.altKm)} km` }] },
       { title: '衛星', rows: sh.facilities.map(id => ({ key: `sat:${id}`, ic: 'orbit', name: g.tier.orbital.find(o => o.id === id)?.name ?? id, sub: '運作中' })) },
@@ -2723,6 +2752,13 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     this.set(this.feedEl, recent.map(({ e, age }) => `<div class="fe ${e.level === 'info' ? '' : e.level}${age > 0.8 ? ' old' : ''}"><span class="t">Sol ${Math.floor(e.t / solS)}</span>${esc(e.text)}</div>`).join(''))
   }
 
+  /** Near the ground, the weather there in one line at the top of the map. */
+  private renderWeather(): void {
+    const at = this.view.groundTile
+    this.wxEl.hidden = !at
+    if (at) this.set(this.wxEl, weatherPill(this.game, at.col, at.row))
+  }
+
   /** The crisis countdown under the goal card. */
   private renderCrisis(): void {
     const now = performance.now()
@@ -2778,7 +2814,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     this.set(this.missionsEl, stranded + convoys + s.missions.map(m => {
       const left = Math.max(0, m.phaseEnd - s.t)
       const lt = left > 2 * 3600 ? `${f1(left / g.solSeconds)} sol` : `${f0(left / 60)} 分`
-      const held = m.stormHold ? '<span class="warn">沙塵暴中等待</span>' : `${phases[m.phase]} · ${lt}`
+      const held = m.stormHold ? `<span class="warn">${holdName(m)}中等待</span>` : `${phases[m.phase]} · ${lt}`
       const recall = m.kind === 'recon' && m.phase === 'surface' && !m.stormHold ? ` <button data-action="recall" data-arg="${m.id}" title="提前撤退回方舟">撤退</button>` : ''
       const prog = m.kind === 'recon' && m.phase === 'surface' ? ` · 已調查 ${m.surveyedN ?? 0} 個區域${m.injured ? ` · ${m.injured} 傷` : ''}${m.robotsDown ? ` · ${m.robotsDown} 台故障` : ''}` : ''
       const name = `${kinds[m.kind]} · ${g.tileName(m.col, m.row)}`

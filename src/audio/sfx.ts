@@ -19,7 +19,7 @@ export type SfxId =
   // radio and notices
   | 'radio' | 'event' | 'request' | 'alarm' | 'storm' | 'warn' | 'good' | 'milestone'
   // the world
-  | 'launch' | 'landing' | 'built' | 'founded' | 'survey' | 'find' | 'levelUp' | 'module' | 'unload' | 'arkLanding'
+  | 'launch' | 'landing' | 'built' | 'founded' | 'survey' | 'find' | 'levelUp' | 'module' | 'unload' | 'arkLanding' | 'thunder'
 
 interface Recipe {
   /** Length, seconds. */
@@ -360,6 +360,14 @@ export const RECIPES: Record<SfxId, Recipe> = {
       rumble(o, sr, 0, 5, 700, 0.3, t => Math.min(1, t / 2) * Math.min(1, (5 - t) / 0.3), 43)
       sweep(o, sr, 4.9, 1.0, 55, 30, 0.9, 0.3)
       rumble(o, sr, 4.9, 1.1, 1800, 0.3, t => env(t, 0.01, 0.5), 47)
+    },
+  },
+  // Thunder some way off: a dull crack that breaks up and rolls away.
+  thunder: {
+    len: 5.5, gain: 0.34, gap: 4, group: 'world', render(o, sr) {
+      rumble(o, sr, 0, 5.4, 95, 1.0, t => env(t, 0.06, 1.5) * (0.7 + 0.3 * Math.sin(t * 5.3 + Math.sin(t * 2.1) * 2)), 53)
+      rumble(o, sr, 0.05, 1.6, 420, 0.4, t => env(t, 0.03, 0.4), 59)
+      rumble(o, sr, 0.9, 3.5, 160, 0.5, t => env(t, 0.5, 1.0), 61)
     },
   },
 }

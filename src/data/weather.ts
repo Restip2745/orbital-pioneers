@@ -103,18 +103,30 @@ export interface PlanetWeather {
   kinds: WeatherKind[]
   /** What a storm overhead looks like. */
   storm: Partial<WeatherKind>
+  /**
+   * The same air seen from orbit: how much of the ground white cloud and a
+   * coloured veil (dust) hide, 0–1, matched to where `pick` puts them.
+   */
+  globe?: {
+    cloud: [number, number, number]
+    veil?: [number, number, number]
+    heightKm: number
+    cover(w: number, v: number, absLat: number, peri: number, sun: number): [cloud: number, veil: number]
+  }
   pick(a: AirState): [id: string, strength: number]
 }
 
 /** 0.3 at `from`, 1 at `to`. */
 const grade = (x: number, from: number, to: number) => 0.3 + 0.7 * Math.max(0, Math.min(1, (x - from) / (to - from)))
 
+const smooth = (from: number, to: number, x: number) => { const q = Math.max(0, Math.min(1, (x - from) / (to - from))); return q * q * (3 - 2 * q) }
+
 const ARDEN: PlanetWeather = {
   // The dust season (crises.ts) comes at the closest approach, once a year.
   yearSols: 380, peakSol: 250, seasonK: 22, dayK: 32, airK: 11, heatPerK: 0.005, windMs: [2, 30], driftDeg: 9, pace: 0.24, soils: true,
   kinds: [
-    { id: 'clear', name: '晴朗', icon: 'sun', tone: 'good', note: '含塵量低，天空是淡淡的奶油色。', solar: 1.1, work: 1.02, soil: 0.004 },
-    { id: 'haze', name: '塵霾', icon: 'wxhaze', tone: 'warn', note: '細塵懸浮在高空不落，太陽只剩一圈暈光。越接近近日點越常見。', solar: 0.72, work: 0.95, soil: 0.014, haze: 3.2, cloud: 0.25, tint: [0.86, 0.6, 0.4], precip: 'dust', rate: 0.12 },
+    { id: 'clear', name: '晴朗', icon: 'sun', tone: 'good', note: '含塵量低，天空是淡淡的奶油色。', solar: 1.1, work: 1.02, soil: 0.003 },
+    { id: 'haze', name: '塵霾', icon: 'wxhaze', tone: 'warn', note: '細塵懸浮在高空不落，太陽只剩一圈暈光。越接近近日點越常見。', solar: 0.72, work: 0.95, soil: 0.009, haze: 3.2, cloud: 0.25, tint: [0.86, 0.6, 0.4], precip: 'dust', rate: 0.12 },
     { id: 'gust', name: '揚沙', icon: 'wind', tone: 'warn', note: '空氣稀薄，風推不倒人，但夠快就能把沙粒貼著地面吹起來，也順便吹掉面板上的灰。', solar: 0.94, work: 0.86, travel: 0.8, soil: -0.12, haze: 2.2, precip: 'dust', rate: 0.7, tint: [0.84, 0.58, 0.4] },
     { id: 'devils', name: '塵捲風', icon: 'wxdevil', note: '午後地面被曬熱，熱空氣旋轉上升，拖著塵柱在平原上遊走。掃過面板時會把灰塵帶走。', solar: 1.06, soil: -0.05, haze: 1.3, precip: 'dust', rate: 0.1 },
     { id: 'icecloud', name: '高空冰雲', icon: 'cloud', note: '遠日點時高空冷到水氣結成冰晶，赤道一帶拉出一層薄雲。', solar: 1, cloud: 0.4, tint: [0.86, 0.84, 0.86], soil: 0.003 },
@@ -123,6 +135,13 @@ const ARDEN: PlanetWeather = {
     { id: 'co2frost', name: '乾冰霜', icon: 'snow', tone: 'warn', note: '極區冬季冷到大氣裡的二氧化碳直接凍在地上，像鋪了一層粉雪。', solar: 0.95, work: 0.85, travel: 0.85, precip: 'snow', rate: 0.25, frost: 0.85, haze: 2 },
   ],
   storm: { cloud: 0.9, haze: 16, tint: [0.62, 0.38, 0.22], precip: 'dust', rate: 1, soil: 0.02 },
+  globe: {
+    cloud: [0.95, 0.93, 0.92], veil: [0.85, 0.6, 0.4], heightKm: 26,
+    cover: (w, v, lat, peri) => {
+      const hazeAt = 0.8 - 0.13 * peri
+      return [peri < 0.1 ? 0.5 * smooth(0.32, 0.08, w) * smooth(46, 30, lat) : 0, 0.75 * smooth(hazeAt - 0.12, 1, w) + 0.3 * smooth(0.86, 1, v)]
+    },
+  },
   pick: a => {
     if (a.season < -0.25 && a.tempK < 172) return ['co2frost', grade(172 - a.tempK, 0, 18)]
     const hazeAt = 0.8 - 0.13 * a.peri
@@ -169,6 +188,7 @@ const SERAN: PlanetWeather = {
     { id: 'dune', name: '沙丘風', icon: 'wind', tone: 'warn', note: '赤道的陣風揚起比雪還輕的有機砂，貼著沙丘流動。', solar: 0.7, work: 0.85, travel: 0.75, fly: 0.8, haze: 4, tint: [0.42, 0.28, 0.15], precip: 'dust', rate: 0.7 },
   ],
   storm: { cloud: 1, haze: 5, tint: [0.5, 0.36, 0.2], precip: 'methane', rate: 1, wet: 1 },
+  globe: { cloud: [0.93, 0.8, 0.6], heightKm: 26, cover: (w, _v, lat) => [0.8 * smooth(0.6, 1, w + 0.1 * (lat / 90 - 0.4)), 0] },
   pick: a => {
     const p = a.w + 0.1 * (a.absLat / 90 - 0.4) + 0.08 * a.season
     if (p > 0.93) return ['shower', grade(p, 0.93, 1.05)]
@@ -198,6 +218,7 @@ const LOWEN: PlanetWeather = {
     { id: 'still', name: '永夜嚴寒', icon: 'star', note: '星光下的冰原，−110 °C，空氣幾乎不動。', work: 0.92 },
   ],
   storm: { cloud: 0.6, haze: 9, tint: [0.5, 0.36, 0.32], precip: 'drift', rate: 1 },
+  globe: { cloud: [0.95, 0.88, 0.86], veil: [0.75, 0.44, 0.28], heightKm: 26, cover: (w, v, _l, _p, sun) => [0.85 * smooth(0.64, 0.97, w) * smooth(0.75, 0.25, sun), 0.55 * smooth(0.7, 1, v) * smooth(0.2, 0.4, sun)] },
   pick: a => {
     const sun = a.tile.sun ?? 0
     if (sun > a.band) {
@@ -233,6 +254,7 @@ const GRAVEN: PlanetWeather = {
     { id: 'ash', name: '火山灰', icon: 'wxhaze', tone: 'bad', note: '火山灰從灰暗的天空不停落下，像下著一場黑色的雪。', cloud: 1, haze: 6, tint: [0.3, 0.28, 0.27], precip: 'ash', rate: 0.8 },
   ],
   storm: { cloud: 1, haze: 5, tint: [0.34, 0.38, 0.45], precip: 'rain', rate: 1, wet: 1 },
+  globe: { cloud: [1, 1, 1], heightKm: 26, cover: w => [smooth(0.3, 0.88, w), 0] },
   pick: a => {
     if (a.w > 0.76) {
       if (a.tempK < 271) return ['snow', grade(a.w, 0.76, 0.96)]

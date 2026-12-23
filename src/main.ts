@@ -21,6 +21,7 @@ import { Ambience, type AmbientScene } from './audio/ambient'
 import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality, MapMode } from './render/scene'
+import { weatherAt } from './sim/weather'
 import { stageShowing } from './render/eventStage'
 
 /** Settings live in the same storage as saves (localStorage in the browser). */
@@ -342,6 +343,9 @@ function ambientScene(g: Game, v: SceneView): AmbientScene | null {
   if (at) {
     s.focus = 'ground'
     s.storm = g.solarFactor(at).inStorm
+    const wx = weatherAt(g, at.col, at.row)
+    s.gust = wx.v
+    s.rain = wx.kind.precip === 'rain' ? wx.kind.rate! * wx.k : wx.kind.precip === 'methane' ? 0.5 * wx.kind.rate! * wx.k : 0
   }
   return s
 }
@@ -906,7 +910,8 @@ async function startGame(g: Game): Promise<void> {
   v.onPickShip = () => h.focusUnit('ship')
   v.onHover = (tile, x, y) => h.hover(tile, x, y)
   // The ark landing scene times its own sounds (burn, then the rumble that ends in touchdown).
-  v.onCue = id => sfx.play(id)
+  // Thunder comes after its flash.
+  v.onCue = id => { if (id === 'thunder') setTimeout(() => sfx.play(id), 1100); else sfx.play(id) }
   // Handle for debugging and automated play-testing from the console.
   ;(window as unknown as { __op: unknown }).__op = { game: g, view: v, hud: h, ctl, net, music: score, sfx, ambience }
   let outcomeShown = !!g.state.outcome
@@ -1000,12 +1005,12 @@ window.addEventListener('keydown', e => {
     ctl.setSpeed(Number(e.code.slice(5)))
   } else if (e.key === 'm' || e.key === 'M') {
     const modes: MapMode[] = game.terrain.iceShell
-      ? ['terrain', 'site', 'shell', 'carbon', 'metal', 'temperature', 'survey']
+      ? ['terrain', 'site', 'shell', 'carbon', 'weather', 'metal', 'temperature', 'survey']
       : game.terrain.methaneSea
-        ? ['terrain', 'site', 'flow', 'carbon', 'ice', 'metal', 'temperature', 'survey']
+        ? ['terrain', 'site', 'flow', 'carbon', 'ice', 'weather', 'metal', 'temperature', 'survey']
         : game.terrain.tidal
-        ? ['terrain', 'site', 'sun', 'wind', 'ice', 'metal', 'temperature', 'survey']
-        : ['terrain', 'site', 'ice', 'metal', 'temperature', 'survey']
+        ? ['terrain', 'site', 'sun', 'wind', 'ice', 'weather', 'metal', 'temperature', 'survey']
+        : ['terrain', 'site', 'ice', 'weather', 'metal', 'temperature', 'survey']
     const i = modes.indexOf(view.currentMapMode)
     view.setMapMode(modes[(i + 1) % modes.length])
     hud.render(true)

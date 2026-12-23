@@ -30,8 +30,10 @@ import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpot
 import { icon } from '../ui/icons'
 import { mapLook, onTheme } from '../ui/theme'
 import { along, convoyPos } from '../sim/network'
+import { SUN_FIXED, weatherAt, type Weather } from '../sim/weather'
+import { CloudShell, DustDevils, Lightning, Precipitation, airLook, clearAir, easeAir, weatherStep, type Site } from './weatherView'
 
-export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow' | 'sun' | 'wind'
+export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow' | 'sun' | 'wind' | 'weather'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
   /** A unit: 'sat:<facility>', 'm:<mission id>', 'c:<convoy id>' or 'b:<base id>'. */
   | { kind: 'unit'; key: string }
@@ -46,7 +48,7 @@ const SAT_ORBITS: Record<string, { altKm: number; incDeg: number; raanDeg: numbe
 const SAT_KM = 0.03
 
 /** Where the sun stands in the inertial frame on a world that turns. */
-const SUN_BASE = new THREE.Vector3(1, 0.12, 0.35).normalize()
+const SUN_BASE = new THREE.Vector3(...SUN_FIXED).normalize()
 /**
  * Sun direction in the inertial frame, this frame. Fixed on a world that
  * turns; on a tidally locked world it goes round with the planet (one orbit
@@ -197,7 +199,23 @@ export class SceneView {
   /** The mouse rests over a region (null: off the planet, over a unit, or dragging). */
   onHover: (tile: { col: number; row: number } | null, x: number, y: number) => void = () => {}
   /** Sound cues from the ark landing scene. */
-  onCue: (id: 'launch' | 'arkLanding') => void = () => {}
+  onCue: (id: 'launch' | 'arkLanding' | 'thunder') => void = () => {}
+  /** Everyday weather (weatherView.ts): clouds from orbit, and the air, sky and rain where the camera is low. */
+  private clouds!: CloudShell
+  private precip!: Precipitation
+  private devils = new DustDevils()
+  private lightning = new Lightning()
+  private air = clearAir()
+  /** Weather clock: visible motion this frame, and in all, in seconds. */
+  private wxDt = 0
+  private wxClock = 0
+  /** How fast wind turbines turn at the outpost being drawn (1 = an average wind). */
+  private rotorPace = 1
+  private skyDrift = new THREE.Vector2()
+  /** Full daylight and skylight on this world, before weather dims them. */
+  private light = { sun: 2.6, sky: 0.35 }
+  /** Haze over buildings and machines, matched to the ground's own (surface.ts). */
+  private fog = new THREE.FogExp2(0xffffff, 0)
   /** The ark landing scene while it plays (see playArkLanding). */
   private cine: {
     d: ArkDescent
@@ -247,6 +265,7 @@ export class SceneView {
     // Touch: one finger turns the view, two fingers pinch to zoom (and twist).
     this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }
     this.scene.add(this.planetGroup)
+    this.scene.fog = this.fog
     this.scene.add(this.ambient)
     this.sunLight.position.copy(SUN_DIR).multiplyScalar(50)
     this.scene.add(this.sunLight, this.sunLight.target)
@@ -318,6 +337,15 @@ export class SceneView {
       this.ambient.intensity = 0.4
     }
     this.planetGroup.add(this.dust)
+    this.light = { sun: this.sunLight.intensity, sky: this.ambient.intensity }
+    // The ground has its own haze in its shader.
+    planetMat.fog = false
+    this.patchMat.fog = false
+    this.clouds = new CloudShell(g, this.quality === 'low')
+    this.planetGroup.add(this.clouds.mesh)
+    this.precip = new Precipitation(this.quality === 'low' ? 1100 : 3200)
+    this.scene.add(this.precip.mesh, this.devils.points)
+    this.lightning.onStrike = () => this.onCue('thunder')
     this.atmo = buildAtmosphere(g.planet.palette.atmosphere, g.state.climate.pressureKPa)
     // No air, no limb glow.
     this.atmo.visible = !g.planet.airless
@@ -477,6 +505,8 @@ export class SceneView {
     // Game seconds since the last frame: people and machines on the ground move on the game clock.
     const gameDt = this.lastT === undefined ? 0 : Math.max(0, s.t - this.lastT)
     this.lastT = s.t
+    this.wxDt = weatherStep(realDt, gameDt)
+    this.wxClock += this.wxDt
     const rot = planetRotation(g.planet, s.t) % (Math.PI * 2)
     this.planetGroup.rotation.y = rot
     // Tidally locked: the star turns with the ground (it hangs still over the same place).
@@ -592,7 +622,7 @@ export class SceneView {
     this.updateCamera(shipPos, rot, realDt)
     this.syncShadows()
     this.teamVisibility()
-    this.updateAir()
+    this.updateAir(realDt)
     // Fade the map overlay when close to the ground so the terrain reads.
     const camAlt = this.camera.position.length() - 1
     ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
@@ -1009,6 +1039,7 @@ export class SceneView {
       let v = this.bases.get(b.id)
       if (!v) v = this.createBaseVisual(b)
       g.layoutBase(b)
+      this.rotorPace = weatherAt(g, b.col, b.row).turbine
       this.syncBuildingSet(v, b.buildings.filter(x => x.annex === undefined))
       // Floodlight masts, and how dark it is there.
       let ring = v.ark ? 1 : 0
@@ -1116,7 +1147,7 @@ export class SceneView {
       bv.obj.traverse(o => {
         // Cranes and rising structures come and go: mark whatever is there now.
         if ((o as THREE.Mesh).isMesh && !o.receiveShadow) { o.castShadow = !isClear(o as THREE.Mesh); o.receiveShadow = true }
-        if (o.userData.spin) o.rotation.z = (performance.now() / 1000) * o.userData.spin
+        if (o.userData.spin) o.rotation.z += this.wxDt * o.userData.spin * this.rotorPace
         if (o.userData.plume) {
           o.position.y = (o.userData.plumeY ?? 1.3) + ((performance.now() / 1000) % 1.5) * 0.3
           ;(o as THREE.Mesh).scale.setScalar(1 + ((performance.now() / 1000) % 1.5))
@@ -1180,6 +1211,7 @@ export class SceneView {
           this.addPatch(v, a.col, a.row)
           this.annexVis.set(a.id, v)
         }
+        this.rotorPace = weatherAt(g, a.col, a.row).turbine
         this.syncBuildingSet(v, b.buildings.filter(x => x.annex === a.id))
         // Haul road: dashed while it is being built, amber while a storm stops it.
         const key = `${a.done ? 1 : 0}${a.cut ? 1 : 0}${Math.round(a.progress * 20)}`
@@ -1505,7 +1537,7 @@ export class SceneView {
    * Sky colour and terrain haze from the camera's height above the ground:
    * nothing from orbit, a full sky and hazy horizon below a few tens of km.
    */
-  private updateAir(): void {
+  private updateAir(realDt: number): void {
     const g = this.game
     const c = this.camera.position
     const up = c.clone().normalize()
@@ -1520,12 +1552,41 @@ export class SceneView {
     u.uUp.value.copy(up)
     u.uSun.value.copy(SUN_DIR)
     u.uAlpha.value = low * Math.min(1, 0.55 + 0.45 * air)
+    const { site, wx } = this.weatherSite(realDt)
+    // The weather overhead: full near the ground, gone from the height the clouds are drawn at.
+    const near = site ? 1 - THREE.MathUtils.smoothstep(altKm, 5, 26) : 0
+    easeAir(this.air, airLook(near > 0 ? wx : null), realDt)
+    const a = this.air
+    const flash = this.lightning.update(!!site && near > 0.5 && !!wx?.storm && wx.kind.precip === 'rain', this.wxDt) * near
+    const atm = new THREE.Color(...g.planet.palette.atmosphere).lerp(a.tint, 0.85 * a.tinted * near)
+    u.uColor.value.copy(atm)
+    u.uCloud.value = g.planet.airless ? 0 : a.cloud * near
+    // Cloud takes the weather's tint, or pales the planet's own air.
+    u.uCloudCol.value.copy(atm).lerp(new THREE.Color(1, 1, 1), 0.45 * (1 - a.tinted))
+    const veil = Math.min(1, a.cloud * 0.95 + a.murk * 1.6) * near
+    u.uVeil.value = veil
+    const frame = localFrame(c)
+    u.uEast.value.copy(frame.east)
+    u.uNorth.value.copy(frame.north)
+    if (wx) {
+      const w = (0.004 + wx.windMs * 0.0011) * this.wxDt
+      this.skyDrift.x = (this.skyDrift.x - Math.sin(wx.windDeg * DEG) * w) % 512
+      this.skyDrift.y = (this.skyDrift.y - Math.cos(wx.windDeg * DEG) * w) % 512
+    }
+    u.uDrift.value.copy(this.skyDrift)
+    u.uFlash.value = flash
+    u.uFlashDir.value.copy(frame.east).multiplyScalar(Math.cos(this.lightning.heading)).addScaledVector(frame.north, Math.sin(this.lightning.heading)).addScaledVector(up, 0.35).normalize()
+    // Under cloud or dust the sun is dim and shadows soften; part of the light comes back from the whole sky.
+    this.sunLight.intensity = this.light.sun * (1 - 0.58 * veil)
+    const day0 = THREE.MathUtils.smoothstep(up.dot(SUN_DIR), -0.12, 0.3)
+    this.ambient.intensity = this.light.sky * (1 + 3.4 * veil * day0) + flash * 1.2
+    ;((this.sunSprite.children[0] as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 1 - 0.94 * Math.min(1, veil * 1.15)
     this.sky.mesh.visible = low > 0.001
     this.sky.mesh.position.copy(c)
     this.sky.mesh.scale.setScalar(3)
-    // Stars wash out under a lit sky.
+    // Stars wash out under a lit sky, and behind cloud.
     const day = THREE.MathUtils.smoothstep(up.dot(SUN_DIR), -0.18, 0.12)
-    ;(this.stars.material as THREE.PointsMaterial).opacity = 1 - 0.95 * low * day
+    ;(this.stars.material as THREE.PointsMaterial).opacity = (1 - 0.95 * low * day) * (1 - 0.9 * u.uCloud.value)
     if (this.surface) {
       // Haze: about half-way to clear at the horizon distance, thicker in denser air.
       const horizonM = Math.sqrt(2 * g.planet.radiusKm * Math.max(altKm, 0.2)) * 1000
@@ -1535,9 +1596,71 @@ export class SceneView {
       if (g.planet.hazy) this.surface.uHazeDensity.value = Math.max(this.surface.uHazeDensity.value, 9e-8)
       this.surface.uSunObj.value.copy(SUN_DIR).applyAxisAngle(new THREE.Vector3(0, 1, 0), -rot)
       // The sky's horizon colour as it shows over black space (sky.ts: mix toward warm white, x1.15, times its opacity).
-      const atm = new THREE.Color(...g.planet.palette.atmosphere)
+      // Fog, rain and dust: thick enough to swallow the distance, never the outpost in the middle of the view.
+      const distM = site?.distM ?? 1000
+      const thick = g.planet.airless ? 0 : (-Math.log(1 - a.murk) / distM) * near
+      this.surface.uHazeDensity.value = this.surface.uHazeDensity.value * (1 + (a.clear - 1) * near) + thick
+      this.surface.uFrost.value = a.frost * near
+      this.surface.uWet.value = a.wet * near
       this.surface.uHazeColor.value.copy(atm).lerp(new THREE.Color(1, 0.95, 0.88), 0.35).multiplyScalar(1.15 * Math.max(u.uAlpha.value, 0.5))
+      // Under an overcast the far ground fades into the cloud's grey, not a sunny horizon.
+      this.surface.uHazeColor.value.lerp(u.uCloudCol.value.clone().multiplyScalar(0.7), 0.85 * u.uCloud.value)
+      const se = up.dot(SUN_DIR)
+      u.uMurk.value = g.planet.airless ? 0 : a.murk * near
+      const hc = u.uMurkCol.value.copy(this.surface.uHazeColor.value).multiplyScalar((0.45 + 0.65 * THREE.MathUtils.smoothstep(se, -0.05, 0.6)) * THREE.MathUtils.smoothstep(se, -0.18, 0.12))
+      // The haze shaders mix finished screen colours; three.js expects a linear one here.
+      this.fog.color.setRGB(hc.r, hc.g, hc.b, THREE.SRGBColorSpace)
+      // Squared-exponential fog, set to match the ground's haze at the distance of the site.
+      const deep = thick * distM
+      this.fog.density = deep > 0.002 ? Math.sqrt(deep) / this.km(distM / 1000) : 0
     }
+  }
+
+  /** The region under the camera when it is low enough to see weather there, or null. */
+  get groundTile(): { col: number; row: number } | null {
+    if (this.cine || this.cameraAltKm > 60) return null
+    const t = this.controls.target
+    // Looking at something on the ground; otherwise straight down from the camera.
+    const p = t.lengthSq() > 0.8 && t.lengthSq() < 1.2 ? t : this.camera.position
+    if (this.focus.kind === 'ship' || (this.focus.kind === 'unit' && !isOblique(this.focus))) return null
+    const { lat, lon } = latLonFromDir(p.x, p.y, p.z)
+    return Terrain.tileAt(lat, lon - this.planetGroup.rotation.y)
+  }
+
+  /** Clouds, rain and dust for this frame, and where the ground weather is drawn. */
+  private weatherSite(realDt: number): { site: Site | null; wx: Weather | null } {
+    const g = this.game
+    const c = this.camera.position
+    const target = this.controls.target
+    const onGround = target.lengthSq() > 0.8 && target.lengthSq() < 1.2
+    const altKm = onGround ? c.distanceTo(target) * g.planet.radiusKm : this.cameraAltKm
+    // From above, clouds ride over the map; data layers keep only a hint of them.
+    const high = THREE.MathUtils.smoothstep(altKm, 26, 160)
+    const layer = this.mapMode === 'terrain' ? 0.8 : this.mapMode === 'weather' ? 0.4 : 0.16
+    const rot = this.planetGroup.rotation.y
+    this.clouds.update(realDt, high * layer, SUN_DIR, SUN_DIR.clone().applyAxisAngle(Y_AXIS, -rot))
+    const at = this.groundTile
+    const wx = at ? weatherAt(g, at.col, at.row) : null
+    let site: Site | null = null
+    if (at && altKm < 26) {
+      const point = onGround ? target.clone() : c.clone().normalize().multiplyScalar(c.length() - this.km(altKm))
+      const { up, north, east } = localFrame(point)
+      const { lat, lon } = latLonFromDir(point.x, point.y, point.z)
+      if (onGround) point.setLength(surfaceRadius(heightAt(this.heights, lat, lon - rot), g.planet.radiusKm))
+      site = {
+        point, up, north, east, unit: this.km(0.001), camera: c, forward: this.camera.getWorldDirection(new THREE.Vector3()),
+        distM: Math.max(60, altKm * 1000), day: THREE.MathUtils.smoothstep(up.dot(SUN_DIR), -0.12, 0.25),
+      }
+    }
+    const kind = wx?.kind
+    // Specks on the lens stand for a particle storm: there is nothing else to see of one.
+    const falls = kind?.precip ?? (kind?.id === 'particles' ? 'hits' : undefined)
+    const amount = kind && wx ? (kind.precip ? (kind.rate ?? 0.5) * (0.45 + 0.55 * wx.k) : 0.05 + 0.1 * wx.k) : 0
+    const dustCol = kind?.tint ? new THREE.Color(...kind.tint) : new THREE.Color(...g.planet.palette.atmosphere)
+    this.precip.update(site, falls, amount, wx, this.wxDt, realDt, dustCol)
+    const px = this.renderer.domElement.height / (2 * Math.tan((this.camera.fov * DEG) / 2))
+    this.devils.update(site, kind?.id === 'devils' ? wx!.k : 0, wx, this.wxDt, realDt, px, dustCol)
+    return { site, wx }
   }
 
   /**
@@ -2015,6 +2138,11 @@ export class SceneView {
               : sun > 0 ? ramp(sun, [200, 110, 50], [255, 220, 120]) : ramp(-sun, [40, 60, 120], [10, 15, 45])
           }
           else if (this.mapMode === 'wind') c = ramp(v.wind ?? 0, [25, 35, 45], [200, 245, 255])
+          else if (this.mapMode === 'weather') {
+            const wx = weatherAt(g, col, row)
+            c = wx.storm || (wx.kind.fly !== undefined && wx.k > wx.kind.fly) ? 'rgb(255,90,80)'
+              : wx.work < 0.985 ? ramp((1 - wx.work) / 0.25, [205, 200, 130], [255, 170, 60]) : ramp((wx.work - 0.985) / 0.08, [80, 150, 120], [110, 235, 160])
+          }
           else if (this.mapMode === 'temperature') c = ramp(((v.temperatureK ?? 200) - 150) / 150, [60, 80, 255], [255, 80, 40])
           else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
           ctx.fillStyle = c.replace('rgb', 'rgba').replace(')', `,${this.mapMode === 'survey' ? (v.surveyed ? 0.55 : 0.25) : 0.6})`)
@@ -2608,7 +2736,7 @@ function makeMarker(iconName: string, text: string, tone: string, badge?: string
   }
   paint()
   markerPaints.add(new WeakRef(paint))
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, sizeAttenuation: false }))
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, sizeAttenuation: false, fog: false }))
   s.userData.paint = paint // held by the sprite, so the redraw list lets go with it
   s.center.set(32 / 320, 0.5)
   s.scale.set(0.2, 0.04, 1)

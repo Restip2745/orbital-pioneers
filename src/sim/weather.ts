@@ -24,7 +24,7 @@ export const PAD_MARGIN = 0.3
 /** Panels never get dirtier than this. */
 const MAX_SOIL = 0.35
 /** An outpost that runs itself wipes its panels once this much light is lost. */
-const AUTO_CLEAN = 0.15
+const AUTO_CLEAN = 0.1
 export const CLEANING = { laborMul: 0.85, sols: 2 }
 /** Orbital period of the moon that flexes an ice shell, sols. */
 const TIDE_SOLS = 7.3
