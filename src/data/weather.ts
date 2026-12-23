@@ -206,7 +206,7 @@ const LOWEN: PlanetWeather = {
   yearSols: 0, peakSol: 0, seasonK: 0, dayK: 0, airK: 9, heatPerK: 0.009, windMs: [5, 26], driftDeg: 0, pace: 0.3,
   kinds: [
     { id: 'breeze', name: '常風', icon: 'wind', note: '夜面的冷空氣穩定地吹向日面。晨昏帶最普通的一天。', work: 1.03 },
-    { id: 'lull', name: '風歇', icon: 'sun', tone: 'good', note: '兩側的氣壓暫時持平，風幾乎停了。適合戶外施工，風力機則沒什麼電。', work: 1.12, travel: 1.1, wind: 0.55, haze: 0.7 },
+    { id: 'lull', name: '風歇', icon: 'sun', tone: 'good', note: '兩側的氣壓暫時持平，風幾乎停了。適合戶外施工，風力機則沒什麼電。', work: 1.12, travel: 1.1, wind: 0.8, haze: 0.7 },
     { id: 'gust', name: '強陣風', icon: 'wind', tone: 'warn', note: '冷空氣一股一股越過晨昏線。登陸艇抓不準側風，風力機開始順槳。', work: 0.8, travel: 0.8, wind: 0.85, fly: 0.55, haze: 2, precip: 'dust', rate: 0.55 },
     { id: 'drift', name: '吹雪', icon: 'snow', tone: 'warn', note: '夜面冰川上的雪粒被風捲起，貼著地面吹過晨昏線，幾十公尺外就看不清。', solar: 0.8, work: 0.8, travel: 0.7, fly: 0.7, haze: 6, tint: [0.7, 0.66, 0.68], precip: 'drift', rate: 0.9, frost: 0.6 },
     { id: 'snow', name: '降雪', icon: 'snow', note: '日面來的濕空氣在晨昏線上空遇冷，雪落在靠夜的一側。', solar: 0.75, work: 0.92, travel: 0.88, cloud: 0.85, haze: 2.5, precip: 'snow', rate: 0.6, frost: 0.8, tint: [0.66, 0.56, 0.54] },

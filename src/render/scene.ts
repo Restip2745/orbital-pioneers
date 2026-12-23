@@ -1645,8 +1645,8 @@ export class SceneView {
     if (at && altKm < 26) {
       const point = onGround ? target.clone() : c.clone().normalize().multiplyScalar(c.length() - this.km(altKm))
       const { up, north, east } = localFrame(point)
-      const { lat, lon } = latLonFromDir(point.x, point.y, point.z)
-      if (onGround) point.setLength(surfaceRadius(heightAt(this.heights, lat, lon - rot), g.planet.radiusKm))
+      // Units are looked at from a little above their feet.
+      if (onGround) point.setLength(point.length() - this.km(0.02))
       site = {
         point, up, north, east, unit: this.km(0.001), camera: c, forward: this.camera.getWorldDirection(new THREE.Vector3()),
         distM: Math.max(60, altKm * 1000), day: THREE.MathUtils.smoothstep(up.dot(SUN_DIR), -0.12, 0.25),

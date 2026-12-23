@@ -147,7 +147,7 @@ function ordinary(g: Game, col: number, row: number, t: number, blur?: { w: numb
     windMs: d.windMs[0] + (d.windMs[1] - d.windMs[0]) * v ** 1.6,
     // Mostly along the drift; on a tidally locked world, from the night side to the day side.
     windDeg: (g.planet.tidalLock ? sunward(g, lat, lon) : d.driftDeg > 0 ? 90 : 0) + turn * 70,
-    solar: mix(kind.solar, k), turbine: (0.5 + v) * mix(kind.wind, k), river,
+    solar: mix(kind.solar, k), turbine: (0.75 + 0.5 * v) * mix(kind.wind, k), river,
     heat: Math.max(0.75, Math.min(1.4, 1 - d.heatPerK * anomaly)),
     work: mix(kind.work, k), travel: mix(kind.travel, k), dose: mix(kind.dose, k),
   }
