@@ -528,6 +528,21 @@ function act(o: THREE.Object3D, action: string, once = false): boolean {
   return true
 }
 
+/** A rigged figure's right hand (bone `<Model>_Hand_R`), to hold a prop, or null on a static model. */
+function hand(o: THREE.Object3D): THREE.Object3D | null {
+  return o.getObjectByName(`${o.userData.model}_Hand_R`) ?? null
+}
+
+/** Hold `prop` in the figure's right hand, or leave it where it is if the figure has no rig. */
+function hold(o: THREE.Object3D, prop: THREE.Object3D): void {
+  const h = hand(o)
+  if (!h) return
+  // Bones are in the model's own units; undo the figure's scale so the prop stays life-size.
+  h.add(prop)
+  prop.position.set(0, 0.08, 0.04)
+  prop.scale.divideScalar(o.scale.x || 1)
+}
+
 /** Walk (or stand) a figure: its rigged Walk/Idle, else a small bob and sway on the static model. */
 function walk(o: THREE.Object3D, base: number, t: number, moving: boolean, gait = 'Walk'): void {
   if (act(o, moving ? gait : 'Idle')) {
@@ -820,6 +835,14 @@ const SCENES: Record<string, SceneFn> = {
     const crew = k.astronaut(-2.6, -5, 0.9)
     const bot = k.robot(-6, -10, 0.7)
     const scan = k.glow(0xff6a4a, 0.5, -1.9, crew.position.y + 1.1, -4.6, 1)
+    // A hand scanner: a small grey box with the blinking light on it.
+    const scanner = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.05), new THREE.MeshStandardMaterial({ color: 0x5a6068, metalness: 0.5, roughness: 0.4 }))
+    scan.scale.setScalar(0.25)
+    k.group.remove(scan)
+    scanner.add(scan)
+    scan.position.set(0, 0.06, 0.04)
+    hold(crew, scanner)
+    if (!scanner.parent) { scanner.position.set(-1.9, crew.position.y + 1.1, -4.6); k.group.add(scanner) }
     return {
       cam: { pos: [1.5, 2.2, 5.5], look: [0, 1, -7], width: 12 },
       still: 2,
@@ -843,6 +866,11 @@ const SCENES: Record<string, SceneFn> = {
     const crew = k.astronaut(-0.6, -11, 1.2)
     act(crew, 'Weld')
     const at = new THREE.Vector3(0.4, crew.position.y + 1.1, -11.6)
+    const torch = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.3, 8).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3a3e44, metalness: 0.6, roughness: 0.4 }))
+    const tip = new THREE.Object3D()
+    tip.position.z = 0.17
+    torch.add(tip)
+    hold(crew, torch)
     const sparks = k.particles(80, 0xffe2a0, true)
     const smoke = k.particles(24, 0x4a4440, false)
     const fl = k.light(0xc8e2ff, at.x, at.y, at.z, 14)
@@ -853,6 +881,7 @@ const SCENES: Record<string, SceneFn> = {
       still: 2.5,
       update(t, dt) {
         const burst = (t % 3) < 2.1
+        if (torch.parent) { tip.getWorldPosition(at); fl.position.copy(at) }
         if (burst) for (let i = 0; i < 3; i++) sparks.emit(at, new THREE.Vector3(k.rng.range(-2.5, 2.5), k.rng.range(0.5, 4), k.rng.range(-1, 2.5)), 0.12, 0.6)
         sparks.update(dt, k.world.w.gravity)
         fl.intensity = burst ? 20 + Math.random() * 50 : 0
