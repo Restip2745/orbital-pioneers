@@ -543,6 +543,26 @@ function hold(o: THREE.Object3D, prop: THREE.Object3D): void {
   prop.scale.divideScalar(o.scale.x || 1)
 }
 
+/**
+ * Hide everything of `o` above a horizontal plane (world y = the plane's `constant`), so a
+ * building can be shown going up. The materials are shared with the map, so this clips copies.
+ */
+function clipAbove(o: THREE.Object3D): THREE.Plane {
+  const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)
+  o.traverse(c => {
+    const m = c as THREE.Mesh
+    if (!m.isMesh) return
+    const one = (x: THREE.Material) => {
+      const c2 = x.clone()
+      c2.clippingPlanes = [cut]
+      c2.clipShadows = true
+      return c2
+    }
+    m.material = Array.isArray(m.material) ? m.material.map(one) : one(m.material)
+  })
+  return cut
+}
+
 /** Walk (or stand) a figure: its rigged Walk/Idle, else a small bob and sway on the static model. */
 function walk(o: THREE.Object3D, base: number, t: number, moving: boolean, gait = 'Walk'): void {
   if (act(o, moving ? gait : 'Idle')) {
@@ -610,26 +630,106 @@ const SCENES: Record<string, SceneFn> = {
     }
   },
 
-  // The first lander touches down and the outpost's dome unfolds beside it.
+  // The first lander touches down; its crew and robots carry the kit out, lay the pad, put up
+  // the scaffold and build the outpost up ring by ring, welding each seam, then light it up.
   outpost: k => {
-    const l = k.lander(-12, -14, 0.5)
-    const base = k.building('outpost', 8, -18, -0.4)
-    const beacon = k.glow(0xff4a3a, 2, 0, 0, 0, 0)
-    const beaconLight = k.light(0xff4a3a, 0, 0, 0, 20)
-    base.scale.set(0.001, 0.001, 0.001)
+    const l = k.lander(-14, -16, 0.5)
+    const sx = 6, sz = -19
+    const gy = groundHeight(sx, sz)
+    const base = k.building('outpost', sx, sz, -0.4)
+    base.visible = false
+    base.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(base)
+    const top = box.max.y, bottom = box.min.y
+    const r = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2
+    const cut = clipAbove(base)
+    cut.constant = bottom
+
+    // The graded pad, and the scaffold round it.
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.15, r * 1.25, 0.3, 32), new THREE.MeshStandardMaterial({ color: new THREE.Color(k.world.w.palette.low).lerp(new THREE.Color(0x777777), 0.4), roughness: 0.95 }))
+    pad.position.set(sx, gy + 0.05, sz)
+    pad.receiveShadow = true
+    pad.visible = false
+    k.group.add(pad)
+    const frameMat = new THREE.LineBasicMaterial({ color: 0xd8c27a, transparent: true, opacity: 0.85 })
+    const frame = new THREE.Group()
+    // As tall as the dome (the box also holds the antenna mast), standing on the ground.
+    const fh = (top - bottom) * 0.7
+    const ring = new THREE.EdgesGeometry(new THREE.CylinderGeometry(r * 1.05, r * 1.05, fh, 12, 4, true).translate(0, fh / 2, 0))
+    frame.add(new THREE.LineSegments(ring, frameMat))
+    frame.position.set(sx, gy, sz)
+    frame.visible = false
+    frame.scale.y = 0.001
+    k.group.add(frame)
+
+    // Kit crates the robots carry from the lander to the pad.
+    const crateGeo = new THREE.BoxGeometry(0.7, 0.5, 0.5)
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.6, metalness: 0.2 })
+    const crate = () => { const c = new THREE.Mesh(crateGeo, crateMat); c.castShadow = true; return c }
+    const bots = [k.robot(-11, -14, 1.2), k.robot(-12, -12, 1.2)]
+    const carried = bots.map(b => { const c = crate(); hold(b, c); if (!c.parent) { b.add(c); c.position.set(0, 1.1, 0.4) } return c })
+    const stack: THREE.Mesh[] = []
+    const lead = k.astronaut(-4, -9, 0.6)
+    const weld = k.astronaut(sx - r - 1.2, sz + 2.5, 1.4)
+    const leadY = lead.position.y
+    bots.forEach(b => (b.visible = false))
+    weld.visible = false
+    const sparks = k.particles(70, 0xffd28a, true)
+    const fl = k.light(0xc8e2ff, 0, 0, 0, 18)
+    const beacon = k.glow(0xff4a3a, 2, sx + r * 0.5, top + 1, sz + 1, 0)
+    const beaconLight = k.light(0xff4a3a, sx + r * 0.5, top + 1, sz + 1, 20)
+    const STEPS = 5
     return {
-      cam: { pos: [0, 5, 26], look: [-2, 6, -14], width: 48 },
-      still: 11,
+      cam: { pos: [-2, 4.5, 16], look: [-2, 5, -16], width: 40 },
+      still: 15,
       update(t, dt) {
         const [h, th] = descent(t, 0, 5, 90)
         l.set(h, th, dt, k.pxPerMetre(), 1)
         if (t > 5 && t < 5.05) l.dust.kick(1.4)
-        const u = clamp01((t - 6.2) / 3.2)
-        const pop = u < 1 ? ease(u) * (1 + 0.06 * Math.sin(u * Math.PI)) : 1
-        base.scale.set(BUILDING_M * Math.max(0.001, 0.3 + 0.7 * pop), BUILDING_M * Math.max(0.001, pop), BUILDING_M * Math.max(0.001, 0.3 + 0.7 * pop))
-        const on = t > 9.6 && (t * 1.1) % 1 < 0.25
-        beacon.position.set(base.position.x + 7, base.position.y + 22, base.position.z + 2)
-        beaconLight.position.copy(beacon.position)
+        // 6–10 s: the robots walk out with the crates and set them down by the pad.
+        bots.forEach((b, i) => {
+          const u = clamp01((t - 6 - i * 0.7) / 3.5)
+          b.visible = t > 6 + i * 0.7
+          const tx = sx - r * 0.5 + i * 2.2, tz = sz + r + 1.2
+          const x = -11 + u * (tx + 11), z = -14 + i * 2 + u * (tz + 14 - i * 2)
+          b.position.x = x
+          b.position.z = z
+          b.rotation.y = u < 1 ? Math.atan2(tx + 11, tz + 14 - i * 2) : Math.PI
+          if (u >= 1 && carried[i].visible) {
+            carried[i].visible = false
+            const c = crate()
+            c.position.set(x + 0.6, groundHeight(x, z) + 0.25 + (i % 2) * 0, z + 0.4)
+            k.group.add(c)
+            stack.push(c)
+          }
+          if (u < 1) walk(b, groundHeight(x, z), t, u > 0)
+          else if (!act(b, 'Work')) walk(b, groundHeight(x, z), t, false)
+        })
+        // The lead walks out and points at the site.
+        const ul = clamp01((t - 5.6) / 2.5)
+        lead.position.x = -4 + ul * 1.5
+        walk(lead, leadY, t, ul > 0 && ul < 1)
+        if (ul >= 1) act(lead, 'Point', true)
+        // 9.5 s: the pad is graded (a puff of dust); 10 s: the scaffold goes up.
+        pad.visible = t > 9.5
+        frame.scale.y = Math.max(0.001, ease(clamp01((t - 10) / 1.5)))
+        // 11.5–19 s: the outpost goes up in rings, each seam welded before the next.
+        const ub = clamp01((t - 11.5) / 7.5)
+        const step = Math.min(STEPS, Math.floor(ub * STEPS) + ease((ub * STEPS) % 1) * 0.999)
+        base.visible = t > 11.5
+        cut.constant = bottom + (top - bottom) * (ub >= 1 ? 1.02 : step / STEPS)
+        weld.visible = t > 11
+        const welding = ub > 0 && ub < 1 && (ub * STEPS) % 1 > 0.55
+        if (!act(weld, welding ? 'Weld' : 'Idle')) walk(weld, groundHeight(weld.position.x, weld.position.z), t, false)
+        const seam = new THREE.Vector3(sx + Math.cos(t * 1.7) * r * 0.9, cut.constant, sz + Math.abs(Math.sin(t * 1.7)) * r * 0.9)
+        if (welding) for (let i = 0; i < 2; i++) sparks.emit(seam, new THREE.Vector3(k.rng.range(-2, 2), k.rng.range(0.5, 3.5), k.rng.range(-1, 2)), 0.25, 0.6)
+        sparks.update(dt, k.world.w.gravity)
+        fl.position.copy(seam)
+        fl.intensity = welding ? 40 + Math.random() * 80 : 0
+        // Done: the scaffold comes down and the beacon starts blinking.
+        frameMat.opacity = 0.85 * (1 - clamp01((t - 19.5) / 1.5))
+        frame.visible = t > 10 && frameMat.opacity > 0.01
+        const on = t > 20 && (t * 1.1) % 1 < 0.25
         ;(beacon.material as THREE.SpriteMaterial).opacity = on ? 1 : 0
         beaconLight.intensity = on ? 120 : 0
       },
@@ -737,20 +837,7 @@ const SCENES: Record<string, SceneFn> = {
     const mast = k.model('CraneMast', 10, -22, BUILDING_M)
     const jib = k.model('CraneJib', 10, -22, BUILDING_M)
     const site = k.building('habitat', -2, -16, 0.1)
-    // The building's own materials are shared with the map, so clip copies of them.
-    const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)
-    site.traverse(o => {
-      const m = o as THREE.Mesh
-      if (m.isMesh) {
-        m.material = (Array.isArray(m.material) ? m.material : [m.material]).map(x => {
-          const c = x.clone()
-          c.clippingPlanes = [cut]
-          c.clipShadows = true
-          return c
-        }) as unknown as THREE.Material
-        if (Array.isArray(m.material) && m.material.length === 1) m.material = m.material[0]
-      }
-    })
+    const cut = clipAbove(site)
     const rover = k.rover(8, -8, -0.8)
     const worker = k.robot(-9, -9, 0.9)
     act(worker, 'Work')
