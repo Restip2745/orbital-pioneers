@@ -15,6 +15,7 @@
 import type { Game } from './game'
 import type { BaseState, GameState } from './state'
 import { levelOf } from './hinterland'
+import { policyFx } from './policy'
 
 // ── Milestones ──────────────────────────────────────────────────────────────
 
@@ -245,7 +246,7 @@ export function shiftTrust(g: Game, b: BaseState, delta: number, why: string): v
 
 function stepTrust(g: Game, b: BaseState, dtSols: number): void {
   // Old grudges and favours fade: trust drifts slowly toward a resting level.
-  const rest = b.charter ? 65 : g.isAuto(b) ? 58 : 52
+  const rest = Math.max(0, Math.min(100, (b.charter ? 65 : g.isAuto(b) ? 58 : 52) + policyFx(g).trust))
   const v = trustOf(b)
   b.trust = v + (rest - v) * Math.min(1, 0.01 * dtSols)
 }

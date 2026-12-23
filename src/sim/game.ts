@@ -12,6 +12,8 @@ import { makePerson, type Person } from './roster'
 import { maybeStartEvent, proposeBuilding, startFollowup, startOceanEvent, startFuelWarning } from './events'
 import { createYard, stepYard } from './shipyard'
 import { stepLiftoff } from './liftoff'
+import { WEAR_PER_SOL, crisisLifePower, crisisLoss, crisisOvercast, crisisPower, crisisSolar, crisisStorms, runsInShelter, sheltering, stepCrisis, wearMul } from './crisis'
+import { policyFx } from './policy'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
   ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
@@ -41,6 +43,8 @@ const fail = (msg: string): Result => ({ ok: false, msg })
 
 /** Per-person life support needs per sol, tonnes; power kW. */
 export const PERSON = { food: 0.0006, oxygen: 0.00084, water: 0.0005, powerKw: 2 }
+/** Repairing without spare parts: metal used up, and sols it takes on average for each facility. */
+const HAND_REPAIR = { metals: 1.5, sols: 4 }
 /** Robot upkeep. */
 export const ROBOT = { parts: 0.0003, powerKw: 0.5, labor: 0.6 }
 const HUMAN_LABOR = 1
@@ -135,6 +139,8 @@ export class Game {
   stepStart?: number
   /** Stop advance() as soon as something needs a decision (the UI turns this on; tests leave it off). */
   stopOnDecisions = false
+  /** Rates are being worked out as if the coming crisis were here (see crisis.ts). */
+  crisisPreview = false
 
   constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number; blueprint?: Blueprint; planetId?: string } | { load: GameState }) {
     if ('load' in opts) {
@@ -1634,7 +1640,7 @@ export class Game {
     const base = p.loc.startsWith('b') ? s.bases.find(b => `b${b.id}` === p.loc) : undefined
     if (p.loc === 'ship') { if (p.kind === 'human') s.ship.crew--; else s.ship.robots-- }
     else if (base) {
-      if (p.kind === 'human') { base.adults--; shiftTrust(this, base, -3, `失去了${p.name}`) } else base.robots--
+      if (p.kind === 'human') { base.adults--; crisisLoss(this, base, 'deaths'); shiftTrust(this, base, -3, `失去了${p.name}`) } else base.robots--
     }
     s.roster = s.roster!.filter(x => x !== p)
     if (p.kind === 'human') {
@@ -2122,6 +2128,7 @@ export class Game {
   private stepEconomy(dtSols: number): void {
     const s = this.state
     this.stepShip(dtSols)
+    stepCrisis(this, dtSols)
     this.stepStorms(dtSols)
     stepNetwork(this, dtSols)
     stepAnnexes(this)
@@ -2250,19 +2257,29 @@ export class Game {
       }
       return
     }
-    const n = this.binomial(where.adults, Math.min(1, rate))
-    if (n > 0) {
-      where.adults -= n
-      this.lossCause.set(`b${where.id}`, cause)
-      shiftTrust(this, where, -Math.min(10, 2 * n), `有人死於${cause}`)
-      this.addLaborMod(where, 0.92, 3, '哀悼')
-      this.log('bad', `「${where.name}」有 ${n} 人死亡，原因：${cause}。`, { to: `b:${where.id}`, say: `我們失去了 ${n} 個人……原因是${cause}。` })
-    }
+    this.lose(where, this.binomial(where.adults, Math.min(1, rate)), cause)
     for (const c of where.children) {
       const k = this.binomial(c.count, Math.min(1, rate))
       c.count -= k
     }
     where.children = where.children.filter(c => c.count > 0)
+  }
+
+  /** `n` adults of an outpost die. */
+  private lose(where: BaseState, n: number, cause: string): void {
+    if (n > 0) {
+      where.adults -= n
+      crisisLoss(this, where, 'deaths', n)
+      this.lossCause.set(`b${where.id}`, cause)
+      shiftTrust(this, where, -Math.min(10, 2 * n), `有人死於${cause}`)
+      this.addLaborMod(where, 0.92, 3, '哀悼')
+      this.log('bad', `「${where.name}」有 ${n} 人死亡，原因：${cause}。`, { to: `b:${where.id}`, say: `我們失去了 ${n} 個人……原因是${cause}。` })
+    }
+  }
+
+  /** One adult at an outpost may die in an accident (`expected` = deaths to expect over this step, well below 1). */
+  accident(b: BaseState, expected: number, cause: string): void {
+    if (b.adults > 1 && this.rng.chance(Math.min(1, expected))) this.lose(b, 1, cause)
   }
 
   /** Sample a binomial count cheaply. */
@@ -2324,7 +2341,7 @@ export class Game {
   personKwAt(b: BaseState): number {
     const extra = (this.planet.lifePowerMul ?? 1) - 1
     const cave = findAt(this, b.col, b.row)?.kind === 'lavaTube'
-    return PERSON.powerKw * (1 + (cave ? extra / 2 : extra))
+    return PERSON.powerKw * (1 + (cave ? extra / 2 : extra)) * crisisLifePower(this)
   }
 
   /** Text written for Arden, in this world's words. */
@@ -2341,7 +2358,9 @@ export class Game {
     const { lat, lon } = Terrain.center(base.col, base.row)
     let boost = 0
     for (const id of this.state.ship.facilities) boost += this.tier.orbital.find(o => o.id === id)?.solarBoost ?? 0
-    let inStorm = false
+    // A dimmed star or an ash-filled sky.
+    const sky = crisisSolar(this)
+    let inStorm = crisisOvercast(this)
     for (const st of this.state.storms) if (angularDistance(lat, lon, st.lat, st.lon) < st.radius) inStorm = true
     const mul = this.planet.storms?.solarMul ?? 0.2
     const dust = inStorm ? Math.min(1, mul * (this.state.unlocked.includes('stormWarning') ? 2 : 1)) : 1
@@ -2349,11 +2368,11 @@ export class Game {
     // but near the horizon the long path through the air eats the light.
     if (this.planet.tidalLock) {
       const sun = this.terrain.sunAtLatLon(lat, lon)
-      const f = this.planet.insolation * 0.75 * clamp01(sun + 0.03) ** 0.8 * Math.min(1, 0.4 + 3 * Math.max(0, sun)) * dust * (1 + boost)
+      const f = this.planet.insolation * 0.75 * clamp01(sun + 0.03) ** 0.8 * Math.min(1, 0.4 + 3 * Math.max(0, sun)) * dust * (1 + boost) * sky
       return { factor: f, inStorm }
     }
     // Day/night and sun-angle average ≈ 0.32·cos(lat).
-    const f = this.planet.insolation * 0.32 * Math.max(0.05, Math.cos(lat)) * dust * (1 + boost)
+    const f = this.planet.insolation * 0.32 * Math.max(0.05, Math.cos(lat)) * dust * (1 + boost) * sky
     return { factor: f, inStorm }
   }
 
@@ -2361,15 +2380,18 @@ export class Game {
   computeRates(b: BaseState, dtSols: number): void {
     const s = this.state
     const tr = this.tile(b.col, b.row)
+    const pol = policyFx(this)
+    const shelter = sheltering(this, b)
     // Facilities out in a storm-bound hinterland region stand idle with the hauling.
-    const done = b.buildings.filter(x => x.done && !x.broken && !((x.downUntil ?? 0) > s.t) && !findAnnex(b, x.annex)?.cut)
+    const done = b.buildings.filter(x => x.done && !x.broken && !((x.downUntil ?? 0) > s.t) && !findAnnex(b, x.annex)?.cut && !(shelter && !runsInShelter(this, x)))
     const defs = done.map(x => this.buildingDef(x.def))
     const loss = haulLoss(this, b)
 
     // Staffing.
     // Out of contact, robots can't be teleoperated and fall back on slow autonomy.
     const link = contactFractions(this).get(b.id) ?? 0
-    const robotEff = this.robotEfficiency() * (OFFLINE_ROBOT_EFF + (1 - OFFLINE_ROBOT_EFF) * link)
+    const offline = pol.offline ?? OFFLINE_ROBOT_EFF
+    const robotEff = this.robotEfficiency() * pol.robots * (offline + (1 - offline) * link)
     const staffNeed = defs.reduce((a, d) => a + d.staff, 0)
     const humanNeed = defs.filter(d => d.humanOnly).reduce((a, d) => a + d.staff, 0)
     const workers = b.adults + b.robots
@@ -2383,6 +2405,7 @@ export class Game {
     const crowd = housingNow > 0 ? Math.max(0, (b.adults + b.children.reduce((a, c) => a + c.count, 0)) / housingNow - 1) : 0
     // Crowding wears people down: up to −30% work at the limit.
     const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6)) * networkLaborMul(this, b) * trustLaborMul(this, b)
+      * pol.labor * (b.lasting ?? []).reduce((a, x) => a * (x.labor ?? 1), 1) * (shelter ? 0.4 : 1)
     const labor = (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul
 
     // Power.
@@ -2394,7 +2417,7 @@ export class Game {
       if (d.solarPeakKw) gen += site.annex
         ? d.solarPeakKw * this.solarFactor(site).factor * (specialtyFor(this.tile(site.col, site.row), Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1) * (1 - loss)
         : d.solarPeakKw * solar * specialtyMul(this, b, d.id)
-      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1) * (scalesPower(d) ? this.groundFactor(d, site) * (site.annex ? 1 - loss : 1) : 1)
+      if (d.power > 0) gen += d.power * (d.staff > 0 ? staffRatio : 1) * (scalesPower(d) ? this.groundFactor(d, site) * (site.annex ? 1 - loss : 1) : 1) * crisisPower(this, d)
       if (d.power < 0) indUse += -d.power
     }
     if (defs.some(d => d.rectenna)) {
@@ -2434,6 +2457,9 @@ export class Game {
       const st = site.annex ? this.tile(site.col, site.row) : tr
       const spMul = site.annex ? specialtyFor(st, Terrain.center(site.col, site.row).lat).bonus[d.id] ?? 1 : specialtyMul(this, b, d.id)
       let f = (d.staff > 0 || d.power < 0 ? opRatio : 1) * spMul * (site.annex ? 1 - loss : 1)
+      // Working rules: longer shifts or fewer safety stops get more out of staffed plants.
+      if (d.staff > 0) f *= pol.output
+      for (const l of b.lasting ?? []) f *= d.scalesWith === 'ice' ? l.water ?? 1 : d.scalesWith === 'metal' ? l.metals ?? 1 : 1
       if (d.scalesWith && !scalesPower(d)) f *= this.groundFactor(d, site)
       if (d.drillKmPerSol && dtSols > 0) this.drill(b, d, f * dtSols)
       if (d.needsOcean) f *= !b.ocean || s.ocean?.choice === 'protect' ? 0 : s.ocean?.choice === 'study' ? 0.6 : 1
@@ -2453,7 +2479,7 @@ export class Game {
     // People and robots.
     const kids = b.children.reduce((a, c) => a + c.count, 0)
     const eaters = b.adults + kids * 0.5
-    net.food -= eaters * PERSON.food
+    net.food -= eaters * PERSON.food * pol.food
     net.oxygen -= eaters * PERSON.oxygen
     net.water -= eaters * PERSON.water
     net.parts -= b.robots * ROBOT.parts
@@ -2489,7 +2515,7 @@ export class Game {
       if (pop > limit) this.kill(b, 0.3 * ((pop - limit) / pop) * dtSols, '居住艙嚴重超收，沒有加壓床位')
       // Radiation: hab walls halve the dose, a regolith berm cuts 90%.
       const shielded = Math.min(pop, shielding)
-      const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5) / pop
+      const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5) / pop * pol.dose
       b.dose += rate * dtSols
       if (b.dose > 500) this.kill(b, (b.dose - 500) * 2e-7 * dtSols, '長期輻射劑量過高')
       if (tox > 0.75 && !s.unlocked.includes('perchlorate')) this.kill(b, 0.00005 * dtSols, '土壤過氯酸鹽中毒')
@@ -2542,6 +2568,19 @@ export class Game {
       }
     }
 
+    // Out of spare parts, the workshop itself may be down: then replacements are made by hand from metal, one
+    // facility at a time and slowly, first whatever makes parts and then what keeps people alive. Without this a
+    // run of breakdowns could leave an outpost with metal to spare and no way ever to repair anything again.
+    if (b.stock.parts < 0.5 && b.stock.metals >= HAND_REPAIR.metals && b.adults > 0 && this.rng.chance(dtSols / HAND_REPAIR.sols)) {
+      const rank = (x: BuildingState) => { const d = this.buildingDef(x.def); return d.produces?.parts ? 0 : d.category === 'living' ? 1 : d.category === 'energy' ? 2 : 3 }
+      const x = b.buildings.filter(y => y.done && y.broken && (y.downUntil ?? 0) <= s.t).sort((p, q) => rank(p) - rank(q))[0]
+      if (x) {
+        b.stock.metals -= HAND_REPAIR.metals
+        x.broken = false
+        const name = this.buildingDef(x.def).name
+        this.log('info', `「${b.name}」沒有零件，用 ${HAND_REPAIR.metals} t 金屬手工打造替代件，修好了${name}。`, { to: `b:${b.id}`, who: WHO.fix, say: `沒有零件了，我們用金屬一件一件手工磨出來，${name}總算修好了。` })
+      }
+    }
     // Breakdowns and repairs.
     for (const x of b.buildings) {
       if (!x.done) continue
@@ -2553,8 +2592,9 @@ export class Game {
           this.log('info', `「${b.name}」的${this.buildingDef(x.def).name}已用 0.5 t 零件修復。`, { to: `b:${b.id}`, who: WHO.fix, say: `${this.buildingDef(x.def).name}修好了，用掉 0.5 t 零件。` })
         }
       // The landed core and the landed ark's hull don't break down as a whole: everyone's beds are in them.
-      } else if (x.def !== 'outpost' && x.def !== 'arkhull' && this.rng.chance(0.0015 * (this.buildingDef(x.def).wear ?? 1) * dtSols)) {
+      } else if (x.def !== 'outpost' && x.def !== 'arkhull' && this.rng.chance(WEAR_PER_SOL * wearMul(this, b, x) * dtSols)) {
         x.broken = true
+        crisisLoss(this, b, 'broken')
         this.log('warn', `「${b.name}」的${this.buildingDef(x.def).name}故障，等待零件修復。`, { to: `b:${b.id}`, who: WHO.fix, say: `${this.buildingDef(x.def).name}故障了，等零件來修。` })
       }
     }
@@ -2635,7 +2675,7 @@ export class Game {
     if (s.nextStormT == null && !s.storms.length && !(s.stormObs ?? []).length) s.nextStormT = s.t + this.rng.range(3, 7) * solS
     const due = s.nextStormT != null && s.nextStormT >= 0 && s.t >= s.nextStormT
     if (due) s.nextStormT = -1
-    if (due || this.rng.chance(this.planet.dustStormChance * dt)) {
+    if (due || this.rng.chance(this.planet.dustStormChance * crisisStorms(this) * dt)) {
       const P = this.planet.storms ?? {}
       const global = !due && this.rng.chance(P.globalChance ?? 0.06)
       // The scheduled first storm forms under the ship's ground track, so it's spotted at once.
@@ -2711,6 +2751,7 @@ export class Game {
       if (!o) {
         o = { id: st.id!, lat: st.lat, lon: st.lon, radius: st.radius, vLat: st.vLat ?? 0, vLon: st.vLon ?? 0, t: s.t, global: st.global }
         s.stormObs.push(o)
+        if (st.crisis) continue
         const hits = s.bases.filter(b => this.tileInStorm(b.col, b.row, o))
         const mode = s.stormNotify ?? 'all'
         if (mode === 'all' || (mode === 'near' && this.stormThreatens(o))) {
