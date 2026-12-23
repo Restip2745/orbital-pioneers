@@ -163,3 +163,30 @@ test('the interface look is picked in settings and remembered', async ({ page })
   expect(await look()).toBe('star')
   expect(errors).toEqual([])
 })
+
+test('the open layer list stays clear of the event log and the cards above it', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'desktop layout')
+  await page.goto('/')
+  await page.locator('.title-screen').click()
+  await page.locator('[data-menu="new"]').click()
+  await page.locator('#start').click()
+  await opReady(page)
+  await page.locator('[data-bf="skip"]').click()
+  await page.locator('[data-action="layers"]').click()
+  for (const [width, height] of [[1920, 950], [1366, 650]]) {
+    await page.setViewportSize({ width, height })
+    for (const logOpen of [false, true]) {
+      const hits = await page.evaluate(open => {
+        const log = document.querySelector('#log')!
+        if (log.classList.contains('collapsed') === open) document.querySelector<HTMLElement>('#log [data-action="logtoggle"]')!.click()
+        const a = document.querySelector('#mapnav .more')!.getBoundingClientRect()
+        return ['#log', '#tutorial', '#goal', '.nextact'].filter(sel => {
+          const b = document.querySelector(sel)?.getBoundingClientRect()
+          return !!b && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+        })
+      }, logOpen)
+      expect(hits, `${width}x${height}, log ${logOpen ? 'open' : 'closed'}`).toEqual([])
+    }
+  }
+  expect(errors).toEqual([])
+})

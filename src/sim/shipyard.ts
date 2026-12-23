@@ -12,6 +12,7 @@
  * Every tonne flown off the ground is a tonne the outpost does not get to
  * use, and the people there notice.
  */
+import { crisisOvercast, sheltering } from './crisis'
 import type { Game } from './game'
 import type { ArkSegmentDef } from '../data/types'
 import { emptyStock, type BaseState, type Stock, type YardState } from './state'
@@ -139,6 +140,8 @@ function stepLaunches(g: Game, dtSols: number): void {
   const need = yardNeed(g)
   for (const b of s.bases) {
     if (b.launch === false) continue
+    // Nothing flies through a planet-wide storm, or from an outpost that has taken shelter.
+    if (crisisOvercast(g) || sheltering(g, b)) continue
     // A self-ruled outpost only sends cargo up while it is on good terms with the command.
     if (b.charter && trustOf(b) < 45) continue
     const ls = launchers(g, b)

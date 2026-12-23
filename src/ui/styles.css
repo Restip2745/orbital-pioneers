@@ -194,7 +194,7 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 .empty { color: var(--muted); padding: 24px 6px; text-align: center; line-height: 1.6; }
 
 /* Event log: on desktop a feed of the newest notices over the map; the full log opens above it. */
-#log { position: absolute; left: calc(var(--lw, 362px) + 76px); bottom: 14px; width: min(560px, max(260px, calc(100vw - var(--lw, 362px) - var(--rw, 362px) - 370px))); height: min(46vh, 420px); display: flex; flex-direction: column; }
+#log { position: absolute; left: calc(var(--lw, 362px) + 76px); bottom: 14px; width: min(560px, max(200px, calc(100vw - var(--lw, 362px) - var(--rw, 362px) - 382px))); height: min(46vh, 420px); display: flex; flex-direction: column; }
 #log .panel-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 #log .logclose { min-height: 0; padding: 2px 10px; font-size: var(--fs-sm); }
 #log .feed, #log .logbtn { display: none; }
@@ -221,8 +221,10 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 #tl > * { pointer-events: auto; flex: none; }
 @media (min-width: 821px) and (min-height: 501px) {
   #tl > #tutorial, #tl > #missions { position: static; width: auto; }
-  #tl > #tutorial { max-height: 52vh; }
-  #tl > #missions { max-height: 28vh; }
+  /* The stack ends above the layer thumbnail and the event feed; the guide and the missions give way first. */
+  #tl { max-height: calc(100vh - 180px); }
+  #tl > #tutorial { max-height: 52vh; flex: 0 1 auto; min-height: 38px; }
+  #tl > #missions { max-height: 28vh; flex: 0 1 auto; min-height: 0; }
   #tl > #missions.none { display: none; }
 }
 #goal { padding: 0; overflow: hidden; }
@@ -242,6 +244,34 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 #goal li.done span { color: var(--good); }
 #goal li em { font-style: normal; font-family: var(--mono); font-size: var(--fs-cap); color: var(--muted); margin-left: auto; padding-left: 8px; white-space: nowrap; }
 #goal .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-size: var(--fs-cap); }
+/* The planet's crisis: countdown card, readiness lists; the policy tab. */
+#crisis { padding: 0; overflow: hidden; }
+#crisis[hidden] { display: none; }
+.crcard { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: 8px 12px; border: 0; background: none; text-align: left; }
+.crcard > svg { width: 18px; height: 18px; flex: none; color: var(--good); }
+.crcard.warn > svg:first-child { color: var(--warn); }
+.crcard > svg:last-child { width: 14px; height: 14px; color: var(--muted); }
+.crcard .gl { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
+.crcard .gl small { font-size: var(--fs-cap); color: var(--muted); }
+.crcard .gl b { font-weight: 600; }
+ul.checks { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); }
+ul.checks li { display: flex; gap: 6px; align-items: baseline; }
+ul.checks li span { width: 12px; flex: none; text-align: center; font-weight: 700; color: var(--warn); }
+ul.checks li.done span { color: var(--good); }
+ul.checks li em { margin-left: auto; padding-left: 8px; font-style: normal; text-align: right; color: var(--muted); }
+ul.checks li.mode span { color: var(--muted); font-size: var(--fs-cap); }
+.autorow span.one { display: inline; }
+ul.checks li.todo em { color: var(--warn); }
+.crbtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.marks { font-size: var(--fs-sm); line-height: 1.5; }
+.marks .crbtns { margin-top: 6px; }
+.policy .polseg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 6px 0; }
+.policy .title svg { width: 15px; height: 15px; vertical-align: -2px; color: var(--accent); }
+.polfx { padding: 4px 0; font-size: var(--fs-sm); line-height: 1.45; opacity: 0.75; }
+.polfx.on { opacity: 1; }
+.polfx b { font-weight: 600; margin-right: 6px; }
+.polfx .good { color: var(--good); }
+.polfx .warn { display: block; color: var(--warn); }
 .mission { display: flex; justify-content: space-between; gap: 6px; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: var(--fs-sm); }
 
 /* Toasts & modals */
@@ -405,7 +435,7 @@ button.act.primary small { color: #5b2320; }
 #mapnav .layers .lyr.main { flex: none; }
 #mapnav .rcol { flex: none; margin-left: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none !important; }
 #mapnav .rcol > * { pointer-events: auto; }
-.nextact { display: flex; align-items: center; gap: 10px; max-width: min(290px, calc(100vw - var(--lw, 362px) - var(--rw, 362px) - 90px)); min-height: 0; padding: 8px 10px 8px 12px; text-align: left;
+.nextact { display: flex; align-items: center; gap: 10px; max-width: min(290px, calc(100vw - var(--lw, 362px) - var(--rw, 362px) - 90px)); min-height: 0; overflow: hidden; padding: 8px 10px 8px 12px; text-align: left;
   background: rgba(96, 56, 66, 0.94); border: 1px solid var(--accent); border-radius: var(--r-l); box-shadow: 0 4px 18px rgba(0,0,0,0.55), 0 0 0 3px rgba(255, 176, 120, 0.08); }
 .nextact:hover { background: rgba(96, 56, 66, 0.96); }
 .nextact > svg { width: 22px; height: 22px; flex: none; color: var(--accent); }
@@ -431,6 +461,9 @@ button.act.primary small { color: #5b2320; }
 .sw-sun { background: linear-gradient(90deg, #ffd36b, #e0762e 35%, #6fd39a 48%, #3a8a86 58%, #1c2a5c 72%, #0b1030); }
 .sw-wind { background: repeating-linear-gradient(170deg, transparent 0 5px, rgba(220,245,255,0.55) 5px 7px), linear-gradient(135deg, #1d2b38, #5d8ca8 55%, #1a2430); }
 .sw-flow { background: radial-gradient(ellipse at 30% 30%, #8ff0ff, transparent 40%), linear-gradient(150deg, #1b2a3a, #3aa6c8 50%, #12202c); }
+
+/* Desktop: the next-step button leaves room for the event log at its narrowest. */
+@media (min-width: 821px) and (min-height: 501px) { .nextact { max-width: min(290px, max(40px, calc(100vw - var(--lw) - var(--rw) - 292px))); } }
 
 /* Desktop: the phone dock is hidden. */
 #dock { display: none; }
@@ -501,7 +534,7 @@ button.act.primary small { color: #5b2320; }
   #hud[data-drawer] #units { display: none; }
   /* The desktop corner stack dissolves: its parts are drawers (missions) or float on their own (guide). */
   #tl { display: contents; }
-  #goal { display: none; }
+  #goal, #crisis { display: none; }
   #log.collapsed { flex-direction: column; align-items: stretch; background: var(--bg); border: 1px solid var(--line); backdrop-filter: blur(6px); pointer-events: auto; height: min(62dvh, calc(100dvh - 140px)); }
   #log.collapsed .panel-head { display: flex; }
   #log.collapsed .entries { display: block; }
@@ -562,11 +595,32 @@ button.act.primary small { color: #5b2320; }
   .dlg-art { height: 64px; }
 }
 
+/* Desktop: the layer list is a column rising from its thumbnail, inside the gutter left of the event
+   log, so it never covers the log beside it. The guide and goal cards fold while it is open. */
+@media (min-width: 821px) and (min-height: 501px) {
+  #mapnav .layers { position: relative; flex: none; }
+  #mapnav .more {
+    position: absolute; left: 0; bottom: calc(100% + 8px); margin-left: 0; padding: 3px; gap: 4px;
+    flex-direction: column-reverse; transform: translateY(8px);
+    max-height: calc(100vh - 278px); overflow: hidden auto; scrollbar-width: none;
+  }
+  #mapnav .more .lyr { height: 40px; flex: none; }
+  #hud:has(#mapnav .layers.open, #mapnav .main:hover, #mapnav .more:hover) {
+    #tl { max-height: max(100px, calc(100vh - 542px)); }
+    #tutorial { padding-bottom: 10px; overflow: hidden; }
+    #tutorial .tut-full, #goal .gb { display: none; }
+    #tutorial .tut-t { display: block; }
+  }
+}
+
 /* Mid-size screens (small laptops, tablets in landscape): slimmer side panels. */
 @media (min-width: 821px) and (max-width: 1200px) and (min-height: 501px) {
   #left, #right, #missions { width: 300px; }
   #hud { --dw: 322px; }
   #tl { width: 300px; }
+  /* Both side panels open: the next step keeps only its icon, leaving the strip to the event log. */
+  #hud.lo.ro .nextact { gap: 0; padding: 8px; }
+  #hud.lo.ro .nextact span, #hud.lo.ro .nextact > svg:last-child { display: none; }
   #topbar { gap: 12px; }
   #topbar .res { gap: 10px; }
   #topbar .clock .muted, #topbar > .goal { display: none; }
