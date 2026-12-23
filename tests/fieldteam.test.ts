@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import type { FieldTeam as Team } from '../src/render/fieldTeam'
 
 // The figures' models and lamp glow need a browser; stand-ins are enough to test the walking.
-vi.mock('../src/render/assets', () => ({ cloneModel: () => new THREE.Group() }))
+vi.mock('../src/render/assets', () => ({ cloneModel: () => new THREE.Group(), modelClip: () => null }))
 const ctx = new Proxy({}, { get: () => () => ({ addColorStop() {} }) })
 vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) })
 
@@ -31,8 +31,8 @@ describe('recon team on the game clock', () => {
     for (let frame = 0; frame < 600; frame++) {
       const before = spots(t)
       t.update(1) // 1 min/s at 60 frames a second
-      // Rovers are the faster ones, 2.5 m/s; the bob only lifts a figure, never moves it along the ground.
-      spots(t).forEach((p, i) => expect(Math.hypot(p.x - before[i].x, p.z - before[i].z)).toBeLessThanOrEqual(2.5 + 1e-6))
+      // Robots are the faster ones, 1.5 m/s; the bob only lifts a figure, never moves it along the ground.
+      spots(t).forEach((p, i) => expect(Math.hypot(p.x - before[i].x, p.z - before[i].z)).toBeLessThanOrEqual(1.5 + 1e-6))
     }
   })
 

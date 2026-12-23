@@ -24,6 +24,7 @@ import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { MAX_SITE_HOLES, addSurfaceDetail, type SurfaceUniforms } from './surface'
 import { SitePatch, type Pad, type RoadBed } from './sitePatch'
 import { loadModels } from './assets'
+import { setSurfaceDetail } from './surfaces'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
 import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
 import { icon } from '../ui/icons'
@@ -215,6 +216,7 @@ export class SceneView {
 
   constructor(private canvas: HTMLCanvasElement, private game: Game, quality: Quality = 'high') {
     this.quality = quality
+    setSurfaceDetail(quality !== 'low')
     setWorldStyle(game.planet.style)
     SUN_DIR.copy(SUN_BASE)
     installPlanetShadow()
@@ -350,6 +352,7 @@ export class SceneView {
 
   setQuality(q: Quality): void {
     this.quality = q
+    setSurfaceDetail(q !== 'low')
     this.renderer.setPixelRatio(pixelRatioFor(q))
   }
 
@@ -510,7 +513,7 @@ export class SceneView {
 
     // A landed ark is a base on the ground: nothing of it left in orbit.
     const up = !s.ship.landed
-    this.ship.group.visible = up
+    this.ship.group.visible = up && !this.tooSmall(SHIP_KM * 1.1, camDistShip)
     this.orbitLine.visible = up
     this.beam.visible = up
     this.trackLine.visible = up
@@ -818,6 +821,16 @@ export class SceneView {
     return (size / Math.max(1e-9, dist)) * (h / (2 * Math.tan((this.camera.fov * DEG) / 2)))
   }
 
+  /** Too small on screen to leave a mark: its icon stands in, and drawing the model would be wasted. */
+  private tooSmall(sizeKm: number, dist: number): boolean {
+    return this.pixels(this.km(sizeKm), dist) < 0.8
+  }
+
+  /** Show or skip a site's models. Its ground stays: it fills a hole cut in the planet. */
+  private showSite(v: BaseVisual, on: boolean): void {
+    for (const o of v.group.children) if (o !== v.patch?.mesh) o.visible = on
+  }
+
   private surfacePoint(dir: Vec3): THREE.Vector3 {
     const { lat, lon } = latLonFromDir(...dir)
     const r = surfaceRadius(heightAt(this.heights, lat, lon), this.game.planet.radiusKm)
@@ -1024,6 +1037,7 @@ export class SceneView {
       // The whole base is a few hundred metres across: icon + name until it is big enough to see.
       const span = this.km(BUILDING_KM * 1.25 * (Math.ceil(Math.sqrt(v.buildings.size)) + 1))
       const small = this.pixels(span, camD) < ICON_BELOW_PX * 4
+      this.showSite(v, !this.tooSmall(Math.max(spanKm, 0.4), camD))
       const hidden = this.occluded(wpos.clone().multiplyScalar(1 + this.km(0.1)))
       v.label.visible = small && !hidden
       v.beacon.visible = small && !hidden
@@ -1197,6 +1211,7 @@ export class SceneView {
         const camD = this.camera.position.distanceTo(wpos)
         const span = this.km(BUILDING_KM * 1.25 * (Math.ceil(Math.sqrt(v.buildings.size)) + 1))
         const small = this.pixels(span, camD) < ICON_BELOW_PX * 4
+        this.showSite(v, this.pixels(span, camD) >= 0.8)
         const hidden = this.occluded(wpos.clone().multiplyScalar(1 + this.km(0.1)))
         // From far out the region sits right next to its outpost: show it only once regions are far enough apart on screen.
         const apart = this.pixels(this.km(a.km), camD) > 70
@@ -1345,6 +1360,7 @@ export class SceneView {
       const wp = this.planetGroup.localToWorld(v.obj.position.clone())
       const dist = this.camera.position.distanceTo(wp)
       const hidden = this.occluded(wp.multiplyScalar(1 + this.km(0.02)))
+      v.obj.visible = !this.tooSmall(v.sizeKm * 1.5, dist)
       v.marker.visible = this.pixels(this.km(v.sizeKm * 1.2), dist) < ICON_BELOW_PX && !hidden
       this.syncTeam(m, v, dist, hidden, gameDt)
     }
@@ -1753,6 +1769,7 @@ export class SceneView {
       v.marker.position.copy(p)
       const dist = this.camera.position.distanceTo(p)
       const followed = this.focus.kind === 'unit' && this.focus.key === `sat:${id}`
+      v.group.visible = !this.tooSmall(yard ? SAT_KM * 24 : SAT_KM * 5, dist)
       v.marker.visible = !followed && this.pixels(this.km(SAT_KM * 3), dist) < ICON_BELOW_PX * 2 && !this.occluded(p)
     }
     for (const [id, v] of this.sats) {

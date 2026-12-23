@@ -29,7 +29,11 @@ export function buildShip(): ShipParts {
   g.add(hullModel)
   ringModel.position.z = 0.33
   g.add(ringModel)
-  g.add(engineGlowDisc())
+  // The Blender bell is hollow: the glow sits down at the throat.
+  const glow = engineGlowDisc()
+  glow.scale.setScalar(0.27)
+  glow.position.z = -0.4495
+  g.add(glow)
   return { group: g, ring: ringModel, landers: dockLanders(g) }
 }
 
@@ -649,8 +653,6 @@ export function buildBuilding(def: string): THREE.Group {
 }
 
 function buildBuildingBase(def: string): THREE.Group {
-  // The greenhouse is built here (the kit's one read as a flat block of colour).
-  if (def === 'greenhouse') return buildGreenhouse()
   // Blender kit (tools/blender/buildings.py); the primitives below are the fallback.
   const model = cloneModel(`B_${def}`)
   if (model) {
@@ -660,7 +662,7 @@ function buildBuildingBase(def: string): THREE.Group {
     if (def === 'geothermal') addPlume(g, -0.05, 0.5, 0.2)
     return g
   }
-  return buildBuildingProcedural(def)
+  return def === 'greenhouse' ? buildGreenhouse() : buildBuildingProcedural(def)
 }
 
 function buildBuildingProcedural(def: string): THREE.Group {
