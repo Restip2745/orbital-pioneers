@@ -1,4 +1,5 @@
 import './ui/styles.css'
+import { mountSkinPreview } from './ui/skins'
 import { Game, type UnitReport } from './sim/game'
 import * as net from './sim/network'
 import { SceneView } from './render/scene'
@@ -17,6 +18,8 @@ import { Ambience, type AmbientScene } from './audio/ambient'
 import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality, MapMode } from './render/scene'
+
+mountSkinPreview()
 
 /** Settings live in the same storage as saves (localStorage in the browser). */
 const store = { get: (k: string) => localBackend.get(k), set: (k: string, v: string) => localBackend.set(k, v) }
