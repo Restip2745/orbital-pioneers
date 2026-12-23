@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { PlanetArchetype } from '../data/types'
 import { Rng } from '../sim/rng'
-import { cloneModel } from './assets'
+import { cloneModel, modelClip } from './assets'
 import { LandingDust } from './landingDust'
 import { buildBuilding, buildFlame, buildLander, buildProbe } from './models'
 
@@ -347,6 +347,8 @@ class Kit {
     const m = cloneModel(name) ?? new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xdddddd }))
     const g = new THREE.Group()
     g.add(m)
+    // Rigged actions are looked up by this name (see act).
+    g.userData.model = name
     return this.place(g, x, z, scale, rotY)
   }
   astronaut(x: number, z: number, rotY = 0): THREE.Object3D { return this.model('Astronaut', x, z, 1, rotY) }
@@ -497,8 +499,41 @@ function descent(t: number, start: number, dur: number, from: number): [number, 
   return [h, u < 0.15 ? 0.5 : 1]
 }
 
-/** A small walk cycle on a static figure: bob and sway while it moves. */
-function walk(o: THREE.Object3D, base: number, t: number, moving: boolean): void {
+/** Mixers of the rigged figures in the current scene, advanced every frame. */
+const mixers = new Set<THREE.AnimationMixer>()
+
+/**
+ * Play a figure's rigged action (`<Model>_<action>` from crew.glb), cross-fading from the one it
+ * was doing. Returns false while the model has no such clip, so the caller can fake it.
+ */
+function act(o: THREE.Object3D, action: string, once = false): boolean {
+  const model = o.userData.model as string | undefined
+  const clip = model ? modelClip(model, action) : null
+  if (!clip) return false
+  if (o.userData.action === action) return true
+  let mixer = o.userData.mixer as THREE.AnimationMixer | undefined
+  if (!mixer) {
+    mixer = new THREE.AnimationMixer(o)
+    o.userData.mixer = mixer
+    mixers.add(mixer)
+  }
+  const next = mixer.clipAction(clip)
+  next.reset()
+  if (once) { next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = true }
+  const prev = o.userData.current as THREE.AnimationAction | undefined
+  next.play()
+  if (prev) prev.crossFadeTo(next, 0.3, false)
+  o.userData.current = next
+  o.userData.action = action
+  return true
+}
+
+/** Walk (or stand) a figure: its rigged Walk/Idle, else a small bob and sway on the static model. */
+function walk(o: THREE.Object3D, base: number, t: number, moving: boolean, gait = 'Walk'): void {
+  if (act(o, moving ? gait : 'Idle')) {
+    o.position.y = base
+    return
+  }
   o.position.y = base + (moving ? Math.abs(Math.sin(t * 6)) * 0.06 : 0)
   o.rotation.z = moving ? Math.sin(t * 6) * 0.05 : 0
 }
@@ -554,6 +589,8 @@ const SCENES: Record<string, SceneFn> = {
         walk(crew, crewY + 0, t, uc > 0 && uc < 1)
         crew.position.y += groundHeight(crew.position.x, crew.position.z) - crewY
         crew.rotation.y = uc < 1 ? 0.35 : 0.35 - Math.min(1.1, (t - 12) * 0.4)
+        if (t > 13) act(crew, 'Point', true)
+        if (ur >= 1) act(rover, 'Scan')
       },
     }
   },
@@ -700,6 +737,8 @@ const SCENES: Record<string, SceneFn> = {
       }
     })
     const rover = k.rover(8, -8, -0.8)
+    const worker = k.robot(-9, -9, 0.9)
+    act(worker, 'Work')
     const sparks = k.particles(60, 0xffd28a, true)
     const fl = k.light(0xbfdcff, 0, 0, 0, 16)
     const y0 = site.position.y
@@ -742,7 +781,7 @@ const SCENES: Record<string, SceneFn> = {
       update(t) {
         crew.forEach((c, i) => {
           c.rotation.y = spots[i][2] + Math.sin(t * 0.6 + i * 2) * 0.18
-          c.rotation.z = Math.sin(t * 0.9 + i) * 0.015
+          if (!act(c, i === 3 ? 'Idle' : 'Talk')) c.rotation.z = Math.sin(t * 0.9 + i) * 0.015
         })
         const u = (t * 0.06) % 1
         walker.position.x = 12 - u * 30
@@ -779,12 +818,14 @@ const SCENES: Record<string, SceneFn> = {
     const glow = k.glow(0x7fe8ff, 6, 1, g.position.y + 0.6, -6.6, 0.5)
     const gl = k.light(0x6fdcff, 1, g.position.y + 1, -6, 18)
     const crew = k.astronaut(-2.6, -5, 0.9)
-    k.robot(-6, -10, 0.7)
+    const bot = k.robot(-6, -10, 0.7)
     const scan = k.glow(0xff6a4a, 0.5, -1.9, crew.position.y + 1.1, -4.6, 1)
     return {
       cam: { pos: [1.5, 2.2, 5.5], look: [0, 1, -7], width: 12 },
       still: 2,
       update(t) {
+        act(crew, 'Kneel', true)
+        act(bot, 'Scan')
         const p = 0.5 + 0.5 * Math.sin(t * 2.2)
         crystal.emissiveIntensity = 0.8 + 0.8 * p
         gl.intensity = 40 + 50 * p
@@ -800,6 +841,7 @@ const SCENES: Record<string, SceneFn> = {
     k.building('solar', -18, -26, 0.2)
     k.rover(-7, -13, 0.6)
     const crew = k.astronaut(-0.6, -11, 1.2)
+    act(crew, 'Weld')
     const at = new THREE.Vector3(0.4, crew.position.y + 1.1, -11.6)
     const sparks = k.particles(80, 0xffe2a0, true)
     const smoke = k.particles(24, 0x4a4440, false)
@@ -836,7 +878,8 @@ const SCENES: Record<string, SceneFn> = {
         r.position.x = x
         // Turns round at each end of its beat.
         r.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2
-        walk(r, groundHeight(x, -6), t * 0.8, Math.abs(Math.cos(t * 0.3)) > 0.15)
+        const moving = Math.abs(Math.cos(t * 0.3)) > 0.15
+        if (moving || !act(r, 'Scan')) walk(r, groundHeight(x, -6), t * 0.8, moving)
       },
     }
   },
@@ -891,7 +934,7 @@ const SCENES: Record<string, SceneFn> = {
         crew.position.x = 4 - u * 10
         crew.position.z = -16 + u * 8
         crew.rotation.y = -0.9
-        walk(crew, cy, t * 1.5, true)
+        walk(crew, cy, t * 1.5, true, 'Run')
       },
       dispose() { k.world.sky.uniforms.uFlare.value = 0 },
     }
@@ -1033,6 +1076,8 @@ export class EventStage {
     // Clear the last scene's actors (the models' geometry and materials are shared with the map; only our own are freed).
     this.built?.dispose?.()
     for (const d of this.kit?.dusts ?? []) d.dispose()
+    for (const m of mixers) m.stopAllAction()
+    mixers.clear()
     this.scene.remove(this.actors)
     this.actors = new THREE.Group()
     this.scene.add(this.actors)
@@ -1087,6 +1132,7 @@ export class EventStage {
   private step(t: number, dt: number): void {
     this.t = t
     this.built!.update(t, dt)
+    for (const m of mixers) m.update(dt)
     // A slow drift across the scene.
     const drift = Math.sin(t * 0.08) * 1.2
     this.camera.position.copy(this.camBase.pos).add(new THREE.Vector3(drift, Math.sin(t * 0.11) * 0.15, 0))
