@@ -1,7 +1,7 @@
+import { eventStage } from '../render/eventStage'
 import { crisisCargo, crisisDef, evacuees, harden } from '../sim/crisis'
 import { policy, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
 import { crisisCard, crisisRow, crisisSols, crisisView, policyPanel, unprepared } from './crisis'
-import { paintedScene, plateFilter } from './scenes/index'
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
 import { ROLE_INFO, FIND_INFO, reconRole, reconPreview, findAt } from '../sim/recon'
@@ -1154,7 +1154,7 @@ export class Hud {
     // Re-rendering the same dialog (a crew pick, a field change) keeps the body where the player scrolled it.
     const keep = this.dlgEl.hidden ? 0 : this.dlgEl.querySelector('.dlg-main')?.scrollTop ?? 0
     this.dlgEl.innerHTML = g.loc(`<div class="dlg panel">
-      <div class="dlg-art" style="--plate-filter:${plateFilter(g.planet.palette)}">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind === 'stormnew' ? 'storm' : crisis ? crisis.art : d.kind)}</div>
+      <div class="dlg-art"></div>
       <div class="dlg-main">
         <div class="dlg-head"><h2>${title}</h2><span class="muted">${place}</span></div>
         ${speaker ? `<div class="sayrow"><div class="sayface">${talkingFace(speaker)}</div><div><div class="saywho"><b>${esc(speaker.name)}</b> <span class="muted">${esc(speaker.role)}</span></div><p class="hint">${desc}</p></div></div>` : `<p class="hint">${desc}</p>`}
@@ -1165,6 +1165,16 @@ export class Hud {
         ${cancel || action.trim() ? `<div class="foot-btns">${cancel}${action}</div>` : ''}
       </div></div>`)
     this.dlgEl.hidden = false
+    // The picture strip: the game's own models act the event out.
+    const art = this.dlgEl.querySelector<HTMLElement>('.dlg-art')!
+    const stage = eventStage()
+    if (stage) {
+      const kind = d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : crisis ? crisis.art : d.kind
+      stage.mount(art, kind, { ...g.planet, pressureKPa: g.planet.airless ? 0 : g.state.climate.pressureKPa }, {
+        low: document.body.classList.contains('lowfx'),
+        still: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      })
+    }
     if (keep) this.dlgEl.querySelector('.dlg-main')!.scrollTop = keep
     // The speaker blinks, and talks while their report would take to read (once per new line).
     this.dlgFace?.destroy()
@@ -2815,12 +2825,6 @@ function gradeClass(a: SiteAssessment): string {
 }
 
 const FACTOR_ICON: Record<string, string> = { 水源: 'ice', 日照: 'sun', 金屬礦: 'metal', 平坦度: 'slope', 溫度: 'temp', 土壤毒性: 'toxic', 冰殼: 'depth', 碳: 'polymers', 河流: 'power', 海岸: 'fuel', 有機物: 'polymers', 冰岩: 'ice' }
-
-/** Animated SVG vignette for an action dialog. */
-/** The dialog's art strip: a painted scene for the dialog or event kind, the shuttle for any other. */
-function illustration(kind: string): string {
-  return paintedScene(kind) ?? paintedScene('shuttle')!
-}
 
 function toForm(p: TransportPayload): Record<string, number> {
   const f: Record<string, number> = {}
