@@ -1,0 +1,1105 @@
+import * as THREE from 'three'
+import type { PlanetArchetype } from '../data/types'
+import { Rng } from '../sim/rng'
+import { cloneModel } from './assets'
+import { LandingDust } from './landingDust'
+import { buildBuilding, buildFlame, buildLander, buildProbe } from './models'
+
+/**
+ * The event dialog's picture strip, acted out by the game's own 3D models.
+ *
+ * A small ground-level diorama in metres (y up, the camera looks toward -z):
+ * a patch of the planet's ground in its palette, its sky (dusty, hazy or black
+ * and starry), the low sun, and the same lander, buildings, rover and suited
+ * crew the map uses, cloned from the loaded models so any improvement to them
+ * shows up here too. Each event kind is a short scene: a lander comes down, the
+ * rover rolls out, a meteor falls...
+ *
+ * One renderer and canvas for the whole game, made the first time a dialog
+ * opens. The dialog's HTML is rebuilt on every change, so `mount` just moves the
+ * canvas into the new strip and keeps the scene running if it is the same one.
+ * It renders only while its canvas is on the page, on the real clock (the game is
+ * paused under a dialog), at a lower rate and resolution on low quality.
+ */
+
+export type StageWorld = Pick<PlanetArchetype, 'id' | 'palette' | 'gravity' | 'pressureKPa' | 'airless' | 'hazy' | 'style'>
+
+/** Life-size metres per model unit. */
+const LANDER_M = 9
+const BUILDING_M = 16
+
+interface Built {
+  /**
+   * Camera position and the point it looks at; `width` is the view's width in metres at the target,
+   * `height` the least height it must show there (a wide phone strip widens the view to keep it).
+   */
+  cam: { pos: [number, number, number]; look: [number, number, number]; width: number; height?: number }
+  /** Advance to `t` seconds since the scene started (`dt` since the last frame). */
+  update(t: number, dt: number): void
+  /** Seconds into the scene that make the best still (reduced motion). */
+  still: number
+  /** Where the sun is for this scene (default SUN_DIR). */
+  sun?: [number, number, number]
+  /** Undo anything the scene changed outside its own actors. */
+  dispose?(): void
+}
+
+type SceneFn = (k: Kit) => Built
+
+// ── Shared bits ─────────────────────────────────────────────────────────────
+
+let _soft: THREE.Texture | null = null
+/** A round soft glow for sparks, lamps, flashes and smoke. */
+function softTexture(): THREE.Texture {
+  if (_soft) return _soft
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const x = c.getContext('2d')!
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32)
+  g.addColorStop(0, 'rgba(255,255,255,1)')
+  g.addColorStop(0.25, 'rgba(255,255,255,0.55)')
+  g.addColorStop(1, 'rgba(255,255,255,0)')
+  x.fillStyle = g
+  x.fillRect(0, 0, 64, 64)
+  _soft = new THREE.CanvasTexture(c)
+  return _soft
+}
+
+let _grain: THREE.Texture | null = null
+/** Fine regolith grain multiplied over the ground colours, so close ground is not a smooth gradient. */
+function grainTexture(): THREE.Texture {
+  if (_grain) return _grain
+  const n = 256
+  const data = new Uint8Array(n * n * 4)
+  const rng = new Rng(11)
+  for (let i = 0; i < n * n; i++) {
+    const v = 190 + Math.floor(rng.next() * 65)
+    data.set([v, v, v, 255], i * 4)
+  }
+  // A few darker pits and pale flecks.
+  for (let k = 0; k < 900; k++) {
+    const x = rng.int(0, n - 1), y = rng.int(0, n - 1), v = rng.chance(0.6) ? 120 : 255
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) data.set([v, v, v, 255], (((y + dy) % n) * n + ((x + dx) % n)) * 4)
+  }
+  const t = new THREE.DataTexture(data, n, n)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.magFilter = THREE.LinearFilter
+  t.minFilter = THREE.LinearMipmapLinearFilter
+  t.generateMipmaps = true
+  t.colorSpace = THREE.SRGBColorSpace
+  t.needsUpdate = true
+  _grain = t
+  return t
+}
+
+/** Smooth value noise, 2D. */
+function noise2(x: number, z: number): number {
+  const xi = Math.floor(x), zi = Math.floor(z)
+  const xf = x - xi, zf = z - zi
+  const h = (a: number, b: number) => {
+    let s = Math.imul(a, 374761393) + Math.imul(b, 668265263)
+    s = Math.imul(s ^ (s >>> 13), 1274126177)
+    return ((s ^ (s >>> 16)) >>> 0) / 4294967296
+  }
+  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf)
+  const a = h(xi, zi), b = h(xi + 1, zi), c = h(xi, zi + 1), d = h(xi + 1, zi + 1)
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
+}
+function fbm(x: number, z: number, oct = 5): number {
+  let s = 0, amp = 0.5, f = 1
+  for (let i = 0; i < oct; i++) {
+    s += amp * noise2(x * f, z * f)
+    f *= 2.03
+    amp *= 0.5
+  }
+  return s
+}
+
+/** Ground height (m) of the diorama. Flat-ish where the actors stand, rising to hills behind. */
+function groundHeight(x: number, z: number): number {
+  const near = Math.hypot(x / 70, (z + 10) / 45)
+  const rise = THREE.MathUtils.smoothstep(near, 0.6, 3.5)
+  const roll = (fbm(x * 0.035, z * 0.035) - 0.5) * 3
+  const hills = (fbm(x * 0.006 + 3, z * 0.006 - 7, 4) - 0.35) * 160 * rise
+  const ridge = Math.max(0, -z - 260) * 0.25
+  return roll * (0.35 + rise) + Math.max(-6, hills) + ridge
+}
+
+// ── World: ground, sky, light ───────────────────────────────────────────────
+
+const SKY_VERT = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = normalize(position);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position.z = gl_Position.w; // on the far plane
+}`
+
+const SKY_FRAG = /* glsl */ `
+uniform vec3 uHorizon;
+uniform vec3 uZenith;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uDisc;
+uniform float uStars;
+uniform float uFlare;
+varying vec3 vDir;
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+void main() {
+  vec3 d = normalize(vDir);
+  float e = max(d.y, 0.0);
+  vec3 col = mix(uHorizon, uZenith, pow(e, 0.45));
+  float s = max(dot(d, uSunDir), 0.0);
+  // Forward scattering round the sun, then the disc itself.
+  col += uSunColor * (pow(s, 6.0) * 0.35 + pow(s, 60.0) * 0.6) * (1.0 - uStars * 0.7) * (1.0 + uFlare * 1.5);
+  col += uSunColor * smoothstep(0.9993 - uFlare * 0.002, 0.9997 - uFlare * 0.002, s) * uDisc * 6.0;
+  if (uStars > 0.0) {
+    vec3 c = floor(d * 260.0);
+    float h = hash(c);
+    float star = step(0.9965, h) * (0.4 + 2.0 * fract(h * 91.7));
+    col += vec3(star) * uStars * smoothstep(0.0, 0.08, d.y);
+  }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`
+
+interface WorldLook {
+  horizon: THREE.Color
+  zenith: THREE.Color
+  sun: THREE.Color
+  fog: number
+  ambient: number
+}
+
+function lookFor(w: StageWorld): WorldLook {
+  const a = new THREE.Color(...w.palette.atmosphere)
+  const sun = new THREE.Color(...(w.palette.sunColor ?? [1, 0.93, 0.82]))
+  if (w.airless) {
+    return { horizon: new THREE.Color(0.012, 0.014, 0.02), zenith: new THREE.Color(0, 0, 0.004), sun, fog: 0.0006, ambient: 0.32 }
+  }
+  // 0 thin air … 1 for an Earth-like or thicker one.
+  const air = THREE.MathUtils.clamp(Math.sqrt(w.pressureKPa / 100), 0.15, 1.4)
+  if (w.hazy) {
+    const h = a.clone().multiplyScalar(0.85)
+    return { horizon: h, zenith: a.clone().multiplyScalar(0.45), sun: sun.lerp(a, 0.5), fog: 0.011, ambient: 1.1 }
+  }
+  const horizon = a.clone().lerp(new THREE.Color(1, 0.96, 0.9), 0.25).multiplyScalar(0.55 + 0.25 * Math.min(1, air))
+  const zenith = a.clone().multiplyScalar(0.22 + 0.1 * air).lerp(new THREE.Color(0.08, 0.1, 0.16), 0.35)
+  return { horizon, zenith, sun, fog: 0.0025 + 0.004 * air, ambient: 0.65 + 0.3 * Math.min(1, air) }
+}
+
+/** Where the sun is: fairly low, to the left and in front, so the actors are side-lit and their shadows fall back and right. */
+const SUN_DIR = new THREE.Vector3(-0.6, 0.48, 0.42).normalize()
+
+class World {
+  readonly group = new THREE.Group()
+  readonly sky: THREE.ShaderMaterial
+  readonly sun: THREE.DirectionalLight
+  readonly hemi: THREE.HemisphereLight
+  readonly look: WorldLook
+  readonly groundColor: THREE.Color
+
+  constructor(readonly w: StageWorld, shadows: number) {
+    const look = this.look = lookFor(w)
+    const pal = w.palette
+    const ice = w.style === 'iceShell'
+    const low = new THREE.Color(ice ? pal.ice : pal.low)
+    const mid = new THREE.Color(ice ? pal.ice : pal.mid)
+    const high = new THREE.Color(ice ? pal.high : pal.high)
+    const stain = new THREE.Color(pal.stain ?? pal.low)
+    if (ice) low.lerp(new THREE.Color(pal.mid), 0.35)
+    this.groundColor = mid.clone()
+
+    // Ground: a 900 m square, dense near the middle.
+    const geo = new THREE.PlaneGeometry(900, 900, 200, 200).rotateX(-Math.PI / 2)
+    const pos = geo.attributes.position as THREE.BufferAttribute
+    const col = new Float32Array(pos.count * 3)
+    const c = new THREE.Color()
+    for (let i = 0; i < pos.count; i++) {
+      // Squeeze the grid toward the centre so the foreground has the detail.
+      let x = pos.getX(i), z = pos.getZ(i)
+      x = Math.sign(x) * 450 * Math.pow(Math.abs(x) / 450, 1.8)
+      z = Math.sign(z) * 450 * Math.pow(Math.abs(z) / 450, 1.8)
+      const y = groundHeight(x, z)
+      pos.setXYZ(i, x, y, z)
+      const n = fbm(x * 0.05 + 11, z * 0.05 - 4, 4)
+      const n2 = fbm(x * 0.012 - 3, z * 0.012 + 9, 3)
+      c.copy(low).lerp(mid, THREE.MathUtils.smoothstep(n, 0.3, 0.62)).lerp(high, THREE.MathUtils.smoothstep(n2 + y * 0.004, 0.55, 0.8) * 0.7)
+      if (pal.stain) c.lerp(stain, THREE.MathUtils.smoothstep(fbm(x * 0.03 + 40, z * 0.08, 3), 0.55, 0.7) * (ice ? 0.5 : 0.65))
+      col.set([c.r, c.g, c.b], i * 3)
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+    geo.computeVertexNormals()
+    const grain = grainTexture().clone()
+    grain.repeat.set(160, 160)
+    grain.needsUpdate = true
+    const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: ice ? 0.55 : 0.97, metalness: 0 }))
+    ground.receiveShadow = true
+    this.group.add(ground)
+
+    // A methane sea fills the low ground in the distance.
+    if (pal.sea && w.style === 'methaneSea') {
+      const sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 500).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: pal.sea, roughness: 0.12, metalness: 0.3 }))
+      sea.position.set(0, -2.5, -350)
+      this.group.add(sea)
+    }
+
+    // Rocks: a few boulders off to the sides, plenty of stones underfoot.
+    const rockGeo = new THREE.IcosahedronGeometry(1, 1)
+    const rp = rockGeo.attributes.position as THREE.BufferAttribute
+    const rr = new Rng(5)
+    for (let i = 0; i < rp.count; i++) rp.setXYZ(i, rp.getX(i) * rr.range(0.75, 1.2), rp.getY(i) * rr.range(0.55, 0.9), rp.getZ(i) * rr.range(0.75, 1.2))
+    rockGeo.computeVertexNormals()
+    const rockMat = new THREE.MeshStandardMaterial({ color: ice ? new THREE.Color(pal.ice).multiplyScalar(0.85) : low.clone().lerp(mid, 0.3), roughness: ice ? 0.4 : 0.95, flatShading: true })
+    const N = 260
+    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, N)
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler()
+    const rng = new Rng(w.id.length * 31 + 7)
+    for (let i = 0; i < N; i++) {
+      const x = rng.range(-140, 140), z = rng.range(-160, 30)
+      // Keep the stage (where the actors stand) clear of anything bigger than a stone.
+      const onStage = Math.abs(x) < 34 && z > -40 && z < 18
+      const big = rng.next() ** 5
+      const size = onStage ? 0.08 + rng.next() * 0.25 : 0.15 + big * 3.2
+      p.set(x, groundHeight(x, z) - size * 0.25, z)
+      q.setFromEuler(e.set(rng.range(0, 3), rng.range(0, 6), rng.range(0, 3)))
+      s.set(size, size * rng.range(0.6, 1), size)
+      rocks.setMatrixAt(i, m.compose(p, q, s))
+    }
+    rocks.castShadow = true
+    rocks.receiveShadow = true
+    this.group.add(rocks)
+
+    // Sky dome.
+    this.sky = new THREE.ShaderMaterial({
+      vertexShader: SKY_VERT,
+      fragmentShader: SKY_FRAG,
+      uniforms: {
+        uHorizon: { value: look.horizon },
+        uZenith: { value: look.zenith },
+        uSunDir: { value: SUN_DIR.clone() },
+        uSunColor: { value: look.sun },
+        uDisc: { value: w.hazy ? 0 : 1 },
+        uStars: { value: w.airless ? 1 : 0 },
+        uFlare: { value: 0 },
+      },
+      side: THREE.BackSide,
+      depthWrite: false,
+    })
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), this.sky)
+    dome.renderOrder = -1
+    this.group.add(dome)
+
+    this.sun = new THREE.DirectionalLight(look.sun, w.airless ? 3.4 : w.hazy ? 1.2 : 2.7)
+    this.sun.position.copy(SUN_DIR).multiplyScalar(120)
+    this.sun.castShadow = shadows > 0
+    if (shadows > 0) {
+      this.sun.shadow.mapSize.set(shadows, shadows)
+      const sc = this.sun.shadow.camera
+      sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 20; sc.far = 260
+      this.sun.shadow.bias = -0.0004
+      this.sun.shadow.normalBias = 0.04
+    }
+    this.group.add(this.sun, this.sun.target)
+    this.hemi = new THREE.HemisphereLight(look.horizon.clone().lerp(new THREE.Color(1, 1, 1), 0.3), mid, look.ambient)
+    this.group.add(this.hemi)
+  }
+
+  dispose(): void {
+    this.group.traverse(o => {
+      const mesh = o as THREE.Mesh
+      if (mesh.isMesh) {
+        mesh.geometry.dispose()
+        ;(mesh.material as THREE.Material).dispose()
+      }
+    })
+  }
+}
+
+// ── The kit scenes are built from ───────────────────────────────────────────
+
+const Y_UP = new THREE.Vector3(0, 1, 0)
+
+class Kit {
+  readonly rng = new Rng(17)
+  readonly dusts: LandingDust[] = []
+  constructor(readonly group: THREE.Group, readonly world: World, readonly stage: EventStage) {}
+
+  get air(): boolean { return !this.world.w.airless }
+
+  place<T extends THREE.Object3D>(o: T, x: number, z: number, scale: number, rotY = 0): T {
+    o.scale.setScalar(scale)
+    o.position.set(x, groundHeight(x, z), z)
+    o.rotation.y = rotY
+    o.traverse(c => {
+      if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true }
+    })
+    this.group.add(o)
+    return o
+  }
+
+  building(def: string, x: number, z: number, rotY = 0, scale = BUILDING_M): THREE.Group {
+    return this.place(buildBuilding(def), x, z, scale, rotY)
+  }
+  model(name: string, x: number, z: number, scale = 1, rotY = 0): THREE.Object3D {
+    const m = cloneModel(name) ?? new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xdddddd }))
+    const g = new THREE.Group()
+    g.add(m)
+    return this.place(g, x, z, scale, rotY)
+  }
+  astronaut(x: number, z: number, rotY = 0): THREE.Object3D { return this.model('Astronaut', x, z, 1, rotY) }
+  rover(x: number, z: number, rotY = 0): THREE.Object3D { return this.model('Rover', x, z, 1, rotY) }
+
+  /** A lander with its engine plume, a glow under it and the dust it raises. */
+  lander(x: number, z: number, rotY = 0.4): Lander {
+    const body = this.place(buildLander(), x, z, LANDER_M, rotY)
+    const flame = buildFlame()
+    flame.visible = false
+    body.add(flame)
+    const light = new THREE.PointLight(0xffa860, 0, 40, 1.6)
+    light.position.set(0, -0.2, 0)
+    body.add(light)
+    const dust = this.dust(this.world.groundColor)
+    return new Lander(body, flame, light, dust, groundHeight(x, z))
+  }
+
+  dust(color: THREE.ColorRepresentation, pressureScale = 1): LandingDust {
+    const w = this.world.w
+    const d = new LandingDust({ color, pressureKPa: w.airless ? 0 : w.pressureKPa * pressureScale, gravity: w.gravity })
+    this.group.add(d.group)
+    this.dusts.push(d)
+    return d
+  }
+
+  /** An additive glow sprite. */
+  glow(color: THREE.ColorRepresentation, size: number, x: number, y: number, z: number, opacity = 1): THREE.Sprite {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending }))
+    s.scale.setScalar(size)
+    s.position.set(x, y, z)
+    this.group.add(s)
+    return s
+  }
+
+  light(color: THREE.ColorRepresentation, x: number, y: number, z: number, distance = 30): THREE.PointLight {
+    const l = new THREE.PointLight(color, 0, distance, 1.6)
+    l.position.set(x, y, z)
+    this.group.add(l)
+    return l
+  }
+
+  /** A pool of short-lived soft sprites: sparks, smoke, signal pulses. */
+  particles(n: number, color: THREE.ColorRepresentation, additive: boolean): Particles {
+    const p = new Particles(n, color, additive)
+    this.group.add(p.group)
+    return p
+  }
+
+  /** On-screen px of 1 m at unit distance, for the dust's point sizes. */
+  pxPerMetre(): number { return this.stage.pxPerMetre() }
+}
+
+class Lander {
+  thrust = 0
+  constructor(readonly body: THREE.Object3D, readonly flame: THREE.Mesh, readonly glow: THREE.PointLight, readonly dust: LandingDust, readonly floor: number) {}
+  /** Put the lander `h` metres up with its engine at `thrust` (0–1); raises dust near the ground. */
+  set(h: number, thrust: number, dt: number, px: number, light: number): void {
+    this.body.position.y = this.floor + h
+    this.thrust = thrust
+    this.flame.visible = thrust > 0.02
+    const flick = 0.85 + Math.random() * 0.3
+    this.flame.scale.set(0.45 + thrust * 0.15, (0.5 + thrust * 1.1) * flick, 0.45 + thrust * 0.15)
+    this.glow.intensity = thrust * 900 * flick
+    const near = 0.6 * thrust * THREE.MathUtils.clamp(1 - h / 22, 0, 1)
+    this.dust.update(dt, near, new THREE.Vector2(this.body.position.x, this.body.position.z), px, light)
+  }
+}
+
+class Particles {
+  readonly group = new THREE.Group()
+  private items: { s: THREE.Sprite; v: THREE.Vector3; life: number; max: number; grow: number; a: number }[] = []
+  private free: THREE.Sprite[] = []
+  constructor(n: number, readonly color: THREE.ColorRepresentation, readonly additive: boolean) {
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending }))
+      s.visible = false
+      this.group.add(s)
+      this.free.push(s)
+    }
+  }
+  emit(at: THREE.Vector3, v: THREE.Vector3, size: number, life: number, grow = 0, a = 1): void {
+    const s = this.free.pop()
+    if (!s) return
+    s.position.copy(at)
+    s.scale.setScalar(size)
+    s.visible = true
+    this.items.push({ s, v: v.clone(), life: 0, max: life, grow, a })
+  }
+  update(dt: number, gravity = 0, drag = 0): void {
+    for (let i = this.items.length - 1; i >= 0; i--) {
+      const p = this.items[i]
+      p.life += dt
+      if (p.life >= p.max) {
+        p.s.visible = false
+        this.free.push(p.s)
+        this.items.splice(i, 1)
+        continue
+      }
+      p.v.y -= gravity * dt
+      p.v.multiplyScalar(Math.exp(-drag * dt))
+      p.s.position.addScaledVector(p.v, dt)
+      p.s.scale.addScalar(p.grow * dt)
+      const u = p.life / p.max
+      ;(p.s.material as THREE.SpriteMaterial).opacity = p.a * Math.min(1, p.life / 0.15) * (1 - u)
+    }
+  }
+}
+
+const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u))
+const clamp01 = (u: number) => Math.min(1, Math.max(0, u))
+
+/**
+ * A powered descent: from `from` metres up, slowing hard near the ground, touching down at
+ * `at` seconds after `start`. Returns height and thrust.
+ */
+function descent(t: number, start: number, dur: number, from: number): [number, number] {
+  const u = clamp01((t - start) / dur)
+  if (u >= 1) return [0, Math.max(0, 1 - (t - start - dur) / 0.6) * 0.6]
+  const h = from * Math.pow(1 - u, 2.2)
+  return [h, u < 0.15 ? 0.5 : 1]
+}
+
+/** A small walk cycle on a static figure: bob and sway while it moves. */
+function walk(o: THREE.Object3D, base: number, t: number, moving: boolean): void {
+  o.position.y = base + (moving ? Math.abs(Math.sin(t * 6)) * 0.06 : 0)
+  o.rotation.z = moving ? Math.sin(t * 6) * 0.05 : 0
+}
+
+// ── Scenes ──────────────────────────────────────────────────────────────────
+
+const SCENES: Record<string, SceneFn> = {
+  // A lander shuttles down, waits, and lifts off again (transport, uplift and anything that flies).
+  shuttle: k => {
+    k.building('outpost', 22, -30, 0.5)
+    const l = k.lander(-4, -12)
+    const P = 13
+    return {
+      cam: { pos: [4, 3.5, 16], look: [-3, 6, -12], width: 36 },
+      still: 6.5,
+      update(t, dt) {
+        const c = t % P
+        let h: number, th: number
+        if (c < 5) [h, th] = descent(c, 0, 5, 90)
+        else if (c < 8.5) { h = 0; th = 0 }
+        else { const u = c - 8.5; h = 2 * u * u * u + 3 * u * u; th = 1 }
+        if (c >= 8.5 && c < 8.6) l.dust.kick(1.6)
+        l.set(h, th, dt, k.pxPerMetre(), 1)
+      },
+    }
+  },
+
+  // The recon team lands: the survey rover rolls out from behind the lander, then a crew member walks out.
+  recon: k => {
+    const l = k.lander(-12, -26, 0.6)
+    const rover = k.rover(-10, -26, 0)
+    const crew = k.astronaut(-10, -23, 0.4)
+    const crewY = crew.position.y
+    rover.visible = crew.visible = false
+    return {
+      cam: { pos: [3, 2.4, 9], look: [-4, 3, -16], width: 24 },
+      still: 11,
+      update(t, dt) {
+        const [h, th] = descent(t, 0, 4.5, 80)
+        l.set(h, th, dt, k.pxPerMetre(), 1)
+        if (t > 4.5 && t < 4.55) l.dust.kick(1.2)
+        // The rover drives out at 5.5 s, toward the camera, bouncing a little.
+        const ur = ease(clamp01((t - 5.5) / 5))
+        rover.visible = t > 5.5
+        rover.position.set(-10 + ur * 9, 0, -26 + ur * 15)
+        rover.position.y = groundHeight(rover.position.x, rover.position.z) + (ur > 0 && ur < 1 ? Math.abs(Math.sin(t * 9)) * 0.04 : 0)
+        rover.rotation.y = 0.7 - ur * 0.4
+        // A crew member follows at 7 s and stops to look at the hills.
+        const uc = clamp01((t - 7) / 5)
+        crew.visible = t > 7
+        crew.position.x = -9 + uc * 5.5
+        crew.position.z = -23 + uc * 15
+        walk(crew, crewY + 0, t, uc > 0 && uc < 1)
+        crew.position.y += groundHeight(crew.position.x, crew.position.z) - crewY
+        crew.rotation.y = uc < 1 ? 0.35 : 0.35 - Math.min(1.1, (t - 12) * 0.4)
+      },
+    }
+  },
+
+  // The first lander touches down and the outpost's dome unfolds beside it.
+  outpost: k => {
+    const l = k.lander(-12, -14, 0.5)
+    const base = k.building('outpost', 8, -18, -0.4)
+    const beacon = k.glow(0xff4a3a, 2, 0, 0, 0, 0)
+    const beaconLight = k.light(0xff4a3a, 0, 0, 0, 20)
+    base.scale.set(0.001, 0.001, 0.001)
+    return {
+      cam: { pos: [0, 5, 26], look: [-2, 6, -14], width: 48 },
+      still: 11,
+      update(t, dt) {
+        const [h, th] = descent(t, 0, 5, 90)
+        l.set(h, th, dt, k.pxPerMetre(), 1)
+        if (t > 5 && t < 5.05) l.dust.kick(1.4)
+        const u = clamp01((t - 6.2) / 3.2)
+        const pop = u < 1 ? ease(u) * (1 + 0.06 * Math.sin(u * Math.PI)) : 1
+        base.scale.set(BUILDING_M * Math.max(0.001, 0.3 + 0.7 * pop), BUILDING_M * Math.max(0.001, pop), BUILDING_M * Math.max(0.001, 0.3 + 0.7 * pop))
+        const on = t > 9.6 && (t * 1.1) % 1 < 0.25
+        beacon.position.set(base.position.x + 7, base.position.y + 22, base.position.z + 2)
+        beaconLight.position.copy(beacon.position)
+        ;(beacon.material as THREE.SpriteMaterial).opacity = on ? 1 : 0
+        beaconLight.intensity = on ? 120 : 0
+      },
+    }
+  },
+
+  // Medicine comes down beside the habitat; its windows glow.
+  medical: k => {
+    k.building('habitat', 12, -20, -0.25)
+    k.building('outpost', 30, -34, 0.3)
+    const l = k.lander(-10, -14, 0.3)
+    const win = k.light(0xffc070, 12, 6, -12, 26)
+    const crew = k.astronaut(4, -9, -0.6)
+    const cy = crew.position.y
+    return {
+      cam: { pos: [2, 4.5, 22], look: [2, 5, -14], width: 44 },
+      still: 8,
+      update(t, dt) {
+        const [h, th] = descent(t, 0.3, 5, 90)
+        l.set(h, th, dt, k.pxPerMetre(), 1)
+        if (t > 5.3 && t < 5.35) l.dust.kick(1.4)
+        win.intensity = 60 + 20 * Math.sin(t * 1.3)
+        // A medic hurries from the habitat toward the lander once it is down.
+        const u = clamp01((t - 6) / 4)
+        crew.position.x = 4 - u * 8
+        crew.position.z = -9 - u * 3
+        crew.rotation.y = -1.2
+        walk(crew, cy, t * 1.3, u > 0 && u < 1)
+      },
+    }
+  },
+
+  // A dust wall swallows the outpost: the light goes brown, grit streams past, the mast beacon blinks.
+  storm: k => {
+    k.building('outpost', 6, -20, -0.3)
+    k.building('habitat', -16, -26, 0.4)
+    const l = k.lander(-30, -12, 0.2)
+    l.set(0, 0, 0, k.pxPerMetre(), 1)
+    const fog = k.stage.scene.fog as THREE.FogExp2
+    const baseFog = fog.density
+    const sun0 = k.world.sun.intensity
+    const grit = k.particles(160, k.world.groundColor.clone().lerp(new THREE.Color(1, 1, 1), 0.15), false)
+    const beacon = k.glow(0xff4a3a, 2.5, 13, groundHeight(6, -20) + 21, -18, 0)
+    const bl = k.light(0xff4a3a, 13, groundHeight(6, -20) + 21, -18, 30)
+    let carry = 0
+    return {
+      cam: { pos: [0, 4, 24], look: [-4, 6, -16], width: 50 },
+      still: 6,
+      update(t, dt) {
+        const u = ease(clamp01(t / 4))
+        fog.density = baseFog + u * (!k.air ? 0.01 : k.world.w.hazy || k.world.w.pressureKPa > 20 ? 0.012 : 0.03)
+        k.world.sun.intensity = sun0 * (1 - 0.7 * u)
+        carry += dt * 70 * (0.3 + u)
+        for (; carry >= 1; carry--) {
+          const z = k.rng.range(-40, 16)
+          grit.emit(new THREE.Vector3(-60, k.rng.range(0, 14), z), new THREE.Vector3(k.rng.range(28, 44), k.rng.range(-1, 1.5), k.rng.range(-2, 2)), k.rng.range(2, 7), 3, 3, 0.35)
+        }
+        grit.update(dt)
+        const on = (t * 1.2) % 1 < 0.3
+        ;(beacon.material as THREE.SpriteMaterial).opacity = on ? 1 : 0
+        bl.intensity = on ? 160 : 0
+      },
+    }
+  },
+
+  // A probe streaks down from orbit and hits the ground beyond the stage.
+  probe: k => {
+    k.building('outpost', -30, -34, 0.4)
+    const probe = k.place(buildProbe(), 0, 0, 4)
+    const trail = k.glow(0xffd2a0, 1, 0, 0, 0, 0)
+    const tail = k.particles(50, 0xffb070, true)
+    const flash = k.glow(0xfff0d0, 1, 14, groundHeight(14, -40) + 2, -40, 0)
+    const fl = k.light(0xffc080, 14, groundHeight(14, -40) + 4, -40, 120)
+    const dust = k.dust(k.world.groundColor)
+    const from = new THREE.Vector3(80, 62, -100), to = new THREE.Vector3(14, groundHeight(14, -40), -40)
+    const dir = to.clone().sub(from).normalize()
+    probe.quaternion.setFromUnitVectors(Y_UP, dir.clone().negate())
+    const P = 9
+    return {
+      cam: { pos: [-6, 4, 22], look: [4, 10, -30], width: 60 },
+      still: 2.2,
+      update(t, dt) {
+        const c = t % P
+        const u = clamp01(c / 2.6)
+        probe.visible = c < 2.6
+        probe.position.lerpVectors(from, to, u * u)
+        trail.position.copy(probe.position).addScaledVector(dir, -2)
+        trail.scale.setScalar(6)
+        if (c < 2.6) for (let i = 0; i < 2; i++) tail.emit(probe.position.clone().addScaledVector(dir, -k.rng.range(1, 5)), new THREE.Vector3(), 2.2, 0.5, -2, 0.7)
+        tail.update(dt)
+        ;(trail.material as THREE.SpriteMaterial).opacity = c < 2.6 ? 0.9 : 0
+        const f = c > 2.6 ? Math.max(0, 1 - (c - 2.6) / 1.2) : 0
+        flash.scale.setScalar(6 + 30 * f)
+        ;(flash.material as THREE.SpriteMaterial).opacity = f
+        fl.intensity = f * 6000
+        if (c >= 2.6 && c - dt < 2.6) dust.kick(2.5)
+        dust.update(dt, 0, new THREE.Vector2(to.x, to.z), k.pxPerMetre(), 1)
+      },
+    }
+  },
+
+  // The construction site: the crane swings, the new building rises out of its frame, welding sparks fly.
+  build: k => {
+    k.building('outpost', -26, -26, 0.5)
+    const mast = k.model('CraneMast', 10, -22, BUILDING_M)
+    const jib = k.model('CraneJib', 10, -22, BUILDING_M)
+    const site = k.building('habitat', -2, -16, 0.1)
+    // The building's own materials are shared with the map, so clip copies of them.
+    const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)
+    site.traverse(o => {
+      const m = o as THREE.Mesh
+      if (m.isMesh) {
+        m.material = (Array.isArray(m.material) ? m.material : [m.material]).map(x => {
+          const c = x.clone()
+          c.clippingPlanes = [cut]
+          c.clipShadows = true
+          return c
+        }) as unknown as THREE.Material
+        if (Array.isArray(m.material) && m.material.length === 1) m.material = m.material[0]
+      }
+    })
+    const rover = k.rover(8, -8, -0.8)
+    const sparks = k.particles(60, 0xffd28a, true)
+    const fl = k.light(0xbfdcff, 0, 0, 0, 16)
+    const y0 = site.position.y
+    const top = 0.44 * BUILDING_M
+    const P = 14
+    void mast
+    return {
+      cam: { pos: [-4, 6, 22], look: [2, 6, -16], width: 46 },
+      still: 6,
+      update(t, dt) {
+        const c = t % P
+        const u = clamp01(c / 11)
+        const h = y0 + 0.5 + u * top
+        cut.constant = h
+        jib.rotation.y = Math.sin(t * 0.25) * 0.8 - 0.6
+        const at = new THREE.Vector3(-2 + Math.sin(t * 0.7) * 8, h, -16 + 5)
+        if (u < 1 && k.rng.chance(0.6)) {
+          for (let i = 0; i < 2; i++) sparks.emit(at, new THREE.Vector3(k.rng.range(-3, 3), k.rng.range(1, 5), k.rng.range(0, 3)), 0.35, 0.7)
+        }
+        sparks.update(dt, k.world.w.gravity)
+        fl.position.copy(at)
+        fl.intensity = u < 1 ? 50 + Math.random() * 90 : 0
+        rover.position.x = 8 + Math.sin(t * 0.3) * 2
+      },
+    }
+  },
+
+  // Colonists talking outside the habitat.
+  people: k => {
+    k.building('habitat', -6, -22, 0.15)
+    k.building('greenhouse', 18, -26, -0.3)
+    k.rover(-20, -12, 0.9)
+    const spots: [number, number, number][] = [[-2.2, -6, 0.5], [0, -7.2, -0.2], [2.2, -6.2, -0.7], [-0.4, -4.6, 3]]
+    const crew = spots.map(([x, z, r]) => k.astronaut(x, z, r))
+    const walker = k.astronaut(12, -10, -1.4)
+    const wy = walker.position.y
+    return {
+      cam: { pos: [0.6, 1.9, 6.5], look: [0, 1.7, -8], width: 13 },
+      still: 4,
+      update(t) {
+        crew.forEach((c, i) => {
+          c.rotation.y = spots[i][2] + Math.sin(t * 0.6 + i * 2) * 0.18
+          c.rotation.z = Math.sin(t * 0.9 + i) * 0.015
+        })
+        const u = (t * 0.06) % 1
+        walker.position.x = 12 - u * 30
+        walker.position.z = -10 - u * 4
+        walk(walker, wy, t, true)
+      },
+    }
+  },
+
+  // A find in the rock: a glowing ice vein, scanned by a crew member with the rover behind.
+  discovery: k => {
+    const g = new THREE.Group()
+    const crystal = new THREE.MeshStandardMaterial({ color: 0x9ff4ff, emissive: 0x3fd8ff, emissiveIntensity: 1.2, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.9 })
+    const cg = new THREE.OctahedronGeometry(1, 0)
+    for (let i = 0; i < 14; i++) {
+      const m = new THREE.Mesh(cg, crystal)
+      const a = k.rng.range(-0.6, 0.6)
+      m.position.set(k.rng.range(-1.5, 1.5), k.rng.range(0, 0.4), k.rng.range(-0.5, 0.5))
+      m.scale.set(k.rng.range(0.12, 0.25), k.rng.range(0.4, 1.1), k.rng.range(0.12, 0.25))
+      m.rotation.set(k.rng.range(-0.3, 0.3), k.rng.range(0, 3), a)
+      g.add(m)
+    }
+    g.position.set(1, groundHeight(1, -7), -7)
+    k.group.add(g)
+    // The split boulder the vein shows in.
+    const rockMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(k.world.w.palette.low).lerp(new THREE.Color(k.world.w.palette.mid), 0.3), roughness: 0.95, flatShading: true })
+    for (const [x, sx] of [[-1.6, 1.8], [3.4, 2.2]] as const) {
+      const r = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), rockMat)
+      r.scale.set(sx, 1.3, 1.6)
+      r.position.set(x, groundHeight(x, -8) + 0.4, -8)
+      r.castShadow = r.receiveShadow = true
+      k.group.add(r)
+    }
+    const glow = k.glow(0x7fe8ff, 6, 1, g.position.y + 0.6, -6.6, 0.5)
+    const gl = k.light(0x6fdcff, 1, g.position.y + 1, -6, 18)
+    const crew = k.astronaut(-2.6, -5, 0.9)
+    k.rover(-8, -12, 0.7)
+    const scan = k.glow(0xff6a4a, 0.5, -1.9, crew.position.y + 1.1, -4.6, 1)
+    return {
+      cam: { pos: [1.5, 2.2, 5.5], look: [0, 1, -7], width: 12 },
+      still: 2,
+      update(t) {
+        const p = 0.5 + 0.5 * Math.sin(t * 2.2)
+        crystal.emissiveIntensity = 0.8 + 0.8 * p
+        gl.intensity = 40 + 50 * p
+        ;(glow.material as THREE.SpriteMaterial).opacity = 0.35 + 0.35 * p
+        ;(scan.material as THREE.SpriteMaterial).opacity = (t * 2) % 1 < 0.5 ? 1 : 0.2
+      },
+    }
+  },
+
+  // An EVA repair at a broken generator: torch sparks, flicker and smoke.
+  repair: k => {
+    const gen = k.building('reactor', 4, -17, -0.3, 10)
+    k.building('solar', -18, -26, 0.2)
+    k.rover(-7, -13, 0.6)
+    const crew = k.astronaut(-0.6, -11, 1.2)
+    const at = new THREE.Vector3(0.4, crew.position.y + 1.1, -11.6)
+    const sparks = k.particles(80, 0xffe2a0, true)
+    const smoke = k.particles(24, 0x4a4440, false)
+    const fl = k.light(0xc8e2ff, at.x, at.y, at.z, 14)
+    let sm = 0
+    void gen
+    return {
+      cam: { pos: [-2, 2.4, 3], look: [1, 1.8, -14], width: 15 },
+      still: 2.5,
+      update(t, dt) {
+        const burst = (t % 3) < 2.1
+        if (burst) for (let i = 0; i < 3; i++) sparks.emit(at, new THREE.Vector3(k.rng.range(-2.5, 2.5), k.rng.range(0.5, 4), k.rng.range(-1, 2.5)), 0.12, 0.6)
+        sparks.update(dt, k.world.w.gravity)
+        fl.intensity = burst ? 20 + Math.random() * 50 : 0
+        sm += dt * 3
+        for (; sm >= 1; sm--) smoke.emit(new THREE.Vector3(5 + k.rng.range(-1, 1), groundHeight(4, -17) + 3.5, -17), new THREE.Vector3(k.air ? 0.6 : 0, k.air ? 1.2 : 2.5, 0), 1.2, 4, k.air ? 1.2 : 0.4, 0.5)
+        smoke.update(dt)
+      },
+    }
+  },
+
+  // A survey robot (the rover) patrols with its lamps on.
+  robot: k => {
+    k.building('outpost', -22, -30, 0.4)
+    const r = k.rover(-8, -6, Math.PI / 2)
+    const lamp = k.glow(0xfff0d0, 0.8, 0, 0, 0, 1)
+    const y0 = r.position.y
+    return {
+      cam: { pos: [0, 1.8, 7], look: [0, 0.9, -6], width: 12 },
+      still: 8.2,
+      update(t) {
+        const s = Math.sin(t * 0.35)
+        const x = s * 5
+        const dir = Math.cos(t * 0.35) >= 0 ? 1 : -1
+        r.position.set(x, y0 + Math.abs(Math.sin(t * 7)) * 0.02, -6)
+        r.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2
+        lamp.position.set(x + dir * 0.85, y0 + 0.9, -5.3)
+        ;(lamp.material as THREE.SpriteMaterial).opacity = 0.7 + 0.3 * Math.sin(t * 5)
+      },
+    }
+  },
+
+  // The dish calls the ark: signal pulses rise toward a bright point crossing the sky.
+  request: k => {
+    const tower = k.building('commtower', 4, -16, -0.6, 16)
+    k.building('outpost', -18, -26, 0.4)
+    const ark = k.glow(0xfff6e0, 2.5, 0, 0, 0, 1)
+    const pulses = k.particles(12, 0x9fdcff, true)
+    const dish = new THREE.Vector3(tower.position.x + 1, tower.position.y + 17, tower.position.z)
+    let next = 0
+    return {
+      cam: { pos: [-3, 3, 22], look: [2, 12, -16], width: 40 },
+      still: 3,
+      update(t, dt) {
+        const u = (t * 0.03) % 1
+        ark.position.set(-160 + u * 320, 140 + Math.sin(u * Math.PI) * 30, -300)
+        ark.scale.setScalar(5 + Math.sin(t * 7) * 0.6)
+        if (t >= next) {
+          next = t + 0.7
+          const v = ark.position.clone().sub(dish).normalize().multiplyScalar(60)
+          pulses.emit(dish, v, 1.2, 3, 2.5, 0.9)
+        }
+        pulses.update(dt)
+      },
+    }
+  },
+
+  // A solar flare: the sun swells, its light floods the outpost and the crew heads for shelter.
+  flare: k => {
+    k.building('outpost', -8, -10, -0.3)
+    k.building('habitat', 6, -6, 0.9)
+    const crew = k.astronaut(4, -16, -0.9)
+    const bloom = k.glow(0xfff0c8, 60, 0, 0, 0, 0)
+    const cy = crew.position.y
+    const sun0 = k.world.sun.intensity
+    const hemi0 = k.world.hemi.intensity
+    return {
+      cam: { pos: [36, 4.5, -64], look: [-12, 8, -6], width: 60 },
+      sun: [-0.72, 0.2, 0.66],
+      still: 2.2,
+      update(t) {
+        const p = Math.pow(0.5 + 0.5 * Math.sin(t * 1.1 - 1.5), 2)
+        bloom.position.set(36 - 0.72 * 300, 4.5 + 0.2 * 300, -64 + 0.66 * 300)
+        bloom.scale.setScalar(70 + 140 * p)
+        ;(bloom.material as THREE.SpriteMaterial).opacity = 0.15 + 0.35 * p
+        k.world.sky.uniforms.uFlare.value = p
+        k.world.sun.intensity = sun0 * (1 + 1.8 * p)
+        k.world.hemi.intensity = hemi0 * (1 + 0.8 * p)
+        const u = (t * 0.08) % 1
+        crew.position.x = 4 - u * 10
+        crew.position.z = -16 + u * 8
+        crew.rotation.y = -0.9
+        walk(crew, cy, t * 1.5, true)
+      },
+      dispose() { k.world.sky.uniforms.uFlare.value = 0 },
+    }
+  },
+
+  // A meteorite falls beyond the outpost; the fresh crater glows and smokes.
+  impact: k => {
+    k.building('outpost', -10, -18, 0.3)
+    const to = new THREE.Vector3(18, groundHeight(18, -48), -48)
+    const from = new THREE.Vector3(-80, 160, -160)
+    const dir = to.clone().sub(from).normalize()
+    const head = k.glow(0xffe0b0, 5, 0, 0, 0, 0)
+    const tail = k.particles(60, 0xffa050, true)
+    const flash = k.glow(0xfff0d0, 1, to.x, to.y + 3, to.z, 0)
+    const fl = k.light(0xff9a50, to.x, to.y + 4, to.z, 160)
+    const crater = k.glow(0xff6a20, 9, to.x, to.y + 0.8, to.z, 0)
+    const smoke = k.particles(30, 0x3a3430, false)
+    const dust = k.dust(k.world.groundColor, 2)
+    const P = 10
+    let sm = 0
+    return {
+      cam: { pos: [-6, 4, 22], look: [2, 12, -30], width: 70 },
+      still: 2.0,
+      update(t, dt) {
+        const c = t % P
+        const u = clamp01(c / 2.2)
+        const flying = c < 2.2
+        head.position.lerpVectors(from, to, u)
+        ;(head.material as THREE.SpriteMaterial).opacity = flying ? 1 : 0
+        if (flying) for (let i = 0; i < 3; i++) tail.emit(head.position.clone().addScaledVector(dir, -k.rng.range(0, 4)), new THREE.Vector3(k.rng.range(-1, 1), k.rng.range(-1, 1), k.rng.range(-1, 1)), 3.5, 0.6, -3, 0.8)
+        tail.update(dt)
+        const f = c > 2.2 ? Math.max(0, 1 - (c - 2.2) / 1.4) : 0
+        flash.scale.setScalar(10 + 70 * f)
+        ;(flash.material as THREE.SpriteMaterial).opacity = f
+        fl.intensity = c > 2.2 ? 9000 * f + 1500 * Math.max(0, 1 - (c - 2.2) / 7) : 0
+        ;(crater.material as THREE.SpriteMaterial).opacity = c > 2.2 ? Math.max(0, 1 - (c - 2.2) / 7) : 0
+        if (c >= 2.2 && c - dt < 2.2) dust.kick(3)
+        dust.update(dt, 0, new THREE.Vector2(to.x, to.z), k.pxPerMetre(), 1)
+        if (c > 2.4) {
+          sm += dt * 4
+          for (; sm >= 1; sm--) smoke.emit(new THREE.Vector3(to.x + k.rng.range(-3, 3), to.y + 2, to.z), new THREE.Vector3(k.air ? 1.5 : 0, k.air ? 5 : 9, 0), 5, 5, k.air ? 4 : 1.5, 0.55)
+        }
+        smoke.update(dt)
+      },
+    }
+  },
+}
+
+/** Dialog kinds with no scene of their own borrow one. */
+const ALIAS: Record<string, string> = { crowd: 'people', pioneer: 'recon', stormnew: 'storm', migrate: 'shuttle', airlift: 'shuttle', uplift: 'shuttle', transport: 'shuttle', rescue: 'shuttle' }
+
+export function stageKind(kind: string): string {
+  const k = ALIAS[kind] ?? kind
+  return SCENES[k] ? k : 'shuttle'
+}
+
+// ── The stage ───────────────────────────────────────────────────────────────
+
+export interface StageOptions {
+  /** Low quality: 1× pixels, no shadows, ~24 fps. */
+  low: boolean
+  /** Hold one still frame instead of animating. */
+  still: boolean
+}
+
+export class EventStage {
+  readonly canvas: HTMLCanvasElement
+  readonly scene = new THREE.Scene()
+  private renderer: THREE.WebGLRenderer
+  private camera = new THREE.PerspectiveCamera(30, 3, 0.3, 4000)
+  private world: World | null = null
+  private actors = new THREE.Group()
+  private built: Built | null = null
+  private kit: Kit | null = null
+  private key = ''
+  private t = 0
+  private last = 0
+  private raf = 0
+  private shadows = 0
+  private opts: StageOptions = { low: false, still: false }
+  private camBase = { pos: new THREE.Vector3(), look: new THREE.Vector3(), width: 40, height: 0 }
+
+  constructor() {
+    this.canvas = document.createElement('canvas')
+    this.canvas.className = 'stage3d'
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: false, powerPreference: 'low-power' })
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.05
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.localClippingEnabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.scene.add(this.actors)
+  }
+
+  /** Put the scene for `kind` on `world` into `host` (the dialog's art strip). */
+  mount(host: HTMLElement, kind: string, world: StageWorld, opts: StageOptions): void {
+    const k = stageKind(kind)
+    const shadows = opts.low ? 0 : 1024
+    const key = `${k}|${world.id}|${shadows}|${opts.still}`
+    host.appendChild(this.canvas)
+    this.opts = opts
+    if (key !== this.key) {
+      if (!this.world || this.world.w.id !== world.id || this.shadows !== shadows) {
+        if (this.world) {
+          this.scene.remove(this.world.group)
+          this.world.dispose()
+        }
+        this.shadows = shadows
+        this.renderer.shadowMap.enabled = shadows > 0
+        this.world = new World(world, shadows)
+        this.scene.add(this.world.group)
+      }
+      this.cast(k)
+      this.key = key
+    }
+    this.resize()
+    if (opts.still) {
+      this.stop()
+      this.renderAt(this.built!.still)
+    } else if (!this.raf) {
+      this.last = performance.now()
+      this.raf = requestAnimationFrame(this.frame)
+    }
+  }
+
+  /** Stop drawing (the dialog closed). The scene is kept for the next one. */
+  stop(): void {
+    if (this.raf) cancelAnimationFrame(this.raf)
+    this.raf = 0
+  }
+
+  /** For the dust's point sizes: drawn at half the map's size, as the dialog's view is much closer. */
+  pxPerMetre(): number {
+    return 0.5 * this.canvas.height / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2))
+  }
+
+  private cast(kind: string): void {
+    const w = this.world!
+    // Clear the last scene's actors (the models' geometry and materials are shared with the map; only our own are freed).
+    this.built?.dispose?.()
+    for (const d of this.kit?.dusts ?? []) d.dispose()
+    this.scene.remove(this.actors)
+    this.actors = new THREE.Group()
+    this.scene.add(this.actors)
+    w.sun.intensity = w.w.airless ? 3.4 : w.w.hazy ? 1.2 : 2.7
+    w.hemi.intensity = w.look.ambient
+    w.sky.uniforms.uFlare.value = 0
+    this.scene.fog = new THREE.FogExp2(w.look.horizon.getHex(), w.look.fog)
+    this.kit = new Kit(this.actors, w, this)
+    this.built = SCENES[kind](this.kit)
+    const c = this.built.cam
+    this.camBase.pos.set(...c.pos)
+    this.camBase.look.set(...c.look)
+    this.camBase.width = c.width
+    this.camBase.height = c.height ?? c.width / 3.2
+    this.t = 0
+    // Shadow box follows the action.
+    const sun = this.built.sun ? new THREE.Vector3(...this.built.sun).normalize() : SUN_DIR
+    w.sky.uniforms.uSunDir.value.copy(sun)
+    w.sun.target.position.copy(this.camBase.look).setY(0)
+    w.sun.position.copy(w.sun.target.position).addScaledVector(sun, 120)
+  }
+
+  private resize(): void {
+    const host = this.canvas.parentElement
+    if (!host) return
+    const wpx = Math.max(1, host.clientWidth), hpx = Math.max(1, host.clientHeight)
+    const ratio = this.opts.low ? 1 : Math.min(2, window.devicePixelRatio || 1)
+    this.renderer.setPixelRatio(ratio)
+    const size = this.renderer.getSize(new THREE.Vector2())
+    if (size.x !== wpx || size.y !== hpx) this.renderer.setSize(wpx, hpx, false)
+    this.camera.aspect = wpx / hpx
+    // Keep the scene's width in frame whatever the strip's shape; a taller strip shows more sky and ground.
+    const dist = this.camBase.pos.distanceTo(this.camBase.look)
+    const hfov = 2 * Math.atan(this.camBase.width / 2 / dist)
+    const vfov = Math.max(2 * Math.atan(Math.tan(hfov / 2) / this.camera.aspect), 2 * Math.atan(this.camBase.height / 2 / dist))
+    this.camera.fov = THREE.MathUtils.radToDeg(vfov)
+    this.camera.updateProjectionMatrix()
+  }
+
+  private renderAt(t: number): void {
+    // Run the scene up to its still in steps so dust and particles are mid-flight.
+    let s = 0
+    this.t = 0
+    while (s < t) {
+      const dt = Math.min(1 / 30, t - s)
+      s += dt
+      this.step(s, dt)
+    }
+    this.draw()
+  }
+
+  private step(t: number, dt: number): void {
+    this.t = t
+    this.built!.update(t, dt)
+    // A slow drift across the scene.
+    const drift = Math.sin(t * 0.08) * 1.2
+    this.camera.position.copy(this.camBase.pos).add(new THREE.Vector3(drift, Math.sin(t * 0.11) * 0.15, 0))
+    this.camera.lookAt(this.camBase.look.x + drift * 0.4, this.camBase.look.y, this.camBase.look.z)
+  }
+
+  private draw(): void {
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  private frame = (now: number): void => {
+    this.raf = 0
+    if (!this.canvas.isConnected || !this.canvas.offsetParent) return
+    this.raf = requestAnimationFrame(this.frame)
+    const dt = (now - this.last) / 1000
+    // Low quality: about 24 frames a second.
+    if (this.opts.low && dt < 1 / 26) return
+    this.last = now
+    this.resize()
+    this.step(this.t + Math.min(dt, 0.1), Math.min(dt, 0.1))
+    this.draw()
+  }
+}
+
+let stage: EventStage | null = null
+let failed = false
+
+/** The shared stage, or null if this device has no WebGL. */
+export function eventStage(): EventStage | null {
+  if (stage || failed) return stage
+  try {
+    stage = new EventStage()
+  } catch (e) {
+    console.warn('event stage unavailable', e)
+    failed = true
+  }
+  return stage
+}
+
+/** True while an event scene is on screen (the map behind it can draw less often). */
+export function stageShowing(): boolean {
+  return !!stage && stage.canvas.isConnected && !!stage.canvas.offsetParent
+}

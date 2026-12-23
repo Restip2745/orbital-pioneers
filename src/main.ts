@@ -21,6 +21,7 @@ import { Ambience, type AmbientScene } from './audio/ambient'
 import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality, MapMode } from './render/scene'
+import { stageShowing } from './render/eventStage'
 
 /** Settings live in the same storage as saves (localStorage in the browser). */
 const store = { get: (k: string) => localBackend.get(k), set: (k: string, v: string) => localBackend.set(k, v) }
@@ -938,6 +939,8 @@ async function startGame(g: Game): Promise<void> {
     raf = requestAnimationFrame(frame)
     // Battery mode draws at most ~30 frames a second.
     if (v.quality === 'low' && now - last < 30) return
+    // Under an event dialog the map is mostly covered and time is paused: about 20 frames a second leaves the GPU to the event scene.
+    if (stageShowing() && now - last < 48) return
     const dt = Math.min(0.1, (now - last) / 1000)
     last = now
     const rate = SPEEDS[ctl.speedIndex].secPerSec(g.solSeconds)
