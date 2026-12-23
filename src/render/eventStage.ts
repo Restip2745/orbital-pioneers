@@ -320,6 +320,7 @@ class World {
 // ── The kit scenes are built from ───────────────────────────────────────────
 
 const Y_UP = new THREE.Vector3(0, 1, 0)
+const ROBOT_GREY = new THREE.Color(0xaab0b8)
 
 class Kit {
   readonly rng = new Rng(17)
@@ -350,6 +351,33 @@ class Kit {
   }
   astronaut(x: number, z: number, rotY = 0): THREE.Object3D { return this.model('Astronaut', x, z, 1, rotY) }
   rover(x: number, z: number, rotY = 0): THREE.Object3D { return this.model('Rover', x, z, 1, rotY) }
+
+  /**
+   * A humanoid robot crew member (the recon team's robots are humanoid, not rovers). Uses the
+   * 'Robot' model once the kit has one; until then a suited figure in bare grey metal with a
+   * glowing visor stands in.
+   */
+  robot(x: number, z: number, rotY = 0): THREE.Object3D {
+    if (cloneModel('Robot')) return this.model('Robot', x, z, 1, rotY)
+    const o = this.model('Astronaut', x, z, 1, rotY)
+    o.traverse(c => {
+      const m = c as THREE.Mesh
+      if (!m.isMesh) return
+      // Copies: the suit's materials are shared with the map's crew.
+      const one = (x: THREE.Material) => {
+        const c2 = x.clone() as THREE.MeshStandardMaterial
+        if (c2.color) c2.color.lerp(ROBOT_GREY, 0.85)
+        if ('metalness' in c2) { c2.metalness = 0.35; c2.roughness = 0.45 }
+        return c2
+      }
+      m.material = Array.isArray(m.material) ? m.material.map(one) : one(m.material)
+    })
+    const eye = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: 0x7fe6ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+    eye.position.set(0, 1.62, 0.22)
+    eye.scale.setScalar(0.35)
+    o.add(eye)
+    return o
+  }
 
   /** A lander with its engine plume, a glow under it and the dust it raises. */
   lander(x: number, z: number, rotY = 0.4): Lander {
@@ -498,10 +526,10 @@ const SCENES: Record<string, SceneFn> = {
     }
   },
 
-  // The recon team lands: the survey rover rolls out from behind the lander, then a crew member walks out.
+  // The recon team lands: its humanoid robot walks out from behind the lander, then a crew member follows.
   recon: k => {
     const l = k.lander(-12, -26, 0.6)
-    const rover = k.rover(-10, -26, 0)
+    const rover = k.robot(-10, -26, 0)
     const crew = k.astronaut(-10, -23, 0.4)
     const crewY = crew.position.y
     rover.visible = crew.visible = false
@@ -512,11 +540,11 @@ const SCENES: Record<string, SceneFn> = {
         const [h, th] = descent(t, 0, 4.5, 80)
         l.set(h, th, dt, k.pxPerMetre(), 1)
         if (t > 4.5 && t < 4.55) l.dust.kick(1.2)
-        // The rover drives out at 5.5 s, toward the camera, bouncing a little.
+        // The robot walks out at 5.5 s, toward the camera.
         const ur = ease(clamp01((t - 5.5) / 5))
         rover.visible = t > 5.5
         rover.position.set(-10 + ur * 9, 0, -26 + ur * 15)
-        rover.position.y = groundHeight(rover.position.x, rover.position.z) + (ur > 0 && ur < 1 ? Math.abs(Math.sin(t * 9)) * 0.04 : 0)
+        walk(rover, groundHeight(rover.position.x, rover.position.z), t, ur > 0 && ur < 1)
         rover.rotation.y = 0.7 - ur * 0.4
         // A crew member follows at 7 s and stops to look at the hills.
         const uc = clamp01((t - 7) / 5)
@@ -724,7 +752,7 @@ const SCENES: Record<string, SceneFn> = {
     }
   },
 
-  // A find in the rock: a glowing ice vein, scanned by a crew member with the rover behind.
+  // A find in the rock: a glowing ice vein, scanned by a crew member with a robot behind.
   discovery: k => {
     const g = new THREE.Group()
     const crystal = new THREE.MeshStandardMaterial({ color: 0x9ff4ff, emissive: 0x3fd8ff, emissiveIntensity: 1.2, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.9 })
@@ -751,7 +779,7 @@ const SCENES: Record<string, SceneFn> = {
     const glow = k.glow(0x7fe8ff, 6, 1, g.position.y + 0.6, -6.6, 0.5)
     const gl = k.light(0x6fdcff, 1, g.position.y + 1, -6, 18)
     const crew = k.astronaut(-2.6, -5, 0.9)
-    k.rover(-8, -12, 0.7)
+    k.robot(-6, -10, 0.7)
     const scan = k.glow(0xff6a4a, 0.5, -1.9, crew.position.y + 1.1, -4.6, 1)
     return {
       cam: { pos: [1.5, 2.2, 5.5], look: [0, 1, -7], width: 12 },
@@ -793,23 +821,22 @@ const SCENES: Record<string, SceneFn> = {
     }
   },
 
-  // A survey robot (the rover) patrols with its lamps on.
+  // A humanoid survey robot patrols the outpost, its visor glowing.
   robot: k => {
     k.building('outpost', -22, -30, 0.4)
-    const r = k.rover(-8, -6, Math.PI / 2)
-    const lamp = k.glow(0xfff0d0, 0.8, 0, 0, 0, 1)
-    const y0 = r.position.y
+    k.rover(10, -16, -0.6)
+    const r = k.robot(-6, -6, Math.PI / 2)
     return {
-      cam: { pos: [0, 1.8, 7], look: [0, 0.9, -6], width: 12 },
+      cam: { pos: [0, 1.4, 6], look: [0, 1.1, -6], width: 11, height: 3.6 },
       still: 8.2,
       update(t) {
-        const s = Math.sin(t * 0.35)
-        const x = s * 5
-        const dir = Math.cos(t * 0.35) >= 0 ? 1 : -1
-        r.position.set(x, y0 + Math.abs(Math.sin(t * 7)) * 0.02, -6)
+        const s = Math.sin(t * 0.3)
+        const x = s * 4
+        const dir = Math.cos(t * 0.3) >= 0 ? 1 : -1
+        r.position.x = x
+        // Turns round at each end of its beat.
         r.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2
-        lamp.position.set(x + dir * 0.85, y0 + 0.9, -5.3)
-        ;(lamp.material as THREE.SpriteMaterial).opacity = 0.7 + 0.3 * Math.sin(t * 5)
+        walk(r, groundHeight(x, -6), t * 0.8, Math.abs(Math.cos(t * 0.3)) > 0.15)
       },
     }
   },
