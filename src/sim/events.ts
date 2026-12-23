@@ -1,9 +1,11 @@
 import type { Game } from './game'
 import { FUEL_RUN_MIN_GAIN } from './game'
-import type { BaseState, GameEvent, TransportPayload } from './state'
+import type { BaseState, BuildingState, GameEvent, TransportPayload } from './state'
 import type { Person } from './roster'
 import { levelOf } from './hinterland'
 import { fmtBag, migrate, routeBetween, routeCut } from './network'
+import { crisisDef } from './crisis'
+import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from './policy'
 import { recall, remember, scheduleFollowup, shiftTrust, trustOf } from './saga'
 
 /**
@@ -121,6 +123,28 @@ function by(h: ArkHelp, orbit: string, here: string, ground: string): string {
   return h.via === 'orbit' ? orbit : h.via === 'here' ? here : ground
 }
 
+/** An answer that turns into a standing policy for the whole colony ([] if it already is one). */
+function decree(g: Game, axis: PolicyAxis, id: string, o: { label: string; detail?: string; blocked?: string; also: () => string }): EventOption[] {
+  const p = policyOption(axis, id)!
+  if (policy(g, axis).id === id) return []
+  return [{
+    label: o.label, blocked: o.blocked,
+    detail: `${o.detail ?? ''}【長期方針，全殖民地】${p.pro}；${p.con}。`,
+    resolve: () => { const out = o.also(); setPolicy(g, axis, id, true); return out },
+  }]
+}
+
+/** Damage goes looking for something to break: reinforced facilities get off three times out of four. */
+function victim(g: Game, list: BuildingState[]): BuildingState | undefined {
+  const x = g.pickOne(list)
+  return x?.hard && g.roll(0.75) ? undefined : x
+}
+
+/** Rebuilt to take it: from now on this facility is reinforced (see BuildingState.hard). */
+function reinforce(x: BuildingState | undefined): void {
+  if (x) { x.hard = true; x.worn = undefined }
+}
+
 export const EVENTS: EventDef[] = [
   {
     id: 'illness',
@@ -190,7 +214,7 @@ export const EVENTS: EventDef[] = [
     art: 'repair',
     weight: (_g, b) => (b.buildings.some(x => x.done && !x.broken && x.def !== 'outpost') && b.adults >= 1 ? 3 : 0),
     create: (g, b) => {
-      const bld = g.pickOne(b.buildings.filter(x => x.done && !x.broken && x.def !== 'outpost'))
+      const bld = victim(g, b.buildings.filter(x => x.done && !x.broken && x.def !== 'outpost'))
       const tech = g.pickOne(g.peopleAt(b.id).filter(p => /工程|技師/.test(p.role))) ?? g.pickOne(g.peopleAt(b.id))
       return bld && tech ? { people: [tech.id], vars: { uid: bld.uid, def: bld.def } } : null
     },
@@ -216,7 +240,7 @@ export const EVENTS: EventDef[] = [
           },
         }]),
         {
-          label: `讓${nm(g, ev)}拆舊件湊合`, detail: '不花零件，但九成機會只撐得住一陣子；一成機會出意外。', trust: -2,
+          label: `讓${nm(g, ev)}拆舊件湊合`, detail: '不花零件，三天後停機大修。這座設施從此容易故障（2.5 倍），直到加固為止；一成機會出意外。', trust: -2,
           resolve: () => {
             if (g.roll(0.1)) {
               const p = alive(g, ev)
@@ -225,10 +249,17 @@ export const EVENTS: EventDef[] = [
               if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 5 }
               return `拆下的零件在加壓時爆裂……${nm(g, ev)}沒能活下來，${name}也停擺了。`
             }
-            if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 3 }
-            return `${nm(g, ev)}用拆下來的舊件讓${name}勉強運轉，但三天後還是得停機大修。`
+            if (x) { x.broken = true; x.worn = true; x.hard = undefined; x.downUntil = g.state.t + g.solSeconds * 3 }
+            return `${nm(g, ev)}用拆下來的舊件讓${name}重新動起來，停機三天。之後它會一直是個容易出毛病的地方。`
           },
         },
+        ...decree(g, 'safety', 'strict', {
+          label: '停機徹查，今後嚴格檢修', detail: `${name}停機 5 sol。`,
+          also: () => {
+            if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 5 }
+            return `${name}整座拆開檢查，找出了磨損的原因。從今天起，所有哨站的設施都要定期停機檢修。`
+          },
+        }),
       ]
     },
   },
@@ -260,6 +291,18 @@ export const EVENTS: EventDef[] = [
       {
         label: '詳細記錄、留作研究', detail: '不影響工作，增加 6 點環境研究。',
         resolve: () => { g.state.research += 6; return `${nm(g, ev)}的報告成了這顆星球地質史的重要資料。` },
+      },
+      {
+        label: '設成固定採區', detail: `消耗 3 t 零件，十五天內建造人力下降兩成。【長期影響】「${b.name}」的${ev.vars.ice ? '採水' : '採礦'}產量永久 +15%，但要固定撥人維護，建造人力永久 −3%。`,
+        blocked: b.lasting?.some(l => l.id === (ev.vars.ice ? 'icefield' : 'orefield')) ? `「${b.name}」已經有這樣的採區了。` : b.stock.parts < 3 ? '基地零件不到 3 t。' : '',
+        resolve: () => {
+          b.stock.parts -= 3
+          g.addLaborMod(b, 0.8, 15, '開闢採區')
+          b.lasting = [...(b.lasting ?? []), ev.vars.ice
+            ? { id: 'icefield', text: '固定採冰區：採水產量 +15%，建造人力 −3%', water: 1.15, labor: 0.97 }
+            : { id: 'orefield', text: '固定礦區：採礦產量 +15%，建造人力 −3%', metals: 1.15, labor: 0.97 }]
+          return `${nm(g, ev)}在那裡立起標樁、鋪好便道。「${b.name}」從此多了一處固定的${ev.vars.ice ? '冰源' : '礦源'}。`
+        },
       },
     ],
   },
@@ -298,6 +341,14 @@ export const EVENTS: EventDef[] = [
           return `${nm(g, ev)}半夜闖進${x ? g.buildingDef(x.def).name : '設備區'}，撞壞了控制櫃。`
         },
       },
+      ...decree(g, 'robots', 'checked', {
+        label: '今後全面定期校正',
+        also: () => { g.addLaborMod(b, 0.97, 3, '機器人校正'); return `${nm(g, ev)}第一個進廠。之後每台機器人都要定期回廠比對路徑模組。` },
+      }),
+      ...decree(g, 'robots', 'free', {
+        label: '讓機器人放手自主',
+        also: () => { g.state.research += 4; return `${nm(g, ev)}的修改沒有被還原，還推送給了其他機器人。它們開始自己找事做，大多時候做得還不錯。` },
+      }),
     ],
   },
   {
@@ -337,6 +388,10 @@ export const EVENTS: EventDef[] = [
           return '調解沒有用，基地分成兩派，接下來一週工作進度落後。'
         },
       },
+      ...decree(g, 'hours', 'rest', {
+        label: '全殖民地改成輪休制',
+        also: () => `公告貼出來的時候，食堂安靜了一下，然後有人開始鼓掌。${nm(g, ev, 0)}和${nm(g, ev, 1)}都分到了連續兩天的休假。`,
+      }),
     ],
   },
   {
@@ -368,7 +423,7 @@ export const EVENTS: EventDef[] = [
     // Mars-thin air stops most. Only near-vacuum worlds see fist-sized rocks hit at speed.
     weight: (g, b) => (g.planet.pressureKPa < 5 && b.buildings.filter(x => x.done && x.def !== 'outpost').length >= 3 ? 1 : 0),
     create: (g, b) => {
-      const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
+      const x = victim(g, b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
       const p = pickFor(g, b, FIXERS)
       return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
     },
@@ -396,6 +451,16 @@ export const EVENTS: EventDef[] = [
           label: '先封起來，之後再說', detail: `${name}停機 10 sol。`,
           resolve: () => { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 10 } return `${name}被封鎖，等有空再修。` },
         },
+        {
+          label: '加裝防撞外殼', detail: `消耗 3 t 金屬與 2 t 零件，停機 4 sol。【長期影響】${name}從此加固，故障和災損都大幅減少。`,
+          blocked: b.stock.metals < 3 || b.stock.parts < 2 ? '基地材料不足。' : '',
+          resolve: () => {
+            b.stock.metals -= 3; b.stock.parts -= 2
+            reinforce(x)
+            if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 4 }
+            return `${nm(g, ev)}在${name}外面加了一層間隔裝甲，小隕石會先在外層撞成粉末。`
+          },
+        },
       ]
     },
   },
@@ -413,7 +478,7 @@ EVENTS.push({
     return flow < 0.2 ? 0 : flow * (g.solarFactor(b).inStorm ? 4 : 1)
   },
   create: (g, b) => {
-    const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost' && !y.annex))
+    const x = victim(g, b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost' && !y.annex))
     const p = pickFor(g, b, FIXERS)
     return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
   },
@@ -429,10 +494,11 @@ EVENTS.push({
         resolve: () => { b.stock.metals -= 1; b.stock.parts -= 1; g.addLaborMod(b, 0.5, 2, '築堤搶救'); return `${nm(g, ev)}帶人用冰岩塊和沙袋圍出臨時堤防，${name}保住了。` },
       },
       {
-        label: '架高基座', detail: '消耗 3 t 金屬與 1 t 零件，停機 5 sol，之後比較不怕淹水。',
+        label: '架高基座', detail: '消耗 3 t 金屬與 1 t 零件，停機 5 sol。【長期影響】這座設施從此加固，故障和災損都大幅減少。',
         blocked: b.stock.metals < 3 || b.stock.parts < 1 ? '基地材料不足。' : '', trust: 4,
         resolve: () => {
           b.stock.metals -= 3; b.stock.parts -= 1
+          reinforce(x)
           if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 5 }
           return `${name}整座頂起來，墊上冰岩填方，五天後重新上線。`
         },
@@ -464,7 +530,7 @@ EVENTS.push({
     return here ? 8 : 0
   },
   create: (g, b) => {
-    const x = g.pickOne(exposed(g, b))
+    const x = victim(g, exposed(g, b))
     const p = pickFor(g, b, FIXERS)
     return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, gust: Math.round(150 + g.random() * 90) } } : null
   },
@@ -508,7 +574,7 @@ EVENTS.push(
     // A big rocky planet keeps more of its heat: its crust moves, and it shakes.
     weight: (g, b) => (g.planet.gravity > 12 && b.buildings.filter(x => x.done && x.def !== 'outpost' && x.def !== 'arkhull').length >= 2 ? 1.2 : 0),
     create: (g, b) => {
-      const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost' && y.def !== 'arkhull'))
+      const x = victim(g, b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost' && y.def !== 'arkhull'))
       const p = pickFor(g, b, FIXERS)
       return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, m: g.roll(0.3) ? 6.4 : g.roll(0.5) ? 5.8 : 5.3 } } : null
     },
@@ -523,10 +589,11 @@ EVENTS.push(
           resolve: () => { b.stock.parts -= 2; g.addLaborMod(b, 0.5, 3, '地震搶修'); return `${nm(g, ev)}帶人灌漿補基座、重接管線，${name}恢復運轉。` },
         },
         {
-          label: '改建隔震基座', detail: '消耗 3 t 金屬與 2 t 零件，停機 5 sol，之後比較不怕餘震。',
+          label: '改建隔震基座', detail: '消耗 3 t 金屬與 2 t 零件，停機 5 sol。【長期影響】這座設施從此加固，故障和災損都大幅減少。',
           blocked: b.stock.metals < 3 || b.stock.parts < 2 ? '基地材料不足。' : '', trust: 4,
           resolve: () => {
             b.stock.metals -= 3; b.stock.parts -= 2
+            reinforce(x)
             if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 5 }
             return `${name}拆下來架到橡膠與鋼板疊成的隔震墊上，五天後重新上線。`
           },
@@ -590,7 +657,7 @@ EVENTS.push(
       return 0.4 + 1.6 * (g.tile(b.col, b.row).heat ?? 0)
     },
     create: (g, b) => {
-      const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
+      const x = victim(g, b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
       const p = pickFor(g, b, FIXERS)
       return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
     },
@@ -605,10 +672,11 @@ EVENTS.push(
           resolve: () => { b.stock.parts -= 1.5; g.addLaborMod(b, 0.5, 2, '冰震搶修'); return `${nm(g, ev)}帶人重新校正支架、換掉漏氣的接頭，${name}恢復運轉。` },
         },
         {
-          label: '改用可撓接頭重建', detail: '消耗 3 t 零件與 1 t 聚合物，停機 4 sol，之後的冰震比較傷不到這座設施。',
+          label: '改用可撓接頭重建', detail: '消耗 3 t 零件與 1 t 聚合物，停機 4 sol。【長期影響】這座設施從此加固，故障和災損都大幅減少。',
           blocked: b.stock.parts < 3 || b.stock.polymers < 1 ? '基地材料不足。' : '', trust: 4,
           resolve: () => {
             b.stock.parts -= 3; b.stock.polymers -= 1
+            reinforce(x)
             if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 4 }
             return `${name}拆下來改裝可撓接頭與滑動支座，四天後重新上線。`
           },
@@ -807,6 +875,73 @@ EVENTS.push(
   },
 )
 
+// ── The planet's crisis, part-way through ──────────────────────────────────
+
+EVENTS.push({
+  id: 'crisis_mid',
+  art: 'repair',
+  followOnly: true,
+  weight: () => 0,
+  create: () => null,
+  title: g => crisisDef(g)?.mid.title ?? '',
+  text: (g, ev, b) => `${crisisDef(g)?.mid.text ?? ''}「${b.name}」的${who(g, ev)}請你決定。`,
+  options: (g, ev, b) => {
+    const mid = crisisDef(g)!.mid
+    const c = g.state.crisis
+    const left = c ? Math.max(1, (c.end - g.state.t) / g.solSeconds) : 1
+    const list = b.buildings.filter(x => x.done && x.def !== 'outpost' && x.def !== 'arkhull')
+    const ready = list.length > 0 && list.filter(x => x.hard).length >= list.length / 2
+    const risk = Math.min(0.4, 0.16 * (ready ? 0.4 : 1) * policyFx(g).accidents)
+    return [
+      {
+        label: mid.act, detail: `消耗 2 t 零件，到危機結束前設施故障減半。約 ${Math.round(risk * 100)}% 機會有人回不來${ready ? '（設施大多已加固，比較安全）' : ''}。`,
+        blocked: b.stock.parts < 2 ? '基地零件不到 2 t。' : '', trust: 3,
+        resolve: () => {
+          b.stock.parts -= 2
+          b.crisisGuard = true
+          if (g.roll(risk)) {
+            const name = nm(g, ev)
+            const p = alive(g, ev)
+            if (p) g.removePerson(p.id, `在「${crisisDef(g)!.name}」的搶修中罹難`)
+            scheduleFollowup(g, b, 'memorial', left + 3, [], { n0: name })
+            return `${name}${mid.actDone}但在回程途中，${name}的安全繩斷了，沒能回到氣閘。`
+          }
+          return `${nm(g, ev)}${mid.actDone}`
+        },
+      },
+      {
+        label: mid.cut, detail: '沒有人冒險。到危機結束前建造人力減半，兩座設施停機。', trust: -1,
+        resolve: () => {
+          g.addLaborMod(b, 0.5, left, '危機降載')
+          for (let i = 0; i < 2; i++) {
+            const x = g.pickOne(list.filter(y => !y.broken && !runsAlways(g, y)))
+            if (x) { x.broken = true; x.downUntil = c?.end ?? g.state.t }
+          }
+          return `「${b.name}」把能關的都關了，大家擠在一起等它過去。`
+        },
+      },
+      {
+        label: '照常運作，賭它不會惡化', detail: '不花資源。一半機會沒事，一半機會三座設施損壞、大家會記住這個決定。',
+        resolve: () => {
+          if (g.roll(0.5)) return '一整晚沒有人睡得著，但它撐住了。'
+          for (let i = 0; i < 3; i++) {
+            const x = victim(g, list.filter(y => !y.broken))
+            if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 6 }
+          }
+          shiftTrust(g, b, -7, '危機中放著險情不管')
+          return `凌晨四點，最壞的情況發生了。好幾座設施同時停擺，大家花了一整天才穩住局面。`
+        },
+      },
+    ]
+  },
+})
+
+/** Never the ones that keep people breathing. */
+const runsAlways = (g: Game, x: BuildingState): boolean => {
+  const d = g.buildingDef(x.def)
+  return d.category === 'living' || d.category === 'energy' || d.id === 'icemine'
+}
+
 // ── Relations with the command, and events that come back ─────────────────────
 EVENTS.push(
   {
@@ -839,6 +974,10 @@ EVENTS.push(
             return '你花了一個小時聽他們把話說完。承諾說出口了，接下來要看方舟做不做得到。'
           },
         },
+        ...decree(g, 'rations', 'ample', {
+          label: '放寬全殖民地的配給',
+          also: () => { shiftTrust(g, b, 6, '放寬配給'); return `當天晚餐每個人的盤子都是滿的。有人說，這是他們到${g.planet.name}以來第一次吃飽。` },
+        }),
         {
           label: '要求他們照常工作', detail: '不讓步。可能引發怠工。', trust: -8,
           resolve: () => {
@@ -993,6 +1132,9 @@ export function proposeBuilding(g: Game, b: BaseState, defId: string, why: strin
 const DEFS = new Map(EVENTS.map(e => [e.id, e]))
 export const eventDef = (id: string): EventDef | undefined => DEFS.get(id)
 
+/** For this long after an event, the same kind is unlikely at that outpost. */
+const EVENT_REST_SOLS = 45
+
 /** Roughly one event per base every ~15 sols, once the base has settled in. Called twice a sol. */
 /** `checks`: how many half-sol check-ins this roll stands for (a base out of contact reports what happened since). */
 export function maybeStartEvent(g: Game, b: BaseState, checks = 1): void {
@@ -1000,7 +1142,10 @@ export function maybeStartEvent(g: Game, b: BaseState, checks = 1): void {
   if (s.t - b.founded < 3 * g.solSeconds) return
   if (s.events?.some(e => e.baseId === b.id)) return
   if (!g.roll(1 - Math.pow(1 - 1 / 30, Math.max(1, Math.min(6, checks))))) return
-  const options = EVENTS.map(e => ({ e, w: e.weight(g, b) })).filter(x => x.w > 0)
+  // Policies make some things likelier than others, and what just happened here doesn't come straight back.
+  const pol = policyFx(g).events
+  const again = (id: string) => { const t = b.evLast?.[id]; return t !== undefined && s.t - t < EVENT_REST_SOLS * g.solSeconds ? 0.15 : 1 }
+  const options = EVENTS.map(e => ({ e, w: e.weight(g, b) * (pol[e.id] ?? 1) * again(e.id) })).filter(x => x.w > 0)
   const total = options.reduce((a, x) => a + x.w, 0)
   if (!total) return
   let r = g.random() * total
@@ -1008,6 +1153,7 @@ export function maybeStartEvent(g: Game, b: BaseState, checks = 1): void {
     if ((r -= w) > 0) continue
     const made = e.create(g, b)
     if (!made) return
+    b.evLast = { ...b.evLast, [e.id]: s.t }
     s.events ??= []
     const ev: GameEvent = { id: s.nextId++, defId: e.id, baseId: b.id, t: s.t, ...made }
     ev.people.forEach((id, i) => { ev.vars[`n${i}`] = g.person(id)?.name ?? '' })

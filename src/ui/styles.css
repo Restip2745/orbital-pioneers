@@ -242,6 +242,34 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 #goal li.done span { color: var(--good); }
 #goal li em { font-style: normal; font-family: var(--mono); font-size: var(--fs-cap); color: var(--muted); margin-left: auto; padding-left: 8px; white-space: nowrap; }
 #goal .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-size: var(--fs-cap); }
+/* The planet's crisis: countdown card, readiness lists; the policy tab. */
+#crisis { padding: 0; overflow: hidden; }
+#crisis[hidden] { display: none; }
+.crcard { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: 8px 12px; border: 0; background: none; text-align: left; }
+.crcard > svg { width: 18px; height: 18px; flex: none; color: var(--good); }
+.crcard.warn > svg:first-child { color: var(--warn); }
+.crcard > svg:last-child { width: 14px; height: 14px; color: var(--muted); }
+.crcard .gl { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.25; }
+.crcard .gl small { font-size: var(--fs-cap); color: var(--muted); }
+.crcard .gl b { font-weight: 600; }
+ul.checks { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-sm); }
+ul.checks li { display: flex; gap: 6px; align-items: baseline; }
+ul.checks li span { width: 12px; flex: none; text-align: center; font-weight: 700; color: var(--warn); }
+ul.checks li.done span { color: var(--good); }
+ul.checks li em { margin-left: auto; padding-left: 8px; font-style: normal; text-align: right; color: var(--muted); }
+ul.checks li.mode span { color: var(--muted); font-size: var(--fs-cap); }
+.autorow span.one { display: inline; }
+ul.checks li.todo em { color: var(--warn); }
+.crbtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.marks { font-size: var(--fs-sm); line-height: 1.5; }
+.marks .crbtns { margin-top: 6px; }
+.policy .polseg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 6px 0; }
+.policy .title svg { width: 15px; height: 15px; vertical-align: -2px; color: var(--accent); }
+.polfx { padding: 4px 0; font-size: var(--fs-sm); line-height: 1.45; opacity: 0.75; }
+.polfx.on { opacity: 1; }
+.polfx b { font-weight: 600; margin-right: 6px; }
+.polfx .good { color: var(--good); }
+.polfx .warn { display: block; color: var(--warn); }
 .mission { display: flex; justify-content: space-between; gap: 6px; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: var(--fs-sm); }
 
 /* Toasts & modals */
@@ -503,7 +531,7 @@ body.lowfx .dlg-art * { animation-play-state: paused !important; }
   #hud[data-drawer] #units { display: none; }
   /* The desktop corner stack dissolves: its parts are drawers (missions) or float on their own (guide). */
   #tl { display: contents; }
-  #goal { display: none; }
+  #goal, #crisis { display: none; }
   #log.collapsed { flex-direction: column; align-items: stretch; background: var(--bg); border: 1px solid var(--line); backdrop-filter: blur(6px); pointer-events: auto; height: min(62dvh, calc(100dvh - 140px)); }
   #log.collapsed .panel-head { display: flex; }
   #log.collapsed .entries { display: block; }

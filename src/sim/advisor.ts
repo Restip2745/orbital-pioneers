@@ -4,6 +4,7 @@ import { FUEL_RUN_MIN_GAIN, ITEMS, PERSON, STOCK_NAMES, scalesPower } from './ga
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import { specialtyMul } from './network'
 import type { BaseState, Stock } from './state'
+import { readiness, underCrisis } from './crisis'
 
 export interface SiteFactor {
   label: string
@@ -299,6 +300,11 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   }
   // 3. Power. Judge by clear-sky output: a dust storm passes, and arrays built for it sit idle afterwards.
   if (!r.inStorm && !powerQueued && r.powerGen < r.powerUse) power(true, '電力不足。')
+  // 3b. The planet's crisis is coming (or here): life support has to stay powered through it.
+  const ready = g.state.crisis ? readiness(g, b) : null
+  if (ready && pop > 0 && !ready.power.ok && !powerQueued) {
+    underCrisis(g, () => power(true, `危機期間維生電力只有 ${Math.round(ready.power.have)} kW，需要 ${Math.round(ready.power.need)} kW。`))
+  }
   // The ship is running low on lander fuel and a trip down would bring back more than it burns.
   const exportable = g.fuelExportable(b)
   const gain = g.fuelRunGain(b)
@@ -324,7 +330,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   if (sh.stasis > 0 && plannedHousing - pop - g.incomingPeople(b.id) < 6) {
     add({ text: '加蓋居住艙', why: `居住容量快滿了，船上還有 ${sh.stasis} 人在休眠。`, build: 'habitat' })
   }
-  if (sh.stasis > 0 && room >= 6) {
+  // Nobody new comes down to an outpost that can't see the crisis through.
+  if (sh.stasis > 0 && room >= 6 && !(ready && !ready.ok)) {
     // Only as many as the base can feed and give air to: otherwise grow life support first.
     const n = Math.min(room, g.tier.lander.passengers)
     const lacking = more.filter(([k]) => r.net[k] - n * PERSON[k as 'food' | 'oxygen' | 'water'] < 0)

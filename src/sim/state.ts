@@ -75,6 +75,10 @@ export interface BuildingState {
   laborMul?: number
   /** Extra metal for piles and footings (1 = none); refunds follow it. */
   metalMul?: number
+  /** Reinforced: breaks down less, and shrugs off most quakes, floods and impacts. */
+  hard?: boolean
+  /** Patched up with old parts: breaks down more until it is reinforced. */
+  worn?: boolean
 }
 
 /**
@@ -120,6 +124,16 @@ export interface BaseRates {
   lifePower?: number
 }
 
+/** A permanent change at an outpost, from an event's answer. */
+export interface Lasting {
+  id: string
+  text: string
+  /** Multiplies output of the outpost's ice / metal works. */
+  water?: number
+  metals?: number
+  labor?: number
+}
+
 export interface BaseState {
   id: number
   /** Sleepers still in the landed ark's stasis pods, woken as the base can take them (PlanetArchetype.arkPodsLand). */
@@ -158,6 +172,14 @@ export interface BaseState {
   fuelExport?: boolean
   /** Temporary labour multipliers from events. */
   mods?: { laborMul: number; until: number; why: string }[]
+  /** Sits the planet's crisis out: only life support and power run, nobody works outside. */
+  shelter?: boolean
+  /** The mid-crisis repair was done: breakdowns halved until the crisis is over. */
+  crisisGuard?: boolean
+  /** What past decisions changed here for good. */
+  lasting?: Lasting[]
+  /** When each kind of event last happened here (it won't come straight back). */
+  evLast?: Record<string, number>
   /** Outpost level reached (1–4); it never drops. */
   level?: number
   /** Neighbouring regions worked from this outpost. */
@@ -390,6 +412,8 @@ export interface Storm {
   vLat?: number
   vLon?: number
   global?: boolean
+  /** Part of the planet's crisis (see sim/crisis.ts), which announces it itself. */
+  crisis?: boolean
 }
 
 /** What the colony last saw of a storm (from the ship, a weather satellite, or the ground). */
@@ -466,6 +490,18 @@ export interface GameState {
   stormNews?: number[]
   /** Which new storms pop up a dialog: all of them, or only ones near bases and teams. */
   stormNotify?: 'all' | 'near' | 'off'
+  /** The planet's great crisis, from its warning to its end (see sim/crisis.ts). */
+  crisis?: import('./crisis').CrisisState
+  /** When the next one starts. */
+  crisisNextT?: number
+  /** Crises lived through, oldest first. */
+  crisisLog?: import('./crisis').CrisisRecord[]
+  /** A crisis dialog waiting to be shown. */
+  crisisNews?: 'warn' | 'start' | 'end'
+  /** Standing policies (see sim/policy.ts); missing = the default. */
+  policies?: Partial<Record<import('./policy').PolicyAxis, string>>
+  /** When each was last changed. */
+  policyT?: Partial<Record<import('./policy').PolicyAxis, number>>
   /** When the next storm forms, if one is scheduled (the first one comes early so players meet the system). */
   nextStormT?: number
   climate: Climate

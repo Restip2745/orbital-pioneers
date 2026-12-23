@@ -7,6 +7,7 @@ import { TILE_COLS, TILE_ROWS } from './terrain'
 import { transferToYard, moveYardCrew, yardNeed, yardProgress, segments as arkSegments, YARD_FULL_CREW } from './shipyard'
 import { buildRoute, keepTarget, launchPioneers, pioneerPlan, routesOf } from './network'
 import { levelOf } from './hinterland'
+import { crisisCargo, evacuees, harden, hardenCost, readiness, type CrisisRecord } from './crisis'
 
 /**
  * A plain-rules player for balance runs: it follows the game's own advice the
@@ -44,6 +45,8 @@ export interface RunReport {
   arkLanded?: { sol: number; aboard: number }
   /** Sol each fuel building was first finished at any outpost. */
   firstBuilt: Record<string, number>
+  /** Every crisis lived through, with its losses. */
+  crises: (CrisisRecord & { people: number })[]
   /** Shipyard strategies: how the second ark went. */
   yard?: {
     /** Sol each segment was started / finished. */
@@ -104,6 +107,8 @@ export interface AutoOptions {
   inspect?: (g: Game) => void
   sampleEvery?: number
   strategy?: Strategy
+  /** The planet's crises: get ready for each one (default), do nothing special, or play without them. */
+  crisis?: 'prepare' | 'ignore' | 'off'
   /** fuel-first: smallest ground surplus (t) worth an empty lander trip. */
   fuelRunMin?: number
   /** Simulation step between decisions (seconds of game time). */
@@ -118,8 +123,11 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   const rep: RunReport = {
     seed, sols: o.sols, milestones: {}, deaths: {}, timeline: [],
     final: { ground: 0, humans: 0, bases: 0, stasis: 0, methalox: 0, outcome: null }, events: 0, requests: { sent: 0, delayed: 0 },
-    strategy: o.strategy ?? 'eager', fuel: { spent: {}, returned: 0, trips: {} }, firstBuilt: {},
+    strategy: o.strategy ?? 'eager', fuel: { spent: {}, returned: 0, trips: {} }, firstBuilt: {}, crises: [],
   }
+  const crisisPlay = o.crisis ?? 'prepare'
+  /** People on the ground when each crisis began. */
+  const crisisPops: number[] = []
   const frugal = rep.strategy !== 'eager'
   const arkLanding = rep.strategy === 'ark-landing'
   let landingProbed = false
@@ -160,14 +168,20 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   const FUEL_RUN_MIN = o.fuelRunMin ?? 18
   let fuelKitSent = false
 
-  // Count deaths by cause: Game.kill (groups) and Game.removePerson (named people).
-  const gg = g as unknown as { kill(where: unknown, rate: number, cause: string): void; removePerson(id: number, cause: string): void }
+  // Count deaths by cause: Game.kill and accident (groups) and Game.removePerson (named people).
+  const gg = g as unknown as { kill(where: unknown, rate: number, cause: string): void; accident: Game['accident']; removePerson(id: number, cause: string): void }
   const kill = gg.kill.bind(g)
   gg.kill = (where, rate, cause) => {
     const before = g.totalHumans()
     kill(where, rate, cause)
     const n = before - g.totalHumans()
     if (n > 0) rep.deaths[cause] = (rep.deaths[cause] ?? 0) + n
+  }
+  const accident = gg.accident.bind(g)
+  gg.accident = (b, expected, cause) => {
+    const before = b.adults
+    accident(b, expected, cause)
+    if (b.adults < before) rep.deaths[cause] = (rep.deaths[cause] ?? 0) + 1
   }
   const remove = gg.removePerson.bind(g)
   gg.removePerson = (id, cause) => {
@@ -231,6 +245,26 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     }
     for (const st of holding ? [] : [...(g.state.stranded ?? [])]) {
       if (!g.state.missions.some(m => m.rescueId === st.id)) spend('rescue', () => g.launchRescue(st.id))
+    }
+
+    // The planet's crisis: reinforce, fill the stores, and send back whoever can't be kept warm.
+    const cr = g.state.crisis
+    if (crisisPlay === 'off') g.state.crisisNextT = Infinity
+    if (cr?.phase === 'warn') crisisPops[cr.n] = g.groundPopulation()
+    if (crisisPlay === 'prepare' && cr) {
+      const left = (cr.start - g.state.t) / g.solSeconds
+      for (const b of g.state.bases) {
+        const h = hardenCost(b)
+        if (cr.phase === 'warn' && (h.can === h.n || h.can >= 8 || left < 3)) harden(g, b)
+        const r = readiness(g, b)
+        if (!r) continue
+        b.shelter = !r.ok || r.hard.done < r.hard.total / 2
+        if (left < 5) { const n = evacuees(g, b); if (n > 0) spend('evacuate', () => g.sendToStasis(b.id, n)) }
+        else if (left < 40 && (!r.ok || h.can < h.n) && !holding && g.landersFree() > 0 && !g.state.missions.some(m => m.kind === 'transport' && m.baseId === b.id)) {
+          const load = crisisCargo(g, b)
+          if (load) spend('crisis stores', () => g.transport(b.id, load))
+        }
+      }
     }
 
     // Survey, then the first outpost.
@@ -519,6 +553,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     if (!y) rep.yard.need = { shipyard: 1 }
     rep.yard.reactorYears = Math.round(g.state.ship.reactorYears * 10) / 10
   }
+  rep.crises = (g.state.crisisLog ?? []).map((c, i) => ({ ...c, people: crisisPops[i] ?? 0 }))
   rep.final = {
     ground: g.groundPopulation(), humans: g.totalHumans(), bases: g.state.bases.length, stasis: g.state.ship.stasis,
     methalox: Math.round(g.state.ship.stock.methalox), outcome: g.state.outcome,

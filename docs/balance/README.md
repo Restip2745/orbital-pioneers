@@ -249,3 +249,17 @@ Arden, yard-max, same 4000 sols (from `yard-max-6000`): selfOutpost 19/20 · 174
 - Landing at once works: the ark comes down at sol 0–1 with all 1,012 people, the sleepers stay in their pods on the reactor and are woken as beds, air and food allow (all awake by ~sol 70). The landed ark is a town from the start (Lv4 at sol 9, clean room at sol 15), so the early milestones come fast; the slow part is growing outward and building the launch complex.
 - The colony's own rocket reaches orbit in 10/10 runs, median sol 1098 (about 3.8 Earth years): launch complex finished around sol 690, then the hydrogen (1,200 t, electrolysis plants at 300 kW for 0.25 t/sol each). Comparable to the second ark elsewhere (Arden 1594, Talis 920, Seran 1161, Lowen 1193).
 - The auto-player sends a pioneer team of 8 every 60 sols (to 8 outposts), joins each to the ark base by convoy route and plans its advice there. The pioneer outposts stay small (Lv1–2): metal for them competes with the launch complex. About 80 deaths per run, half of them overcrowding at the ark base as children grow up faster than it plans habitats, the rest illness at the small outposts. Ground population holds near 1,000.
+
+## 2026-12-23: planet crises (Arden, yard-max, 6 seeds × 1500 sols)
+
+`autoplay(seed, { crisis: 'off' | 'ignore' | 'prepare' })`. Four crises per run.
+
+| | no crises | ignored | prepared |
+|---|---|---|---|
+| People lost during crises, all runs | — | 126 (1 crisis took 44) | 13 |
+| Breakdowns during crises, all runs | — | 1,313 | 387 |
+| Outposts wiped out | 0 of 6 | 0 of 6 | 0 of 6 |
+| Second ark by sol 1500 | 1 of 6 | 1 of 6 | 2 of 6 |
+
+- The first crisis alone (3 seeds on each of the 5 worlds) costs about 3 people per run when ignored, about 1 when prepared.
+- **Dead end fixed**: an outpost whose workshop broke with no spare parts left could never repair anything again, however much metal it had (one run in six died out this way even without crises; crises made it worse). People now make replacements by hand from metal, slowly (`HAND_REPAIR` in `game.ts`).

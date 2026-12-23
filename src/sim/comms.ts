@@ -35,7 +35,7 @@ export function shipSees(g: Game, col: number, row: number, minElevDeg: number, 
   return angularDistance(c.lat, c.lon, sub.lat, sub.lon) < coverageAngle(g, minElevDeg)
 }
 
-const windowCache = new Map<string, { t: number | null; until: number }>()
+const windowCache = new Map<string, { t: number | null; from: number; until: number }>()
 
 /**
  * When the ship next passes within reach of a tile (now, if it already is).
@@ -45,9 +45,10 @@ const windowCache = new Map<string, { t: number | null; until: number }>()
 export function nextPass(g: Game, col: number, row: number, minElevDeg: number, horizonSols = 3): number | null {
   const s = g.state
   const o = s.orbit
-  const key = `${col},${row},${minElevDeg},${o.altKm.toFixed(1)},${o.inc.toFixed(4)},${o.raan.toFixed(4)},${(o.u0 ?? 0).toFixed(4)}`
+  const key = `${s.seed},${s.planetId},${col},${row},${minElevDeg},${o.altKm.toFixed(1)},${o.inc.toFixed(4)},${o.raan.toFixed(4)},${(o.u0 ?? 0).toFixed(4)}`
   const hit = windowCache.get(key)
-  if (hit && s.t <= hit.until && (hit.t === null || hit.t >= s.t)) return hit.t
+  // (Time also goes back: an earlier save, or a new game on the same seed.)
+  if (hit && s.t >= hit.from && s.t <= hit.until && (hit.t === null || hit.t >= s.t)) return hit.t
   const step = 120
   const end = s.t + horizonSols * g.solSeconds
   let found: number | null = null
@@ -55,7 +56,7 @@ export function nextPass(g: Game, col: number, row: number, minElevDeg: number, 
     if (shipSees(g, col, row, minElevDeg, t)) { found = t; break }
   }
   // A pass found stays valid until it starts; "none" is rechecked every few minutes.
-  windowCache.set(key, { t: found, until: found ?? s.t + 300 })
+  windowCache.set(key, { t: found, from: s.t, until: found ?? s.t + 300 })
   if (windowCache.size > 2000) windowCache.clear()
   return found
 }

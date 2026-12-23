@@ -1,3 +1,6 @@
+import { crisisCargo, crisisDef, evacuees, harden } from '../sim/crisis'
+import { policy, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
+import { crisisCard, crisisRow, crisisSols, crisisView, policyPanel, unprepared } from './crisis'
 import { paintedScene, plateFilter } from './scenes/index'
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
@@ -70,15 +73,15 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
   { label: '100 sol/秒', secPerSec: s => s * 100 },
 ]
 
-type LeftTab = 'status' | 'orbit' | 'fab' | 'requests' | 'saga'
+type LeftTab = 'status' | 'orbit' | 'fab' | 'requests' | 'policy' | 'saga'
 type BaseTab = 'overview' | 'build' | 'grow' | 'network'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift' | 'crisis'
 
 /** Dialogs the game opens on its own announce themselves; the rest just open. */
-const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm' }
+const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm', crisis: 'alarm' }
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -164,6 +167,9 @@ export class Hud {
   private missionsEl: HTMLElement
   private unitsEl: HTMLElement
   private goalEl: HTMLElement
+  private crisisEl: HTMLElement
+  /** The countdown card, recomputed at most twice a second (readiness is not free). */
+  private crisisAt = -1
   private feedEl: HTMLElement
   /** The goal card is expanded (remembered per browser). */
   private goalOpen = true
@@ -185,7 +191,7 @@ export class Hud {
       <div id="units" class="panel"></div>
       <div id="log" class="panel collapsed"><div class="panel-head"><h2>事件日誌</h2><button class="logclose" data-action="logtoggle" data-tip="收起日誌|只在地圖上留下最新的幾則通知">收起</button></div><div class="entries"></div>
         <div class="feed" data-action="logtoggle"></div><button class="logbtn" data-action="logtoggle" data-tip="事件日誌|打開完整的事件紀錄">${icon('clock')}<span>日誌</span></button></div>
-      <div id="tl"><div id="goal" class="panel"></div>
+      <div id="tl"><div id="goal" class="panel"></div><div id="crisis" class="panel" hidden></div>
       <div id="missions" class="panel"><div class="panel-head"><h2>進行中的任務</h2></div><div class="list"></div></div></div>
       <nav id="dock"></nav>`
     this.root = root
@@ -201,6 +207,7 @@ export class Hud {
     this.missionsEl = root.querySelector('#missions .list')!
     this.unitsEl = root.querySelector('#units')!
     this.goalEl = root.querySelector('#goal')!
+    this.crisisEl = root.querySelector('#crisis')!
     this.feedEl = root.querySelector('#log .feed')!
     try { this.goalOpen = localStorage.getItem('op-goal-open') !== '0' } catch { /* storage off */ }
     this.orbitForm.alt = Math.round(game.state.orbit.altKm)
@@ -283,7 +290,7 @@ export class Hud {
     const sel = this.view.selected
     const base = sel && g.baseAt(sel.col, sel.row)
     this.set(this.root.querySelector<HTMLElement>('#dtabs')!, `
-      ${this.open.left ? '' : `<button class="lt" data-action="dopen" data-arg="left" data-tip="${esc(g.tier.ship.name)}|飛船狀態、軌道、模組與製造、請求、主線">${icon('ship')}<span>方舟</span>${nReq ? `<i>${nReq}</i>` : ''}</button>`}
+      ${this.open.left ? '' : `<button class="lt" data-action="dopen" data-arg="left" data-tip="${esc(g.tier.ship.name)}|狀態、軌道、製造、請求、方針、主線">${icon('ship')}<span>方舟</span>${nReq ? `<i>${nReq}</i>` : ''}</button>`}
       ${this.open.right ? '' : `<button class="rt" data-action="dopen" data-arg="right" data-tip="${base ? '基地' : sel ? '地區' : '地表'}|${base ? esc(base.name) : sel ? g.tileName(sel.col, sel.row) : '推薦登陸地點與基地列表'}">${icon(base ? 'house' : 'target')}<span>${base ? '基地' : sel ? '地區' : '地表'}</span></button>`}`)
   }
 
@@ -656,6 +663,21 @@ export class Hud {
         this.renderRight(true)
         break
       }
+      case 'crisis': this.openCrisis(false); break
+      case 'crharden': case 'crship': case 'crevac': case 'crshelter': case 'crpower': {
+        const b = g.state.bases.find(x => x.id === Number(arg))
+        if (b) this.crisisAction(a, b)
+        break
+      }
+      case 'policy': {
+        const [axis, id] = arg.split(':')
+        const o = policyOption(axis as PolicyAxis, id)
+        if (!o || policy(g, axis as PolicyAxis).id === id) break
+        const why = setPolicy(g, axis as PolicyAxis, id)
+        this.toast(why || `方針改為「${o.name}」，所有哨站開始執行。`, why ? 'bad' : 'good')
+        this.render(true)
+        break
+      }
       case 'gotogrow': {
         const b = g.state.bases.find(x => x.id === Number(arg))
         if (b) {
@@ -719,6 +741,42 @@ export class Hud {
     this.renderDialog()
   }
 
+  /** The crisis dialog: what is coming (or here) and how ready every outpost is, or the tally of the last one. */
+  private openCrisis(end: boolean): void {
+    const g = this.game
+    if (!crisisView(g, end)) return
+    // It is about the whole planet; the dialog just needs a place to hang on to.
+    const b = g.state.bases[0]
+    const at = b ?? this.view.selected ?? { col: 0, row: 0 }
+    this.openDialog('crisis', at.col, at.row, { reqId: end ? 1 : 0 })
+  }
+
+  private crisisAction(a: string, b: BaseState): void {
+    const g = this.game
+    if (a === 'crharden') {
+      const why = harden(g, b)
+      this.toast(why || `「${b.name}」開始加固設施。`, why ? 'bad' : 'good')
+    } else if (a === 'crship') {
+      const load = crisisCargo(g, b)
+      if (load) this.run(g.transport(b.id, load), `補給登陸艇出發前往「${b.name}」。`)
+    } else if (a === 'crevac') {
+      const n = evacuees(g, b)
+      if (n > 0) this.run(g.sendToStasis(b.id, n), `${n} 人回到方舟休眠。`)
+    } else if (a === 'crshelter') {
+      b.shelter = b.shelter ? undefined : true
+      this.ctl.sound('good')
+    } else {
+      this.closeDialog()
+      this.baseTab = 'build'
+      this.buildCat = 'energy'
+      this.focusUnit(`b:${b.id}`)
+      this.showDrawer('right')
+    }
+    if (this.dialog) this.renderDialog()
+    this.crisisAt = -1
+    this.render(true)
+  }
+
   /** Show the oldest open supply request, if nothing else is open. */
   private checkRequests(): void {
     if (this.dialog || overlayUp()) return
@@ -731,6 +789,13 @@ export class Hud {
       this.openDialog('rescue', st.col, st.row, { reqId: st.id })
       return
     }
+    // The planet's crisis: seen coming, begun, or over.
+    const news = g.state.crisisNews
+    if (news) {
+      g.state.crisisNews = undefined
+      this.openCrisis(news === 'end')
+      if (this.dialog) return
+    }
     // A storm bearing down on a recon team: pull out or stay?
     const alert = g.state.stormAlerts?.shift()
     if (alert !== undefined) {
@@ -742,9 +807,9 @@ export class Hud {
       }
     }
     // A newly sighted storm: tell the player where it is and what's in its path.
-    const news = g.state.stormNews?.shift()
-    if (news !== undefined) {
-      const o = g.state.stormObs?.find(x => x.id === news)
+    const seen = g.state.stormNews?.shift()
+    if (seen !== undefined) {
+      const o = g.state.stormObs?.find(x => x.id === seen)
       if (o) {
         const t = Terrain.tileAt(o.lat, o.lon)
         this.openDialog('stormnew', t.col, t.row, { reqId: o.id })
@@ -796,12 +861,18 @@ export class Hud {
     const sh = g.state.ship
     const v = g.tileView(d.col, d.row)
     const base = g.baseAt(d.col, d.row)
-    const place = base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `區域 ${g.tileName(d.col, d.row)}`
+    const crisis = d.kind === 'crisis' ? crisisView(g, d.reqId === 1) : null
+    const place = d.kind === 'crisis' ? esc(g.planet.name) : base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `區域 ${g.tileName(d.col, d.row)}`
     let title = '', desc = '', body = '', confirm = '', disabled = false, buttons = ''
     /** Button labels follow one rule: the main action names verb + object, backing out is 取消, putting off is 稍後再說, and a dialog with nothing to decide just says 知道了. */
     const gotIt = '<button class="primary" data-action="dlgclose">知道了</button>'
     let speaker: Person | undefined
-    if (d.kind === 'probe') {
+    if (d.kind === 'crisis') {
+      title = crisis?.title ?? '危機已經過去'
+      desc = crisis?.desc ?? ''
+      body = crisis?.body ?? ''
+      buttons = d.reqId === 1 || !crisis ? gotIt : `<button class="primary" data-action="dlgclose">${g.state.crisis?.phase === 'on' ? '繼續' : '先這樣，繼續'}</button>`
+    } else if (d.kind === 'probe') {
       title = '投放穿透式探測器'
       desc = '探測器從軌道直接撞入地表，貫穿風化層取得冰層深度、地基承載力與土壤毒性。一次性使用，約 10% 失效。'
       body = grid([
@@ -901,7 +972,7 @@ export class Hud {
         const left = (m.phaseEnd - g.state.t) / g.solSeconds
         const sup = m.supplyUntil ? (m.supplyUntil - g.state.t) / g.solSeconds : 0
         const ppl = g.peopleAt(`m${m.id}`)
-        desc = `${g.hasWeatherSat ? '氣象衛星' : esc(g.tier.ship.name)}預報沙塵暴將在 ${g.hasWeatherSat ? 3 : 1} sol 內抵達偵查隊所在的 ${g.tileName(m.col, m.row)}。
+        desc = `${g.hasWeatherSat ? '氣象衛星' : esc(g.tier.ship.name)}預報${g.state.crisis?.phase === 'warn' && !o ? `「${crisisDef(g)?.name}」` : '沙塵暴'}將在 ${g.state.crisis?.phase === 'warn' && !o ? 2 : g.hasWeatherSat ? 3 : 1} sol 內抵達偵查隊所在的 ${g.tileName(m.col, m.row)}。
           沙塵暴中登陸艇無法起飛，隊員只能靠避難補給撐到它離開。${o && !o.global ? `這場沙塵暴半徑約 ${f0(o.radius * g.planet.radiusKm)} km。` : ''}`
         body = `${ppl.length ? `<div class="chips">${ppl.map(p => chip(p)).join('')}</div>` : ''}
           ${grid([
@@ -1076,14 +1147,14 @@ export class Hud {
       if (now || soon) body = `<div class="card warnlist">${icon('risk')}${now ? '這裡目前被沙塵暴籠罩，登陸艇會在軌道上等到能見度恢復才降落。' : '預報沙塵暴即將抵達這裡，降落或停留期間可能被困。'}</div>` + body
     }
     // Dead ends (nothing left to decide) offer only 知道了; dialogs that must be answered have no 取消.
-    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew'].includes(d.kind)
+    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis'].includes(d.kind)
     const cancel = mustAnswer || buttons === gotIt ? '' : '<button data-action="dlgclose">取消</button>'
     const action = buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')
     const kits = d.kind === 'outpost' ? ` · 前哨套件 ${sh.outpostKits}` : d.kind === 'probe' ? ` · 探測器 ${sh.probes}` : ''
     // Re-rendering the same dialog (a crew pick, a field change) keeps the body where the player scrolled it.
     const keep = this.dlgEl.hidden ? 0 : this.dlgEl.querySelector('.dlg-main')?.scrollTop ?? 0
     this.dlgEl.innerHTML = g.loc(`<div class="dlg panel">
-      <div class="dlg-art" style="--plate-filter:${plateFilter(g.planet.palette)}">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind === 'stormnew' ? 'storm' : d.kind)}</div>
+      <div class="dlg-art" style="--plate-filter:${plateFilter(g.planet.palette)}">${illustration(d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : d.kind === 'stormnew' ? 'storm' : crisis ? crisis.art : d.kind)}</div>
       <div class="dlg-main">
         <div class="dlg-head"><h2>${title}</h2><span class="muted">${place}</span></div>
         ${speaker ? `<div class="sayrow"><div class="sayface">${talkingFace(speaker)}</div><div><div class="saywho"><b>${esc(speaker.name)}</b> <span class="muted">${esc(speaker.role)}</span></div><p class="hint">${desc}</p></div></div>` : `<p class="hint">${desc}</p>`}
@@ -1209,6 +1280,7 @@ export class Hud {
     this.renderLog()
     this.renderFeed()
     this.renderGoal()
+    this.renderCrisis()
     this.renderMissions()
     this.renderUnits()
     this.renderDock()
@@ -1330,16 +1402,17 @@ export class Hud {
       ${rows || '<div class="hint">目前沒有觀測到沙塵暴。</div>'}
       <div class="hint">新沙塵暴提醒：${([['all', '全部'], ['near', '只限影響我方'], ['off', '只記日誌']] as const).map(([k, l]) =>
         `<button class="${(s.stormNotify ?? 'all') === k ? 'active' : ''}" data-action="stormnotify" data-arg="${k}">${l}</button>`).join(' ')}</div>
-      ${sat ? '' : '<div class="hint">在「模組與製造」建造氣象衛星，可以即時掌握全球沙塵暴並提早預警。</div>'}`
+      ${sat ? '' : '<div class="hint">在「製造」建造氣象衛星，可以即時掌握全球沙塵暴並提早預警。</div>'}`
   }
 
   private renderLeft(): void {
     const nReq = this.game.state.requests?.length ?? 0
-    const tabs: [LeftTab, string][] = [['status', '飛船狀態'], ['orbit', '軌道'], ['fab', '模組與製造'], ['requests', `請求${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`], ['saga', '主線']]
+    const tabs: [LeftTab, string][] = [['status', '狀態'], ['orbit', '軌道'], ['fab', '製造'], ['requests', `請求${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`], ['policy', `方針${this.game.state.crisis ? ' <span class="badge warn">!</span>' : ''}`], ['saga', '主線']]
     let body = ''
     if (this.leftTab === 'status') body = this.shipStatus()
     else if (this.leftTab === 'orbit') body = this.orbitPanel()
     else if (this.leftTab === 'requests') body = this.requestsPanel()
+    else if (this.leftTab === 'policy') body = policyPanel(this.game)
     else if (this.leftTab === 'saga') body = sagaPanel(this.game, this.view.selected)
     else body = this.fabPanel()
     const scrollEl = this.left.querySelector('.panel-body')
@@ -1465,7 +1538,7 @@ export class Hud {
       ${rows || '<div class="hint">目前沒有待處理的請求。</div>'}
       <h3>通訊 <span class="muted">${relay ? '中繼衛星全天候連線' : '方舟只在過頂的幾分鐘內和哨站通聯'}</span></h3>
       ${contacts || '<div class="hint">還沒有哨站。</div>'}
-      <div class="hint">${relay ? '所有哨站都在線上。' : `失聯的哨站照常運作，但機器人沒有遙控、效率降到 ${pct(OFFLINE_ROBOT_EFF)}，回報與請求要等下次過頂。在「模組與製造」建造通訊中繼衛星，或在哨站蓋地面中繼塔互相轉發，可以減少失聯。`}</div>`
+      <div class="hint">${relay ? '所有哨站都在線上。' : `失聯的哨站照常運作，但機器人沒有遙控、效率降到 ${pct(OFFLINE_ROBOT_EFF)}，回報與請求要等下次過頂。在「製造」建造通訊中繼衛星，或在哨站蓋地面中繼塔互相轉發，可以減少失聯。`}</div>`
   }
 
   private fabPanel(): string {
@@ -1770,7 +1843,7 @@ export class Hud {
           st('orbit', '衛星', `${sh.facilities.length}`),
         ])}
         <div class="acts mt-2">
-          <button class="act" data-action="lefttab" data-arg="fab">${icon('parts')}<span><b>模組與製造</b><small>加裝模組、生產、衛星</small></span></button>
+          <button class="act" data-action="lefttab" data-arg="fab">${icon('parts')}<span><b>製造</b><small>加裝模組、生產、衛星</small></span></button>
           <button class="act" data-action="lefttab" data-arg="orbit">${icon('orbit')}<span><b>軌道</b><small>調整高度與傾角</small></span></button>
         </div>
         ${sh.facilities.length ? `<h3>運作中的衛星</h3>${sh.facilities.map(id => `<div class="card compact"><div class="title"><a class="unitlink" data-action="focusunit" data-arg="sat:${id}">${icon('orbit')} ${g.tier.orbital.find(o => o.id === id)?.name ?? id}</a></div></div>`).join('')}` : ''}
@@ -2165,6 +2238,7 @@ export class Hud {
         <span>${icon('staff')} 自治模式：<b>${g.isAuto(b) ? '開' : '關'}</b></span>
         <button data-action="auto">${g.isAuto(b) ? '改為手動' : '開啟自治'}</button>
       </div>`}
+      ${crisisRow(g, b)}
       ${relationsCard(g, b)}
       ${launchRow(g, b)}
       ${g.isAuto(b) ? `<div class="autorow ${b.askBuild !== false ? 'on' : ''}" data-tip="建設提案|開啟時，管理者每次要開工都會先跳出提案讓你核准或改選；關閉則由管理者自行決定。">
@@ -2421,6 +2495,12 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     if (nReq) return { ic: 'handshake', label: '回應請求', sub: `${nReq} 件等你決定`, arg: 'requests', cls: 'warn' }
     const sos = (s.stranded ?? []).find(st => st.crew + st.colonists > 0 && !s.missions.some(m => m.rescueId === st.id))
     if (sos) return { ic: 'risk', label: '救援受困人員', sub: `${sos.crew + sos.colonists} 人在 ${g.tileName(sos.col, sos.row)}`, arg: `rescue:${sos.id}`, cls: 'bad' }
+    // A crisis in sight: get every outpost ready first.
+    if (s.crisis) {
+      const n = unprepared(g).length
+      const name = crisisDef(g)?.name ?? ''
+      if (n && s.crisis.phase === 'warn') return { ic: 'shield', label: `準備${name}`, sub: `還有 ${crisisSols(g)} sol · ${n} 座哨站沒準備好`, arg: 'crisis', cls: 'warn' }
+    }
     for (const b of s.bases) {
       const a = baseAdvice(g, b).find(x => x.urgent)
       if (a) return { ic: 'house', label: `${b.name}：${a.text}`, sub: '打開哨站處理', arg: `base:${b.id}`, cls: 'warn' }
@@ -2442,7 +2522,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
 
   private doNext(arg: string): void {
     const [k, v] = arg.split(':')
-    if (k === 'requests' || k === 'orbit' || k === 'saga') {
+    if (k === 'crisis') {
+      this.openCrisis(false)
+    } else if (k === 'requests' || k === 'orbit' || k === 'saga') {
       this.leftTab = k
       this.renderLeft()
       this.showDrawer('left')
@@ -2629,6 +2711,16 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       recent.unshift({ e: log[i], age })
     }
     this.set(this.feedEl, recent.map(({ e, age }) => `<div class="fe ${e.level === 'info' ? '' : e.level}${age > 0.8 ? ' old' : ''}"><span class="t">Sol ${Math.floor(e.t / solS)}</span>${esc(e.text)}</div>`).join(''))
+  }
+
+  /** The crisis countdown under the goal card. */
+  private renderCrisis(): void {
+    const now = performance.now()
+    if (this.crisisAt >= 0 && now - this.crisisAt < 500) return
+    this.crisisAt = now
+    const html = crisisCard(this.game)
+    this.crisisEl.hidden = !html
+    this.set(this.crisisEl, html)
   }
 
   /** The pinned goal card: the next milestone, how far along it is, and how many are done. */
