@@ -60,6 +60,8 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
   // Splash: any click opens the menu.
   await page.locator('.title-screen').click()
   await page.locator('[data-menu="new"]').click()
+  // A fixed world: now and then a random one opens with a dust storm, whose dialog covers the next click.
+  await page.locator('#seed').fill('E2E-CALM')
   await page.locator('#start').click()
   await opReady(page)
 

@@ -99,6 +99,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 function st(ic: string, name: string, value: string, o: { cls?: string; tip?: string; sub?: string; wide?: boolean } = {}): string {
   return `<div class="st${o.wide ? ' wide' : ''}" data-tip="${esc(name)}${o.tip ? '|' + esc(o.tip) : ''}">${icon(ic)}<span><i class="lbl">${esc(name)}</i><b class="${o.cls ?? ''}">${value}</b>${o.sub ? `<small>${o.sub}</small>` : ''}</span></div>`
 }
+/** Where a side panel shows a region's weather, or every outpost's (filled in by setPanel). */
+const weatherSlot = (at?: { col: number; row: number }) => `<div class="wxslot"${at ? ` data-at="${at.col},${at.row}"` : ''}></div>`
 /** What a waiting lander is waiting out. */
 const holdName = (m: { wxHold?: string }) => m.wxHold ?? '沙塵暴'
 const grid = (cells: string[]) => `<div class="sg">${cells.join('')}</div>`
@@ -1302,6 +1304,21 @@ export class Hud {
     return true
   }
 
+  /**
+   * A side panel. The weather in it changes with every hour of game time, so it
+   * has a box of its own: the buttons round it are not redrawn under the
+   * player's finger each time the temperature moves a degree.
+   */
+  private setPanel(el: HTMLElement, html: string): boolean {
+    const redrawn = this.set(el, html)
+    el.querySelectorAll<HTMLElement>('.wxslot').forEach(box => {
+      if (!box.dataset.at) { this.set(box, outpostWeather(this.game)); return }
+      const [col, row] = box.dataset.at.split(',').map(Number)
+      this.set(box, weatherCard(this.game, col, row, this.game.baseAt(col, row)))
+    })
+    return redrawn
+  }
+
   render(force = false): void {
     if (this.pressing && !force) return
     this.pumpReports()
@@ -1432,7 +1449,7 @@ export class Hud {
         <div class="meta">${o.global ? '覆蓋全球' : `半徑約 ${f0(o.radius * g.planet.radiusKm)} km · 向${o.vLon >= 0 ? '東' : '西'}${o.vLat > 0.004 ? '北' : o.vLat < -0.004 ? '南' : ''}移動 ${f0(Math.hypot(o.vLat, o.vLon) * g.planet.radiusKm)} km/sol`}${hits.length ? ` · <span class="warn">籠罩 ${hits.join('、')}</span>` : ''}</div></div>`
     }).join('')
     return `<h3>天氣 <span class="muted">${src}</span></h3>
-      ${outpostWeather(g)}
+      ${weatherSlot()}
       ${rows || '<div class="hint">目前沒有觀測到沙塵暴。</div>'}
       <div class="hint">新沙塵暴提醒：${([['all', '全部'], ['near', '只限影響我方'], ['off', '只記日誌']] as const).map(([k, l]) =>
         `<button class="${(s.stormNotify ?? 'all') === k ? 'active' : ''}" data-action="stormnotify" data-arg="${k}">${l}</button>`).join(' ')}</div>
@@ -1451,7 +1468,7 @@ export class Hud {
     else body = this.fabPanel()
     const scrollEl = this.left.querySelector('.panel-body')
     const scroll = scrollEl?.scrollTop ?? 0
-    if (this.set(this.left, `
+    if (this.setPanel(this.left, `
       <div class="panel-head"><h2>${esc(this.game.tier.ship.name)} · ${esc(this.game.profile.name)}</h2></div>
       <div class="tabs">${tabs.map(([k, l]) => `<button data-action="lefttab" data-arg="${k}" class="${k === this.leftTab ? 'active' : ''}">${l}</button>`).join('')}</div>
       <div class="panel-body">${body}</div>`)) this.left.querySelector('.panel-body')!.scrollTop = scroll
@@ -1631,10 +1648,10 @@ export class Hud {
     const f = this.view.currentFocus
     if (!sel && (f.kind === 'ship' || f.kind === 'unit')) {
       const panel = this.unitPanel(f.kind === 'ship' ? 'ship' : f.key)
-      if (panel) { this.set(this.right, panel); return }
+      if (panel) { this.setPanel(this.right, panel); return }
     }
     if (!sel) {
-      this.set(this.right, `<div class="panel-head"><h2>地表</h2></div><div class="panel-body">
+      this.setPanel(this.right, `<div class="panel-head"><h2>地表</h2></div><div class="panel-body">
         <div class="empty">點選星球表面的一個區域來查看資料、投放探測器、派遣偵查隊或建立前哨。<br><br>
         雙擊可以把鏡頭拉近到那個區域。</div>
         ${this.recommendedList()}
@@ -1655,9 +1672,9 @@ export class Hud {
     } else {
       const known = g.tileView(sel.col, sel.row)
       body = this.siteSection(sel.col, sel.row) + this.tileInfo(sel.col, sel.row)
-        + this.tileActions(sel.col, sel.row) + (known.scan > 0 || known.surveyed ? weatherCard(g, sel.col, sel.row) : '')
+        + this.tileActions(sel.col, sel.row) + (known.scan > 0 || known.surveyed ? weatherSlot(sel) : '')
     }
-    if (this.set(this.right, `${head}<div class="panel-body">${body}</div>`)) this.right.querySelector('.panel-body')!.scrollTop = scroll
+    if (this.setPanel(this.right, `${head}<div class="panel-body">${body}</div>`)) this.right.querySelector('.panel-body')!.scrollTop = scroll
   }
 
   /**
@@ -1946,7 +1963,7 @@ export class Hud {
             st('food', '補給', `${f1(Math.max(0, supply))} sol`, { cls: supply < 2 ? 'bad' : supply < 4 ? 'warn' : '' }),
             st('dose', '地表劑量', `${f0(m.dose ?? 0)} mSv`),
           ])}
-          ${weatherCard(g, m.col, m.row)}
+          ${weatherSlot(m)}
           ${team.length ? `<div class="chips">${team.map(x => { const r = reconRole(x.role); return `<span class="chip human" data-tip="${esc(x.name)}|${esc(x.role)}${r ? ' · ' + esc(ROLE_INFO[r].effect) : ''}">${icon('person')}${esc(x.name)}${r ? `<i style="font-style:normal;color:#ffd36b;margin-left:3px">${ROLE_INFO[r].label}</i>` : ''}</span>` }).join('')}</div>` : ''}
           ${finds.length ? finds.map(x => `<div class="card find">${icon(FIND_INFO[x.kind].icon)}<div><b>${FIND_INFO[x.kind].name} · ${g.tileName(x.col, x.row)}</b><small>${FIND_INFO[x.kind].effect}</small></div></div>`).join('') : ''}`
       } else if (m.phase === 'surface') {
@@ -2293,7 +2310,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         ${a.build ? `<button class="primary" data-action="dlgbuild" data-arg="${a.build}">建造</button>` : a.transport ? `<button class="primary" data-action="advtr" data-arg="${a.transport}">安排運輸</button>` : ''}</div>
         <div class="desc">${a.why}</div></div>`).join('')}
       ${this.fuelRow(b)}
-      ${weatherCard(g, b.col, b.row, b)}
+      ${weatherSlot(b)}
       <h3>成員 <span class="muted">${b.adults} 人 · ${b.robots} 台機器人</span></h3>
       ${rosterChips(g.peopleAt(b.id), g.peopleAt(b.id, 'robot'), g.manager(b)?.id)}
       <h3>人口與防護</h3>

@@ -996,3 +996,8 @@ body.cine-on #hud, body.cine-on #toasts, body.cine-on #tip { opacity: 0; pointer
 #wxpill svg { width: 17px; height: 17px; color: var(--accent); }
 #wxpill b { font-weight: 600; }
 .sw-weather { background: radial-gradient(circle at 32% 38%, #ffffff, rgba(255,255,255,0.55) 26%, transparent 42%), radial-gradient(circle at 66% 62%, #f2f4f6, rgba(255,255,255,0.4) 24%, transparent 40%), linear-gradient(140deg, #3f7f78, #7fbf8f 55%, #d9a04a); }
+/* The goal card sits beside an open left drawer: step clear of it. With both drawers open the region panel already shows the weather. */
+@media (min-width: 821px) and (min-height: 501px) {
+  #hud.lo #wxpill { left: calc(var(--lw) + 352px); transform: none; }
+  #hud.lo.ro #wxpill { display: none; }
+}
