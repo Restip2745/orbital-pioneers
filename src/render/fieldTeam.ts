@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import { cloneModel } from './assets'
+import { cloneModel, modelClip } from './assets'
 
 /**
- * A recon team on the ground: small crew figures and survey rovers walking
- * search patterns near their lander. Purely visual; it reads the team's
+ * A recon team on the ground: small crew figures and their robot team-mates
+ * walking search patterns near their lander. Purely visual; it reads the team's
  * make-up from the mission and never touches game state.
  *
  * The group's local frame is the ground plane in metres: +Y is up (the
@@ -49,20 +49,30 @@ interface Figure {
   walking: boolean
   /** Index for spacing figures around the lander when gathered. */
   slot: number
-  /** Night only: suit or rover lamp, and the patch of ground it lights ahead. */
+  /** What it does while stopped, and its motions (none for a stand-in). */
+  task: string
+  rig: Rig | null
+  /** Night only: helmet or head lamp, and the patch of ground it lights ahead. */
   lamp: THREE.Sprite
   pool: THREE.Mesh
 }
 
 /** At most this many of each shown, so a big team stays cheap to draw. */
 const MAX_SHOWN = 8
-/** Walking pace in game time, m/s: suited crew on rough ground, survey rovers a bit faster. */
-const SPEED: Record<Role, number> = { person: 1.1, robot: 2.5 }
+/** Walking pace in game time, m/s: suited crew on rough ground, robots a bit faster. */
+const SPEED: Record<Role, number> = { person: 1.1, robot: 1.5 }
 const ROAM: Record<Role, number> = { person: 45, robot: 70 }
 /** How long a stop to look, sample and log lasts, game seconds (min, spread). */
 const STOP: Record<Role, [number, number]> = { person: [180, 420], robot: [90, 300] }
-/** Metres walked per stride half-cycle, for the bob. */
+/** Metres walked per stride half-cycle, for the stand-in figures' bob. */
 const STRIDE = 0.8
+/** Ground a walking clip covers a second, life size (tools/blender/rig.py). */
+const CLIP_PACE = 1.2
+/** Most of a clip played in one frame, seconds: at high game speeds the legs would only flicker. */
+const MAX_CLIP_STEP = 0.03
+/** What each does at a stop, and when back at the lander. */
+const TASKS: Record<Role, string[]> = { person: ['Kneel', 'Idle', 'Kneel', 'Point'], robot: ['Scan', 'Work', 'Scan'] }
+const WAITING: Record<Role, string[]> = { person: ['Talk', 'Idle'], robot: ['Idle', 'Scan'] }
 /** Most legs of walk/stop worked through in one frame; past that the rest of the frame's time is skipped. */
 const MAX_LEGS = 6
 
@@ -125,14 +135,16 @@ export class FieldTeam {
         // New figures step out of the lander.
         pos: this.lander.clone().add(new THREE.Vector2((Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20)),
         target: new THREE.Vector2(), wait: Math.random() * STOP[role][0], heading: Math.random() * Math.PI * 2, step: Math.random() * 10, look: Math.random() * 300, walking: false,
+        task: TASKS[role][this.figures.length % TASKS[role].length], rig: makeRig(obj, role),
       }
       f.mode = mode
       f.slot = this.figures.length
       if (mode === 'down') {
-        // Stalled where it was, listing to one side.
-        obj.rotation.set(0, f.heading, 0.35)
+        // Dead where it was, face down in the dust.
+        obj.rotation.set(1.46, f.heading, 0, 'YXZ')
+        if (f.rig) play(f.rig, 'Idle', 1, 0)
       } else {
-        obj.rotation.set(0, f.heading, 0)
+        obj.rotation.set(0, f.heading, 0, 'YXZ')
         if (!prev) this.pickTarget(f)
       }
       this.group.add(obj)
@@ -168,8 +180,9 @@ export class FieldTeam {
     dt = Math.max(0, dt)
     // Above about 30× real time a stride is shorter than a frame: no bob, it would only flicker.
     const bobbing = dt > 0 && dt < 0.5
-    const d = new THREE.Vector2()
+    const d = new THREE.Vector2(), from = new THREE.Vector2()
     for (const f of this.figures) {
+      from.copy(f.pos)
       if (f.mode !== 'down') {
         const home = f.mode === 'lander' || this.gather
         let left = dt
@@ -197,6 +210,7 @@ export class FieldTeam {
             // Arrived: stop and search for a while.
             const [a, b] = STOP[f.role]
             f.wait = a + Math.random() * b
+            f.task = TASKS[f.role][Math.floor(Math.random() * TASKS[f.role].length)]
             f.walking = false
           } else {
             // Searching: look around, sweep the ground (robots turn slower).
@@ -213,10 +227,17 @@ export class FieldTeam {
       this.placeShadow(f)
       this.placeLamp(f)
       if (f.mode === 'down') {
-        f.obj.position.set(f.pos.x, 0, f.pos.y)
+        f.obj.position.set(f.pos.x, 0.2 * FIGURE_SCALE, f.pos.y)
         continue
       }
-      const bob = bobbing && f.walking && f.role === 'person' ? Math.abs(Math.sin(f.step)) * 0.06 * FIGURE_SCALE : 0
+      if (f.rig && dt > 0) {
+        const home = f.mode === 'lander' || this.gather
+        const act = f.walking ? 'Walk' : home ? WAITING[f.role][f.slot % 2] : f.task
+        // Steps match the ground covered, so feet don't slide.
+        const step = f.walking ? f.pos.distanceTo(from) / (CLIP_PACE * FIGURE_SCALE) : dt
+        play(f.rig, act, Math.min(1, Math.max(0.02, dt) * 4), Math.min(MAX_CLIP_STEP, step))
+      }
+      const bob = bobbing && f.walking && !f.rig ? Math.abs(Math.sin(f.step)) * 0.06 * FIGURE_SCALE : 0
       f.obj.position.set(f.pos.x, bob, f.pos.y)
       f.obj.rotation.y = f.heading
     }
@@ -238,8 +259,15 @@ export class FieldTeam {
     const elev = Math.asin(Math.max(-1, Math.min(1, this.sun.y)))
     f.shadow.visible = elev > 0.03
     if (!f.shadow.visible) return
-    const h = (f.role === 'person' ? 1.8 : 1.2) * FIGURE_SCALE
-    const w = (f.role === 'person' ? 0.6 : 1.1) * FIGURE_SCALE
+    if (f.mode === 'down') {
+      // Lying flat: just the dark patch under it.
+      f.shadow.position.set(f.pos.x + Math.sin(f.heading) * 0.95 * FIGURE_SCALE, 0.05, f.pos.y + Math.cos(f.heading) * 0.95 * FIGURE_SCALE)
+      f.shadow.rotation.set(-Math.PI / 2, f.heading, 0, 'YXZ')
+      f.shadow.scale.set(0.95 * FIGURE_SCALE, 2.1 * FIGURE_SCALE, 1)
+      return
+    }
+    const h = 1.8 * FIGURE_SCALE
+    const w = 0.6 * FIGURE_SCALE
     const len = Math.min(h * 5, h / Math.tan(elev))
     // Away from the sun along the ground.
     const az = Math.atan2(-this.sun.x, -this.sun.z)
@@ -251,6 +279,7 @@ export class FieldTeam {
   dispose(): void {
     for (const f of this.figures) {
       this.group.remove(f.obj, f.shadow, f.pool)
+      f.rig?.mixer.stopAllAction()
       ;(f.lamp.material as THREE.Material).dispose()
       ;(f.pool.material as THREE.Material).dispose()
     }
@@ -279,12 +308,12 @@ function lampTexture(): THREE.Texture {
 }
 const poolGeo = new THREE.CircleGeometry(0.5, 20).rotateX(-Math.PI / 2)
 
-/** A helmet or rover lamp on the figure, and the pool of light it throws on the ground. */
+/** A helmet or head lamp on the figure, and the pool of light it throws on the ground. */
 function makeLamp(obj: THREE.Object3D, role: Role): { lamp: THREE.Sprite; pool: THREE.Mesh } {
   const lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lampTexture(), color: 0xfff1d6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
   // Figure-local units are life-size metres (the figure is scaled by FIGURE_SCALE).
-  lamp.position.set(0, role === 'person' ? 1.6 : 0.9, role === 'person' ? 0.2 : 0.7)
-  lamp.scale.setScalar(role === 'person' ? 1.2 : 1.6)
+  lamp.position.set(0, role === 'person' ? 1.75 : 1.72, 0.2)
+  lamp.scale.setScalar(1.2)
   lamp.visible = false
   obj.add(lamp)
   const pool = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({ map: lampTexture(), color: 0xffe2b0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
@@ -295,18 +324,58 @@ function makeLamp(obj: THREE.Object3D, role: Role): { lamp: THREE.Sprite; pool: 
 }
 
 const fallbackMat = new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 0.7 })
+const fallbackRobot = new THREE.MeshStandardMaterial({ color: 0xc8611c, roughness: 0.5 })
+const MODEL: Record<Role, string> = { person: 'Astronaut', robot: 'Robot' }
+/** Clips that play once and hold their last pose. */
+const ONCE = new Set(['Kneel', 'Point'])
+
+/** A figure's motions, blended by hand so they follow the game clock and stop with it. */
+interface Rig {
+  mixer: THREE.AnimationMixer
+  acts: Map<string, { action: THREE.AnimationAction; length: number; time: number; weight: number }>
+  now: string
+}
+
+function makeRig(obj: THREE.Object3D, role: Role): Rig | null {
+  const rig: Rig = { mixer: new THREE.AnimationMixer(obj), acts: new Map(), now: '' }
+  for (const name of new Set(['Walk', ...TASKS[role], ...WAITING[role]])) {
+    const clip = modelClip(MODEL[role], name)
+    if (!clip) continue
+    const action = rig.mixer.clipAction(clip).play()
+    action.setEffectiveWeight(0)
+    rig.acts.set(name, { action, length: clip.duration, time: ONCE.has(name) ? 0 : Math.random() * clip.duration, weight: 0 })
+  }
+  if (!rig.acts.has('Walk') || !rig.acts.has('Idle')) return null
+  play(rig, 'Idle', 1, 0)
+  return rig
+}
+
+/** Move `step` seconds on in a motion, shifting `blend` (0–1) of the way over to it from the others. */
+function play(rig: Rig, name: string, blend: number, step: number): void {
+  if (!rig.acts.has(name)) name = 'Idle'
+  if (name !== rig.now) {
+    rig.now = name
+    if (ONCE.has(name)) rig.acts.get(name)!.time = 0
+  }
+  for (const [n, a] of rig.acts) {
+    a.weight += ((n === name ? 1 : 0) - a.weight) * blend
+    if (a.weight < 0.01) a.weight = 0
+    if (n === name) a.time = ONCE.has(n) ? Math.min(a.length - 1e-4, a.time + step) : (a.time + step) % a.length
+    a.action.time = a.time
+    a.action.setEffectiveWeight(a.weight)
+  }
+  rig.mixer.update(0)
+}
 
 function makeFigure(role: Role): THREE.Object3D {
-  const model = cloneModel(role === 'person' ? 'Astronaut' : 'Rover')
+  const model = cloneModel(MODEL[role])
   const o = new THREE.Group()
   if (model) {
     o.add(model)
   } else {
     // Stand-in if the model file did not load.
-    const m = role === 'person'
-      ? new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.2, 4, 8), fallbackMat)
-      : new THREE.Mesh(new THREE.BoxGeometry(1, 0.8, 1.2), fallbackMat)
-    m.position.y = role === 'person' ? 0.9 : 0.4
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.2, 4, 8), role === 'person' ? fallbackMat : fallbackRobot)
+    m.position.y = 0.9
     o.add(m)
   }
   o.scale.setScalar(FIGURE_SCALE)
