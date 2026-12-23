@@ -54,6 +54,8 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('new game, probe, outpost, save and load', async ({ page }) => {
+  // Drawing on CI's software GPU takes about a second a frame at desktop size: 3 to 5 minutes for the whole walk-through.
+  test.setTimeout(480_000)
   await page.goto('/')
   // Splash: any click opens the menu.
   await page.locator('.title-screen').click()
