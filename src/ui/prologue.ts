@@ -96,6 +96,8 @@ export class Prologue {
   /** The film running now. */
   private film: { shots: Shot[]; i: number; said: number; cutting: boolean; done: () => void } | null = null
   private anim: PortraitAnimator | null = null
+  /** Skip was pressed while the first scene was still loading. */
+  private skipNext = false
   private closed = false
   private warmed = false
   private editor: HTMLElement | null = null
@@ -366,6 +368,11 @@ export class Prologue {
 
   /** Run shots one after another; resolves after the last one, or when skipped. */
   private play(shots: Shot[], unskippable = false): Promise<void> {
+    if (this.skipNext && !unskippable) {
+      this.skipNext = false
+      this.q('[data-pl="skip"]').hidden = true
+      return Promise.resolve()
+    }
     this.el.classList.add('film')
     this.q('[data-pl="skip"]').hidden = unskippable
     return new Promise(done => {
@@ -584,7 +591,7 @@ export class Prologue {
     switch (b.dataset.pl) {
       case 'back': this.close(); this.host.back(); break
       case 'quick': this.close(); this.host.quick(); break
-      case 'skip': this.endFilm(); break
+      case 'skip': if (this.film) this.endFilm(); else this.skipNext = true; break
       case 'prev': this.step(-1); break
       case 'next': this.step(1); break
       case 'reseed': this.q<HTMLInputElement>('[data-seed]').value = randomSeed(); this.reseed(); break
