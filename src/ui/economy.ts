@@ -7,6 +7,7 @@ import type { Game } from '../sim/game'
 import type { BaseState } from '../sim/state'
 import { PERIOD_SOLS, POINTS, PROJECT_FULL, lifeKeepSols, periodLeft, projectRate, quota, recipients, shareOf } from '../sim/budget'
 import { REGIMES, buyWord, goodsDemand, goodsMade, reformSteps, regimeLean, regimeOf } from '../sim/regime'
+import { movePull } from '../sim/moving'
 import { unlocked } from '../sim/unlock'
 import { icon } from './icons'
 
@@ -97,7 +98,9 @@ export function regimeCard(g: Game, b: BaseState): string {
   const next = lean ? `<div class="meta">${ready
     ? `私下交換${drift < 0 ? '暫時平息' : drift < 0.5 ? '開始出現' : '越來越普遍'}，傾向<b>${REGIMES[lean.id].name}</b>：${esc(lean.reasons[0])}`
     : `下一步可能走向<b>${REGIMES[lean.id].name}</b>，還差：${steps.filter(s => !s.ok).map(s => `${s.label} ${s.prog}`).join('、')}`}</div>` : ''
+  const pull = (b.pull ?? 0) > 0.3 ? movePull(g, b) : null
+  const leave = pull ? `<div class="meta warn">有人想搬去「${esc(pull.to.name)}」：${esc(pull.why.join('；'))}</div>` : ''
   return `<div class="card compact regime" data-tip="${esc(r.name)}|${esc(r.pro)}；${esc(r.con)}。">
     <div class="title"><span>${icon('handshake')} 分配方式：<b>${r.name}</b>${b.levy ? ' · 照舊支援' : ''}</span></div>
-    <div class="desc">${r.desc}</div>${paid}${next}</div>`
+    <div class="desc">${r.desc}</div>${paid}${next}${leave}</div>`
 }

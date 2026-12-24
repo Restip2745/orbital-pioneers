@@ -8,6 +8,7 @@ import { crisisDef } from './crisis'
 import { weatherAt } from './weather'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from './policy'
 import { REGIMES, buyPower, goodsDemand, refuseReform, regimeLean, regimeOf, setRegime, type RegimeId } from './regime'
+import { movePull, moverCount } from './moving'
 import { recall, remember, scheduleFollowup, shiftTrust, trustOf } from './saga'
 
 /**
@@ -1290,7 +1291,74 @@ export function startReform(g: Game, b: BaseState): boolean {
   return true
 }
 
+/** People here have watched a neighbour live better for long enough: a group asks to move. */
+export function startMoveout(g: Game, b: BaseState): boolean {
+  const s = g.state
+  if (s.events?.some(e => e.baseId === b.id)) return false
+  const p = movePull(g, b)
+  if (!p) return false
+  const asks = g.pickOne(g.peopleAt(b.id).filter(x => x.id !== g.manager(b)?.id)) ?? g.manager(b)
+  s.events ??= []
+  const ev: GameEvent = { id: s.nextId++, defId: 'moveout', baseId: b.id, t: s.t, people: asks ? [asks.id] : [], vars: { to: p.to.id, n: moverCount(b, p), why: p.why.join('；') } }
+  if (asks) ev.vars.n0 = asks.name
+  s.events.push(ev)
+  g.log('warn', `「${b.name}」有 ${ev.vars.n} 人想搬去「${p.to.name}」。`)
+  g.interrupted = true
+  g.onEvent('outpostEvent', ev)
+  return true
+}
+
 EVENTS.push(
+  {
+    id: 'moveout',
+    art: 'people',
+    weight: () => 0, // raised by the outpost itself (see sim/moving.ts)
+    create: () => null,
+    title: (g, ev) => `有人想搬去「${g.state.bases.find(x => x.id === ev.vars.to)?.name ?? '別的哨站'}」`,
+    text: (g, ev, b) => `${who(g, ev)}代表 ${ev.vars.n} 個人來找你：「路已經通了，我們想搬過去。不是這裡的人不好，是日子不一樣。」他們的理由：${ev.vars.why}。「${b.name}」現在有 ${b.adults} 名成人。`,
+    options: (g, ev, b) => {
+      const to = g.state.bases.find(x => x.id === ev.vars.to)
+      const n = Math.min(Number(ev.vars.n), b.adults - 1)
+      const road = to && routeBetween(g, b.id, to.id)
+      const help = sendHelp(g, b, { polymers: 2, metals: 1 })
+      return [
+        {
+          label: '讓他們搬過去', trust: 4,
+          detail: `${n} 人搭車隊出發，這裡少 ${n} 個人手，那邊多 ${n} 個。`,
+          blocked: !to ? '那座哨站已經不在了。' : !road?.done ? '路線已經不通了。' : road.cut || routeCut(g, road) ? '路線目前被風暴切斷。' : '',
+          resolve: () => {
+            const r = migrate(g, b.id, to!.id, n, 0)
+            b.pull = -2
+            if (!r.ok) return `車隊沒能出發：${r.msg}`
+            shiftTrust(g, to!, 2, '來了新鄰居')
+            return `車隊開走的那天早上，食堂多煮了一鍋湯。有人在空出來的床位上留了一張紙條：「有空來玩。」`
+          },
+        },
+        {
+          label: '改善這裡的生活', trust: 6,
+          detail: by(help, '派登陸艇送 2 t 聚合物和 1 t 金屬，', '撥出 2 t 聚合物和 1 t 金屬，', '車隊送 2 t 聚合物和 1 t 金屬，') + '讓他們做成生活物資。大家會留下來看看。',
+          blocked: help.blocked,
+          resolve: () => {
+            if (!help.send()) return '這批材料沒能送出去。'
+            if (help.via === 'here') { b.stock.polymers += 2; b.stock.metals += 1 }
+            b.craft = (b.craft ?? 0) + 3
+            b.pull = -2
+            remember(g, b, 1, '上次有人想搬走，指揮部想辦法讓這裡變好')
+            return `${nm(g, ev)}把申請單收了回去：「那就再看看吧。」`
+          },
+        },
+        {
+          label: '請他們留在崗位上', trust: -7, detail: '不花任何東西，但五天內建造人力 −8%。',
+          resolve: () => {
+            b.pull = -1.5
+            g.addLaborMod(b, 0.92, 5, '不准搬走')
+            remember(g, b, -1, '上次我們想搬走，指揮部不准')
+            return '沒有人吵架。只是那天之後，有人把那座哨站的照片貼在了床頭。'
+          },
+        },
+      ]
+    },
+  },
   {
     id: 'reform',
     art: 'people',
