@@ -11,12 +11,13 @@
 import * as THREE from 'three'
 import type { Game } from '../sim/game'
 import type { Annex, BaseState } from '../sim/state'
-import { DEG, latLonFromDir } from '../sim/geo'
+import { dirFromLatLon } from '../sim/geo'
 import { along } from '../sim/network'
 import { cloneModel } from './assets'
 import { DWELL, V_NEAR, chance, haulage, legTime, tripsAt, type Load, type Trip, SLOT } from './haulTrips'
 import { HaulRoad, type RoadPose, type RoadSite } from './haulRoad'
 import type { SitePatch } from './sitePatch'
+import type { GroundRocks } from './groundRocks'
 
 /** Trucks are drawn this many times life size, like the other machines, so they read from base height. Building units per metre. */
 const TRUCK_SCALE = 2.4 / 60
@@ -33,6 +34,9 @@ const ROTORS = [-1, 1].flatMap(sx => [-2.1, 2.1].flatMap(z => [2.42, 2.84].map(y
 export interface TrafficSite {
   group: THREE.Group
   patch?: SitePatch
+  /** Set once the patch is built and shown. */
+  hole?: number
+  rocks?: GroundRocks
   buildings: Map<number, { x: number; z: number }>
   ark?: boolean
   /** Changes when the site's layout does. */
@@ -90,6 +94,7 @@ export class HaulTraffic {
   private apronMat: THREE.MeshStandardMaterial
   private lampMat: THREE.SpriteMaterial
   private poolMat: THREE.MeshBasicMaterial
+  private shadeMat: THREE.MeshBasicMaterial
   private dustMats: THREE.SpriteMaterial[]
   private poolGeo = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2)
   /** Dust kicked up: none without air to hold it or on ice, less on damp organic sand. */
@@ -110,6 +115,7 @@ export class HaulTraffic {
     this.apronMat = new THREE.MeshStandardMaterial({ ...common, color: track, map: trackTexture(true) })
     this.lampMat = new THREE.SpriteMaterial({ map: v.glow, color: 0xfff1d6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
     this.poolMat = new THREE.MeshBasicMaterial({ map: v.glow, color: 0xffe2b0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+    this.shadeMat = new THREE.MeshBasicMaterial({ map: v.glow, color: 0x000000, transparent: true, opacity: 0.85, depthWrite: false })
     this.dusty = ice || p.airless ? 0 : p.style === 'methaneSea' ? 0.3 : 1
     const dust = soil.clone().lerp(new THREE.Color(pal.high), 0.6)
     this.dustMats = [0.26, 0.17, 0.09].map(opacity => new THREE.SpriteMaterial({ map: v.glow, color: dust, transparent: true, opacity, depthWrite: false }))
@@ -143,7 +149,7 @@ export class HaulTraffic {
         if (end.site.group !== pair[i].group) { this.dropEnd(end); end = line!.ends[i] = this.newEnd(pair[i]) }
         end.site = pair[i]
         const built = a.done || (i === 0 ? a.progress > 0.02 : a.progress > 0.95)
-        const on = built && dist[i] < NEAR_KM && pair[i].group.visible
+        const on = built && dist[i] < NEAR_KM && pair[i].group.visible && (!pair[i].patch || pair[i].hole !== undefined)
         end.group.visible = on
         if (!on) return
         const far = i ? b : a, here = i ? a : b
@@ -189,10 +195,10 @@ export class HaulTraffic {
     site.group.updateMatrix()
     const inv = site.group.matrix.clone().invert()
     const road: RoadSite = {
-      ground: (x, z) => site.patch?.drawn(x, z) ?? 0,
+      ground: (x, z) => site.patch?.drawn(x, z) ?? v.surface(_x.set(x, 0, z).applyMatrix4(site.group.matrix).normalize()).applyMatrix4(inv).y,
       away: m => {
         const p = along(here.col, here.row, far.col, far.row, Math.min(1, m / (a.km * 1000)))
-        return v.surface(dirOf(p.lat, p.lon)).applyMatrix4(inv)
+        return v.surface(new THREE.Vector3(...dirFromLatLon(p.lat, p.lon))).applyMatrix4(inv)
       },
       buildings: [...site.buildings.values()],
       core: site.ark ? 1.9 : 0,
@@ -201,6 +207,8 @@ export class HaulTraffic {
     }
     end.road = new HaulRoad(road, this.roadMat, this.apronMat)
     for (const m of end.road.meshes) end.group.add(m)
+    site.patch?.setTrack(a.id, end.road.worn())
+    site.rocks?.place()
   }
 
   private place(end: End, v: TrafficView, trips: Trip[], metres: number, region: boolean, loads: Load[], a: Annex, air: boolean, wet: boolean): void {
@@ -277,6 +285,12 @@ export class HaulTraffic {
       truck.lamps.push(s)
     }
     if (kind !== 'air') {
+      // The dark under the belly: the sun's shadow map is too coarse to reach the wheels.
+      const shade = new THREE.Mesh(this.poolGeo, this.shadeMat)
+      shade.position.set(0, 0.32, 0)
+      shade.scale.set(2.6, 1, 6)
+      shade.renderOrder = 2
+      obj.add(shade)
       const pool = new THREE.Mesh(this.poolGeo, this.poolMat)
       pool.position.set(0, 0.25, 10)
       pool.scale.set(4.2, 1, 7)
@@ -336,26 +350,6 @@ const _x = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4
 /** Most clock seconds per real second, for a camera this far off (km): a truck covers at most about a third of the view's width a second. */
 export function paceLimit(km: number): number {
   return Math.max(60, km * 1000 * 0.3 / V_NEAR)
-}
-
-function dirOf(lat: number, lon: number): THREE.Vector3 {
-  const c = Math.cos(lat)
-  return new THREE.Vector3(-Math.cos(lon) * c, Math.sin(lat), Math.sin(lon) * c)
-}
-
-/** The point of a drawn globe (a displaced SphereGeometry) in a direction: on its flat facets, not the smooth height behind them. */
-export function onGlobe(geo: THREE.SphereGeometry, dir: THREE.Vector3): THREE.Vector3 {
-  const { widthSegments: W, heightSegments: H } = geo.parameters
-  const pos = geo.attributes.position
-  const { lat, lon } = latLonFromDir(dir.x, dir.y, dir.z)
-  const i = Math.min(W - 1, Math.floor(lon / (360 * DEG) * W)), j = Math.min(H - 1, Math.max(0, Math.floor((90 * DEG - lat) / (180 * DEG) * H)))
-  const at = (di: number, dj: number) => new THREE.Vector3().fromBufferAttribute(pos, (j + dj) * (W + 1) + i + di)
-  const A = at(1, 0), B = at(0, 0), C = at(0, 1), D = at(1, 1)
-  const ray = new THREE.Ray(new THREE.Vector3(), dir.clone().normalize())
-  const hit = new THREE.Vector3()
-  if (ray.intersectTriangle(A, B, D, false, hit) || ray.intersectTriangle(B, C, D, false, hit)) return hit
-  // On an edge, between the two by a rounding error.
-  return ray.direction.clone().multiplyScalar((A.length() + B.length() + C.length() + D.length()) / 4)
 }
 
 /** Wheel ruts in two lanes with soft edges, or evenly trampled ground. */

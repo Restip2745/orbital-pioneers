@@ -8,9 +8,13 @@
 import * as THREE from 'three'
 
 const UNIT_M = 60
-/** The way out is planned this far over the site's relief, building units. */
+/** The way out is planned closely this far from the middle, building units; beyond, on a coarser grid. */
 const REACH = 48
-/** Drawn road length beyond the site, metres from its centre. */
+const COARSE = 2
+const FINE = 0.5
+/** Loose rocks lie this far out at most, building units. */
+const ROCKS = 14
+/** The road is drawn this far out, metres from the site's centre. */
 export const ROAD_END_M = 9000
 const HALF_W = 0.14
 const LIFT = 0.012
@@ -48,12 +52,12 @@ export class HaulRoad {
   private readonly out0: THREE.Vector3
 
   constructor(private readonly site: RoadSite, roadMat: THREE.Material, apronMat: THREE.Material) {
-    const exit = site.away(REACH * UNIT_M)
+    const exit = site.away(ROAD_END_M)
     const dir = new THREE.Vector2(exit.x, exit.z).normalize()
     const edge = outermost(site.buildings, dir)
     const at = this.loadingGround(edge, dir)
     this.apron = new THREE.Vector3(at.x, site.ground(at.x, at.y), at.y)
-    const line = site.air ? [at.clone(), new THREE.Vector2(exit.x, exit.z)] : smoothed(this.plan(at, new THREE.Vector2(exit.x, exit.z)))
+    const line = site.air ? [at.clone(), new THREE.Vector2(exit.x, exit.z)] : this.route(at, new THREE.Vector2(exit.x, exit.z))
     this.lay(line)
     if (site.air) this.liftOff()
     this.length = this.cum[this.cum.length - 1] * UNIT_M
@@ -94,34 +98,59 @@ export class HaulRoad {
     return best
   }
 
-  /** Cheapest way over the site's ground: climbing costs, steep flanks are gone round. */
-  private plan(from: THREE.Vector2, to: THREE.Vector2): THREE.Vector2[] {
-    const N = REACH * 2 + 3, off = REACH + 1
+  /** The whole way out: first over the open country, then closely from the loading ground to where that line leaves the site. */
+  private route(from: THREE.Vector2, to: THREE.Vector2): THREE.Vector2[] {
+    const far = this.plan(from, to, Math.ceil(to.length() / COARSE) + 4, COARSE)
+    const k = far.findIndex((p, i) => i > 0 && p.length() > REACH - 6)
+    if (k < 0) return smoothed(far)
+    // The joint is smoothed along with the rest.
+    return smoothed([...this.plan(from, far[k], (REACH + 2) / FINE, FINE), ...far.slice(k + 1)])
+  }
+
+  /** Cheapest way over a grid of `off` cells each way: climbing costs, steep flanks are gone round. */
+  private plan(from: THREE.Vector2, to: THREE.Vector2, off: number, size: number): THREE.Vector2[] {
+    const N = off * 2 + 1
     const { site } = this
-    const h = new Float32Array(N * N)
-    const shut = new Uint8Array(N * N)
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const x = i - off, z = j - off
-      h[j * N + i] = site.ground(x, z)
-      if (Math.hypot(x, z) < site.core || site.buildings.some(b => Math.max(Math.abs(b.x - x), Math.abs(b.z - z)) < 0.9)) shut[j * N + i] = 1
+    // Heights on a grid twice as fine, looked up only where the search comes by.
+    const M = N * 2 - 1
+    const seen = new Float32Array(M * M).fill(NaN)
+    const h = (i: number, j: number) => {
+      const k = j * M + i
+      if (seen[k] !== seen[k]) seen[k] = site.ground((i / 2 - off) * size, (j / 2 - off) * size)
+      return seen[k]
     }
-    const cell = (p: THREE.Vector2) => clampInt(p.y + off, N) * N + clampInt(p.x + off, N)
+    const shut = new Uint8Array(N * N)
+    const block = (x: number, z: number, r: number, round: boolean) => {
+      const lo = (v: number) => Math.max(0, Math.ceil((v - r) / size + off)), hi = (v: number) => Math.min(N - 1, Math.floor((v + r) / size + off))
+      for (let j = lo(z); j <= hi(z); j++) for (let i = lo(x); i <= hi(x); i++) {
+        if (!round || Math.hypot((i - off) * size - x, (j - off) * size - z) < r) shut[j * N + i] = 1
+      }
+    }
+    if (site.core) block(0, 0, site.core, true)
+    for (const b of site.buildings) block(b.x, b.z, 0.9, false)
+    const cell = (p: THREE.Vector2) => clampInt(p.y / size + off, N) * N + clampInt(p.x / size + off, N)
     const start = cell(from), goal = cell(to)
     const gx = goal % N, gz = Math.floor(goal / N)
     const cost = new Float32Array(N * N).fill(Infinity)
+    const done = new Uint8Array(N * N)
     const prev = new Int32Array(N * N).fill(-1)
     const heap = new Heap()
     cost[start] = 0
     heap.push(start, 0)
     for (let c = heap.pop(); c >= 0 && c !== goal; c = heap.pop()) {
+      if (done[c]) continue
+      done[c] = 1
       const i = c % N, j = Math.floor(c / N)
+      const here = h(i * 2, j * 2)
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         const x = i + di, z = j + dj
         if ((!di && !dj) || x < 0 || z < 0 || x >= N || z >= N) continue
         const n = z * N + x
-        if (shut[n] && n !== goal) continue
+        if (done[n] || (shut[n] && n !== goal)) continue
         const len = Math.hypot(di, dj)
-        const grade = Math.abs(h[n] - h[c]) / len
+        // The steeper half of the step: a wall between two level spots is still a wall.
+        const mid = h(i * 2 + di, j * 2 + dj)
+        const grade = Math.max(Math.abs(mid - here), Math.abs(h(x * 2, z * 2) - mid)) * 2 / (len * size)
         // About 4° doubles the cost; past 14° only if there is no other way.
         const step = cost[c] + len * (1 + (grade / 0.07) ** 2 + (grade > 0.25 ? 40 : 0))
         if (step >= cost[n]) continue
@@ -131,12 +160,12 @@ export class HaulRoad {
       }
     }
     const way: THREE.Vector2[] = [to.clone()]
-    for (let c = prev[goal]; c >= 0 && c !== start; c = prev[c]) way.push(new THREE.Vector2(c % N - off, Math.floor(c / N) - off))
+    for (let c = prev[goal]; c >= 0 && c !== start; c = prev[c]) way.push(new THREE.Vector2(c % N - off, Math.floor(c / N) - off).multiplyScalar(size))
     way.push(from.clone())
     return way.reverse()
   }
 
-  /** Points every few metres along the planned line, then on over the planet's own surface. */
+  /** Points every few metres along the planned line, closer together near the site. */
   private lay(line: THREE.Vector2[]): void {
     const { site } = this
     const add = (p: THREE.Vector3) => {
@@ -147,13 +176,12 @@ export class HaulRoad {
       this.pts.push(p)
     }
     for (let i = 0; i + 1 < line.length; i++) {
-      const n = Math.max(1, Math.ceil(line[i].distanceTo(line[i + 1]) / 0.15))
+      const n = Math.max(1, Math.ceil(line[i].distanceTo(line[i + 1]) / (line[i].length() < REACH ? 0.15 : 0.5)))
       for (let k = 0; k < n; k++) {
         const p = line[i].clone().lerp(line[i + 1], k / n)
         add(new THREE.Vector3(p.x, site.ground(p.x, p.y), p.y))
       }
     }
-    for (let m = REACH * UNIT_M; m <= ROAD_END_M; m += 40) add(site.away(m))
   }
 
   /** Turn the line on the ground into a flight path well clear of the hills. */
@@ -220,12 +248,11 @@ export class HaulRoad {
   /** Wheels on the ground: height and tilt from the terrain under the truck. */
   private settle(pose: RoadPose): void {
     const { pos, dir, up } = pose
-    if (Math.hypot(pos.x, pos.z) > REACH) { up.set(0, 1, 0); pos.y += LIFT; return }
     const e = 0.12
     const { ground } = this.site
     const f = ground(pos.x + dir.x * e, pos.z + dir.z * e), b = ground(pos.x - dir.x * e, pos.z - dir.z * e)
     const r = ground(pos.x - dir.z * e, pos.z + dir.x * e), l = ground(pos.x + dir.z * e, pos.z - dir.x * e)
-    pos.y = (f + b + r + l) / 4 + LIFT
+    pos.y = Math.max((f + b + r + l) / 4, ground(pos.x, pos.z)) + LIFT * 0.2
     _a.set(dir.x * 2 * e, f - b, dir.z * 2 * e)
     _b.set(-dir.z * 2 * e, r - l, dir.x * 2 * e)
     up.crossVectors(_b, _a).normalize()
@@ -239,14 +266,15 @@ export class HaulRoad {
     pts.forEach((p, i) => {
       t.subVectors(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]).setY(0).normalize()
       if (i) run += p.distanceTo(pts[i - 1])
-      const near = Math.hypot(p.x, p.z) < REACH
+      // Far out the points are further apart than the ground's creases: a little higher, or it would dip under.
+      const lift = LIFT * (1 + Math.max(0, Math.hypot(p.x, p.z) - REACH) / 20)
       // Ruts fade into the loading ground at its end of the road, and into the distance at the other.
       const left = this.apron.distanceTo(p)
       const alpha = THREE.MathUtils.smoothstep(left, APRON_R * 0.45, APRON_R * 0.95) * (fade ? 1 - THREE.MathUtils.smoothstep(run * UNIT_M, ROAD_END_M * 0.6, ROAD_END_M * 0.95) : 1)
       for (let c = 0; c < 3; c++) {
         const o = (c - 1) * HALF_W
         const x = p.x - t.z * o, z = p.z + t.x * o
-        pos.push(x, (near ? this.site.ground(x, z) : p.y) + LIFT, z)
+        pos.push(x, this.site.ground(x, z) + lift, z)
         uv.push(c / 2, run / 0.6)
         col.push(1, 1, 1, alpha)
       }
@@ -278,6 +306,14 @@ export class HaulRoad {
       }
     }
     return finish(pos, uv, col, idx)
+  }
+
+  /** Ground the trucks have worn bare, as far as loose rocks lie. */
+  worn(): { x: number; z: number; r: number }[] {
+    if (this.site.sea) return []
+    const out = [{ x: this.apron.x, z: this.apron.z, r: APRON_R }]
+    if (!this.site.air) for (const p of this.pts) if (Math.hypot(p.x, p.z) < ROCKS) out.push({ x: p.x, z: p.z, r: HALF_W * 1.4 })
+    return out
   }
 
   dispose(): void {

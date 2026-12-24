@@ -948,7 +948,8 @@ async function startGame(g: Game): Promise<void> {
     if (v.quality === 'low' && now - last < 30) return
     // Under an event dialog the map is mostly covered and time is paused: about 20 frames a second leaves the GPU to the event scene.
     if (stageShowing() && now - last < 48) return
-    const dt = Math.min(0.1, (now - last) / 1000)
+    // The first frame's timestamp can be older than `last` (setup ran in between): never step backwards.
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
     last = now
     const rate = SPEEDS[ctl.speedIndex].secPerSec(g.solSeconds)
     if (rate > 0) g.advance(dt * rate)
