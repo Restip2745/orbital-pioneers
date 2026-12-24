@@ -21,9 +21,11 @@ import { eventDef, eventReporter, resolveEvent } from '../sim/events'
 import type { Person } from '../sim/roster'
 import { icon } from './icons'
 import { relationsCard, sagaPanel } from './saga'
-import { milestonesFor, optionalMilestone, OVERHAUL, STANDING_POPULATION, condition, conditionWord, saga, yearSols } from '../sim/saga'
+import { milestonesFor, optionalMilestone, STANDING_POPULATION, condition, conditionWord, saga, yearSols } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
+import { allWorks, arkWorks, baseWorks } from '../sim/works'
+import { runningCount, worksList, worksStrip } from './works'
 import { launchWeather, outpostWeather, weatherCard, heatLegend, weatherPill } from './weather'
 import { cleanPanels, surfaceTemp } from '../sim/weather'
 import { playArkCine } from './arkCine'
@@ -79,6 +81,8 @@ export const SPEEDS: { label: string; secPerSec: (solSec: number) => number }[] 
 
 type LeftTab = 'status' | 'orbit' | 'fab' | 'requests' | 'policy' | 'saga'
 type BaseTab = 'overview' | 'build' | 'grow' | 'network'
+/** The ark's 製造 tab shows one of these at a time. */
+type FabView = 'make' | 'sat' | 'module'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
@@ -121,6 +125,14 @@ export class Hud {
   private buildCat: BuildCategory = 'living'
   /** Hinterland region waiting for a second tap to confirm giving it up. */
   private dropArm = -1
+  private fabView: FabView = 'make'
+  /** Panel sections the player unfolded (they start folded). */
+  private unfolded = new Set<string>()
+  /** The mission list on the desktop map is unfolded (remembered per browser). */
+  private listOpen = true
+  /** Places whose waiting construction is listed too, and the item whose ✕ was pressed once. */
+  private queueOpen = new Set<string>()
+  private workArm = ''
   private orbitForm = { alt: 450, inc: 55 }
   private reconForm = { robots: 4, crew: 2, sols: 5, ids: [] as number[] }
   private outpostForm = { name: '', colonists: 8, robots: 2 }
@@ -202,7 +214,7 @@ export class Hud {
       <div id="log" class="panel collapsed"><div class="panel-head"><h2>事件日誌</h2><button class="logclose" data-action="logtoggle" data-tip="收起日誌|只在地圖上留下最新的幾則通知">收起</button></div><div class="entries"></div>
         <div class="feed" data-action="logtoggle"></div><button class="logbtn" data-action="logtoggle" data-tip="事件日誌|打開完整的事件紀錄">${icon('clock')}<span>日誌</span></button></div>
       <div id="tl"><div id="goal" class="panel"></div><div id="crisis" class="panel" hidden></div>
-      <div id="missions" class="panel"><div class="panel-head"><h2>進行中的任務</h2></div><div class="list"></div></div></div>
+      <div id="missions" class="panel"><div class="panel-head" data-action="listtoggle"></div><div class="list"></div></div></div>
       <nav id="dock"></nav>`
     this.root = root
     this.dock = root.querySelector('#dock')!
@@ -220,7 +232,7 @@ export class Hud {
     this.goalEl = root.querySelector('#goal')!
     this.crisisEl = root.querySelector('#crisis')!
     this.feedEl = root.querySelector('#log .feed')!
-    try { this.goalOpen = localStorage.getItem('op-goal-open') !== '0' } catch { /* storage off */ }
+    try { this.goalOpen = localStorage.getItem('op-goal-open') !== '0'; this.listOpen = localStorage.getItem('op-list-open') !== '0' } catch { /* storage off */ }
     this.orbitForm.alt = Math.round(game.state.orbit.altKm)
     this.orbitForm.inc = Math.round(game.state.orbit.inc / DEG)
     this.outpostForm.name = '新曙光'
@@ -334,7 +346,7 @@ export class Hud {
     this.set(this.dock, [
       item('left', 'ship', '方舟號'),
       item('right', base ? 'house' : 'target', base ? '基地' : sel ? '地區' : '地表'),
-      item('missions', 'lander', '任務', g.state.missions.length ? String(g.state.missions.length) : ''),
+      item('missions', 'lander', '任務', String(g.state.missions.length + runningCount(allWorks(g)) || '')),
       item('log', 'clock', '日誌', pending ? '!' : ''),
     ].join(''))
   }
@@ -408,6 +420,36 @@ export class Hud {
         this.goalOpen = !this.goalOpen
         try { localStorage.setItem('op-goal-open', this.goalOpen ? '1' : '0') } catch { /* storage off */ }
         this.renderGoal()
+        break
+      case 'listtoggle': if (!this.phone) this.openList(!this.listOpen); break
+      case 'workslist':
+        if (this.phone) { this.showDrawer('missions'); break }
+        this.openList(true)
+        this.missionsEl.parentElement!.animate([{ filter: 'brightness(1.8)' }, { filter: 'none' }], 700)
+        break
+      case 'workmore': if (!this.queueOpen.delete(arg)) this.queueOpen.add(arg); this.renderMissions(); break
+      case 'workgo':
+        if (arg.startsWith('b:')) { this.baseTab = 'build'; this.focusUnit(arg); break }
+        this.leftTab = arg === 'ship' ? 'fab' : 'saga'
+        this.renderLeft()
+        this.showDrawer('left')
+        break
+      case 'workx': {
+        // Two presses: calling off a site costs half its materials.
+        if (this.workArm !== arg) { this.workArm = arg; this.renderMissions(); break }
+        this.workArm = ''
+        const [place, key] = arg.split('|')
+        const b = g.state.bases.find(x => `b:${x.id}` === place)
+        const w = b && baseWorks(g, b).find(x => x.key === key)
+        if (b && w?.plan) { g.unplanBuilding(b.id, w.plan); this.render(true) }
+        else if (b && w?.uid !== undefined) this.run(g.cancelBuilding(b.id, w.uid), `已取消${w.name}`)
+        else this.renderMissions()
+        break
+      }
+      case 'fabview': this.fabView = arg as FabView; this.renderLeft(); break
+      case 'fold':
+        if (!this.unfolded.delete(arg)) this.unfolded.add(arg)
+        this.renderRight(true)
         break
       case 'basetab': this.baseTab = arg as BaseTab; this.renderRight(true); break
       case 'map': this.view.setMapMode(arg as MapMode); this.navOpen = false; this.renderMapbar(); break
@@ -581,16 +623,6 @@ export class Hud {
       case 'askbuild': {
         const base = sel && g.baseAt(sel.col, sel.row)
         if (base) { base.askBuild = base.askBuild === false; this.render(true) }
-        break
-      }
-      case 'unplan': {
-        const base = sel && g.baseAt(sel.col, sel.row)
-        if (base) { g.unplanBuilding(base.id, arg); this.render(true) }
-        break
-      }
-      case 'cancel': {
-        const base = sel && g.baseAt(sel.col, sel.row)
-        if (base) this.run(g.cancelBuilding(base.id, Number(arg)))
         break
       }
       case 'transport': {
@@ -1641,43 +1673,58 @@ export class Hud {
     if (g.state.ship.landed) return `<div class="hint">${esc(g.tier.ship.name)}已經降落，成為「${esc(g.state.bases.find(b => b.id === g.state.ship.landed!.baseId)?.name ?? '')}」。軌道上的工作都停了，地面基地的狀況請在地圖上選它查看。</div>`
     const sh = g.state.ship
     const caps = g.caps()
-    const cost = (c: Partial<Stock>, el?: number) => [...Object.entries(c).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${v}`), ...(el ? [`精密電子 ${el}`] : [])].join('、')
-    const q = sh.fabQueue
-    const jobName = (j: typeof q[number]) => (j.kind === 'overhaul' ? OVERHAUL.name : j.kind === 'product' ? g.tier.products.find(p => p.id === j.id)?.name : j.kind === 'facility' ? g.tier.orbital.find(f => f.id === j.id)?.name : `模組：${MODULE_MAP.get(j.id)?.name}`) ?? j.id
-    const active = new Set((['print', 'assembly'] as const).map(l => q.find(j => fabLine(j.kind, j.id) === l)).filter(Boolean))
-    const bulk = BULK_KEYS.reduce((a, k) => a + sh.stock[k], 0)
-    const capRow = (ic: string, label: string, used: number, cap: number) =>
-      `<div class="caprow"><span>${icon(ic)} ${label}</span><span class="num ${used > cap ? 'bad' : ''}">${t(used)} / ${t(cap)}</span><div class="bar ${used / Math.max(1, cap) > 0.95 ? 'warn' : ''}"><i style="width:${Math.min(100, (used / Math.max(1, cap)) * 100)}%"></i></div></div>`
+    // One chip per material, the ones the hold is short of in amber.
+    const chips = (c: Partial<Stock>, el = 0, ...rest: string[]) => `<div class="bcs">${[
+      ...Object.entries(c).map(([k, v]) => `<span class="bc${sh.stock[k as keyof Stock] < v! ? ' lack' : ''}">${STOCK_NAMES[k as keyof Stock]} ${v}</span>`),
+      ...(el ? [`<span class="bc${(sh.items.electronics ?? 0) < el ? ' lack' : ''}">精密電子 ${el}</span>`] : []),
+      ...rest.map(x => `<span class="bc">${x}</span>`)].join('')}</div>`
     const lineBtn = (kind: string, id: string, line: 'print' | 'assembly', label: string) =>
       caps[line] < 1 ? `<span class="muted" title="需要${LINE_NAMES[line]}模組">缺${LINE_NAMES[line]}</span>` : `<button data-action="fab" data-arg="${kind}:${id}">${label}</button>`
-    const counts = new Map<string, number>()
-    for (const id of sh.modules) counts.set(id, (counts.get(id) ?? 0) + 1)
-    return `
-      <h3>方舟模組 <span class="muted num">${caps.slotsUsed} / ${caps.slots} 格</span></h3>
+    const views: [FabView, string, string][] = [['make', '生產', 'kit'], ['sat', '衛星', 'orbit'], ['module', '模組', 'wrench']]
+    let body = ''
+    if (this.fabView === 'make') {
+      const made = (p: { yields: { probes?: number; robots?: number; outpostKits?: number; landers?: number; items?: Record<string, number>; stock?: Partial<Stock> } }) => {
+        const y = p.yields
+        return y.probes ? sh.probes : y.robots ? f0(sh.robots) : y.outpostKits ? sh.outpostKits : y.landers ? sh.landers
+          : y.items ? sh.items[Object.keys(y.items)[0]] ?? 0 : y.stock ? `${t(sh.stock[Object.keys(y.stock)[0] as keyof Stock])} t` : 0
+      }
+      body = g.tier.products.map(p => {
+        const line = fabLine('product', p.id)
+        return `<div class="card build"><div class="title"><b>${p.name} <small class="muted">現有 ${made(p)}</small></b>${lineBtn('product', p.id, line, '生產')}</div>${chips(p.cost, 0, `${p.buildSols} sol`)}</div>`
+      }).join('')
+    } else if (this.fabView === 'sat') {
+      const up = g.tier.orbital.filter(f => sh.facilities.includes(f.id))
+      body = `${up.length ? `<div class="hint">運作中：${up.map(f => `<a class="unitlink" data-action="focusunit" data-arg="sat:${f.id}" title="鏡頭跟隨" data-tip="${esc(f.name)}|${esc(f.description)}">${icon('orbit')} ${f.name}</a>`).join('、')}</div>` : ''}
+        ${g.tier.orbital.filter(f => !up.includes(f)).map(f => {
+          const queued = sh.fabQueue.some(j => j.kind === 'facility' && j.id === f.id)
+          return `<div class="card build"><div class="title"><b>${f.name}</b>${queued ? '<span class="muted">已排入</span>' : lineBtn('facility', f.id, 'assembly', '建造')}</div><div class="desc">${f.description}</div>${chips(f.cost, 0, `${f.buildSols} sol`, `耗電 ${f.shipPower} kW`)}</div>`
+        }).join('')}`
+    } else {
+      const bulk = BULK_KEYS.reduce((a, k) => a + sh.stock[k], 0)
+      const capRow = (ic: string, label: string, used: number, cap: number) =>
+        `<div class="caprow"><span>${icon(ic)} ${label}</span><span class="num ${used > cap ? 'bad' : ''}">${t(used)} / ${t(cap)}</span><div class="bar ${used / Math.max(1, cap) > 0.95 ? 'warn' : ''}"><i style="width:${Math.min(100, (used / Math.max(1, cap)) * 100)}%"></i></div></div>`
+      const counts = new Map<string, number>()
+      for (const id of sh.modules) counts.set(id, (counts.get(id) ?? 0) + 1)
+      body = `
+      <h3>已裝模組 <span class="muted num">${caps.slotsUsed} / ${caps.slots} 格</span></h3>
       <div class="slotbar">${sh.modules.flatMap(id => { const d = MODULE_MAP.get(id); return d ? Array(d.slots).fill(`<i title="${d.name}">${icon(d.icon)}</i>`) : [] }).join('')}${Array(Math.max(0, caps.slots - caps.slotsUsed)).fill('<i class="empty"></i>').join('')}</div>
       <div class="modlist">${[...counts].map(([id, n]) => { const d = MODULE_MAP.get(id)!; return `<div class="mod" data-tip="${esc(d.name)}|${esc(d.description)}">${icon(d.icon)}<span><b>${d.name}${n > 1 ? ` ×${n}` : ''}</b><small>${d.short}</small></span><button data-action="modrm" data-arg="${id}" title="拆除一個，回收一半材料">拆除</button></div>` }).join('')}</div>
+      <h3>容量</h3>
       <div class="caps">
         ${capRow('mass', '貨艙', bulk, caps.cargoT)}
         ${capRow('methalox', '甲烷液氧', sh.stock.methalox, caps.methaloxT)}
         ${capRow('hydrogen', '液氫', sh.hydrogen, caps.hydrogenT)}
         ${caps.stasisCap || sh.stasis ? capRow('stasis', '休眠艙', sh.stasis, caps.stasisCap) : ''}
         ${caps.embryoCap || sh.embryos ? capRow('embryo', '胚胎庫', sh.embryos, caps.embryoCap) : ''}
-        ${capRow('lander', '機庫（登陸艇＋組裝中衛星）', sh.landers + q.filter(j => j.kind === 'facility' || j.id === 'lander').length, caps.bays)}
+        ${capRow('lander', '機庫（登陸艇＋組裝中衛星）', sh.landers + sh.fabQueue.filter(j => j.kind === 'facility' || j.id === 'lander').length, caps.bays)}
       </div>
-      <h3>生產佇列 <span class="muted">列印線 ×${caps.print} · 組裝線 ×${caps.assembly}</span></h3>
-      ${q.length ? q.map(j => {
-        const on = active.has(j)
-        return `<div class="card"><div class="title"><b>${jobName(j)}</b><span class="num muted">${LINE_NAMES[fabLine(j.kind, j.id)]} · ${on ? pct(j.progress) : '排隊中'}</span></div>${on ? `<div class="bar"><i style="width:${j.progress * 100}%"></i></div>` : ''}</div>`
-      }).join('') : '<div class="hint">生產線閒置中。</div>'}
-      <h3>生產（放入飛船庫存）</h3>
-      ${g.tier.products.map(p => { const line = fabLine('product', p.id); return `<div class="card"><div class="title"><b>${p.name}</b>${lineBtn('product', p.id, line, '生產')}</div><div class="meta">${cost(p.cost)} · ${p.buildSols} sol · ${LINE_NAMES[line]}</div></div>` }).join('')}
-      <h3>加裝方舟模組（組裝線）</h3>
-      ${MODULES.filter(d => d.cost).map(d => `<div class="card"><div class="title"><b>${icon(d.icon)} ${d.name}</b>${caps.assembly < 1 ? '<span class="muted">缺機械組裝</span>' : `<button data-action="modadd" data-arg="${d.id}">加裝</button>`}</div><div class="desc">${d.description}</div><div class="meta">${d.slots} 格 · ${cost(d.cost!, d.electronics)} · ${d.buildSols} sol · ${d.massT} t</div></div>`).join('')}
-      <h3>衛星與軌道設施（組裝線，在機庫裡組裝）</h3>
-      ${g.tier.orbital.map(f => {
-        const have = sh.facilities.includes(f.id)
-        return `<div class="card"><div class="title"><b>${have ? `<a class="unitlink" data-action="focusunit" data-arg="sat:${f.id}" title="鏡頭跟隨">${icon('orbit')} ${f.name}</a>` : f.name}</b>${have ? '<span class="badge good">運作中</span>' : lineBtn('facility', f.id, 'assembly', '建造')}</div><div class="desc">${f.description}</div><div class="meta">${cost(f.cost)} · ${f.buildSols} sol · 耗電 ${f.shipPower} kW</div></div>`
-      }).join('')}`
+      <h3>加裝模組</h3>
+      ${MODULES.filter(d => d.cost).map(d => `<div class="card build"><div class="title"><b data-tip="${esc(d.name)}|${esc(d.description)}">${icon(d.icon)} ${d.name}</b>${caps.assembly < 1 ? '<span class="muted">缺機械組裝</span>' : `<button data-action="modadd" data-arg="${d.id}">加裝</button>`}</div><div class="bfx"><span>${d.short}</span></div>${chips(d.cost!, d.electronics, `${d.slots} 格`, `${d.buildSols} sol`)}</div>`).join('')}`
+    }
+    return `
+      ${worksStrip(arkWorks(g), '生產線閒置中')}
+      <div class="cats">${views.map(([k, l, ic]) => `<button data-action="fabview" data-arg="${k}" class="${k === this.fabView ? 'active' : ''}">${icon(ic)}<span>${l}</span></button>`).join('')}</div>
+      ${body}`
   }
 
   private renderRight(force = false): void {
@@ -2344,7 +2391,7 @@ export class Hud {
         <span>${face(g.manager(b), 'mgr') || icon('person')}<span class="one">管理者：<b>${esc(g.manager(b)?.name ?? '—')}</b><small>${b.askBuild !== false ? '開工前先提案' : '自行決定建設'}</small></span></span>
         <button data-action="askbuild">${b.askBuild !== false ? '交給管理者' : '改回提案'}</button>
       </div>` : ''}
-      ${b.plan?.length ? `<div class="card compact"><div class="hint">等材料到齊自動開工：</div>${b.plan.map(id => `<div class="title"><span>${g.buildingDef(id).name}</span><button data-action="unplan" data-arg="${id}">取消</button></div>`).join('')}</div>` : ''}
+      ${worksStrip(baseWorks(g, b), '')}
 ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         <button class="act primary" data-action="dlg" data-arg="transport" ${g.landersFree() < 1 ? 'disabled' : ''}>${icon('lander')}<span><b>安排運輸</b><small>從飛船送人員與物資下來</small></span></button>
         <button class="act" data-action="dlg" data-arg="uplift" ${g.landersFree() < 1 ? 'disabled' : ''}>${icon('ship')}<span><b>送物資上方舟</b><small>地面材料補給軌道製造與加裝</small></span></button>
@@ -2389,7 +2436,6 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
 
   private baseBuild(b: BaseState): string {
     const g = this.game
-    const queue = b.buildings.filter(x => !x.done)
     const done = new Map<string, number>()
     for (const x of b.buildings) if (x.done) {
       const a = findAnnex(b, x.annex)
@@ -2405,22 +2451,21 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     if (!cats.some(c => c.id === this.buildCat)) this.buildCat = cats[0].id
     const cat = cats.find(c => c.id === this.buildCat)!
     const avail = cat.list.filter(open), locked = cat.list.filter(d => !open(d))
-    const next = nextLevelNeeds(g, b)
+    const crews = g.buildCrews(b)
     return `
-      <div class="lvlrow" data-action="basetab" data-arg="grow"><span class="badge lvl">Lv${levelOf(b)} ${levelDef(b).name}</span>
-        <span class="muted">${next ? `下一級「${next.def.name}」：${next.missing.length ? esc(next.missing.join('、')) : '條件已達成'}` : '已是最高等級'}</span><span class="muted">›</span></div>
-      <h3>建造中 <span class="muted">· ${g.buildCrews(b)} 隊可同時施工</span></h3>
-      ${queue.length ? queue.map(x => {
-        const a = findAnnex(b, x.annex)
-        return `<div class="card"><div class="title"><b>${g.buildingDef(x.def).name}${a ? ` <span class="muted">· ${annexName(b, a)}</span>` : ''}</b><span><span class="num muted">${pct(x.progress)}</span> <button data-action="cancel" data-arg="${x.uid}">取消</button></span></div><div class="bar"><i style="width:${x.progress * 100}%"></i></div></div>`
-      }).join('') : '<div class="hint">沒有建造中的設施。</div>'}
-      <h3>已完成</h3>
-      <div class="hint">${[...done.entries()].map(([d, n]) => `${d}${n > 1 ? ' ×' + n : ''}`).join('、') || '—'}</div>
-      <h3>可建造（材料取自基地庫存）</h3>
-      <div class="cats">${cats.map(c => `<button data-action="buildcat" data-arg="${c.id}" class="${c.id === this.buildCat ? 'active' : ''}" data-tip="${c.name}|${c.open} 項已解鎖，${c.ready} 項材料齊全">${icon(c.icon)}<span>${c.name}</span><i>${c.open}/${c.list.length}</i></button>`).join('')}</div>
+      ${worksStrip(baseWorks(g, b), `沒有施工中的設施 · ${crews} 支施工隊待命`)}
+      <div class="cats">${cats.map(c => `<button data-action="buildcat" data-arg="${c.id}" class="${c.id === this.buildCat ? 'active' : ''}" data-tip="${c.name}|${c.open} 項已解鎖，${c.ready} 項材料齊全">${icon(c.icon)}<span>${c.name}</span><i>${c.open}</i></button>`).join('')}</div>
       ${avail.map(d => this.buildCard(b, d)).join('') || '<div class="hint">這一類還沒有解鎖的設施。</div>'}
-      ${locked.length ? `<h3>尚未解鎖</h3>${locked.map(d => `<div class="card compact locked"><div class="title"><b>${icon('risk')} ${d.name}</b><span class="muted">Lv${d.minLevel ?? 1}</span></div>
-        <div class="desc">${d.description}</div><div class="meta warn">${esc(lockReason(g, b, d))}</div></div>`).join('')}` : ''}`
+      ${this.fold('locked', `尚未解鎖 ${locked.length} 項`, locked.length ? `${locked.map(d => `<div class="lockrow" data-tip="${esc(d.name)}|${esc(d.description)}"><b>${d.name}</b><small>${esc(lockReason(g, b, d))}</small></div>`).join('')}
+        <button class="link" data-action="basetab" data-arg="grow">看升級條件</button>` : '')}
+      ${this.fold('built', `已完成 ${[...done.values()].reduce((a, n) => a + n, 0)} 座`, done.size ? `<div class="hint">${[...done.entries()].map(([d, n]) => `${d}${n > 1 ? ' ×' + n : ''}`).join('、')}</div>` : '')}`
+  }
+
+  /** A section that starts folded; nothing at all when it has no content. */
+  private fold(id: string, title: string, body: string): string {
+    if (!body) return ''
+    const on = this.unfolded.has(id)
+    return `<button class="foldh" data-action="fold" data-arg="${id}" aria-expanded="${on}">${title}<i>${on ? '▴' : '▾'}</i></button>${on ? `<div class="foldb">${body}</div>` : ''}`
   }
 
   private buildCard(b: BaseState, d: BuildingDef, annexId?: number): string {
@@ -2450,11 +2495,12 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const btn = annexId === undefined
       ? `<button data-action="dlgbuild" data-arg="${d.id}" ${why && !why.includes('不足') && !why.includes('需要從方舟') ? 'disabled' : ''}>建造</button>`
       : `<button data-action="annexbuild" data-arg="${annexId}:${d.id}" ${why ? 'disabled' : ''}>建造</button>`
-    return `<div class="card build"><div class="title"><b>${d.name}${slope}</b>${btn}</div>
-      ${annexId === undefined ? `<div class="desc">${d.description}</div>` : ''}
+    // What it does in one line; the description is in the tip and in the dialog, and stands in when there are no figures.
+    // Short materials already show in amber, so only other obstacles are spelled out.
+    return `<div class="card build"><div class="title"><b><span data-tip="${esc(d.name)}|${esc(d.description)}">${d.name}</span>${slope}</b>${btn}</div>
+      ${fx ? `<div class="bfx">${fx}</div>` : `<div class="desc">${d.description}</div>`}
       <div class="bcs">${costs.join('')}</div>
-      ${fx ? `<div class="bfx">${fx}</div>` : ''}
-      ${why ? `<div class="meta warn">${esc(why)}</div>` : ''}</div>`
+      ${why && !why.includes('不足') ? `<div class="meta warn">${esc(why)}</div>` : ''}</div>`
   }
 
   /** Outpost level, what the next one needs and unlocks, and the hinterland regions it works. */
@@ -2874,10 +2920,15 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         <span>${n ? `<span class="${left < 3 ? 'bad' : 'warn'}">剩 ${f1(Math.max(0, left))} sol</span>` : ''}
         ${coming ? '<span class="muted">救援中</span>' : `<button data-action="rescuedlg" data-arg="${st.id}">救援</button>`}</span></div>`
     }).join('')
-    const none = !s.missions.length && !stranded && !convoys
-    this.missionsEl.parentElement!.classList.toggle('none', none)
+    const places = allWorks(g)
+    const nMis = s.missions.length + (s.convoys?.length ?? 0) + (s.stranded?.length ?? 0), nWork = runningCount(places)
+    const none = !nMis && !places.length
+    const box = this.missionsEl.parentElement!
+    box.classList.toggle('none', none)
+    box.classList.toggle('folded', !this.listOpen)
+    this.set(box.querySelector<HTMLElement>('.panel-head')!, `<h2>進行中的任務</h2><span class="muted">${[nMis ? `任務 ${nMis}` : '', nWork ? `建造 ${nWork}` : ''].filter(Boolean).join(' · ')}</span><i>${this.listOpen ? '▴' : '▾'}</i>`)
     if (none) {
-      this.set(this.missionsEl, '<div class="hint mt-1">沒有進行中的任務。</div>')
+      this.set(this.missionsEl, '<div class="hint mt-1">沒有進行中的任務或建造。</div>')
       return
     }
     this.set(this.missionsEl, stranded + convoys + s.missions.map(m => {
@@ -2888,7 +2939,14 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       const prog = m.kind === 'recon' && m.phase === 'surface' ? ` · 已調查 ${m.surveyedN ?? 0} 個區域${m.injured ? ` · ${m.injured} 傷` : ''}${m.robotsDown ? ` · ${m.robotsDown} 台故障` : ''}` : ''
       const name = `${kinds[m.kind]} · ${g.tileName(m.col, m.row)}`
       return `<div class="mission"><span>${m.phase === 'scheduled' ? name : `<a class="unitlink" data-action="focusunit" data-arg="m:${m.id}" title="鏡頭跟隨">${name}</a>`}${prog}</span><span class="muted">${held}${recall}</span></div>`
-    }).join(''))
+    }).join('') + worksList(places, this.queueOpen, this.workArm))
+  }
+
+  /** Fold or unfold the mission list on the desktop map. */
+  private openList(on: boolean): void {
+    this.listOpen = on
+    try { localStorage.setItem('op-list-open', on ? '1' : '0') } catch { /* storage off */ }
+    this.renderMissions()
   }
 }
 
