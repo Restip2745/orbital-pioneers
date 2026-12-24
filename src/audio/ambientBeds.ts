@@ -12,7 +12,7 @@
  * levels glide between places so nothing ever cuts.
  */
 
-export type BedId = 'ark' | 'wind' | 'storm' | 'base'
+export type BedId = 'ark' | 'wind' | 'storm' | 'base' | 'rain'
 export type BedLevels = Record<BedId, number>
 
 /** Where the camera is and what is around it: what the mix is decided from. */
@@ -25,6 +25,9 @@ export interface AmbientScene {
   pressureKPa: number
   /** A dust storm over the place in view. */
   storm: boolean
+  /** How windy it is there, 0–1 (0.5 = an ordinary day), and how hard it is raining. */
+  gust?: number
+  rain?: number
   /** Buildings at the outpost in view (0 = no outpost). */
   buildings: number
 }
@@ -39,7 +42,7 @@ export function ambientMix(s: AmbientScene): BedLevels {
   // Wind needs air: Mars-thin air (~1 kPa) is a soft wind, Earth-thick air a full one.
   const air = s.pressureKPa <= 0.05 ? 0 : clamp(0.55 + 0.25 * Math.log10(s.pressureKPa))
   const ground = s.focus === 'ground' ? closeness(s.altKm, 3, 80) : 0
-  const wind = air * ground
+  const wind = air * ground * (0.55 + 0.9 * clamp(s.gust ?? 0.5))
   const ark = s.focus === 'ship' ? 1 : s.focus === 'planet' ? 0.3 : 0.3 * (1 - ground)
   const base = s.buildings > 0 && s.focus === 'ground'
     ? closeness(s.altKm, 2, 25) * clamp(0.45 + 0.12 * Math.log2(s.buildings))
@@ -49,6 +52,8 @@ export function ambientMix(s: AmbientScene): BedLevels {
     wind: s.storm ? wind * 0.35 : wind,
     storm: s.storm && air > 0 ? clamp(air * 1.4 + 0.1) * ground : 0,
     base,
+    // Drops are only heard close to the ground they fall on.
+    rain: air > 0 && s.focus === 'ground' ? clamp(s.rain ?? 0) * closeness(s.altKm, 1.5, 20) : 0,
   }
 }
 
@@ -137,6 +142,22 @@ export const BEDS: Record<BedId, BedRecipe> = {
         const n = rnd(), gt = g(t)
         const grit = n - (hp += 0.15 * (n - hp))
         o[i] = 1.8 * lp2(lp1(n)) * (0.5 + 0.7 * gt) + 0.5 * bp(n, 250 + 600 * gt) * gt + 0.06 * grit * h(t)
+      }
+    },
+  },
+  // Rain on the ground and on roofs: a soft broadband hiss with drops standing out of it.
+  rain: {
+    len: 11, gain: 0.24, render(o, sr, len) {
+      const rnd = noise(505), lp1 = lowpass(5200, sr), lp2 = lowpass(900, sr), drop = svf(5, sr)
+      const g = gusts(len, 37, 1.5)
+      let hit = 0, f = 1800
+      for (let i = 0; i < o.length; i++) {
+        const t = i / sr
+        const n = rnd()
+        // About 60 drops a second close by, each a short ring at its own pitch.
+        if (rnd() > 1 - 120 / sr) { hit = 0.6 + 0.4 * rnd(); f = 1500 + 900 * (1 + rnd()) }
+        hit *= 1 - 260 / sr
+        o[i] = (0.3 * lp1(n) + 1.1 * lp2(n)) * (0.75 + 0.35 * g(t)) + 0.5 * drop(n * hit, f)
       }
     },
   },

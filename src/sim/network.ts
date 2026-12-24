@@ -5,6 +5,7 @@
  * One outpost on its own leans on the ship; a network of specialised outposts
  * that trade over the ground can stand on its own.
  */
+import { weatherAt } from './weather'
 import type { Game, Result } from './game'
 import { PERSON, WHO } from './game'
 import { Terrain, TILE_COLS, TILE_ROWS, type TileTruth } from './terrain'
@@ -516,7 +517,9 @@ function stepConvoys(g: Game, dt: number): void {
       if (c.held) g.log('info', `${c.kind === 'pioneer' ? '拓荒隊' : '遷移車隊'}重新上路。`, { to: `c:${c.id}`, say: '沙塵暴過去了，重新上路。' })
       c.held = false
       const half = c.done < c.km / 2
-      c.done += c.speedKm * dt
+      // Bad weather on the road slows the convoy down.
+      const here = Terrain.tileAt(p.lat, p.lon)
+      c.done += c.speedKm * weatherAt(g, here.col, here.row).travel * dt
       if (half && c.done >= c.km / 2 && c.done < c.km) g.say(`c:${c.id}`, `已經走了一半，${Math.round(c.done)} / ${Math.round(c.km)} km。`)
     }
     // Out of supplies on the road: people start dying.

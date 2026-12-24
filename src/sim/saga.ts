@@ -306,7 +306,7 @@ export function stepSaga(g: Game, dtSols: number): void {
   stepWear(g, dtSols)
   for (const b of s.bases) {
     const r = b.rates
-    const ok = r.net.food >= 0 && r.net.oxygen >= 0 && r.net.water >= 0 && r.powerGen >= r.powerUse
+    const ok = r.net.food >= 0 && r.net.oxygen >= 0 && r.net.water >= 0 && (r.inStorm ? r.powerGen : Math.max(r.powerGen, r.powerMean ?? 0)) >= r.powerUse
     b.okSols = ok ? (b.okSols ?? 0) + dtSols : 0
     stepTrust(g, b, dtSols)
   }

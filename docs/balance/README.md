@@ -263,3 +263,18 @@ Arden, yard-max, same 4000 sols (from `yard-max-6000`): selfOutpost 19/20 · 174
 
 - The first crisis alone (3 seeds on each of the 5 worlds) costs about 3 people per run when ignored, about 1 when prepared.
 - **Dead end fixed**: an outpost whose workshop broke with no spare parts left could never repair anything again, however much metal it had (one run in six died out this way even without crises; crises made it worse). People now make replacements by hand from metal, slowly (`HAND_REPAIR` in `game.ts`).
+
+## 2026-12-23: everyday weather (yard-max; land-early on Graven; 6 seeds each)
+
+Before = `feat/v1-playable`, after = with everyday weather. Runs of 1500 sols on Arden, 1200 on Lowen.
+
+| | first self-sufficient outpost | clean room | second ark | wiped out |
+|---|---|---|---|---|
+| Arden, before | 6/6 · 183 | 5/6 · 66 | 4/6 · 1153 | 1/6 |
+| Arden, after | 6/6 · 283 | 6/6 · 80 | 3/6 · 1225 | 1/6 |
+| Lowen, before | 4/6 · 279 | 6/6 · 143 | 2/6 · 1158 | 0/6 |
+| Lowen, after | 6/6 · 231 | 6/6 · 421 | 0/6 | 0/6 |
+
+- Talis, Seran and Graven were run before the final tuning only: no wipe-outs, and milestones within a few seeds of the old ones.
+- Average multipliers over a year are 0.97–1.05 on every world, but losses on a bad day were not made good on a fine one, and one dull afternoon restarted the 30-sol self-sufficiency count. Outposts now have batteries for half of an ordinary dip (`BATTERY_SHARE`), and that milestone judges power by an average day.
+- Six seeds can't tell 0/6 from 2/6 on Lowen; expect its second ark to come somewhat later than before.

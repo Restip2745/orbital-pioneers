@@ -44,7 +44,7 @@ export class Ambience {
   private loading = new Set<BedId>()
   private voices = new Map<BedId, { src: AudioBufferSourceNode; gain: GainNode }>()
   private vol: number
-  private want: BedLevels = { ark: 0, wind: 0, storm: 0, base: 0 }
+  private want: BedLevels = { ark: 0, wind: 0, storm: 0, base: 0, rain: 0 }
 
   /** `ctx` is the sound-effect context, once audio has been unlocked. */
   constructor(private ctx: () => AudioContext | null, volume: number) {
@@ -66,7 +66,7 @@ export class Ambience {
 
   /** Fade everything out (leaving a game for the menu). */
   silence(): void {
-    this.set({ ark: 0, wind: 0, storm: 0, base: 0 })
+    this.set({ ark: 0, wind: 0, storm: 0, base: 0, rain: 0 })
   }
 
   private set(levels: BedLevels): void {

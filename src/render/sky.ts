@@ -114,6 +114,21 @@ export interface SkyDome {
     uSun: { value: THREE.Vector3 }
     uColor: { value: THREE.Color }
     uAlpha: { value: number }
+    /** Share of the sky under cloud, and its colour. */
+    uCloud: { value: number }
+    uCloudCol: { value: THREE.Color }
+    /** Dust or fog between here and the sun, 0–1. */
+    uVeil: { value: number }
+    /** Fog on the ground: how thick, and its colour as lit now. The lower sky fades into it. */
+    uMurk: { value: number }
+    uMurkCol: { value: THREE.Color }
+    /** Ground axes the clouds are laid out on, and how far they have drifted. */
+    uEast: { value: THREE.Vector3 }
+    uNorth: { value: THREE.Vector3 }
+    uDrift: { value: THREE.Vector2 }
+    /** Lightning: brightness now and the direction of the strike. */
+    uFlash: { value: number }
+    uFlashDir: { value: THREE.Vector3 }
   }
 }
 
@@ -130,7 +145,14 @@ const SKY_FRAG = /* glsl */ `
   uniform vec3 uSun;
   uniform vec3 uColor;
   uniform float uAlpha;
+  uniform float uCloud; uniform vec3 uCloudCol; uniform float uVeil; uniform float uMurk; uniform vec3 uMurkCol;
+  uniform vec3 uEast; uniform vec3 uNorth; uniform vec2 uDrift;
+  uniform float uFlash; uniform vec3 uFlashDir;
   varying vec3 vDir;
+  float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h2(i), h2(i + vec2(1,0)), f.x), mix(h2(i + vec2(0,1)), h2(i + vec2(1,1)), f.x), f.y); }
+  float f2(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * n2(p); p = p * 2.07 + 5.3; a *= 0.5; } return s / 0.94; }
   void main() {
     vec3 d = normalize(vDir);
     float elev = dot(d, uUp);
@@ -145,11 +167,35 @@ const SKY_FRAG = /* glsl */ `
     // Sun halo; near sunset it turns blue-white, the rest of the sky dims and reddens.
     float low = 1.0 - smoothstep(0.0, 0.35, sunElev);
     vec3 haloCol = mix(vec3(1.0, 0.92, 0.8), vec3(0.62, 0.78, 1.0), low);
-    col += haloCol * (pow(cosSun, 12.0) * 0.45 + pow(cosSun, 160.0) * 0.8);
+    col += haloCol * (pow(cosSun, 12.0) * 0.45 + pow(cosSun, 160.0) * 0.8) * (1.0 - 0.85 * uVeil);
     col *= mix(1.0, 0.55, low * (1.0 - pow(cosSun, 4.0)));
     // Brighter sky with the sun higher.
     col *= 0.45 + 0.65 * smoothstep(-0.05, 0.6, sunElev);
     float a = uAlpha * day * mix(0.85, 1.0, t);
+    if (uCloud > 0.004) {
+      // A flat layer overhead: clouds crowd together toward the horizon.
+      vec2 p = vec2(dot(d, uEast), dot(d, uNorth)) / (max(elev, 0.0) + 0.16);
+      float n = f2(p * 1.15 + uDrift);
+      float m = f2(p * 2.6 + uDrift * 1.4 + 9.0);
+      float edge = 1.0 - uCloud * 1.08;
+      float cov = smoothstep(edge - 0.06, edge + 0.26, n * 0.72 + m * 0.2 + 0.08) * smoothstep(-0.02, 0.1, elev);
+      cov = max(cov, smoothstep(0.75, 1.0, uCloud) * smoothstep(-0.05, 0.05, elev));
+      // Lit from above and thickest in the middle: pale rims, grey undersides, a glow where the sun is behind.
+      float lit = (0.42 + 0.7 * smoothstep(-0.05, 0.6, sunElev)) * day;
+      vec3 cc = uCloudCol * (0.62 + 0.62 * m - 0.18 * cov * uCloud) * lit;
+      cc += haloCol * pow(cosSun, 8.0) * 0.22 * (1.0 - uCloud * 0.75) * day;
+      col = mix(col, cc, cov * 0.94);
+      a = mix(a, max(a, 0.96), cov * uAlpha);
+    }
+    if (uMurk > 0.004) {
+      float mk = min(1.0, uMurk * 2.6) * (1.0 - smoothstep(0.02, 0.12 + 1.1 * uMurk, elev));
+      col = mix(col, uMurkCol, mk);
+      a = max(a, mk * uAlpha);
+    }
+    if (uFlash > 0.003) {
+      float near = pow(max(dot(d, uFlashDir), 0.0), 5.0);
+      col += vec3(0.62, 0.7, 0.95) * uFlash * (0.10 + 0.6 * near);
+    }
     gl_FragColor = vec4(col, a);
   }
 `
@@ -160,6 +206,10 @@ export function buildSkyDome(): SkyDome {
     uSun: { value: new THREE.Vector3(1, 0, 0) },
     uColor: { value: new THREE.Color(0.8, 0.6, 0.45) },
     uAlpha: { value: 0 },
+    uCloud: { value: 0 }, uCloudCol: { value: new THREE.Color(0.8, 0.8, 0.8) }, uVeil: { value: 0 },
+    uMurk: { value: 0 }, uMurkCol: { value: new THREE.Color(0.8, 0.8, 0.8) },
+    uEast: { value: new THREE.Vector3(1, 0, 0) }, uNorth: { value: new THREE.Vector3(0, 0, 1) }, uDrift: { value: new THREE.Vector2() },
+    uFlash: { value: 0 }, uFlashDir: { value: new THREE.Vector3(1, 0, 0) },
   }
   const mesh = new THREE.Mesh(
     new THREE.SphereGeometry(1, 48, 24),

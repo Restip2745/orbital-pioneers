@@ -5,6 +5,7 @@ import type { Person } from './roster'
 import { levelOf } from './hinterland'
 import { fmtBag, migrate, routeBetween, routeCut } from './network'
 import { crisisDef } from './crisis'
+import { weatherAt } from './weather'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from './policy'
 import { recall, remember, scheduleFollowup, shiftTrust, trustOf } from './saga'
 
@@ -31,7 +32,7 @@ export interface EventOption {
 export interface EventDef {
   id: string
   /** Illustration key for the dialog. */
-  art: 'medical' | 'repair' | 'discovery' | 'robot' | 'people' | 'flare' | 'impact' | 'build' | 'crowd'
+  art: 'medical' | 'repair' | 'discovery' | 'robot' | 'people' | 'flare' | 'impact' | 'build' | 'crowd' | 'storm'
   /** Only comes as a follow-up to an earlier event (never rolled at random). */
   followOnly?: boolean
   /** Relative likelihood at this base right now (0 = can't happen). */
@@ -1111,6 +1112,149 @@ EVENTS.push(
           },
         },
       ],
+  },
+)
+
+// ── Everyday weather ──────────────────────────────────────────────────────
+
+/** Weather in which someone outside can lose the way back. */
+const BLINDING = new Set(['fog', 'gust', 'drift', 'dune', 'downpour', 'snow', 'hotwind', 'co2frost'])
+
+EVENTS.push(
+  {
+    id: 'wx_lost',
+    art: 'storm',
+    weight: (g, b) => {
+      const wx = weatherAt(g, b.col, b.row)
+      return g.peopleAt(b.id).length >= 3 && !wx.storm && BLINDING.has(wx.kind.id) && wx.k > 0.4 ? 5 : 0
+    },
+    create: (g, b) => {
+      const p = pickFor(g, b, /地質|工程|技師|建造/)
+      return p ? { people: [p.id], vars: { wx: weatherAt(g, b.col, b.row).kind.name } } : null
+    },
+    // The one who is out there can't report it.
+    reporter: (g, ev, b) => byRole(g, b, /通訊|系統|領航/, ev.people) ?? (g.manager(b)?.id !== ev.people[0] ? g.manager(b) : byRole(g, b, /./, ev.people)),
+    title: (g, ev) => `${nm(g, ev)}在${ev.vars.wx}中失聯`,
+    text: (g, ev, b) => `${who(g, ev)}出艙檢查外圍的感測器，回程時${ev.vars.wx}忽然變重，能見度掉到幾公尺。最後一次定位在「${b.name}」外八百公尺，無線電只剩雜訊，維生包還有四小時。`,
+    options: (g, ev, b) => {
+      const lose = () => {
+        const p = alive(g, ev)
+        if (p) g.removePerson(p.id, `在${ev.vars.wx}中迷路`)
+        scheduleFollowup(g, b, 'memorial', 3 + g.random() * 4, [], { n0: nm(g, ev) })
+      }
+      return [
+        {
+          label: '全員牽繩出去找', detail: '幾乎一定找得到人。三天內建造人力 −30%，搜索的人可能受傷。', trust: 5,
+          resolve: () => {
+            g.addLaborMod(b, 0.7, 3, '出動搜救')
+            if (g.roll(0.2)) g.addLaborMod(b, 0.92, 8, '搜救受傷')
+            if (g.roll(0.05)) { lose(); return `大家排成一列，一公尺一公尺地找。找到${nm(g, ev)}的時候，維生包已經空了。` }
+            return `大家牽著繩排成一列往外走，兩小時後踢到了${nm(g, ev)}的靴子。人凍壞了，但還活著。`
+          },
+        },
+        ...(b.robots >= 1 ? [{
+          label: '派機器人去找', detail: '人不必冒險。八成五機會把人帶回來，機器人有兩成機會陷在外面。',
+          resolve: () => {
+            const robot = g.roll(0.2) ? g.pickOne(g.peopleAt(b.id, 'robot')) : undefined
+            if (robot) g.removePerson(robot.id, `在${ev.vars.wx}中失去訊號`)
+            if (g.roll(0.15)) { lose(); return `機器人靠熱影像搜了一整夜，還是晚了一步。${nm(g, ev)}沒能回來。` }
+            return `機器人靠熱影像找到蹲在岩塊後面的${nm(g, ev)}，把人扶了回來。${robot ? `另一台 ${robot.name} 沒有跟上，再也沒有訊號。` : ''}`
+          },
+        }] : []),
+        {
+          label: '點亮所有燈，鳴信標等', detail: '不派人出去。七成機會自己走得回來。', trust: -2,
+          resolve: () => {
+            if (g.roll(0.3)) { lose(); return `燈亮了一整夜。天氣好轉後，大家在離氣閘不到兩百公尺的地方找到${nm(g, ev)}。` }
+            return `三小時後有人敲氣閘的門。${nm(g, ev)}是一路追著信標的閃光走回來的。`
+          },
+        },
+        ...decree(g, 'safety', 'strict', {
+          label: '搜救，今後壞天氣一律不准單獨出艙', detail: '三天內建造人力 −30%。',
+          also: () => { g.addLaborMod(b, 0.7, 3, '出動搜救'); return `${nm(g, ev)}被牽繩隊找了回來。從今天起，所有哨站出艙都要兩人一組、全程連線。` },
+        }),
+      ]
+    },
+  },
+  {
+    id: 'wx_cold',
+    art: 'repair',
+    weight: (g, b) => {
+      const wx = weatherAt(g, b.col, b.row)
+      return !wx.storm && wx.heat > 1.07 && b.buildings.some(x => x.done && !x.broken && x.def !== 'outpost') ? 4 : 0
+    },
+    create: (g, b) => {
+      const x = victim(g, b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost' && !y.annex))
+      const p = pickFor(g, b, FIXERS)
+      return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, c: Math.round(weatherAt(g, b.col, b.row).tempK - 273.15) } } : null
+    },
+    title: () => '寒潮凍住管線',
+    text: (g, ev, b) => `「${b.name}」外面掉到 ${ev.vars.c} °C，比平常冷得多。${g.buildingDef(String(ev.vars.def)).name}的冷卻迴路流得越來越慢，${who(g, ev)}說再幾個小時就會整條凍死。`,
+    options: (g, ev, b) => {
+      const x = b.buildings.find(y => y.uid === ev.vars.uid)
+      const name = g.buildingDef(String(ev.vars.def)).name
+      return [
+        {
+          label: '纏伴熱線', detail: '消耗 0.8 t 零件，不停機。', blocked: b.stock.parts < 0.8 ? '基地零件不到 0.8 t。' : '',
+          resolve: () => { b.stock.parts -= 0.8; return `${nm(g, ev)}帶人把整條迴路纏上伴熱線，流量慢慢回來了。` },
+        },
+        {
+          label: '先停機、把管線排空', detail: `${name}停機 3 sol，不會損壞。`,
+          resolve: () => { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 3 } return `${name}排空停機，等這波冷空氣過去再重新啟動。` },
+        },
+        {
+          label: '照常運轉，賭它撐得過去', detail: '不花材料。四成機會管線凍裂，停機 9 sol。',
+          resolve: () => {
+            if (g.roll(0.4)) { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 9 } return `半夜一聲悶響，管線從中間裂開。${name}要停上一陣子。` }
+            return `水溫在凍結邊緣撐了一夜。天亮後氣溫回升，${name}沒事。`
+          },
+        },
+        {
+          label: '全面換成抗凍管線', detail: '消耗 2 t 金屬與 1 t 零件，停機 3 sol。【長期影響】這座設施從此加固，故障和災損都大幅減少。',
+          blocked: b.stock.metals < 2 || b.stock.parts < 1 ? '基地材料不足。' : '', trust: 3,
+          resolve: () => {
+            b.stock.metals -= 2; b.stock.parts -= 1
+            reinforce(x)
+            if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 3 }
+            return `${name}的管線換成雙層真空管。下次寒潮來，它會是最後一個結冰的。`
+          },
+        },
+      ]
+    },
+  },
+  {
+    id: 'wx_fair',
+    art: 'discovery',
+    weight: (g, b) => {
+      const wx = weatherAt(g, b.col, b.row)
+      return !wx.storm && wx.kind.tone === 'good' && wx.work > 1 && b.adults >= 3 ? 0.8 : 0
+    },
+    create: (g, b) => {
+      const m = g.manager(b)
+      return m ? { people: [m.id], vars: { wx: weatherAt(g, b.col, b.row).kind.name } } : null
+    },
+    reporter: 'manager',
+    title: () => '難得的好天氣',
+    text: (g, ev, b) => `「${b.name}」這幾天天氣特別好（${ev.vars.wx}），預報還會再撐一陣子。${who(g, ev)}問：要趁現在做點什麼？`,
+    options: (g, ev, b) => [
+      {
+        label: '全力趕工', detail: '三天內建造人力 +30%，大家會累。', trust: -2,
+        resolve: () => { g.addLaborMod(b, 1.3, 3, '好天氣趕工'); return '所有能出艙的人都出去了，工地的燈連亮三天。' },
+      },
+      {
+        label: '檢修戶外設施', detail: '消耗 1 t 零件，加固一座設施：故障和災損都大幅減少。',
+        blocked: b.stock.parts < 1 ? '基地零件不到 1 t。' : !b.buildings.some(x => x.done && !x.broken && !x.hard && x.def !== 'outpost') ? '沒有需要加固的設施。' : '',
+        resolve: () => {
+          b.stock.parts -= 1
+          const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && !y.hard && y.def !== 'outpost'))
+          reinforce(x)
+          return `${nm(g, ev)}帶隊把${x ? g.buildingDef(x.def).name : '設施'}從裡到外檢查了一遍，該鎖的鎖緊，該換的換掉。`
+        },
+      },
+      {
+        label: '放半天假', detail: '一天內建造人力 −20%，大家會記得。', trust: 5,
+        resolve: () => { g.addLaborMod(b, 0.8, 1, '放假半天'); return '有人帶著摺疊椅出艙，坐在外面看了一下午的地平線。' },
+      },
+    ],
   },
 )
 

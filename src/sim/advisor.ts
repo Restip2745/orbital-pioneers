@@ -1,4 +1,5 @@
 import { lockReason } from './hinterland'
+import { climateAt } from './weather'
 import type { Game, TileView } from './game'
 import { FUEL_RUN_MIN_GAIN, ITEMS, PERSON, STOCK_NAMES, scalesPower } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
@@ -209,8 +210,11 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   let freeHands = b.adults + b.robots - b.buildings.reduce((n, x) => n + g.buildingDef(x.def).staff, 0)
   const reserve = builderReserve(b)
   // Power: today's surplus, plus what is queued (solar at today's sunlight), minus queued loads.
-  let powerSpare = r.powerGen - r.powerUse
-    + queued.reduce((a, d) => a + (d.solarPeakKw ?? 0) * r.solarFactor + Math.max(0, d.power ?? 0) + Math.min(0, d.power ?? 0), 0)
+  // By an average day, not by today's weather.
+  const powerGen = r.inStorm ? r.powerGen : r.powerMean ?? r.powerGen
+  const sunlight = g.solarFactor(b).factor * climateAt(g, b.col, b.row).solar
+  let powerSpare = powerGen - r.powerUse
+    + queued.reduce((a, d) => a + (d.solarPeakKw ?? 0) * sunlight + Math.max(0, d.power ?? 0) + Math.min(0, d.power ?? 0), 0)
   let shortHands = false
   const unlockedEarly = (id: string) => !lockReason(g, b, g.buildingDef(id))
   const add = (a: Advice) => {
@@ -246,7 +250,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
       }
       // Planned: later suggestions see the hands and power this one will take.
       freeHands -= def.staff
-      powerSpare += (def.power ?? 0) + (def.solarPeakKw ?? 0) * r.solarFactor
+      powerSpare += (def.power ?? 0) + (def.solarPeakKw ?? 0) * sunlight
     }
     out.push(a)
   }
@@ -299,7 +303,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     add({ text: '加蓋居住艙', why: `${pop} 人擠在 ${r.housing} 人的空間裡，士氣和效率都在下降。`, build: 'habitat', urgent: true })
   }
   // 3. Power. Judge by clear-sky output: a dust storm passes, and arrays built for it sit idle afterwards.
-  if (!r.inStorm && !powerQueued && r.powerGen < r.powerUse) power(true, '電力不足。')
+  if (!r.inStorm && !powerQueued && powerGen < r.powerUse) power(true, '電力不足。')
   // 3b. The planet's crisis is coming (or here): life support has to stay powered through it.
   const ready = g.state.crisis ? readiness(g, b) : null
   if (ready && pop > 0 && !ready.power.ok && !powerQueued) {
