@@ -35,7 +35,7 @@
       "PumpBlue",
       "Seam",
       "CraneYellow",
-      "RobotPaint"
+      "RobotPaint", "BotGrey", "BotDark"
     ],
     "grain": [
       "Regolith",
@@ -50,7 +50,7 @@
       "Tholin",
       "Soil",
       "Road",
-      "IceSnow"
+      "IceSnow", "Weave"
     ],
     "foil": [
       "Foil",
