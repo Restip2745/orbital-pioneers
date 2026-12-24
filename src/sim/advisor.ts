@@ -6,6 +6,7 @@ import { TILE_COLS, TILE_ROWS } from './terrain'
 import { specialtyMul } from './network'
 import type { BaseState, Stock } from './state'
 import { readiness, underCrisis } from './crisis'
+import { buyPower, goodsDemand, goodsMade, regimeOf } from './regime'
 
 export interface SiteFactor {
   label: string
@@ -376,6 +377,10 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   }
   if (g.hasBuildingDef('seawater') && b.ocean && g.state.ocean?.choice !== 'protect' && count('seawater') < 2 && !queued.some(d => d.id === 'seawater')) {
     add({ text: `建造${g.buildingDef('seawater').name}`, why: '鑽孔已經通到海洋，海水裡溶著這顆星球最缺的金屬和碳。', build: 'seawater' })
+  }
+  // Credits need something to buy; an outpost with a road can count on its neighbours' workshops first.
+  if (regimeOf(b).paid && goodsDemand(b) > goodsMade(b) && buyPower(b) < 0.9 && !queued.some(d => d.id === 'workshop')) {
+    add({ text: `${has('workshop') ? '加蓋' : '建造'}生活工坊`, why: '大家領了點數，卻買不到東西，幹勁和信任都會下滑。', build: 'workshop', essential: true })
   }
   // 10. Growing out of the ark's supply.
   if ((sh.embryos > 0 || b.embryos > 0) && !has('gestation')) add({ text: '建造人工子宮實驗室', why: '把胚胎培育成新一代殖民者。', build: 'gestation' })

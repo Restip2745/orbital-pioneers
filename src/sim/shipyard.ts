@@ -17,6 +17,7 @@ import type { Game } from './game'
 import type { ArkSegmentDef } from '../data/types'
 import { emptyStock, type BaseState, type Stock, type YardState } from './state'
 import { keepTarget } from './network'
+import { projectRate } from './budget'
 import { shiftTrust, trustOf } from './saga'
 
 export const YARD_MIN_CREW = 4
@@ -150,7 +151,7 @@ function stepLaunches(g: Game, dtSols: number): void {
     // What a fuel-free launcher here can carry; rockets load the rest first.
     const bulkOnly = new Set(ls.filter(l => !l.def.methaloxPerT).flatMap(l => (l.def.only ?? BULK) as (keyof Stock)[]))
     for (const l of ls) {
-      let cap = l.def.tPerSol * l.staff * dtSols
+      let cap = l.def.tPerSol * l.staff * dtSols * projectRate(g)
       const keys = [...((l.def.only ?? BULK) as (keyof Stock)[])].sort((a, c) => Number(bulkOnly.has(a)) - Number(bulkOnly.has(c)))
       // Electronics ride along in the rockets (0.2 t each), whole units only, ahead of bulk cargo.
       if (l.def.items && cap > 0) {

@@ -148,6 +148,12 @@ export const TIER1: TechTier = {
       cost: { metals: 4, polymers: 2, parts: 1 }, labor: 20, power: -10, staff: 1, logistics: 2,
     },
     {
+      id: 'workshop', name: '生活工坊', category: 'living', minLevel: 2,
+      description: '縫衣、做家具、把多的糧食做成點心。每 sol 約 0.06 t 生活物資，夠 150 人用。只有薪資制和自治交易的哨站會用到，多的會經路線送給需要的哨站。',
+      cost: { metals: 4, polymers: 3, parts: 1 }, labor: 20, power: -25, staff: 2, makesGoods: 0.06,
+      consumes: { metals: 0.04, polymers: 0.02, food: 0.01 },
+    },
+    {
       id: 'lab', name: '地面研究站', category: 'science', minLevel: 2,
       description: '地質、化學與生物實驗室。每 sol 產生 0.4 研究點，並是無塵電子廠的前置設施。',
       cost: { metals: 4, polymers: 3, parts: 2 }, labor: 25, power: -20, staff: 2, humanOnly: true, research: 0.4,

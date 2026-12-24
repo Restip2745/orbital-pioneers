@@ -117,7 +117,7 @@ export function runsInShelter(g: Game, x: BuildingState): boolean {
 
 /** Breakdown rate of one facility relative to an ordinary one on an ordinary day. */
 export function wearMul(g: Game, b: BaseState, x: BuildingState): number {
-  let m = (g.buildingDef(x.def).wear ?? 1) * policyFx(g).wear * (x.worn ? WORN_WEAR : 1)
+  let m = (g.buildingDef(x.def).wear ?? 1) * policyFx(g, b).wear * (x.worn ? WORN_WEAR : 1)
   const c = liveCrisis(g)
   if (!c) return m * (x.hard ? HARD_EVERYDAY : 1)
   m *= scaled(c.def.wear, c.severity) * (x.hard ? HARD_CRISIS : 1) * (b.crisisGuard ? 0.5 : 1)
@@ -281,11 +281,11 @@ export function stepCrisis(g: Game, dtSols: number): void {
   }
   if (s.t >= c.end) { finish(g, def); return }
   // Whoever goes on working outside takes the risk.
-  const acc = ACCIDENT * c.severity * policyFx(g).accidents
+  const acc = ACCIDENT * c.severity
   for (const b of s.bases) if (!b.shelter && b.adults > 0) {
     const list = breakable(b)
     const hard = list.length ? list.filter(x => x.hard).length / list.length : 0
-    g.accident(b, acc * (1 - 0.75 * hard) * Math.min(OUTSIDE, b.adults) * dtSols, `「${def.name}」期間的戶外作業意外`)
+    g.accident(b, acc * policyFx(g, b).accidents * (1 - 0.75 * hard) * Math.min(OUTSIDE, b.adults) * dtSols, `「${def.name}」期間的戶外作業意外`)
   }
   if (!c.mid && s.t >= c.start + (c.end - c.start) * 0.35) {
     // The least prepared outpost with people in it, if it isn't busy with something else.
