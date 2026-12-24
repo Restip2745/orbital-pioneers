@@ -62,7 +62,7 @@ export class PrologueStage {
       const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 })
       this.composer = new EffectComposer(this.renderer, target)
       this.pass = new RenderPass(new THREE.Scene(), this.camera)
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.42, 0.6, 1.15)
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.2, 0.5, 1.6)
       keepFinite(this.bloom.materialHighPassFilter)
       this.composer.addPass(this.pass)
       this.composer.addPass(this.bloom)

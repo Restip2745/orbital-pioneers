@@ -15,7 +15,7 @@ export class BridgeRoom {
   private stale = true
   private acts = new Map<Actor, Act>()
   private shot = ''
-  private key = new THREE.SpotLight(0xfff3e4, 15, 9, 0.75, 0.9, 1.6)
+  private key = new THREE.SpotLight(0xfff3e4, 17, 9, 0.75, 0.9, 1.6)
   private rim = new THREE.SpotLight(0xdfeaff, 14, 9, 0.8, 0.9, 1.6)
 
   constructor(kit: HeroKit, cast: Cast, low: boolean, accent: string, screens: THREE.Texture) {
@@ -96,7 +96,7 @@ export class BridgeRoom {
   refresh(): void { this.stale = true }
 
   update(shot: string, t: number, dt: number): void {
-    lightGain.value.set(0.3, 1)
+    lightGain.value.set(0.23, 0.9)
     if (shot !== this.shot) {
       this.shot = shot
       for (const { a, act } of this.actors) { this.acts.set(a, act(shot)); if (shot !== 'go') a.cut() }

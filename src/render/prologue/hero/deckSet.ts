@@ -44,7 +44,7 @@ export class DeckSet implements PrologueSet {
     vertexShader: 'varying float vK; varying vec3 vN; varying vec3 vP; void main() { vK = clamp(-position.y / 5.0, 0.0, 1.0); vN = normalMatrix * normal; vec4 p = modelViewMatrix * vec4(position, 1.0); vP = p.xyz; gl_Position = projectionMatrix * p; }',
     fragmentShader: 'varying float vK; varying vec3 vN; varying vec3 vP; void main() { float k = clamp(vK, 0.0, 1.0); float f = clamp(abs(dot(normalize(vN), normalize(vP))), 0.0, 1.0); gl_FragColor = vec4(vec3(0.75, 0.87, 1.0), 0.16 * f * f * (1.0 - k) * (1.0 - k) * smoothstep(0.0, 0.03, k)); }',
   }))
-  private lampGlow = glow(0xdcebff, 0.3, 0.8)
+  private lampGlow = glow(0xdcebff, 0.16, 0.7)
   private vapour = new Puffs(90, 0xd6e6f5)
   private captain: Actor
   private crew: Actor[]
@@ -80,7 +80,7 @@ export class DeckSet implements PrologueSet {
     this.robot = r ? new Actor(r.model, true, 9, 0, r.face) : null
     for (const a of this.all()) this.root.add(a.group)
     this.sleepers()
-    this.scene.environmentIntensity = 1.35
+    this.scene.environmentIntensity = 1.15
   }
 
   private all(): Actor[] { return [this.captain, ...this.crew, ...(this.robot ? [this.robot] : [])] }
@@ -165,7 +165,7 @@ export class DeckSet implements PrologueSet {
   private lampsOver(x: number, z: number, k = 1): void {
     this.key.position.set(x - 0.85, 2.5, z + 1.1)
     this.key.target.position.set(x, 1.0, z)
-    this.key.intensity = 17 * k
+    this.key.intensity = 14 * k
     this.rim.position.set(x + 0.35, 2.5, z - 1.6)
     this.rim.target.position.set(x, 1.1, z)
     this.rim.intensity = 13 * k
@@ -176,7 +176,7 @@ export class DeckSet implements PrologueSet {
     this.clock += dt
     const z = inPod(OPEN[0]).z, fog = this.scene.fog as THREE.FogExp2
     const breathe = (b: number) => 0.95 + 0.05 * Math.sin(this.clock * 0.8 + b * 1.7)
-    lightGain.value.set(0.3, shot === 'patrol' ? 1.25 : 1)
+    lightGain.value.set(0.25, shot === 'patrol' ? 1.2 : 1)
     let view: View
     if (shot === 'patrol') {
       this.power(() => 0, breathe)
@@ -224,7 +224,7 @@ export class DeckSet implements PrologueSet {
         })
         this.lampsOver(0, z - 2.2)
         this.key.position.set(-0.5, 2.5, z + 0.4)
-        this.rim.position.set(0.3, 2.5, z - 5.2)
+        this.rim.position.set(0.25, 2.5, z - 5.2)
         const k = smooth(0, 7, t)
         view = { pos: mixV(v3(-0.2, 1.62, z + 2.5), v3(-0.12, 1.68, z + 1.9), k), look: v3(0, 1.22, z - 3), fov: 42 }
       }
@@ -235,10 +235,10 @@ export class DeckSet implements PrologueSet {
       const h = this.robot.rig.at('Head'), f = v3(0, 0, 1).applyQuaternion(this.robot.rig.turn('Head'))
       this.headlamp.position.copy(h).addScaledVector(f, 0.16)
       this.headlamp.target.position.copy(h).addScaledVector(f, 6).add(v3(0, -1.2, 0))
-      this.headlamp.intensity = 20
+      this.headlamp.intensity = 4.5
       // The pods it passes light its near side.
-      this.podLight.position.set(h.x - 0.75, 1.3, h.z + 0.55)
-      this.podLight.intensity = 2.6
+      this.podLight.position.set(h.x - 0.45, h.y, h.z + 0.6)
+      this.podLight.intensity = 1.3
       this.beam.visible = true
       this.beam.position.copy(this.headlamp.position)
       this.beam.quaternion.setFromUnitVectors(v3(0, -1, 0), this.headlamp.target.position.clone().sub(this.headlamp.position).normalize())

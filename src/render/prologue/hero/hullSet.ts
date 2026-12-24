@@ -21,7 +21,7 @@ export class HullSet implements PrologueSet {
   readonly sky = buildSpace()
   readonly ark = new ArkRig()
   private root = new THREE.Group()
-  private sun = new THREE.DirectionalLight(0xfff4e6, 2.6)
+  private sun = new THREE.DirectionalLight(0xfff4e6, 3.2)
   private arc = new THREE.PointLight(0xbcd6ff, 0, 7, 1.7)
   private flash = glow(0xdceaff, 0.4)
   private sparks = new Puffs(150, 0xffc98a, true)
@@ -53,13 +53,13 @@ export class HullSet implements PrologueSet {
     this.beads.frustumCulled = false
     this.root.add(this.sun, this.sun.target, this.arc, this.flash, this.sparks.group, this.torch, this.beads, this.robot.group)
     this.placeArk()
-    this.scene.environmentIntensity = 0.9
+    this.scene.environmentIntensity = 0.6
   }
 
   /** The whole ark at real size, turned and moved so the detailed piece lies on its hull. */
   private placeArk(): void {
     const g = new THREE.Group(), a = this.ark.group
-    this.ark.setLights(0.1)
+    this.ark.setLights(0.1, 0.6)
     a.updateWorldMatrix(true, true)
     const hit = new THREE.Raycaster(v3(0.0585, 0.6, -0.2), v3(0, -1, 0), 0, 1).intersectObject(this.ark.ship.group, true)[0]
     const at = hit?.point ?? v3(0, 0.1, -0.2)

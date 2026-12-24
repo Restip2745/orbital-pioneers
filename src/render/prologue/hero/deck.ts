@@ -84,7 +84,7 @@ export class Deck {
       let m = mats.get(n)
       if (m) return m
       if (n === 'lamp' || n === 'cold' || n === 'strip' || n === 'status') m = new THREE.MeshBasicMaterial({ color: 0xffffff })
-      else if (n === 'glass') m = new THREE.MeshStandardMaterial({ color: 0xcfe4ee, map: frost, transparent: true, opacity: 0.9, roughness: 0.12, metalness: 0, depthWrite: false, side: THREE.DoubleSide })
+      else if (n === 'glass') m = new THREE.MeshStandardMaterial({ color: 0xcfe4ee, map: frost, transparent: true, opacity: 0.9, roughness: 0.16, metalness: 0, depthWrite: false, side: THREE.DoubleSide })
       else { m = roomMaterial(n, kit.tiles, light, low ? 8 : SHADE_BALLS) }
       if (m instanceof THREE.MeshStandardMaterial) this.mats.push(m)
       mats.set(n, m)

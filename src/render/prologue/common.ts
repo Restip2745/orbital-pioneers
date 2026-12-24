@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { buildModules, buildShip } from '../models'
+import { Skin } from './daylight'
 import { MODULE_MAP } from '../../data/modules'
 import { cloneModel, modelClip } from '../assets'
 import { buildNebula, buildStars } from '../sky'
@@ -88,7 +89,7 @@ export function buildSpace(): THREE.Group {
   const neb = buildNebula()
   const m = neb.material as THREE.ShaderMaterial
   // Fainter than behind the map: these pictures are mostly sky.
-  m.fragmentShader = m.fragmentShader.replace('dens * 0.55', 'dens * 0.2')
+  m.fragmentShader = m.fragmentShader.replace('dens * 0.55', 'dens * 0.11')
   g.add(neb, buildStars())
   return g
 }
@@ -105,11 +106,11 @@ export class Star {
   set(dir: THREE.Vector3, size: number, color: THREE.Color): void {
     this.group.position.copy(dir).multiplyScalar(800)
     this.core.scale.setScalar(44 * size)
-    this.halo.scale.setScalar(200 * size)
-    this.wide.scale.setScalar(900 * size)
+    this.halo.scale.setScalar(130 * size)
+    this.wide.scale.setScalar(520 * size)
     this.core.material.color.copy(color).lerp(new THREE.Color(1, 1, 1), 0.7).multiplyScalar(9)
     this.halo.material.color.copy(color).multiplyScalar(0.8)
-    this.wide.material.color.copy(color).multiplyScalar(0.07)
+    this.wide.material.color.copy(color).multiplyScalar(0.05)
   }
 }
 
@@ -185,7 +186,6 @@ export class Plume {
 // ── The ark ─────────────────────────────────────────────────────────────────
 
 const slotsOf = (id: string) => MODULE_MAP.get(id)?.slots ?? 1
-const LIT = /^(Window|WarmLight|FarmGlow)/
 
 interface Mounted {
   obj: THREE.Object3D
@@ -211,8 +211,8 @@ export class ArkRig {
   readonly cruise = buildCruiseStage()
   readonly cruisePlume = new Plume(0.055, 0.3, 3.4, 0xe8f0ff, 0x6a7dff)
   private mods: Mounted[] = []
-  private lit = new Map<THREE.Material, THREE.MeshStandardMaterial>()
-  private level = 1
+  /** The ark's own copies of the game's materials, and its lamps. */
+  readonly skin = new Skin()
   spin = 0.35
   /** A module reached its slot. */
   onDock: () => void = () => {}
@@ -221,33 +221,12 @@ export class ArkRig {
     this.group.add(this.ship.group, this.cruise)
     this.cruisePlume.group.position.z = CRUISE_END
     this.cruise.add(this.cruisePlume.group)
-    this.ownLights(this.ship.group)
+    this.skin.dress(this.ship.group)
+    this.skin.dress(this.cruise)
   }
 
-  private ownLights(o: THREE.Object3D): void {
-    o.traverse(c => {
-      const m = c as THREE.Mesh
-      const mat = m.material as THREE.MeshStandardMaterial
-      if (!m.isMesh || !LIT.test(mat.name)) return
-      let own = this.lit.get(mat)
-      if (!own) {
-        own = mat.clone()
-        own.userData.full = mat.emissiveIntensity
-        own.emissiveIntensity = mat.emissiveIntensity * this.level
-        this.lit.set(mat, own)
-      }
-      m.material = own
-    })
-  }
-
-  /** How many of the ship's lights are on, 0 to 1. */
-  setLights(k: number): void {
-    this.level = k
-    for (const m of this.lit.values()) {
-      m.emissiveIntensity = (m.userData.full as number) * k
-      m.color.setScalar(0.08 + 0.5 * k)
-    }
-  }
+  /** How many of the ship's lights are on, and how much sunlight the camera is set for, 0 to 1. */
+  setLights(on: number, sun = 0): void { this.skin.set(on, sun) }
 
   /** Fit these modules. Animated: tugs bring the new ones in and take the old ones away. */
   setModules(ids: string[], animate: boolean): void {
@@ -261,7 +240,7 @@ export class ArkRig {
       const key = `${obj.userData.module}@${obj.position.toArray().map(n => n.toFixed(3)).join()}`
       const i = left.findIndex(m => m.key === key)
       if (i >= 0) { keep.push(left.splice(i, 1)[0]); continue }
-      this.ownLights(obj)
+      this.skin.dress(obj)
       const home = obj.position.clone()
       const out = v3(home.x, home.y, 0).normalize()
       add.push({ obj, key, home, out, t: 0, mode: animate ? 'in' : 'home', tug: null })
@@ -289,6 +268,7 @@ export class ArkRig {
   private giveTug(m: Mounted): void {
     if (m.tug) return
     m.tug = buildTug()
+    this.skin.dress(m.tug)
     m.tug.position.set(0.075, 0, 0)
     m.obj.add(m.tug)
   }
@@ -421,7 +401,7 @@ function buildTug(): THREE.Group {
     t.position.set(0.02, s * 0.021, 0)
     g.add(t)
   }
-  const lamp = glow(0xfff0d0, 0.05, 0.9)
+  const lamp = glow(0xfff0d0, 0.012, 0.7)
   lamp.position.set(-0.004, 0, 0.03)
   g.add(lamp)
   const jet = new Plume(0.004, 0.022, 0.12, 0xf4f8ff, 0xbfd0e8)
