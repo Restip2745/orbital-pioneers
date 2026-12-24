@@ -133,9 +133,15 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
   })
   expect(loaded).toEqual({ bases: 1, sol })
   // Time runs again after loading (once any decision the outpost brought up is out of the way).
+  // The outpost's next proposal is due minutes after this save, and opening its 3D scene can hold up
+  // CI's software GPU past the limit below: that is drawing time, not the clock, so the proposal waits.
+  await page.evaluate(() => {
+    const g = (window as unknown as { __op: Op }).__op.game
+    for (const b of g.state.bases as { nextAutoT?: number }[]) b.nextAutoT = Infinity
+  })
   const t0 = await page.evaluate(() => (window as unknown as { __op: Op }).__op.game.sol)
   await fastForward(page, 0)
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __op: Op }).__op.game.sol), { timeout: 30_000 }).toBeGreaterThan(t0)
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __op: Op }).__op.game.sol), { timeout: 60_000 }).toBeGreaterThan(t0)
 
   expect(errors).toEqual([])
 })

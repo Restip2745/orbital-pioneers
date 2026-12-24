@@ -176,12 +176,12 @@ describe('tidally locked world', () => {
     expect(localize(p, '修建車隊路線')).toBe('修建車隊路線與輸電線')
   })
 
-  it('an autonomous outpost keeps itself powered for 60 sols', () => {
+  it('an autonomous outpost keeps itself powered for 75 sols', () => {
     const g = world('TL4')
     const s = siteAt(g, -0.1)
     const b = g.foundBase(s.col, s.row, '自治站', 20, 4, rich)
     g.stopOnDecisions = false
-    for (let i = 0; i < 60; i++) { g.advance(g.solSeconds); g.state.events = []; g.state.requests = [] }
+    for (let i = 0; i < 75; i++) { g.advance(g.solSeconds); g.state.events = []; g.state.requests = [] }
     expect(b.rates.powerGen).toBeGreaterThanOrEqual(b.rates.lifePower!)
   }, 60_000)
 

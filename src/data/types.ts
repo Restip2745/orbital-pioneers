@@ -259,6 +259,8 @@ export interface BuildingDef {
   robotSols?: number
   /** Makes ship-only items on the ground, units per sol. */
   makesItems?: Record<string, number>
+  /** Makes life goods (what credits buy), t per sol at full staffing. */
+  makesGoods?: number
   /** Research points per sol at full staffing. */
   research?: number
   /** Multiplies the cargo capacity of this outpost's routes and cuts hinterland haul losses. */

@@ -11,7 +11,7 @@ import { cloneModel } from './assets'
 
 /** Building types people walk between in shirt sleeves: these get walkway tubes. */
 const PRESSURISED = new Set([
-  'outpost', 'habitat', 'berm', 'greenhouse', 'gestation', 'lab', 'fab', 'robotworks', 'cleanroom', 'depot', 'atmo', 'arkhull',
+  'outpost', 'habitat', 'berm', 'greenhouse', 'gestation', 'lab', 'fab', 'robotworks', 'cleanroom', 'depot', 'atmo', 'arkhull', 'workshop',
 ])
 
 export interface SiteSlot {
