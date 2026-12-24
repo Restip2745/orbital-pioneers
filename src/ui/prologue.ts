@@ -355,6 +355,7 @@ export class Prologue {
     await this.play([{ set: 'bridge', shot: 'go', dur: 3.8, lines: [{ at: 0.2, who: cap, text: `傾角 ${this.inc}°，收到。全員就位，準備捕獲燒機。` }] }], true)
     if (this.closed) return
     await this.black()
+    this.stage.stop()
     this.el.classList.add('waiting')
     await this.host.ready()
     this.close()
@@ -433,7 +434,11 @@ export class Prologue {
     await this.black()
     if (this.closed) return
     const slow = setTimeout(() => this.el.classList.add('waiting'), 500)
-    await need?.()
+    if (need) {
+      // Nothing to see: leave the whole machine to the work.
+      this.stage.stop()
+      await need()
+    }
     if (this.closed) return
     change()
     if (this.game) this.host.warm()

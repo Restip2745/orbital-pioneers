@@ -31,12 +31,15 @@ export async function sampleHeights(terrain: Terrain, onProgress?: (f: number) =
 
 /** Lets the page draw whenever `sliceMs` of work has gone by; true when it did. */
 export function pacer(sliceMs: number): () => Promise<boolean> {
-  let from = performance.now()
+  let from = performance.now(), slice = sliceMs
   return async () => {
-    if (performance.now() - from < sliceMs) return false
+    const now = performance.now()
+    if (now - from < slice) return false
     // A short slice means something is animating: leave it most of the frame.
     await new Promise(r => setTimeout(r, sliceMs < 20 ? 12 : 0))
     from = performance.now()
+    // On a slow machine each pause costs a whole long frame: work longer in between, or it never ends.
+    slice = Math.max(sliceMs, Math.min(60, (from - now) * 0.4))
     return true
   }
 }
