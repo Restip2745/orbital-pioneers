@@ -63,6 +63,73 @@ export function buildPlanetGeometry(grid: Float32Array, radiusKm: number, segW =
   return geo
 }
 
+/**
+ * The drawn planet surface under any direction: the exact face of the mesh
+ * (not the smooth height field, which can lie hundreds of metres off it), and
+ * the smooth normal the shader sees there.
+ */
+export class MeshGround {
+  private readonly pos: THREE.BufferAttribute
+  private readonly nor: THREE.BufferAttribute
+  private readonly w: number
+  private readonly h: number
+
+  constructor(geo: THREE.SphereGeometry) {
+    this.pos = geo.attributes.position as THREE.BufferAttribute
+    this.nor = geo.attributes.normal as THREE.BufferAttribute
+    this.w = geo.parameters.widthSegments
+    this.h = geo.parameters.heightSegments
+  }
+
+  /** Radius of the surface along unit direction (x, y, z); the normal goes into `n` if given. */
+  at(x: number, y: number, z: number, n?: THREE.Vector3): number {
+    const { w, h } = this
+    // three.js SphereGeometry: x = -cos(φ)·sin(θ), z = sin(φ)·sin(θ).
+    let phi = Math.atan2(z, -x)
+    if (phi < 0) phi += Math.PI * 2
+    const i0 = Math.min(w - 1, Math.floor(phi / (Math.PI * 2) * w))
+    const j0 = Math.min(h - 1, Math.floor(Math.acos(Math.max(-1, Math.min(1, y))) / Math.PI * h))
+    let best = -Infinity, br = 1
+    // The mesh's edges are chords, so near one the face can be the next row's.
+    for (const dj of [0, -1, 1]) {
+      const j = j0 + dj
+      if (j < 0 || j >= h) continue
+      const a = j * (w + 1) + i0 + 1, b = a - 1, c = b + w + 1, d = c + 1
+      for (const [p, q, r] of [[a, b, d], [b, c, d]]) {
+        const s = this.hit(p, q, r, x, y, z)
+        if (s && s.min > best) {
+          best = s.min
+          br = s.t
+          if (n) {
+            n.set(0, 0, 0)
+            const wts = [s.u, s.v, s.w], idx = [p, q, r]
+            for (let k = 0; k < 3; k++) n.set(n.x + this.nor.getX(idx[k]) * wts[k], n.y + this.nor.getY(idx[k]) * wts[k], n.z + this.nor.getZ(idx[k]) * wts[k])
+            n.normalize()
+          }
+        }
+      }
+      if (best >= -1e-9) break
+    }
+    return br
+  }
+
+  /** Where the ray from the centre along (x, y, z) meets a face: distance and barycentric weights. */
+  private hit(p: number, q: number, r: number, x: number, y: number, z: number): { t: number; u: number; v: number; w: number; min: number } | null {
+    const P = this.pos
+    const ax = P.getX(p), ay = P.getY(p), az = P.getZ(p)
+    const bx = P.getX(q), by = P.getY(q), bz = P.getZ(q)
+    const cx = P.getX(r), cy = P.getY(r), cz = P.getZ(r)
+    // d·t = u·a + v·b + w·c, solved with triple products.
+    const u = x * (by * cz - bz * cy) + y * (bz * cx - bx * cz) + z * (bx * cy - by * cx)
+    const v = x * (cy * az - cz * ay) + y * (cz * ax - cx * az) + z * (cx * ay - cy * ax)
+    const w = x * (ay * bz - az * by) + y * (az * bx - ax * bz) + z * (ax * by - ay * bx)
+    const sum = u + v + w
+    if (Math.abs(sum) < 1e-18) return null
+    const det = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
+    return { t: det / sum, u: u / sum, v: v / sum, w: w / sum, min: Math.min(u, v, w) / sum }
+  }
+}
+
 function hex(c: string): [number, number, number] {
   const n = parseInt(c.slice(1), 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
