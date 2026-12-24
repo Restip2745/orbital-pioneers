@@ -605,7 +605,9 @@ export class SceneView {
     this.updateAir()
     // Fade the map overlay when close to the ground so the terrain reads.
     const camAlt = this.camera.position.length() - 1
-    ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
+    // Right down at a site it goes altogether: it floats above the ground, and its fog drew dark streaks in the sky.
+    ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25)) * this.aids
+    this.overlay.mesh.visible = this.aids > 0
     if (!this.oblique && !this.cine) this.controls.update()
     // Unit views: "up" is away from the planet, so the horizon doesn't roll as the unit goes round.
     if (this.focusPoint) {
