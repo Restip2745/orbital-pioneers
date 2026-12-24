@@ -260,7 +260,6 @@ ul.checks li span { width: 12px; flex: none; text-align: center; font-weight: 70
 ul.checks li.done span { color: var(--good); }
 ul.checks li em { margin-left: auto; padding-left: 8px; font-style: normal; text-align: right; color: var(--muted); }
 ul.checks li.mode span { color: var(--muted); font-size: var(--fs-cap); }
-.autorow span.one { display: inline; }
 ul.checks li.todo em { color: var(--warn); }
 .crbtns { display: flex; flex-wrap: wrap; gap: 6px; }
 .marks { font-size: var(--fs-sm); line-height: 1.5; }
@@ -348,9 +347,9 @@ label.check { display: flex; align-items: center; gap: 6px; margin-right: auto; 
 .st.wide { grid-column: span 2; }
 .st svg { width: 16px; height: 16px; flex: none; color: var(--accent); opacity: 0.85; }
 .st > span { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
-.st .lbl { font-style: normal; font-size: var(--fs-cap); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st .lbl { font-style: normal; font-size: var(--fs-cap); color: var(--muted); }
 .st b { font-family: var(--mono); font-weight: 500; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.st small { font-size: var(--fs-cap); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st small { font-size: var(--fs-cap); color: var(--muted); }
 #tip { position: fixed; z-index: 60; max-width: 240px; padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: var(--r-s); background: rgba(23, 19, 31, 0.96); font-size: var(--fs-sm); pointer-events: none; line-height: 1.45; }
 #tip b { color: var(--accent); font-weight: 600; }
 #tip div { color: var(--muted); margin-top: 2px; }
@@ -401,11 +400,15 @@ button.act.primary small { color: #5b2320; }
 .presets svg { width: 14px; height: 14px; }
 
 .frm label > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.autorow { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--r-s); font-size: var(--fs-sm); }
+.autorow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--r-s); font-size: var(--fs-sm); }
 .autorow.on { border-color: var(--good); }
 .autorow.on b { color: var(--good); }
-.autorow span { display: flex; align-items: center; gap: 6px; }
-.autorow svg { width: 15px; height: 15px; color: var(--accent); }
+.autorow > span { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* Running text goes in one .one box: loose text beside a <b> would become separate flex columns. */
+.autorow .one { min-width: 0; line-height: 1.4; }
+.autorow .one small { display: block; font-size: var(--fs-cap); color: var(--muted); }
+.autorow .one small.warn { color: var(--warn); }
+.autorow svg { flex: none; width: 15px; height: 15px; color: var(--accent); }
 #tutorial[hidden] { display: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0 8px; }
 .chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 4px; border: 1px solid var(--line); border-radius: var(--r-l); font-size: var(--fs-cap); background: rgba(255, 255, 255, 0.03); cursor: default; }
