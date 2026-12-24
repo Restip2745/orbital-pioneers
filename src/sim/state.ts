@@ -174,6 +174,8 @@ export interface BaseState {
   managerId?: number
   /** Ask the player before starting buildings the base picked itself (default on). */
   askBuild?: boolean
+  /** How far the wish to move to a better-off outpost has grown, 1 = they ask; below 0 = answered not long ago (see sim/moving.ts). */
+  pull?: number
   /** Send surplus ground methalox up with returning landers (default on). */
   fuelExport?: boolean
   /** Temporary labour multipliers from events. */
