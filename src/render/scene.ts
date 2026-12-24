@@ -24,6 +24,7 @@ import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { MAX_SITE_HOLES, addSurfaceDetail, setAnchor, type SurfaceUniforms } from './surface'
 import { buildGroundTextures } from './groundTextures'
 import { GroundRocks } from './groundRocks'
+import { HaulTraffic } from './haulTraffic'
 import { SitePatch, type Pad, type RoadBed } from './sitePatch'
 import { loadModels } from './assets'
 import { setSurfaceDetail } from './surfaces'
@@ -177,6 +178,8 @@ export class SceneView {
   private reconSites = new Map<number, BaseVisual>()
   /** Hinterland regions: their own small cluster of facilities, a marker and the haul road. */
   private annexVis = new Map<number, BaseVisual & { road?: THREE.Line; roadKey: string }>()
+  /** Trucks on the haul roads. */
+  private traffic?: HaulTraffic
   private missions = new Map<number, MissionVisual>()
   private strandedMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private routeLines = new Map<number, { line: THREE.Line; key: string }>()
@@ -626,6 +629,7 @@ export class SceneView {
     this.syncAnnexes()
     this.syncReconSites()
     this.syncPatches()
+    this.syncTraffic(realDt, rot)
     this.syncMissions(s.missions, gameDt, realDt)
     if (this.cine) this.stepCine(realDt)
     this.syncStranded()
@@ -1370,6 +1374,31 @@ export class SceneView {
       this.removePatch(v)
       this.annexVis.delete(id)
     }
+  }
+
+  /** Trucks between outposts and their hinterland, and the tracks they use. */
+  private syncTraffic(realDt: number, rot: number): void {
+    const g = this.game
+    this.traffic ??= new HaulTraffic(this.planetGroup, { game: g, glow: glowTexture() })
+    const sun = SUN_DIR.clone().applyAxisAngle(Y_AXIS, -rot)
+    this.traffic.update({
+      game: g,
+      camera: this.camera.position.clone().applyAxisAngle(Y_AXIS, -rot),
+      pixels: (size, dist) => this.pixels(size, dist),
+      surface: dir => dir.clone().multiplyScalar(this.meshGround.at(dir.x, dir.y, dir.z)),
+      mapLine: (b, a, k) => {
+        const q = along(b.col, b.row, a.col, a.row, k)
+        return new THREE.Vector3(...dirFromLatLon(q.lat, q.lon)).multiplyScalar(surfaceRadius(heightAt(this.heights, q.lat, q.lon), g.planet.radiusKm) + 0.003)
+      },
+      night: p => nightLevel(p.clone().normalize().dot(sun)),
+      aids: this.aids,
+      wet: (col, row) => { const p = weatherAt(g, col, row).kind.precip; return !!p && p !== 'dust' },
+      low: this.quality === 'low',
+      glow: glowTexture(),
+    }, realDt, (b, a) => {
+      const home = this.bases.get(b.id), out = this.annexVis.get(a.id)
+      return home && out ? [home, out] : null
+    })
   }
 
   /** Real relief round a site. It is built, and the planet mesh cut open for it, once the camera comes near (syncPatches). */

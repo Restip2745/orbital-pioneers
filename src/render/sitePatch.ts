@@ -56,6 +56,9 @@ interface Grid {
   /** Relief above the planet face, before grading and after, building units. */
   raw: Float32Array
   h: Float32Array
+  /** Radius of each circle, and height of each point as drawn (site frame), building units. */
+  radii: Float32Array
+  y: Float32Array
   /** The planet face there, relative to the site (planet axes, planet radii), and its drawn normal. */
   base: Float32Array
   nor: Float32Array
@@ -81,6 +84,8 @@ export class SitePatch {
   private readonly grids: Grid[] = []
   private pads: Pad[] = []
   private roads: RoadBed[] = []
+  /** Ground worn bare by the haul trucks, by road: circles, building units. */
+  private tracks = new Map<number, { x: number; z: number; r: number }[]>()
   private work: Generator<void, void, void> | null
   private readonly flat: number
 
@@ -130,6 +135,7 @@ export class SitePatch {
     const g: Grid = {
       rings, segs,
       xz: new Float32Array(n * 2), raw: new Float32Array(n), h: new Float32Array(n),
+      radii: Float32Array.from({ length: rings + 1 }, (_, i) => radiusAt(i)), y: new Float32Array(n),
       base: new Float32Array(n * 3), nor: new Float32Array(n * 3),
       geo: new THREE.BufferGeometry(),
     }
@@ -199,6 +205,22 @@ export class SitePatch {
     return this.grade(x, z, this.natural(x, z))
   }
 
+  /** Height of the drawn triangles at a point (site frame, building units): what thin things laid on the ground must follow. Undefined outside the patch or before it is built. */
+  drawn(x: number, z: number): number | undefined {
+    const r = Math.hypot(x, z)
+    if (!this.ready || r >= this.radius * 0.999) return undefined
+    const { rings, segs, radii, y } = this.grids[r < NEAR ? 0 : 1]
+    let i = 0, hi = rings
+    while (hi - i > 1) { const m = (i + hi) >> 1; if (radii[m] <= r) i = m; else hi = m }
+    let a = Math.atan2(z, x) / (Math.PI * 2) * segs
+    if (a < 0) a += segs
+    const j = Math.floor(a) % segs, j1 = (j + 1) % segs
+    const u = a - Math.floor(a), v = (r - radii[i]) / (radii[i + 1] - radii[i])
+    const A = y[i * segs + j], B = y[i * segs + j1], C = y[(i + 1) * segs + j], D = y[(i + 1) * segs + j1]
+    // The same two triangles the mesh is made of.
+    return u + v <= 1 ? A + (B - A) * u + (C - A) * v : D + (C - D) * (1 - u) + (B - D) * (1 - v)
+  }
+
   /** Distance from the planet's centre (planet radii) of the ground under a planet-frame point, or 0 outside the patch. */
   radiusUnder(p: THREE.Vector3): number {
     const q = p.clone().normalize()
@@ -239,7 +261,13 @@ export class SitePatch {
       w = Math.max(w, 1 - smooth(0.1, 0.3, Math.hypot(x - (r.ax + dx * t), z - (r.az + dz * t))))
     }
     for (const p of this.pads) w = Math.max(w, 1 - smooth(0.55, 0.9, Math.max(Math.abs(x - p.x), Math.abs(z - p.z))))
+    for (const track of this.tracks.values()) for (const t of track) if (Math.hypot(x - t.x, z - t.z) < t.r) return 1
     return w
+  }
+
+  /** Keep a haul road and its loading ground clear of rocks. */
+  setTrack(road: number, track: { x: number; z: number; r: number }[]): void {
+    this.tracks.set(road, track)
   }
 
   /** New layout: re-grade the pads and road beds. */
@@ -292,6 +320,7 @@ export class SitePatch {
         nor.setXYZ(k, N.x, N.y, N.z)
         // The site's frame floats a hand's breadth over the face; the rim dips under the planet mesh.
         const lift = (h[k] + (r > this.radius * 0.9995 ? -0.5 : SITE_LIFT * this.fade(r))) * this.unit
+        g.y[k] = (g.base[k * 3] * up.x + g.base[k * 3 + 1] * up.y + g.base[k * 3 + 2] * up.z + lift) / this.unit
         pos.setXYZ(k, g.base[k * 3] + up.x * lift, g.base[k * 3 + 1] + up.y * lift, g.base[k * 3 + 2] + up.z * lift)
         // Slope, hollow (+) or crest (−), height in metres, and the finest wavelength the grid itself carries (m).
         const carried = Math.max(250, r * UNIT_M * (Math.PI * 2 / segs) * 3) / Math.max(0.001, this.fade(r) * (this.flat ? smooth(this.flat, this.flat * 2.4, r) : 1))
