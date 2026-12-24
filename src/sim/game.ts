@@ -17,6 +17,7 @@ import { AVERAGE, clearsIn, climateAt, flightHold, soiling, stepWeather, weather
 import { policyFx } from './policy'
 import { charge, stepBudget, takeOn } from './budget'
 import { reformDue, stepRegimes } from './regime'
+import { adoptFeatures, stepUnlocks } from './unlock'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
   ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
@@ -161,6 +162,7 @@ export class Game {
     this.terrain = new Terrain(this.planet, s.seed)
     this.rng = new Rng(s.rng)
     for (const b of this.tier.buildings) this.buildingMap.set(b.id, b)
+    adoptFeatures(this)
   }
 
   /** Planet size factor for a seed (0.8–1.2). */
@@ -1930,6 +1932,7 @@ export class Game {
     const s = this.state
     this.checkArkFuel()
     stepBudget(this)
+    stepUnlocks(this)
     for (const b of s.bases) {
       // A landed ark wakes its sleepers as the base can take them, twice a sol.
       if (b.stasis && !b.wakePaused && s.t >= (b.nextWakeT ?? 0)) {

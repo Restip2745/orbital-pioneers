@@ -525,6 +525,10 @@ export interface GameState {
   policies?: Partial<Record<import('./policy').PolicyAxis, string>>
   /** The commander's budget; missing until there is enough to share out (see sim/budget.ts). */
   budget?: import('./budget').BudgetState
+  /** Features opened so far, the one waiting to be introduced, and when the next may be (see sim/unlock.ts). */
+  features?: import('./unlock').FeatureId[]
+  featureNews?: import('./unlock').FeatureId
+  featureT?: number
   /** When each was last changed. */
   policyT?: Partial<Record<import('./policy').PolicyAxis, number>>
   /** When the next storm forms, if one is scheduled (the first one comes early so players meet the system). */

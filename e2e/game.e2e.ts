@@ -34,9 +34,10 @@ async function fastForward(page: Page, seconds: number, until?: string) {
     for (let t = 0; t < sec && !done(g); t += 600) g.advance(600)
     g.stopOnDecisions = true
     // Drop what came up meanwhile, so no dialog opens over the next click.
-    const st = g.state as unknown as { events?: unknown[]; requests?: unknown[] }
+    const st = g.state as unknown as { events?: unknown[]; requests?: unknown[]; featureNews?: unknown }
     st.events = []
     st.requests = []
+    st.featureNews = undefined
     ;(g as unknown as { interrupted: boolean }).interrupted = false
     for (let i = 0; i < 5 && op.hud.dialogOpen; i++) {
       // An event dialog only closes once answered: take its first open option.
@@ -185,9 +186,12 @@ test('the open layer list stays clear of the event log and the cards above it', 
   await page.goto('/')
   await page.locator('.title-screen').click()
   await page.locator('[data-menu="new"]').click()
+  // A fixed world with the clock stopped: a storm sighted early on would open its dialog over the buttons.
+  await page.locator('#seed').fill('E2E')
   await page.locator('#start').click()
   await opReady(page)
   await page.locator('[data-bf="skip"]').click()
+  await page.evaluate(() => (window as unknown as { __op: { ctl: { setSpeed(i: number): void } } }).__op.ctl.setSpeed(0))
   await page.locator('[data-action="layers"]').click()
   for (const [width, height] of [[1920, 950], [1366, 650]]) {
     await page.setViewportSize({ width, height })

@@ -5,6 +5,7 @@ import './ui/starchart.css'
 import { THEMES, parseTheme, setTheme, theme } from './ui/theme'
 import { Game, type UnitReport } from './sim/game'
 import * as net from './sim/network'
+import { unlocked, type FeatureId } from './sim/unlock'
 import { SceneView } from './render/scene'
 import { Briefing } from './ui/briefing'
 import { Hud, SPEEDS, type Controller } from './ui/hud'
@@ -786,6 +787,7 @@ function alertBox(text: string): void {
 function showHelp(fromStart = false): void {
   const prev = modalRoot.innerHTML
   const wasSpeed = ctl.speedIndex
+  const has = (id: FeatureId) => !!game && unlocked(game, id)
   if (!fromStart) ctl.setSpeed(0)
   const el = document.createElement('div')
   el.className = 'modal-bg'
@@ -807,10 +809,13 @@ function showHelp(fromStart = false): void {
     7. 遊戲沒有結束畫面，可以一直玩下去。主線目標是在軌道上建造第二艘方舟（見「方舟」面板的「主線」分頁）：先建軌道船塢，從地面把材料送上去組裝，完工後可以出發開新一局，也可以留下。一路上有里程碑，例如第一個自給哨站、第一個在星球出生的孩子。<br>
     8. 方舟會老化：船況一年年下降，維修材料越來越要靠地面。也可以讓方舟降落成為地面基地，但會失去軌道能力（不可逆）。<br>
     9. 每顆星球都有自己的週期性危機（例如阿登 b 的全球沙塵季），每隔幾百個 sol 來一次，開始前幾十個 sol 就會預警。趁這段時間加固設施、從方舟補足存量，或把養不起的人送回休眠；危機中可以照常生產，也可以停工避險。<br>
-    10. 「方舟」面板的「方針」分頁可以決定全殖民地的工時、配給、檢修與機器人管理方式，每一種都有好處和代價，會一直生效到你再改。事件裡標示【長期影響】的選擇也會留下永久效果。<br>
-    11. 每座哨站對指揮部有自己的看法：答應請求、在事件中伸出援手會讓他們更信任你；拒絕、見死不救會讓他們不滿，甚至怠工、要求自治。他們也會記得你過去的決定。<br>
-    12. 殖民地變大後要分配運力（「方舟」面板的「運力」分頁）：把方舟每 30 sol 能送貨的運力分給各哨站、第二艘方舟和安全儲備。份額內的請求會自動出發，超出的才來問你。<br>
-    13. 哨站一開始都是任務配給。人多了、存糧夠了，會依處境提議改成共同配給、薪資制，自治後則可能改成交易。薪資制要有生活物資可買（生活工坊生產）才有幹勁。空氣、水、基本糧食和床位在哪裡都有保障。<br>
+    10. 每座哨站對指揮部有自己的看法：答應請求、在事件中伸出援手會讓他們更信任你；拒絕、見死不救會讓他們不滿，甚至怠工、要求自治。他們也會記得你過去的決定。<br>
+    ${[
+      has('policy') ? '「方舟」面板的「方針」分頁可以決定全殖民地的工時、配給、檢修與機器人管理方式，每一種都有好處和代價，會一直生效到你再改。事件裡標示【長期影響】的選擇也會留下永久效果。' : '',
+      has('lift') ? '殖民地變大後要分配運力（「方舟」面板的「運力」分頁）：把方舟每 30 sol 能送貨的運力分給各哨站、第二艘方舟和安全儲備。份額內的請求會自動出發，超出的才來問你。' : '',
+      has('sharing') ? '哨站一開始都是任務配給。人多了、存糧夠了，會依處境提議改成共同配給、薪資制，自治後則可能改成交易。薪資制要有生活物資可買（生活工坊生產）才有幹勁。空氣、水、基本糧食和床位在哪裡都有保障。' : '',
+    ].filter(Boolean).map((x, i) => `${i + 11}. ${x}<br>`).join('')}
+    ${has('policy') && has('lift') && has('sharing') && has('network') ? '' : '其他功能會隨著殖民地成長陸續開放，到時會有人向你介紹。<br>'}
     失敗條件：所有人類死亡，而且沒有還能培育的胚胎。
     <h3>硬科幻規則</h3>
     軌道週期依克卜勒定律計算；變軌 Δv 用 Hohmann 轉移與平面變更公式；所有推進劑消耗用火箭方程式。
