@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Game } from '../src/sim/game'
-import { LocalTerrain, SITE_STEP_M, siteClass } from '../src/sim/localTerrain'
+import { LocalTerrain, SITE_RINGS, SITE_STEP_M, siteClass } from '../src/sim/localTerrain'
 import { TILE_COLS, TILE_ROWS } from '../src/sim/terrain'
 import { PLANETS } from '../src/data/registry'
 
@@ -153,6 +153,25 @@ describe('building on slopes', () => {
     for (const x of b.buildings) {
       expect(x.x).toBeDefined()
       expect(x.laborMul).toBeUndefined()
+    }
+  })
+})
+
+describe('scenery on the horizon', () => {
+  it('never reaches the building ground, and stands on the horizon of every world', () => {
+    for (const p of Object.values(PLANETS)) {
+      const g = world(p.id)
+      let tallest = 0
+      for (const s of sites(g, 6)) {
+        const lt = g.localTerrain(s.col, s.row)
+        const reach = SITE_RINGS * SITE_STEP_M * Math.SQRT2 + 50
+        for (let a = 0; a < 24; a++) {
+          const c = Math.cos(a / 24 * Math.PI * 2), z = Math.sin(a / 24 * Math.PI * 2)
+          for (let r = 0; r <= reach; r += 90) expect(lt.farM(c * r, z * r)).toBe(0)
+          for (let r = 9000; r <= 20000; r += 1000) tallest = Math.max(tallest, lt.farM(c * r, z * r))
+        }
+      }
+      expect(tallest, p.name).toBeGreaterThan(100)
     }
   })
 })

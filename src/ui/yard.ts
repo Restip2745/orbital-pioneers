@@ -50,7 +50,7 @@ export function yardPanel(g: Game): string {
     ${y.complete ? `<div class="card"><div class="title"><b>${icon('ship')} 第二艘方舟停泊在船塢</b><button class="primary" data-action="depart">出發…</button></div>
       <div class="desc">隨時可以帶人出發，到下一顆星球開始新的殖民（開新一局）。留下也沒關係，它會一直在這裡等。</div></div>` : ''}
     ${y.complete ? '' : `<div class="autorow ${y.crew >= YARD_MIN_CREW ? 'on' : ''}" data-tip="船塢人手|至少 ${YARD_MIN_CREW} 人才能組裝，${YARD_FULL_CREW} 人全速。船員從方舟調過去。">
-      <span>${icon('person')} 船塢人手：<b>${y.crew}</b> 人${y.crew < YARD_MIN_CREW ? ' · <span class="warn">人手不足，停工</span>' : y.crew < YARD_FULL_CREW ? ` · 速度 ${pct(y.crew / YARD_FULL_CREW)}` : ''}</span>
+      <span>${icon('person')}<span class="one">船塢人手：<b>${y.crew}</b> 人${y.crew < YARD_MIN_CREW ? '<small class="warn">人手不足，停工</small>' : y.crew < YARD_FULL_CREW ? `<small>速度 ${pct(y.crew / YARD_FULL_CREW)}</small>` : ''}</span></span>
       <span class="row tight"><button data-action="yardcrew" data-arg="-2" ${y.crew <= 0 ? 'disabled' : ''}>−2</button><button data-action="yardcrew" data-arg="2" ${s.ship.landed || s.ship.crew <= 2 ? 'disabled' : ''}>+2</button></span>
     </div>
     <div class="card compact"><div class="title"><span>${icon('mass')} 船塢存料</span>${s.ship.landed ? '' : '<button data-action="yardxfer" title="把方舟貨艙裡船塢需要的材料用拖船送過去（方舟保留維修用量）">從方舟移交</button>'}</div>
@@ -107,6 +107,6 @@ export function launchRow(g: Game, b: import('../sim/state').BaseState): string 
   if (!cap || !g.state.yard || g.state.yard.complete) return ''
   const on = b.launch !== false
   return `<div class="autorow ${on ? 'on' : ''}" data-tip="上行運輸|用這裡的發射設施，把船塢還缺、這座哨站又用不到的盈餘送上軌道。每 sol 最多 ${cap.toFixed(1)} t。被抽走物資，居民對指揮部會有點意見。">
-    <span>${icon('ship')} 送貨上船塢：<b>${on ? '開' : '暫停'}</b> · 每 sol ${cap.toFixed(1)} t${b.charter ? '（自治哨站自行決定）' : ''}</span>
+    <span>${icon('ship')}<span class="one">送貨上船塢：<b>${on ? '開' : '暫停'}</b><small>每 sol ${cap.toFixed(1)} t${b.charter ? '，自治哨站自行決定' : ''}</small></span></span>
     <button data-action="launchtoggle">${on ? '暫停' : '恢復'}</button></div>`
 }
