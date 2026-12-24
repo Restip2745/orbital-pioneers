@@ -13,7 +13,7 @@ paths at the top of each file to run them elsewhere.
 | --- | --- | --- |
 | `hum` | The body the suit is cut on and the suit's cloth. MakeHuman data (CC0) from the npm package `ara3d-data@1.4.0`, unpacked to `/tmp/work/npm/ara3d-data`; only its data files are read. | `trims.py`, `simeva.py` (cloth, ~3 min) |
 | `room` | Stasis deck and bridge, light baked with Cycles. | `decals.py`, `bake.py 2048 80` (~30 min), `bridge.py 2048 72`, then `pack.py tiles deck lit dark bridge blit bdark` |
-| `bot` | Robot (head, chest and shoulders follow the robot portraits), pressure suit, hull section, welding torch. `prev.py OUT robot` or `prev.py OUT eva` renders a quick look. | `robot.py`, `eva.py`, `hull.py` |
+| `bot` | Robot (NASA-punk: head and collar follow the robot portraits, plain painted shells on a slim body, woven covers at neck and waist that bend with the bones), pressure suit, hull section, welding torch. `prev.py OUT robot` or `prev.py OUT eva` renders a quick look. | `robot.py`, `eva.py`, `hull.py` |
 
 People and robot share one 56-bone skeleton whose bones rest unrotated. There are no animation
 clips: `rig.ts` and `actor.ts` work out every pose while the game runs (planted feet, two-bone

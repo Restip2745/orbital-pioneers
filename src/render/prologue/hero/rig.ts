@@ -151,7 +151,8 @@ export class Rig {
     const ahead = Z.clone().applyQuaternion(euler(0, f.yaw)).lerp(Z.clone().applyQuaternion(body), 0.4).add(X.clone().applyQuaternion(body).multiplyScalar(sgn(s) * 0.1)).normalize()
     const a = this.d(T, S), b = this.d(S, F)
     const { u, f: v } = this.solve(hip, a.length(), b.length(), foot.at, ahead)
-    const hinge = new V().crossVectors(ahead, u).normalize()
+    // Taken from hip to ankle, not along the thigh: a knee raised above the hip would turn the leg back to front.
+    const hinge = new V().crossVectors(ahead, foot.at.clone().sub(hip)).normalize()
     this.place(T, 'Hips', align(a, X, u, hinge))
     this.place(S, T, align(b, X, v, hinge))
     this.place(F, S, foot.q)
