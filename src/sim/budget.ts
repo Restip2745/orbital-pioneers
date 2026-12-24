@@ -91,7 +91,7 @@ function tidy(g: Game): boolean {
 /** Give a recipient one share more or less; the reserve takes the other side (or, for the reserve, the largest share). */
 export function moveShare(g: Game, id: string, dir: 1 | -1): string {
   const bu = g.state.budget
-  if (!bu || bu.shares[id] === undefined) return '還沒有預算。'
+  if (!bu || bu.shares[id] === undefined) return '還沒有開始分配運力。'
   const others = Object.keys(bu.shares).filter(x => x !== id).sort((a, b) => bu.shares[b] - bu.shares[a])
   const other = id !== 'reserve' ? 'reserve' : others[0]
   if (!other) return '沒有其他對象可以調整。'
@@ -174,7 +174,7 @@ function dispatch(g: Game): void {
       const ok = r.kind === 'fuel' ? g.fuelRun(b.id).ok : g.transport(b.id, g.suggestTransport(b, r.kind, r.forBuildings)).ok
       if (ok) {
         bu.flown++
-        g.log('info', `「${b.name}」的請求「${r.title}」由本期預算支應，已經出發。`)
+        g.log('info', `「${b.name}」的請求「${r.title}」在本期運力份額內，已經出發。`)
         g.resolveRequest(r.id, 'sent')
         continue
       }
@@ -205,7 +205,7 @@ export function stepBudget(g: Game): void {
     if (!budgetDue(g)) return
     s.budget = { n: 1, start: s.t, pool: 0, shares: defaultShares(g), spent: {}, over: [], flown: 0, news: 'first', asked: 1 }
     open(g)
-    g.log('info', '第一期預算開始：各哨站在自己的份額內，補給會自動出發。')
+    g.log('info', '第一期運力分配開始：各哨站在自己的份額內，補給會自動出發。')
     g.interrupted = true
     return
   }
@@ -217,7 +217,7 @@ export function stepBudget(g: Game): void {
     const ask = bu.over.length > 0 && bu.n - (bu.asked ?? 0) >= 3
     bu.n++
     open(g)
-    g.log('info', `第 ${bu.n} 期預算開始${s.ship.landed ? '' : `：可用運力約 ${Math.round(bu.pool)} t 燃料`}。`)
+    g.log('info', `第 ${bu.n} 期運力分配開始${s.ship.landed ? '' : `：可用運力約 ${Math.round(bu.pool)} t 燃料`}。`)
     if (ask && bu.pool > 15) { bu.asked = bu.n; bu.news = 'period'; g.interrupted = true }
   } else if (newcomer && s.bases.length > 1 && !s.ship.landed) { bu.asked = bu.n; bu.news = 'period'; g.interrupted = true }
   dispatch(g)

@@ -865,7 +865,7 @@ export class Hud {
       this.openDialog('event', b.col, b.row, { evId: ev.id })
       return
     }
-    // The budget: the first one, or one that ran out somewhere.
+    // The lift allocation (budget): the first one, or one that ran out somewhere.
     const bu = g.state.budget
     if (bu?.news) {
       bu.news = undefined
@@ -917,7 +917,7 @@ export class Hud {
     let speaker: Person | undefined
     if (d.kind === 'budget') {
       const v = budgetView(g)
-      title = v?.title ?? '預算'
+      title = v?.title ?? '運力分配'
       desc = v?.desc ?? ''
       body = v?.body ?? ''
       buttons = '<button class="primary" data-action="dlgclose">就這樣分配</button>'
@@ -1135,7 +1135,7 @@ export class Hud {
       speaker = mgr
       desc = r ? `${mgr ? `${esc(mgr.name)}（${esc(mgr.role)}）回報：` : ''}<b>${esc(r.title)}</b>：${esc(r.why)}` : ''
       const over = r && r.kind !== 'fuel' && g.state.budget ? leftOf(g, base.id) : undefined
-      const overNote = over === undefined ? '' : `<div class="hint warn">這筆請求沒有自動出發：${over < 1 ? '這一期的份額已經用完' : `份額只剩約 ${f0(over)} t 燃料，或人員下來後電力可能不夠`}。你仍然可以派，會記在它的帳上。</div>`
+      const overNote = over === undefined ? '' : `<div class="hint warn">這筆請求沒有自動出發：${over < 1 ? '這一期的份額已經用完' : `份額只剩約 ${f0(over)} t 燃料，或人員下來後電力可能不夠`}。你仍然可以派，會算進它的份額。</div>`
       const names = r ? g.coverable(base, r.forBuildings).map(id => g.buildingDef(id).name) : []
       if (r?.kind === 'fuel') {
         const est = g.landerEstimate(base.col, base.row, 0)
@@ -1502,7 +1502,7 @@ export class Hud {
 
   private renderLeft(): void {
     const nReq = this.game.state.requests?.filter(r => !r.auto).length ?? 0
-    const tabs: [LeftTab, string][] = [['status', '狀態'], ['orbit', '軌道'], ['fab', '製造'], ['requests', `預算${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`], ['policy', `方針${this.game.state.crisis ? ' <span class="badge warn">!</span>' : ''}`], ['saga', '主線']]
+    const tabs: [LeftTab, string][] = [['status', '狀態'], ['orbit', '軌道'], ['fab', '製造'], ['requests', `運力${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`], ['policy', `方針${this.game.state.crisis ? ' <span class="badge warn">!</span>' : ''}`], ['saga', '主線']]
     let body = ''
     if (this.leftTab === 'status') body = this.shipStatus()
     else if (this.leftTab === 'orbit') body = this.orbitPanel()
@@ -1616,7 +1616,7 @@ export class Hud {
       return `<div class="card compact"><div class="title"><b>${i + 1}. 「${esc(b?.name ?? '?')}」${esc(r.title)}</b>
           <span class="row tight"><button data-action="requp" data-arg="${r.id}" ${i === 0 ? 'disabled' : ''} title="提前">▲</button><button data-action="reqdown" data-arg="${r.id}" ${i === q.length - 1 ? 'disabled' : ''} title="延後">▼</button></span></div>
         <div class="meta">${esc(r.why)} · ${f1((s.t - r.t) / g.solSeconds)} sol 前</div>
-        ${r.auto ? `<div class="row tight mt-1"><span class="good">由預算支應，等登陸艇</span><button data-action="reqtake" data-arg="${r.id}">改由我決定</button></div>` : `<div class="row mt-1"><button class="primary" data-action="reqopen" data-arg="${r.id}">處理</button></div>`}</div>`
+        ${r.auto ? `<div class="row tight mt-1"><span class="good">在份額內，等登陸艇</span><button data-action="reqtake" data-arg="${r.id}">改由我決定</button></div>` : `<div class="row mt-1"><button class="primary" data-action="reqopen" data-arg="${r.id}">處理</button></div>`}</div>`
     }).join('')
     const contacts = s.bases.map(b => {
       const via = contactVia(g, b)

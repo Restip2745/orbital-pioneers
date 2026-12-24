@@ -1,6 +1,6 @@
 /**
- * The commander's budget and each outpost's own way of sharing things out, on
- * screen: the 預算 tab, the budget dialog, and the outpost panel's card.
+ * The commander's lift allocation (`budget` in code, 運力分配 on screen) and each outpost's own way of sharing things out, on
+ * screen: the 運力 tab, the allocation dialog, and the outpost panel's card.
  * Plain HTML strings for the HUD to drop in.
  */
 import type { Game } from '../sim/game'
@@ -39,12 +39,12 @@ export function shareRows(g: Game): string {
   return `<div class="bshares">${recipients(g).map(id => shareRow(g, id)).join('')}</div>`
 }
 
-/** The top of the 預算 tab. */
+/** The top of the 運力 tab. */
 export function budgetPanel(g: Game): string {
   const bu = g.state.budget
   const landed = !!g.state.ship.landed
-  if (!bu) return '<h3>預算</h3><div class="hint">有第二座哨站，或地面滿 40 人後，就要開始編列預算。在那之前，每一筆請求都由你決定。</div>'
-  return `<h3>第 ${bu.n} 期預算 <span class="muted">還有 ${Math.ceil(periodLeft(g))} sol</span></h3>
+  if (!bu) return '<h3>運力分配</h3><div class="hint">有第二座哨站，或地面滿 40 人後，就要開始分配運力。在那之前，每一筆請求都由你決定。</div>'
+  return `<h3>第 ${bu.n} 期運力分配 <span class="muted">還有 ${Math.ceil(periodLeft(g))} sol</span></h3>
     <div class="hint">${landed
       ? `共 ${POINTS} 份。份額越多，車隊越先把建材送到那裡。`
       : `本期可用運力約 <b>${f0(bu.pool)} t</b> 登陸艇燃料，分成 ${POINTS} 份。份額內的請求會自動出發，超出的才來問你。`}</div>
@@ -54,7 +54,7 @@ export function budgetPanel(g: Game): string {
 
 export interface BudgetView { title: string; desc: string; body: string }
 
-/** The budget dialog: the first one explains itself, later ones say what ran out. */
+/** The allocation dialog: the first one explains itself, later ones say what ran out. */
 export function budgetView(g: Game): BudgetView | null {
   const bu = g.state.budget
   if (!bu) return null
@@ -63,7 +63,7 @@ export function budgetView(g: Game): BudgetView | null {
   const over = bu.last ? names(bu.last.over) : ''
   const landed = !!g.state.ship.landed
   return {
-    title: first ? '編列第一期預算' : `第 ${bu.n} 期預算`,
+    title: first ? '第一期運力分配' : `第 ${bu.n} 期運力分配`,
     desc: first
       ? landed
         ? '殖民地越來越大，不能再一件一件處理。請決定各哨站的優先順序，車隊會照著份額送建材。'
@@ -72,7 +72,7 @@ export function budgetView(g: Game): BudgetView | null {
     body: `${!landed && bu.last ? `<div class="card compact"><div class="meta">上一期：可用 ${f0(bu.last.pool)} t，用了 ${f0(Object.values(bu.last.spent).reduce((a, v) => a + v, 0))} t，自動送出 ${bu.last.flown} 趟</div></div>` : ''}
       ${landed ? '' : `<div class="hint">本期可用運力約 <b>${f0(bu.pool)} t</b> 登陸艇燃料，分成 ${POINTS} 份。</div>`}
       ${shareRows(g)}
-      <div class="hint">每 ${PERIOD_SOLS} sol 一期，沒改就沿用。隨時可以在「方舟」面板的「預算」分頁調整。</div>`,
+      <div class="hint">每 ${PERIOD_SOLS} sol 一期，沒改就沿用。隨時可以在「方舟」面板的「運力」分頁調整。</div>`,
   }
 }
 

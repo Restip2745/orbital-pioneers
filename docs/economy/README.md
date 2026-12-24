@@ -1,4 +1,6 @@
-# Budget and outpost economies
+# Lift allocation and outpost economies
+
+On screen the player's part is called 運力分配 (tab: 運力), never 預算: what is shared out is transport capacity, not money. In code it is `budget`.
 
 - `src/sim/budget.ts`: every 30 sols the ark's lander fuel above its safety line is shared out in twentieths between outposts, the second ark and a reserve. Requests inside an outpost's share fly without asking; the rest come to the commander. The shares also set road priority for materials, the shipyard's launch rate and how many sols of life support outposts keep.
 - `src/sim/regime.ts`: outposts start on mission rations and, once they have the people and stores, propose shared rations, wages or (self-ruled) trade. Which one follows from their situation (`regimeLean`). Credits only buy life goods, made by the `workshop`; air, water, basic food and beds are always guaranteed.
