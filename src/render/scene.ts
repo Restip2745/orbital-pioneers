@@ -18,6 +18,8 @@ import {
 import { ConstructionSite, buildLinks, buildPiles, siteLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
 import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
+import { ARRIVAL, HOME_VIEW, arrivalLag, arrivalPose, type ArrivalPose } from './arrival'
+import { Plume } from './prologue/common'
 import { buildLandedArk } from './arkLanded'
 import { buildBuilding, buildFlame, buildLander, buildProbe, buildSatellite, buildShip, buildModules, setWorldStyle, setYardProgress } from './models'
 import { engineBurning } from './burn'
@@ -257,6 +259,9 @@ export class SceneView {
     camGround: number
   } | null = null
 
+  /** The end of the opening story while it plays (see playArrival). */
+  private arrival: { t: number; pose: ArrivalPose; plume: Plume; cued: boolean; pulled: boolean; onPull: () => void; done: () => void } | null = null
+
   /** 'low' is the phone/battery mode: lower resolution, no MSAA, 30 fps (see main loop). */
   quality: Quality
 
@@ -281,7 +286,7 @@ export class SceneView {
     this.renderer.toneMappingExposure = 1.05
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 1e-6, 5000)
-    this.camera.position.set(0.6, 1.4, 3.6)
+    this.camera.position.set(...HOME_VIEW)
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.08
@@ -310,14 +315,14 @@ export class SceneView {
   }
 
   /** Heavy setup: terrain sampling and textures. */
-  async init(onProgress?: (f: number, text: string) => void): Promise<void> {
+  async init(onProgress?: (f: number, text: string) => void, sliceMs = 60): Promise<void> {
     const g = this.game
     onProgress?.(0, '測繪地形高度場…')
-    this.heights = await sampleHeights(g.terrain, f => onProgress?.(f * 0.7, '測繪地形高度場…'))
+    this.heights = await sampleHeights(g.terrain, f => onProgress?.(f * 0.7, '測繪地形高度場…'), undefined, undefined, sliceMs)
     onProgress?.(0.75, '生成地表材質…')
     await Promise.all([loadModels(), tick()])
     const geo = buildPlanetGeometry(this.heights, g.planet.radiusKm)
-    const { color, bump, sea } = buildPlanetTextures(g.terrain, this.heights)
+    const { color, bump, sea } = await buildPlanetTextures(g.terrain, this.heights, undefined, undefined, sliceMs)
     onProgress?.(0.92, '組裝場景…')
     await tick()
     const planetMat = new THREE.MeshStandardMaterial({
@@ -558,8 +563,9 @@ export class SceneView {
     this.aids = this.aidStrength(rot)
 
     // Ship.
-    const p = orbitPosition(g.planet, s.orbit, s.t)
-    const p2 = orbitPosition(g.planet, s.orbit, s.t + 20)
+    const shipT = s.t - (this.arrival ? arrivalLag(this.arrival.t) : 0)
+    const p = orbitPosition(g.planet, s.orbit, shipT)
+    const p2 = orbitPosition(g.planet, s.orbit, shipT + 20)
     const shipPos = new THREE.Vector3(...p)
     const ahead = new THREE.Vector3(...p2)
     this.ship.group.position.copy(shipPos)
@@ -588,6 +594,7 @@ export class SceneView {
     this.trackLine.visible = up
     if (!up) this.shipMarker.visible = false
     if (this.cine) this.cineShip(shipPos)
+    if (this.arrival) this.stepArrival(shipPos, realDt)
 
     // Orbit line (inertial) when the orbit changes.
     const key = `${s.orbit.altKm.toFixed(2)}:${s.orbit.inc.toFixed(4)}:${s.orbit.raan.toFixed(4)}`
@@ -651,7 +658,7 @@ export class SceneView {
     this.syncRanks()
     this.syncOutlines()
     // Map lines (region outlines) would cut across the sky in the landing scene.
-    this.selection.visible = !this.cine
+    this.selection.visible = !this.cine && !this.arrival
     this.fadeAids()
     this.stackPins()
 
@@ -679,9 +686,12 @@ export class SceneView {
     // Right down at a site it goes altogether: it floats above the ground, and its fog drew dark streaks in the sky.
     ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25)) * this.aids
     this.overlay.mesh.visible = this.aids > 0
-    if (!this.oblique && !this.cine) this.controls.update()
+    if (!this.oblique && !this.cine && !this.arrival) this.controls.update()
     // Unit views: "up" is away from the planet, so the horizon doesn't roll as the unit goes round.
-    if (this.focusPoint) {
+    if (this.arrival) {
+      this.camera.up.copy(this.arrival.pose.up)
+      this.camera.lookAt(this.controls.target)
+    } else if (this.focusPoint) {
       this.camera.up.copy(this.focusPoint).normalize()
       this.camera.lookAt(this.controls.target)
     } else if (this.camera.up.y !== 1) {
@@ -716,6 +726,7 @@ export class SceneView {
   }
 
   private aidStrength(rot: number): number {
+    if (this.arrival) return this.arrival.pose.aids
     if (this.cine) return this.cine.t < CINE.cut ? 1 : 0
     const f = this.focus
     const c = this.camera.position
@@ -840,6 +851,7 @@ export class SceneView {
 
   private updateCamera(shipPos: THREE.Vector3, rot: number, realDt: number): void {
     if (this.cine) { this.cineCamera(shipPos, rot); return }
+    if (this.arrival) { this.arrivalCamera(rot); return }
     let f = this.focus
     const controls = this.controls
     let pose = this.focusPose(f, shipPos)
@@ -1058,6 +1070,59 @@ export class SceneView {
     }
     this.cine = { d, t: 0, baseId: landed.baseId, info: { caption: '', altM: NaN, speed: 0, fade: 0 }, shipFlame, cues: new Set(), done, camGround }
     return true
+  }
+
+  /**
+   * End of the opening story: the capture burn beside the hull, then one pull-out to the view the
+   * game starts in. Real time; the game clock stands still. `onPull` runs as the camera sets off,
+   * `done` when it has arrived. The picture is drawn by update() as always.
+   */
+  playArrival(onPull: () => void, done: () => void): void {
+    if (this.arrival) return
+    const plume = new Plume(0.05, 0.2, 1.5, 0xe8f0ff, 0x6a86ff)
+    plume.group.position.z = -0.53
+    this.ship.group.add(plume.group)
+    this.controls.enabled = false
+    const pose = arrivalPose(0, new THREE.Vector3(1, 0, 0), new THREE.Quaternion(), 1)
+    this.arrival = { t: 0, pose, plume, cued: false, pulled: false, onPull, done }
+  }
+
+  /** The arrival shot's clock and how black the picture is, or null. */
+  get arrivalInfo(): { t: number; fade: number; pulling: boolean } | null {
+    return this.arrival ? { t: this.arrival.t, fade: this.arrival.pose.fade, pulling: this.arrival.pulled } : null
+  }
+
+  skipArrival(): void {
+    if (this.arrival) this.arrival.t = ARRIVAL.end
+  }
+
+  private stepArrival(shipPos: THREE.Vector3, realDt: number): void {
+    const a = this.arrival!
+    a.t = Math.min(ARRIVAL.end, a.t + Math.min(0.1, realDt))
+    if (!a.cued && a.t >= ARRIVAL.burn && a.t < ARRIVAL.burnEnd) { a.cued = true; this.onCue('launch') }
+    if (!a.pulled && a.t >= ARRIVAL.pull) { a.pulled = true; a.onPull() }
+    a.pose = arrivalPose(a.t, shipPos, this.ship.group.quaternion, this.km(SHIP_KM))
+    this.ship.group.visible = true
+    this.ship.group.rotateY(a.pose.turn)
+    a.plume.set(a.pose.burn, a.t)
+  }
+
+  private arrivalCamera(rot: number): void {
+    const a = this.arrival!
+    this.camera.position.copy(a.pose.pos)
+    this.controls.target.copy(a.pose.target)
+    this.focusPoint = null
+    this.lastRot = rot
+    this.lastUnitQuat = null
+    if (a.t < ARRIVAL.end) return
+    // Exactly the pose the game starts in: the player's controls take over from here.
+    this.arrival = null
+    this.ship.group.remove(a.plume.group)
+    a.plume.dispose()
+    this.controls.target.set(0, 0, 0)
+    this.lastFocusPoint.set(0, 0, 0)
+    this.controls.enabled = true
+    a.done()
   }
 
   /** What the landing scene shows now (for the caption and readout), or null. */

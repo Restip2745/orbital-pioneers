@@ -184,6 +184,7 @@ export function buildModules(ids: string[], slotsOf: (id: string) => number): TH
     const m = moduleMesh(id, len)
     m.position.set(Math.cos(a) * 0.075, Math.sin(a) * 0.075, z)
     m.rotation.z = a
+    m.userData.module = id
     g.add(m)
   }
   return g
