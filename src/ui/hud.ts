@@ -22,8 +22,8 @@ import { relationsCard, sagaPanel } from './saga'
 import { milestonesFor, optionalMilestone, OVERHAUL, STANDING_POPULATION, condition, conditionWord, saga, yearSols } from '../sim/saga'
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
-import { launchWeather, outpostWeather, weatherCard, weatherPill } from './weather'
-import { cleanPanels } from '../sim/weather'
+import { launchWeather, outpostWeather, weatherCard, heatLegend, weatherPill } from './weather'
+import { cleanPanels, surfaceTemp } from '../sim/weather'
 import { playArkCine } from './arkCine'
 import { confirmLanding } from './landing'
 import { landArk } from '../sim/landing'
@@ -2047,7 +2047,7 @@ export class Hud {
       ${grid([
         st('elevation', '平均高程', val(v.elevationKm, n => f1(n) + ' km'), { sub: err(v.elevationKm, f1(e * 2)) }),
         st('slope', '坡度', val(v.slopeDeg, n => f1(n) + '°'), { sub: err(v.slopeDeg, f1(e * 6) + '°'), tip: `超過 ${g.tier.siting.maxSlopeDeg}° 登陸艇無法降落` }),
-        st('temp', '地表溫度', val(v.temperatureK, n => f0(n - 273.15) + ' °C'), { sub: err(v.temperatureK, f0(e * 8) + ' °C') }),
+        st('temp', '平均地表溫度', val(v.temperatureK, n => f0(n - 273.15) + ' °C'), { sub: err(v.temperatureK, f0(e * 8) + ' °C') }),
         ...(v.shellKm !== undefined || (g.terrain.iceShell && !v.surveyed) ? [
           st('depth', '冰殼厚度', val(v.shellKm, n => f1(n) + ' km'), { sub: err(v.shellKm, f0(e * 8) + ' km'), cls: v.shellKm !== undefined && v.shellKm <= 12 ? 'good' : '', tip: '軌道雷達測深。越薄越暖：12 km 內能蓋溫差熱機，15 km 內能鑽到海洋' }),
           st('polymers', '碳含量', val(v.carbon, pct), { sub: err(v.carbon, pct(e * 0.3)), tip: '鹽斑裡的有機物與 CO₂ 霜，決定化工廠產量' }),
@@ -2626,7 +2626,10 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const g = this.game
     const v = g.tileView(tile.col, tile.row)
     const base = g.baseAt(tile.col, tile.row)
-    const key = `${tile.col},${tile.row},${v.scan.toFixed(2)},${v.surveyed},${base?.id ?? ''}`
+    // On the temperature map the card reads the map: the same figure, for the region under the pointer.
+    const heat = this.view.currentMapMode === 'temperature' && (v.scan > 0 || g.hasWeatherSat)
+      ? `${Math.round(surfaceTemp(g, tile.col, tile.row, this.view.hourly ? 1 : 0) - 273.15)} °C`.replace('-', '−') : ''
+    const key = `${tile.col},${tile.row},${v.scan.toFixed(2)},${v.surveyed},${base?.id ?? ''},${heat}`
     if (key !== this.hoverKey) {
       this.hoverKey = key
       const a = v.scan > 0 || v.surveyed ? assessSite(g, tile.col, tile.row) : null
@@ -2637,6 +2640,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         <div class="hb">${status}${rank >= 0 ? ` <span class="badge good">推薦 #${rank + 1}</span>` : ''}${base ? ` <span class="badge">Lv${levelOf(base)} ${levelDef(base).name} · ${g.basePopulation(base)} 人</span>` : ''}</div>
         ${a ? `<div class="hl">${a.blockers.length ? `<span class="bad">✕ ${esc(a.blockers[0])}</span>` : esc(a.factors.filter(f => f.value >= 0.6).map(f => f.label).join('、') || '條件普通')}</div>` : '<div class="hl muted">還沒有掃描資料</div>'}
         ${sp ? `<div class="hl">${icon(sp.sp.icon)} ${esc(sp.sp.name)}${sp.sure ? '' : '（推估）'}</div>` : ''}
+        ${heat ? `<div class="hl">${icon('temp')} ${this.view.hourly ? '現在' : '全天平均'} ${heat}</div>` : ''}
         <div class="hf">點一下看詳情 · 雙擊拉近</div>`
     }
     el.hidden = false
@@ -2666,9 +2670,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       ] as [MapMode, string, string][] : [
         ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。'],
       ] as [MapMode, string, string][]),
-      ['weather', '天氣', '現在各地的天氣：綠色適合戶外工作，黃色不方便，紅色登陸艇飛不了。看得到的只有掃描過的區域。'],
+      ['weather', '天氣', '現在各地的天氣：綠色適合戶外工作，黃色不方便，紅色登陸艇飛不了。沒有氣象衛星時，只看得到掃描過的區域。'],
       ['metal', '金屬', '光譜推估的金屬礦豐度：越亮越豐富。'],
-      ['temperature', '溫度', '地表平均溫度：藍冷紅暖。'],
+      ['temperature', '溫度', '現在的地表溫度，隨日夜、季節、冷暖氣團和風暴變化：藍冷紅暖。時間快轉時改看全天平均。有氣象衛星就看得到整顆星球。'],
       ['survey', '探勘', '綠色是已取得地面真相的區域，其餘是軌道掃描品質。'],
     ]
     const cur = modes.find(x => x[0] === m)!
@@ -2783,8 +2787,10 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
   /** Near the ground, the weather there in one line at the top of the map. */
   private renderWeather(): void {
     const at = this.view.groundTile
-    this.wxEl.hidden = !at
+    const heat = !at && this.view.currentMapMode === 'temperature'
+    this.wxEl.hidden = !at && !heat
     if (at) this.set(this.wxEl, weatherPill(this.game, at.col, at.row))
+    else if (heat) this.set(this.wxEl, heatLegend(this.game, this.view.hourly))
   }
 
   /** The crisis countdown under the goal card. */
