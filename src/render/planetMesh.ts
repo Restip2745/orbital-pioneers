@@ -261,6 +261,9 @@ function clamp255(v: number): number {
 
 // ── Atmosphere (Fresnel limb glow, brighter on the day side) ─────────────────
 
+/** Radius of the glowing shell of air, in planet radii. */
+const ATMOSPHERE_TOP = 1.045
+
 const atmoVert = /* glsl */ `
   varying vec3 vNormal;
   varying vec3 vWorldPos;
@@ -275,13 +278,18 @@ const atmoFrag = /* glsl */ `
   uniform vec3 uColor;
   uniform vec3 uSunDir;
   uniform float uIntensity;
+  uniform float uTop;
   varying vec3 vNormal;
   varying vec3 vWorldPos;
   void main() {
     vec3 viewDir = normalize(cameraPosition - vWorldPos);
     float rim = 1.0 - abs(dot(vNormal, viewDir));
     float day = smoothstep(-0.35, 0.5, dot(vNormal, uSunDir));
-    float alpha = pow(rim, 3.5) * uIntensity * (0.15 + 0.85 * day);
+    float glow = pow(rim, 3.5);
+    // Past the planet's edge the air thins with height: brightest along the ground, nothing at the top of the shell.
+    float pass = length(cross(cameraPosition, viewDir));
+    if (pass > 1.0) glow = 0.85 * pow(clamp((uTop - pass) / (uTop - 1.0), 0.0, 1.0), 2.0);
+    float alpha = glow * uIntensity * (0.15 + 0.85 * day);
     gl_FragColor = vec4(uColor, alpha);
   }
 `
@@ -294,12 +302,13 @@ export function buildAtmosphere(color: [number, number, number], pressureKPa: nu
       uColor: { value: new THREE.Color(...color) },
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
       uIntensity: { value: atmosphereIntensity(pressureKPa) },
+      uTop: { value: ATMOSPHERE_TOP },
     },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   })
-  return new THREE.Mesh(new THREE.SphereGeometry(1.045, 96, 48), mat)
+  return new THREE.Mesh(new THREE.SphereGeometry(ATMOSPHERE_TOP, 96, 48), mat)
 }
 
 /** Thin air glows faintly; a terraformed sky glows more. */

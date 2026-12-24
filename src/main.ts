@@ -293,10 +293,10 @@ for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev
 // ── Sound effects ───────────────────────────────────────────────────────────
 
 const SFX_KEY = 'orbital-dawn-sfx-volume'
-const sfx = new SfxPlayer((() => {
+const sfx = new SfxPlayer('./sfx/', (() => {
   const v = Number(store.get(SFX_KEY) ?? '0.7')
   return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.7
-})())
+})(), e => console.warn('sfx:', e))
 /** Anything you can press makes a console tick; a disabled control answers with a low buzz. */
 const PRESSABLE = 'button, [data-action], [role="button"], select, input[type="checkbox"], .tab'
 window.addEventListener('click', e => {
@@ -315,6 +315,20 @@ window.addEventListener('click', e => {
 window.addEventListener('pointerdown', e => {
   const el = (e.target as Element | null)?.closest?.('button')
   if (el?.disabled && el.dataset.sfx !== 'none') sfx.play('deny')
+}, { capture: true })
+
+// A mouse passing over a control makes the faintest tick. The panels are redrawn under a still
+// mouse all the time, so only a pointer that moved onto a different control counts.
+let hoverAt = { x: -1, y: -1, key: '' }
+window.addEventListener('pointerover', e => {
+  if (e.pointerType !== 'mouse' || e.buttons) return
+  const el = (e.target as Element | null)?.closest?.<HTMLElement>(PRESSABLE)
+  const key = el ? `${el.dataset.action ?? ''}|${el.dataset.arg ?? ''}|${el.id}|${el.textContent}` : ''
+  const still = e.clientX === hoverAt.x && e.clientY === hoverAt.y
+  const same = key === hoverAt.key
+  hoverAt = { x: e.clientX, y: e.clientY, key }
+  if (!el || still || same || (el as HTMLButtonElement).disabled || el.dataset.sfx === 'none') return
+  sfx.play('hover')
 }, { capture: true })
 
 const AMBIENT_KEY = 'orbital-dawn-ambient-volume'
@@ -900,6 +914,7 @@ async function startGame(g: Game): Promise<void> {
     // Double-clicking an outpost looks at it from an angle, like picking it from the unit list.
     const base = tile && kind === 'dbl' ? g.baseAt(tile.col, tile.row) : undefined
     if (base) { h.focusUnit(`b:${base.id}`); return }
+    if (tile && kind === 'click') sfx.play('select')
     v.select(tile)
     if (tile && kind === 'dbl') v.setFocus({ kind: 'tile', ...tile })
     // On a phone the region panel is a drawer: open it when a region is tapped.
@@ -908,8 +923,8 @@ async function startGame(g: Game): Promise<void> {
     if (!tile && kind === 'click' && !h.phone) h.showDrawer(null)
     h.render(true)
   }
-  v.onPickUnit = key => h.focusUnit(key)
-  v.onPickShip = () => h.focusUnit('ship')
+  v.onPickUnit = key => { sfx.play('select'); h.focusUnit(key) }
+  v.onPickShip = () => { sfx.play('select'); h.focusUnit('ship') }
   v.onHover = (tile, x, y) => h.hover(tile, x, y)
   // The ark landing scene times its own sounds (burn, then the rumble that ends in touchdown).
   // Thunder comes after its flash.
