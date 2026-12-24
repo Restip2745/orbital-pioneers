@@ -7,6 +7,7 @@ import type { Game } from '../sim/game'
 import type { BaseState } from '../sim/state'
 import { PERIOD_SOLS, POINTS, PROJECT_FULL, lifeKeepSols, periodLeft, projectRate, quota, recipients, shareOf } from '../sim/budget'
 import { REGIMES, buyWord, goodsDemand, goodsMade, reformSteps, regimeLean, regimeOf } from '../sim/regime'
+import { unlocked } from '../sim/unlock'
 import { icon } from './icons'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
@@ -43,7 +44,7 @@ export function shareRows(g: Game): string {
 export function budgetPanel(g: Game): string {
   const bu = g.state.budget
   const landed = !!g.state.ship.landed
-  if (!bu) return '<h3>運力分配</h3><div class="hint">有第二座哨站，或地面滿 40 人後，就要開始分配運力。在那之前，每一筆請求都由你決定。</div>'
+  if (!bu) return ''
   return `<h3>第 ${bu.n} 期運力分配 <span class="muted">還有 ${Math.ceil(periodLeft(g))} sol</span></h3>
     <div class="hint">${landed
       ? `共 ${POINTS} 份。份額越多，車隊越先把建材送到那裡。`
@@ -52,7 +53,7 @@ export function budgetPanel(g: Game): string {
     <div class="crbtns mt-1"><button data-action="bureset" data-tip="重新平均|哨站平分，安全儲備與第二艘方舟回到預設份額">重新平均</button></div>`
 }
 
-export interface BudgetView { title: string; desc: string; body: string }
+export interface BudgetView { first: boolean; title: string; desc: string; body: string }
 
 /** The allocation dialog: the first one explains itself, later ones say what ran out. */
 export function budgetView(g: Game): BudgetView | null {
@@ -63,11 +64,12 @@ export function budgetView(g: Game): BudgetView | null {
   const over = bu.last ? names(bu.last.over) : ''
   const landed = !!g.state.ship.landed
   return {
+    first,
     title: first ? '第一期運力分配' : `第 ${bu.n} 期運力分配`,
     desc: first
       ? landed
-        ? '殖民地越來越大，不能再一件一件處理。請決定各哨站的優先順序，車隊會照著份額送建材。'
-        : '殖民地越來越大，每一趟補給都來問你會忙不過來。請把方舟的運力分給各哨站：份額內的請求會自動出發，超出的才需要你決定。'
+        ? '指揮官，殖民地越來越大，不能再一件一件處理。請決定各哨站的優先順序，車隊會照著份額送建材。'
+        : '指揮官，殖民地越來越大，每一趟補給都來問你會忙不過來。請把方舟的運力分給各哨站：份額內的請求會自動出發，超出的才需要你決定。'
       : over ? `上一期${over}的請求超出了份額。要調整嗎？` : '有新的哨站加入，份額已經重新分配。要調整嗎？',
     body: `${!landed && bu.last ? `<div class="card compact"><div class="meta">上一期：可用 ${f0(bu.last.pool)} t，用了 ${f0(Object.values(bu.last.spent).reduce((a, v) => a + v, 0))} t，自動送出 ${bu.last.flown} 趟</div></div>` : ''}
       ${landed ? '' : `<div class="hint">本期可用運力約 <b>${f0(bu.pool)} t</b> 登陸艇燃料，分成 ${POINTS} 份。</div>`}
@@ -78,7 +80,7 @@ export function budgetView(g: Game): BudgetView | null {
 
 /** Outpost panel: how things are shared out here, and what is changing. */
 export function regimeCard(g: Game, b: BaseState): string {
-  if (g.basePopulation(b) <= 0) return ''
+  if (!unlocked(g, 'sharing') || g.basePopulation(b) <= 0) return ''
   const r = regimeOf(b)
   const steps = reformSteps(g, b)
   const lean = steps.length ? regimeLean(g, b) : null

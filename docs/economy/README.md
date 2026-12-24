@@ -17,3 +17,15 @@ On screen the player's part is called 運力分配 (tab: 運力), never 預算: 
 | Requests raised with the player (median) | 424 → 284 | 189 → 122 |
 
 The auto-player held back fuel by refusing requests; the budget now flies what fits, so more people come down early. Most of the growth comes from that, not from wages.
+
+## Opening features one at a time
+
+`src/sim/unlock.ts`: a new game hides what it has no use for yet. When the condition is met, someone aboard or at the outpost introduces the feature (`src/ui/intro.ts`) and it appears, at most one a sol. Saves from before this keep every feature they already meet the condition for.
+
+| Feature | Opens when | Introduced by |
+| --- | --- | --- |
+| 請求 tab | first outpost, ark in orbit | communications officer |
+| 方針 tab | 12 people on the ground, or a crisis in sight | first officer |
+| 運力分配 (the 請求 tab becomes 運力) | second outpost, or 40 people on the ground | supply officer |
+| 分配方式 card | an outpost with 12 adults, 20 sols old | that outpost's manager |
+| 網路 tab | second outpost | the new outpost's manager |

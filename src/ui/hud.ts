@@ -3,6 +3,8 @@ import { crisisCargo, crisisDef, evacuees, harden } from '../sim/crisis'
 import { policy, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
 import { defaultShares, leftOf, moveShare, release } from '../sim/budget'
 import { budgetPanel, budgetView, regimeCard } from './economy'
+import { introBody, introView } from './intro'
+import { introducer, unlocked, type FeatureId } from '../sim/unlock'
 import { crisisCard, crisisRow, crisisSols, crisisView, policyPanel, unprepared } from './crisis'
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
@@ -82,10 +84,10 @@ type BaseTab = 'overview' | 'build' | 'grow' | 'network'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift' | 'crisis' | 'budget'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift' | 'crisis' | 'budget' | 'intro'
 
 /** Dialogs the game opens on its own announce themselves; the rest just open. */
-const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm', crisis: 'alarm' }
+const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm', crisis: 'alarm', intro: 'event' }
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -689,6 +691,21 @@ export class Hud {
         break
       }
       case 'bureset': if (g.state.budget) { g.state.budget.shares = defaultShares(g); this.renderLeft() } break
+      case 'introopen': {
+        const d = this.dialog
+        this.closeDialog()
+        if (arg === 'requests' || arg === 'policy') {
+          this.leftTab = arg
+          this.renderLeft()
+          this.showDrawer('left')
+        } else if (d) {
+          this.baseTab = arg === 'network' ? 'network' : 'overview'
+          this.view.select({ col: d.col, row: d.row })
+          this.renderRight(true)
+          this.showDrawer('right')
+        }
+        break
+      }
       case 'reqtake': {
         const r = g.state.requests?.find(x => x.id === Number(arg))
         if (r) release(g, r)
@@ -868,9 +885,16 @@ export class Hud {
     // The lift allocation (budget): the first one, or one that ran out somewhere.
     const bu = g.state.budget
     if (bu?.news) {
-      bu.news = undefined
       const b = g.state.bases[0]
       if (b) { this.openDialog('budget', b.col, b.row); return }
+      bu.news = undefined
+    }
+    // Something new to use: someone introduces it.
+    const feature = g.state.featureNews
+    if (feature) {
+      const b = introducer(g, feature).base
+      if (b) { this.openDialog('intro', b.col, b.row, { defId: feature }); return }
+      g.state.featureNews = undefined
     }
     // Supply requests: the top of the player's queue, unless they handle them from the list.
     // What an outpost's budget covers goes out by itself.
@@ -888,6 +912,9 @@ export class Hud {
     if (this.dialog.kind === 'event' && this.dialog.outcome === undefined) return true
     // Dismissing a request without answering means "ask me again later".
     if (this.dialog.kind === 'request' && this.dialog.reqId !== undefined) this.game.resolveRequest(this.dialog.reqId, 'later')
+    // News counts as told only now, so a save made while it was up tells it again.
+    if (this.dialog.kind === 'intro') this.game.state.featureNews = undefined
+    if (this.dialog.kind === 'budget' && this.game.state.budget) this.game.state.budget.news = undefined
     const prev = this.dialog.prevSpeed
     this.dialog = null
     this.ctl.sound('close')
@@ -920,7 +947,15 @@ export class Hud {
       title = v?.title ?? '運力分配'
       desc = v?.desc ?? ''
       body = v?.body ?? ''
+      if (v?.first) speaker = introducer(g, 'lift').who
       buttons = '<button class="primary" data-action="dlgclose">就這樣分配</button>'
+    } else if (d.kind === 'intro') {
+      const v = introView(g, d.defId as Exclude<FeatureId, 'lift'>)
+      title = v.title
+      desc = v.say
+      body = introBody(v)
+      speaker = v.who
+      buttons = `<button data-action="introopen" data-arg="${d.defId}">現在去看</button>${gotIt}`
     } else if (d.kind === 'crisis') {
       title = crisis?.title ?? '危機已經過去'
       desc = crisis?.desc ?? ''
@@ -1204,7 +1239,7 @@ export class Hud {
     }
     if (['probe', 'recon', 'outpost', 'transport', 'request', 'build', 'uplift', 'airlift'].includes(d.kind)) body += launchWeather(g, d.col, d.row)
     // Dead ends (nothing left to decide) offer only 知道了; dialogs that must be answered have no 取消.
-    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis', 'budget'].includes(d.kind)
+    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis', 'budget', 'intro'].includes(d.kind)
     const cancel = mustAnswer || buttons === gotIt ? '' : '<button data-action="dlgclose">取消</button>'
     const action = buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')
     const kits = d.kind === 'outpost' ? ` · 前哨套件 ${sh.outpostKits}` : d.kind === 'probe' ? ` · 探測器 ${sh.probes}` : ''
@@ -1502,7 +1537,14 @@ export class Hud {
 
   private renderLeft(): void {
     const nReq = this.game.state.requests?.filter(r => !r.auto).length ?? 0
-    const tabs: [LeftTab, string][] = [['status', '狀態'], ['orbit', '軌道'], ['fab', '製造'], ['requests', `運力${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`], ['policy', `方針${this.game.state.crisis ? ' <span class="badge warn">!</span>' : ''}`], ['saga', '主線']]
+    const g = this.game
+    // Tabs with nothing to use them on yet stay away until someone introduces them (sim/unlock.ts).
+    const lift = unlocked(g, 'lift')
+    const tabs: [LeftTab, string][] = [['status', '狀態'], ['orbit', '軌道'], ['fab', '製造']]
+    if (lift || unlocked(g, 'requests')) tabs.push(['requests', `${lift ? '運力' : '請求'}${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`])
+    if (unlocked(g, 'policy')) tabs.push(['policy', `方針${g.state.crisis ? ' <span class="badge warn">!</span>' : ''}`])
+    tabs.push(['saga', '主線'])
+    if (!tabs.some(([k]) => k === this.leftTab)) this.leftTab = 'status'
     let body = ''
     if (this.leftTab === 'status') body = this.shipStatus()
     else if (this.leftTab === 'orbit') body = this.orbitPanel()
@@ -1707,7 +1749,9 @@ export class Hud {
     const head = this.tileHeader(sel.col, sel.row, !!base)
     let body = ''
     if (base) {
-      const tabs: [BaseTab, string][] = [['overview', '概況'], ['build', '建造'], ['grow', '發展'], ['network', '網路']]
+      const tabs: [BaseTab, string][] = [['overview', '概況'], ['build', '建造'], ['grow', '發展']]
+      if (unlocked(g, 'network')) tabs.push(['network', '網路'])
+      else if (this.baseTab === 'network') this.baseTab = 'overview'
       body = `<div class="tabs inset">${tabs.map(([k, l]) => `<button data-action="basetab" data-arg="${k}" class="${k === this.baseTab ? 'active' : ''}">${l}</button>`).join('')}</div>`
       if (this.baseTab === 'overview') body += this.baseOverview(base)
       else if (this.baseTab === 'network') body += this.baseNetwork(base)
