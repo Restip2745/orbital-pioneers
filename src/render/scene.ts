@@ -5,7 +5,7 @@ import type { Game } from '../sim/game'
 import { FIND_INFO, surveyOrder } from '../sim/recon'
 import { yardProgress } from '../sim/shipyard'
 import { MODULE_MAP } from '../data/modules'
-import { Terrain, TILE_COLS, TILE_ROWS } from '../sim/terrain'
+import { Terrain, TILE_COLS, TILE_DEG, TILE_ROWS } from '../sim/terrain'
 import { circularSpeed, inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint, type Orbit } from '../sim/orbit'
 import { DEG, dirFromLatLon, latLonFromDir, type Vec3 } from '../sim/geo'
 import type { BaseState, BuildingState, Mission } from '../sim/state'
@@ -13,7 +13,7 @@ import { annexName } from '../sim/hinterland'
 import { ARK_ENTRY_ENGINE_SHARE } from '../sim/landing'
 import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
-  atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
+  MeshGround, atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
 import { ConstructionSite, buildLinks, buildPiles, siteLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
@@ -21,7 +21,10 @@ import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
 import { buildLandedArk } from './arkLanded'
 import { buildBuilding, buildFlame, buildLander, buildProbe, buildSatellite, buildShip, buildModules, setWorldStyle, setYardProgress } from './models'
 import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
-import { MAX_SITE_HOLES, addSurfaceDetail, type SurfaceUniforms } from './surface'
+import { MAX_SITE_HOLES, addSurfaceDetail, setAnchor, type SurfaceUniforms } from './surface'
+import { buildGroundTextures } from './groundTextures'
+import { GroundRocks } from './groundRocks'
+import { HaulTraffic } from './haulTraffic'
 import { SitePatch, type Pad, type RoadBed } from './sitePatch'
 import { loadModels } from './assets'
 import { setSurfaceDetail } from './surfaces'
@@ -65,8 +68,14 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0)
 const CAMERA_FOV = 45
 const SHIP_KM = 0.36 // ship model ≈ 1.1 units → ≈ 400 m
 const BUILDING_KM = 0.06 // one module ≈ 60 m
-/** Radius of the real-relief ground round each base site, metres. */
-const SITE_PATCH_M = 3000
+/** Radius of the real-relief ground round each site, metres: out to the horizon (less where regions are narrow). */
+const SITE_PATCH_M = 30000
+/** A site's ground is built once the camera is this close, km, a few milliseconds a frame. */
+const PATCH_FROM_KM = 2500
+/** Level ground kept round a recon lander, metres: the team walks on the planet's bare face. */
+const RECON_FLAT_M = 420
+/** Loose rocks are drawn within this distance, km. */
+const ROCKS_FROM_KM = 5
 const LANDER_KM = 0.021 // lander ≈ 25 m tall
 const PROBE_KM = 0.003
 /** Below this on-screen size (px) a unit is marked by its icon. */
@@ -89,6 +98,8 @@ interface BaseVisual {
   patch?: SitePatch
   /** Index of the hole the planet mesh cuts for the patch. */
   hole?: number
+  /** Loose rocks round the buildings, once the camera has been near. */
+  rocks?: GroundRocks
   linksKey?: string
   beacon: THREE.Sprite
   label: THREE.Sprite
@@ -160,9 +171,15 @@ export class SceneView {
   private bases = new Map<number, BaseVisual>()
   /** Holes the planet mesh cuts where base-site patches lie (centre xyz, radius w; planet frame). */
   private holes = { value: Array.from({ length: MAX_SITE_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }
-  private patchMat?: THREE.MeshStandardMaterial
+  /** The planet's map, for the ground materials; one material per site (they differ in origin). */
+  private groundMaps?: { color: THREE.CanvasTexture; bump: THREE.CanvasTexture; sea?: THREE.CanvasTexture }
+  private meshGround!: MeshGround
+  /** Ground round recon landers, by region, where there is no base. */
+  private reconSites = new Map<number, BaseVisual>()
   /** Hinterland regions: their own small cluster of facilities, a marker and the haul road. */
   private annexVis = new Map<number, BaseVisual & { road?: THREE.Line; roadKey: string }>()
+  /** Trucks on the haul roads. */
+  private traffic?: HaulTraffic
   private missions = new Map<number, MissionVisual>()
   private strandedMarks = new Map<number, { sprite: THREE.Sprite; key: string }>()
   private routeLines = new Map<number, { line: THREE.Line; key: string }>()
@@ -221,7 +238,7 @@ export class SceneView {
   private rotorPace = 1
   private skyDrift = new THREE.Vector2()
   /** Full daylight and skylight on this world, before weather dims them. */
-  private light = { sun: 2.6, sky: 0.35 }
+  private light = { sun: 2.6, sky: 0.35, skyColor: new THREE.Color(0x404858) }
   /** Haze over buildings and machines, matched to the ground's own (surface.ts). */
   private fog = new THREE.FogExp2(0xffffff, 0)
   /** The ark landing scene while it plays (see playArkLanding). */
@@ -303,10 +320,10 @@ export class SceneView {
     const planetMat = new THREE.MeshStandardMaterial({
       map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0,
     })
-    this.surface = addSurfaceDetail(planetMat, g.planet.radiusKm, sea, { holes: this.holes })
-    // Base sites: the same ground, as displaced geometry (sitePatch.ts).
-    this.patchMat = new THREE.MeshStandardMaterial({ map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0 })
-    addSurfaceDetail(this.patchMat, g.planet.radiusKm, sea, { shared: this.surface, patch: true })
+    this.surface = addSurfaceDetail(planetMat, g.planet, buildGroundTextures(this.renderer, g.planet, this.quality === 'high' ? 1024 : 512), sea, { holes: this.holes })
+    setAnchor(this.surface, new THREE.Vector3(1, 0, 0), g.planet)
+    this.meshGround = new MeshGround(geo)
+    this.groundMaps = { color, bump, sea }
     this.sky.uniforms.uColor.value.setRGB(...g.planet.palette.atmosphere)
     this.planetMesh = new THREE.Mesh(geo, planetMat)
     this.planetMesh.receiveShadow = true
@@ -345,10 +362,9 @@ export class SceneView {
       this.ambient.intensity = 0.4
     }
     this.planetGroup.add(this.dust)
-    this.light = { sun: this.sunLight.intensity, sky: this.ambient.intensity }
+    this.light = { sun: this.sunLight.intensity, sky: this.ambient.intensity, skyColor: this.ambient.color.clone() }
     // The ground has its own haze in its shader.
     planetMat.fog = false
-    this.patchMat.fog = false
     this.clouds = new CloudShell(g, this.quality === 'low')
     this.planetGroup.add(this.clouds.mesh)
     this.precip = new Precipitation(this.quality === 'low' ? 1100 : 3200)
@@ -611,6 +627,9 @@ export class SceneView {
 
     this.syncBases(realDt)
     this.syncAnnexes()
+    this.syncReconSites()
+    this.syncPatches()
+    this.syncTraffic(realDt, rot)
     this.syncMissions(s.missions, gameDt, realDt)
     if (this.cine) this.stepCine(realDt)
     this.syncStranded()
@@ -633,6 +652,12 @@ export class SceneView {
     }
 
     this.updateCamera(shipPos, rot, realDt)
+    // Measure the ground from a point near what is in view; far enough moves only, so nothing shifts while looking.
+    if (this.surface) {
+      const near = this.controls.target.lengthSq() > 0.8 && this.controls.target.lengthSq() < 1.2 ? this.controls.target : this.camera.position
+      const p = this.planetGroup.worldToLocal(near.clone()).normalize()
+      if (p.distanceTo(this.surface.uAnchor.value) > this.km(300)) setAnchor(this.surface, p, g.planet)
+    }
     this.syncShadows()
     this.teamVisibility()
     this.updateAir(realDt)
@@ -895,10 +920,8 @@ export class SceneView {
 
     // Never let the camera sink below the local surface.
     const camR = this.camera.position.length()
-    const c = this.camera.position
-    const { lat, lon } = latLonFromDir(c.x, c.y, c.z)
-    const ground = surfaceRadius(heightAt(this.heights, lat, lon - rot), this.game.planet.radiusKm)
-    const minR = f.kind === 'planet' ? 1.12 : ground + this.km(isOblique(f) ? 0.03 : 0.15)
+    const ground = this.groundUnder(this.camera.position)
+    const minR = f.kind === 'planet' ? 1.12 : ground + this.km(isOblique(f) ? 0.012 : 0.15)
     if (camR < minR) this.camera.position.setLength(minR)
     const d = this.camera.position.distanceTo(controls.target)
     if (f.kind === 'ship' || f.kind === 'unit') {
@@ -951,7 +974,7 @@ export class SceneView {
 
   /** Show or skip a site's models. Its ground stays: it fills a hole cut in the planet. */
   private showSite(v: BaseVisual, on: boolean): void {
-    for (const o of v.group.children) if (o !== v.patch?.mesh) o.visible = on
+    for (const o of v.group.children) if (o !== v.rocks?.group) o.visible = on
   }
 
   private surfacePoint(dir: Vec3): THREE.Vector3 {
@@ -1108,8 +1131,7 @@ export class SceneView {
       grp.updateMatrixWorld()
       const p = grp.localToWorld(pos)
       // Stay above the ground where the camera stands.
-      const { lat, lon } = latLonFromDir(p.x, p.y, p.z)
-      const ground = Math.max(surfaceRadius(heightAt(this.heights, lat, lon - rot), this.game.planet.radiusKm), c.camGround) + this.km(0.04)
+      const ground = Math.max(this.groundUnder(p), c.camGround) + this.km(0.04)
       if (p.length() < ground) p.setLength(ground)
       this.camera.position.copy(p)
       controls.target.copy(grp.localToWorld(look))
@@ -1270,6 +1292,7 @@ export class SceneView {
         const pads: Pad[] = [...v.buildings.values()].map(bv => ({ x: bv.x, z: bv.z, y: bv.y, graded: bv.cls < 2 }))
         const roads: RoadBed[] = siteLinks(slots).map(([a, b]) => ({ ax: a.x, az: a.z, ay: a.y ?? 0, bx: b.x, bz: b.z, by: b.y ?? 0 }))
         v.patch.setLayout(pads, roads)
+        v.rocks?.place()
         if (v.masts) v.masts.children.forEach(m => { m.position.y = v.patch!.ground(m.position.x, m.position.z) })
       }
       v.links = buildLinks(slots)
@@ -1353,28 +1376,138 @@ export class SceneView {
     }
   }
 
-  /** Real relief round a site, and a hole in the planet mesh for it to sit in. */
-  private addPatch(v: BaseVisual, col: number, row: number): void {
+  /** Trucks between outposts and their hinterland, and the tracks they use. */
+  private syncTraffic(realDt: number, rot: number): void {
     const g = this.game
-    if (!this.patchMat || g.tile(col, row).liquid) return
-    const hole = this.holes.value.findIndex(h => h.w === 0)
-    if (hole < 0) return
+    this.traffic ??= new HaulTraffic(this.planetGroup, { game: g, glow: glowTexture() })
+    const sun = SUN_DIR.clone().applyAxisAngle(Y_AXIS, -rot)
+    this.traffic.update({
+      game: g,
+      camera: this.camera.position.clone().applyAxisAngle(Y_AXIS, -rot),
+      pixels: (size, dist) => this.pixels(size, dist),
+      surface: dir => dir.clone().multiplyScalar(this.meshGround.at(dir.x, dir.y, dir.z)),
+      mapLine: (b, a, k) => {
+        const q = along(b.col, b.row, a.col, a.row, k)
+        return new THREE.Vector3(...dirFromLatLon(q.lat, q.lon)).multiplyScalar(surfaceRadius(heightAt(this.heights, q.lat, q.lon), g.planet.radiusKm) + 0.003)
+      },
+      night: p => nightLevel(p.clone().normalize().dot(sun)),
+      aids: this.aids,
+      wet: (col, row) => { const p = weatherAt(g, col, row).kind.precip; return !!p && p !== 'dust' },
+      low: this.quality === 'low',
+      glow: glowTexture(),
+    }, realDt, (b, a) => {
+      const home = this.bases.get(b.id), out = this.annexVis.get(a.id)
+      return home && out ? [home, out] : null
+    })
+  }
+
+  /** Real relief round a site. It is built, and the planet mesh cut open for it, once the camera comes near (syncPatches). */
+  private addPatch(v: BaseVisual, col: number, row: number, flatM = 0): void {
+    const g = this.game
+    if (!this.groundMaps || g.tile(col, row).liquid) return
     v.group.updateMatrix()
-    const patch = new SitePatch(g.localTerrain(col, row), v.group.matrix.clone(), SITE_PATCH_M, this.patchMat)
-    this.planetGroup.add(patch.mesh)
-    const c = v.group.position
-    this.holes.value[hole].set(c.x, c.y, c.z, this.km(SITE_PATCH_M / 1000) * 0.985)
-    v.patch = patch
-    v.hole = hole
+    const { color, bump, sea } = this.groundMaps
+    const mat = new THREE.MeshStandardMaterial({ map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0 })
+    // The ground has its own haze in its shader.
+    mat.fog = false
+    addSurfaceDetail(mat, g.planet, null, sea, { shared: this.surface, patch: v.group.position.clone() })
+    // Regions narrow toward the poles: neighbours must not overlap.
+    const { lat } = Terrain.center(col, row)
+    const room = TILE_DEG * DEG * Math.cos(lat) * g.planet.radiusKm * 1000 * 0.46
+    v.patch = new SitePatch(g.localTerrain(col, row), v.group.matrix.clone(), this.meshGround, mat, { radiusM: Math.min(SITE_PATCH_M, room), flatM })
   }
 
   private removePatch(v: BaseVisual): void {
+    if (v.rocks) { v.group.remove(v.rocks.group); v.rocks.dispose(); v.rocks = undefined }
     if (!v.patch) return
-    this.planetGroup.remove(v.patch.mesh)
+    this.planetGroup.remove(v.patch.group)
     v.patch.dispose()
     if (v.hole !== undefined) this.holes.value[v.hole].set(0, 0, 0, 0)
     v.patch = undefined
     v.hole = undefined
+  }
+
+  /** Ground for recon landers standing where there is no base. */
+  private syncReconSites(): void {
+    const g = this.game
+    const live = new Set<number>()
+    for (const m of g.state.missions) {
+      if (m.kind !== 'recon' || g.state.bases.some(b => (b.col === m.col && b.row === m.row) || b.annexes?.some(a => a.col === m.col && a.row === m.row))) continue
+      const key = m.row * TILE_COLS + m.col
+      live.add(key)
+      if (this.reconSites.has(key)) continue
+      const group = new THREE.Group()
+      this.placeOnGround(group, m.col, m.row)
+      group.scale.setScalar(this.km(BUILDING_KM))
+      this.planetGroup.add(group)
+      const v = { group, buildings: new Map() } as unknown as BaseVisual
+      this.addPatch(v, m.col, m.row, RECON_FLAT_M)
+      this.reconSites.set(key, v)
+    }
+    for (const [key, v] of this.reconSites) {
+      if (live.has(key)) continue
+      this.removePatch(v)
+      this.planetGroup.remove(v.group)
+      this.reconSites.delete(key)
+    }
+  }
+
+  /** Build the ground of sites the camera is near, a little each frame, then open the planet mesh for it; and lay out rocks. */
+  private syncPatches(): void {
+    let budget = this.quality === 'low' ? 5 : 8
+    const at = new THREE.Vector3()
+    for (const list of [this.bases, this.annexVis, this.reconSites]) for (const v of list.values()) {
+      if (!v.patch) continue
+      const km = this.camera.position.distanceTo(this.planetGroup.localToWorld(at.copy(v.group.position))) * this.game.planet.radiusKm
+      if (v.hole === undefined) {
+        // The ark's landing cuts straight to its site: have the ground ready by then.
+        const cut = this.cine && v === this.bases.get(this.cine.baseId)
+        if ((km > PATCH_FROM_KM && !cut) || budget <= 0) continue
+        if (!v.patch.ready) {
+          const t = performance.now()
+          v.patch.step(budget)
+          budget -= performance.now() - t
+          if (!v.patch.ready) continue
+        }
+        const hole = this.holes.value.findIndex(h => h.w === 0)
+        if (hole < 0) continue
+        const c = v.group.position
+        this.holes.value[hole].set(c.x, c.y, c.z, this.km(v.patch.radius * BUILDING_KM) * 0.985)
+        v.hole = hole
+        this.planetGroup.add(v.patch.group)
+      }
+      if (!v.rocks && km < ROCKS_FROM_KM * 4) {
+        const recon = list === this.reconSites
+        v.rocks = new GroundRocks(this.game.planet, v.patch, this.mapColor(v.group.position), `${this.game.state.seed}:${v.group.position.x.toFixed(4)}:${v.group.position.y.toFixed(4)}`, this.quality === 'low', recon ? 260 : 0)
+        v.group.add(v.rocks.group)
+      }
+      if (v.rocks) v.rocks.group.visible = km < ROCKS_FROM_KM
+    }
+  }
+
+  /** The planet map's colour (linear) under a planet-frame point. */
+  private mapColor(p: THREE.Vector3): THREE.Color {
+    const out = new THREE.Color(0.5, 0.4, 0.3)
+    const c = this.groundMaps?.color.image as HTMLCanvasElement | undefined
+    const { lat, lon } = latLonFromDir(p.x, p.y, p.z)
+    const ctx = c?.getContext('2d')
+    if (!c || !ctx) return out
+    const u = ((lon / (Math.PI * 2)) % 1 + 1) % 1
+    const d = ctx.getImageData(Math.min(c.width - 1, Math.floor(u * c.width)), Math.min(c.height - 1, Math.floor((0.5 - lat / Math.PI) * c.height)), 1, 1).data
+    return out.setRGB(d[0] / 255, d[1] / 255, d[2] / 255, THREE.SRGBColorSpace)
+  }
+
+  /** The drawn ground's distance from the planet's centre under a world point: a site's own ground, or the planet mesh. */
+  private groundUnder(p: THREE.Vector3): number {
+    const q = this.planetGroup.worldToLocal(p.clone())
+    for (const list of [this.bases, this.annexVis, this.reconSites]) for (const v of list.values()) {
+      if (v.hole === undefined || !v.patch) continue
+      if (q.clone().normalize().distanceTo(v.group.position.clone().normalize()) > this.km(v.patch.radius * BUILDING_KM)) continue
+      const r = v.patch.radiusUnder(q)
+      if (r) return r
+    }
+    q.normalize()
+    return this.meshGround.at(q.x, q.y, q.z)
   }
 
   private createBaseVisual(b: BaseState): BaseVisual {
@@ -1672,7 +1805,14 @@ export class SceneView {
     // Under cloud or dust the sun is dim and shadows soften; part of the light comes back from the whole sky.
     this.sunLight.intensity = this.light.sun * (1 - 0.58 * veil)
     const day0 = THREE.MathUtils.smoothstep(up.dot(SUN_DIR), -0.12, 0.3)
-    this.ambient.intensity = this.light.sky * (1 + 3.4 * veil * day0) + flash * 1.2
+    // By day the sky itself lights what the sun doesn't reach, in its own colour. Without air, shadows stay black.
+    const skyLight = low * day0 * Math.min(1, air * 1.4)
+    this.ambient.color.copy(this.light.skyColor).lerp(atm.clone().lerp(new THREE.Color(1, 1, 1), 0.35).multiplyScalar(0.62), 0.75 * skyLight)
+    this.ambient.intensity = this.light.sky * (1 + 1.5 * skyLight + 3.4 * veil * day0) + flash * 1.2
+    // With the sun near the horizon the picture is exposed for the dim light, as an eye or a camera would be.
+    const se0 = up.dot(SUN_DIR)
+    const dusk = THREE.MathUtils.smoothstep(se0, -0.12, 0.04) * (1 - THREE.MathUtils.smoothstep(se0, 0.12, 0.42))
+    this.renderer.toneMappingExposure = 1.05 * (1 + (g.terrain.tidal ? 1.5 : 0.55) * dusk * (1 - THREE.MathUtils.smoothstep(altKm, 20, 150)))
     ;((this.sunSprite.children[0] as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 1 - 0.94 * Math.min(1, veil * 1.15)
     this.sky.mesh.visible = low > 0.001
     this.sky.mesh.position.copy(c)
@@ -1684,7 +1824,7 @@ export class SceneView {
       // Haze: about half-way to clear at the horizon distance, thicker in denser air.
       const horizonM = Math.sqrt(2 * g.planet.radiusKm * Math.max(altKm, 0.2)) * 1000
       const hazeLow = 1 - THREE.MathUtils.smoothstep(altKm, 30, 200)
-      this.surface.uHazeDensity.value = g.planet.airless ? 0 : hazeLow * (0.55 + 0.45 * air) * (0.7 / horizonM)
+      this.surface.uHazeDensity.value = g.planet.airless ? 0 : hazeLow * (0.55 + 0.45 * air) * (1.1 / horizonM)
       // A hazy world stays veiled from orbit too: about a third of the way to the haze colour from a high view.
       if (g.planet.hazy) this.surface.uHazeDensity.value = Math.max(this.surface.uHazeDensity.value, 9e-8)
       this.surface.uSunObj.value.copy(SUN_DIR).applyAxisAngle(new THREE.Vector3(0, 1, 0), -rot)
