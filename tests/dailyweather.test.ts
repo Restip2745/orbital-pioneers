@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { Game } from '../src/sim/game'
 import { PLANETS } from '../src/data/registry'
 import { WEATHER } from '../src/data/weather'
-import { AVERAGE, cleanPanels, clearsIn, climateAt, flightHold, forecastAt, forecastReach, seasonName, weatherAt } from '../src/sim/weather'
+import { AVERAGE, cleanPanels, clearsIn, climateAt, flightHold, forecastAt, forecastReach, seasonName, sunHeight, surfaceTemp, tempSpan, weatherAt } from '../src/sim/weather'
+import { Terrain } from '../src/sim/terrain'
 import { EVENTS } from '../src/sim/events'
 import { icon } from '../src/ui/icons'
 import type { Stock } from '../src/sim/state'
@@ -89,6 +90,31 @@ describe('everyday weather', () => {
     expect(b.rates.powerGen).toBeGreaterThan(wet.powerGen)
     expect(b.rates.labor).toBeGreaterThan(wet.labor * 1.2)
     expect(b.rates.powerMean).toBeCloseTo(wet.powerMean!, 5)
+  })
+
+  it.each(Object.keys(PLANETS))('the temperature map moves with the hour and the weather, within its scale: %s', id => {
+    const g = world(id)
+    const [lo, hi] = tempSpan(g)
+    expect(hi - lo).toBeGreaterThan(3)
+    const now = () => sites(g).map(s => surfaceTemp(g, s.col, s.row))
+    const before = now()
+    g.state.t += 0.5 * g.solSeconds
+    const after = now()
+    expect(Math.max(...before.map((k, i) => Math.abs(k - after[i])))).toBeGreaterThan(0.5)
+    // Extremes may run off the ends of the scale, ordinary ground does not.
+    const off = [...before, ...after].filter(k => k < lo - 5 || k > hi + 5).length
+    expect(off / (before.length * 2)).toBeLessThan(0.08)
+  })
+
+  it('it is warmer by day; dust overhead evens day and night out', () => {
+    const g = world('cold-arid-rocky')
+    const s = seek(g, x => { const c = Terrain.center(x.col, x.row); return sunHeight(g, c.lat, c.lon, g.state.t) > 0.6 && weatherAt(g, x.col, x.row).kind.id === 'clear' })
+    const day = weatherAt(g, s.col, s.row).tempK
+    expect(day).toBeGreaterThan(surfaceTemp(g, s.col, s.row, 0) + 15)
+    const { lat, lon } = Terrain.center(s.col, s.row)
+    g.state.storms = [{ id: 9, lat, lon, vLat: 0, vLon: 0, radius: 0.2, start: 0, end: 1e12, until: 1e12 } as never]
+    expect(weatherAt(g, s.col, s.row).storm).toBe(true)
+    expect(surfaceTemp(g, s.col, s.row)).toBeLessThan(day - 8)
   })
 
   it('holds landers until it clears; a landing pad lets them fly in worse', () => {

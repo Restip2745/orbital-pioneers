@@ -15,7 +15,7 @@ import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
 import { inertialToFixed } from './orbit'
 import { Noise3, hashSeed } from './rng'
 import type { BaseState } from './state'
-import { TILE_COLS, Terrain } from './terrain'
+import { TILE_COLS, TILE_ROWS, Terrain } from './terrain'
 
 /** Where the star is in the sky's own frame (the scene lights the planet from here). */
 export const SUN_FIXED: Vec3 = [1, 0.12, 0.35]
@@ -36,7 +36,10 @@ export interface Weather {
   k: number
   /** A big storm overhead (game.ts stepStorms). */
   storm: boolean
+  /** At the surface now: the region's climate, the season, the air mass, the hour and what the sky does to them. */
   tempK: number
+  /** The part of it that comes from the hour of the day. */
+  swingK: number
   windMs: number
   /** Direction the wind blows toward, degrees from north. */
   windDeg: number
@@ -115,6 +118,22 @@ export function sunHeight(g: Game, lat: number, lon: number, t: number): number 
   return (s[0] * d[0] + s[1] * d[1] + s[2] * d[2]) / Math.hypot(...SUN_FIXED)
 }
 
+/**
+ * What the sky does to the surface temperature. Cloud and dust keep the sun off
+ * by day and the warmth in by night; falling rain and snow cool the ground.
+ * On an airless world the sky does nothing.
+ */
+function underSky(d: PlanetWeather, kind: WeatherKind, k: number, tempK: number, swingK: number): { tempK: number; swingK: number } {
+  const lid = 1 - 0.6 * k * Math.max(kind.cloud ?? 0, d.airK ? Math.min(1, (kind.haze ?? 0) / 8) : 0)
+  let out = tempK - swingK * (1 - lid)
+  const wet = kind.precip === 'rain' || kind.precip === 'methane' || kind.precip === 'snow'
+  let cool = wet ? 0.4 * d.airK * k * (kind.rate ?? 0) : 0
+  // Water that still falls as rain has not frozen.
+  if (kind.precip === 'rain') cool = Math.min(cool, Math.max(0, out - 273.5))
+  out -= cool
+  return { tempK: out, swingK: swingK * lid }
+}
+
 /** Weather from the field alone: no storms, no crisis. `blur` shifts the air for an uncertain forecast. */
 function ordinary(g: Game, col: number, row: number, t: number, blur?: { w: number; v: number }): Weather {
   const f = field(g), d = f.def
@@ -130,7 +149,8 @@ function ordinary(g: Game, col: number, row: number, t: number, blur?: { w: numb
   const season = year * Math.sin(lat)
   const sun = sunHeight(g, lat, lon, t)
   const anomaly = d.airK * c + d.seasonK * season
-  const tempK = tile.temperatureK + g.state.climate.temperatureK - g.planet.temperatureK + anomaly + d.dayK * Math.max(-1, Math.min(1, sun * 1.6))
+  const swing = d.dayK * Math.max(-1, Math.min(1, sun * 1.6))
+  const tempK = tile.temperatureK + g.state.climate.temperatureK - g.planet.temperatureK + anomaly + swing
   const a: AirState = {
     w, v, c, season: year * Math.sign(lat) * Math.min(1, Math.abs(lat) / (40 * DEG)), peri: year, absLat: Math.abs(lat) / DEG, sun,
     star: g.planet.airless || g.planet.tidalLock ? starAt(g, t) : 0,
@@ -143,7 +163,7 @@ function ordinary(g: Game, col: number, row: number, t: number, blur?: { w: numb
   const river = g.terrain.methaneSea ? 0.7 + 0.6 * (w + airAt(g, lat, lon, t - g.solSeconds).w + airAt(g, lat, lon, t - 2 * g.solSeconds).w) / 3 : 1
   const turn = f.n2.noise(dir[0] * 1.3 + sols * 0.12, dir[1] * 1.3, dir[2] * 1.3 + 55)
   return {
-    kind, k, storm: false, tempK, w, v,
+    kind, k, storm: false, ...underSky(d, kind, k, tempK, swing), w, v,
     windMs: d.windMs[0] + (d.windMs[1] - d.windMs[0]) * v ** 1.6,
     // Mostly along the drift; on a tidally locked world, from the night side to the day side.
     windDeg: (g.planet.tidalLock ? sunward(g, lat, lon) : d.driftDeg > 0 ? 90 : 0) + turn * 70,
@@ -167,7 +187,7 @@ function stormy(g: Game, wx: Weather): Weather {
     id: 'storm', name: '沙塵暴', icon: 'risk', tone: 'bad',
     note: '沙塵暴籠罩。登陸艇無法起降，車隊停駛，太陽能大幅下降。', fly: 0, ...d.storm,
   }
-  return { ...wx, kind, k: 1, storm: true, windMs: Math.max(wx.windMs, d.windMs[1] * 1.35), solar: 1, turbine: 1, river: 1, work: 0.85, travel: 1, dose: 1 }
+  return { ...wx, kind, k: 1, storm: true, ...underSky(d, kind, 1, wx.tempK, wx.swingK), windMs: Math.max(wx.windMs, d.windMs[1] * 1.35), solar: 1, turbine: 1, river: 1, work: 0.85, travel: 1, dose: 1 }
 }
 
 /** The weather at a region now, storms and crisis included. */
@@ -183,7 +203,44 @@ export function weatherAt(g: Game, col: number, row: number): Weather {
   if (g.stormOver(col, row)) return stormy(g, wx)
   const ash = liveCrisis(g)?.def.planet === 'super-earth' ? f.kinds.get('ash') : undefined
   // The crisis brings its own numbers (sim/crisis.ts); only the sky changes here.
-  return ash ? { ...wx, kind: ash, k: 1, solar: 1, work: 0.92, travel: 0.9, dose: 1 } : wx
+  return ash ? { ...wx, kind: ash, k: 1, ...underSky(f.def, ash, 1, wx.tempK, wx.swingK), solar: 1, work: 0.92, travel: 0.9, dose: 1 } : wx
+}
+
+/**
+ * Surface temperature for the map, K. `hour` is how much of the day-and-night
+ * swing to show (0 = the day's average). Land nobody has scanned is read as if
+ * it lay at the reference level, so the map gives away no mountains.
+ */
+export function surfaceTemp(g: Game, col: number, row: number, hour = 1): number {
+  const wx = weatherAt(g, col, row)
+  const k = wx.tempK - (1 - hour) * wx.swingK
+  if (g.state.scan[row * TILE_COLS + col] > 0) return k
+  const { lat, lon } = Terrain.center(col, row)
+  const T = g.state.climate.temperatureK
+  return k + g.terrain.localTemperature(lat, 0, T, lon) - g.terrain.localTemperature(lat, g.tile(col, row).elevationKm, T, lon)
+}
+
+const spans = new WeakMap<Game, [number, number]>()
+
+/** Coldest and warmest ordinary surface temperatures on this world through a year, K: the ends of the map's colour scale. */
+export function tempSpan(g: Game): [number, number] {
+  let out = spans.get(g)
+  if (!out) {
+    const year = (field(g).def.yearSols || 40) * g.solSeconds
+    const drift = g.state.climate.temperatureK - g.planet.temperatureK
+    const all: number[] = []
+    for (let i = 0; i < 1500; i++) {
+      // Evenly over the globe (not over the map grid), the year and the hours of the day.
+      const row = Math.floor((Math.acos(1 - (2 * (i + 0.5)) / 1500) / Math.PI) * TILE_ROWS)
+      const col = Math.floor(((i * 0.618034) % 1) * TILE_COLS)
+      all.push(ordinary(g, col, row, ((i * 0.754878) % 1) * year + ((i * 0.569840) % 1) * g.solSeconds).tempK - drift)
+    }
+    all.sort((a, b) => a - b)
+    const lo = all[15] - 273.15, hi = all[1484] - 273.15
+    const step = hi - lo > 40 ? 10 : 1
+    spans.set(g, (out = [Math.floor(lo / step) * step + 273.15, Math.ceil(hi / step) * step + 273.15]))
+  }
+  return out
 }
 
 /** Nothing out of the ordinary: for judging an outpost by an average day. */

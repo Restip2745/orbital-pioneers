@@ -9,8 +9,9 @@ import { fmtLatLon } from '../sim/game'
 import type { BaseState } from '../sim/state'
 import { Terrain } from '../sim/terrain'
 import {
-  CLEANING, clearsIn, climateAt, flightHold, forecastAt, forecastReach, seasonName, soilName, soiling, weatherAt, type Weather,
+  CLEANING, clearsIn, climateAt, flightHold, forecastAt, forecastReach, seasonName, soilName, soiling, tempSpan, weatherAt, type Weather,
 } from '../sim/weather'
+import { HEAT_CSS } from './heat'
 import { icon } from './icons'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
@@ -115,3 +116,10 @@ export function weatherPill(g: Game, col: number, row: number): string {
   return `<button class="${cls(wx)}" data-action="wxopen" data-arg="${col},${row}" data-tip="${esc(name)}的天氣|${esc(wx.kind.note)}">${icon(wx.kind.icon)}<b>${wx.kind.name}</b><span class="num">${celsius(wx.tempK)}</span>${wx.windMs ? `<span class="num wind">${windText(wx)}</span>` : ''}${turn}</button>`
 }
 
+
+/** The colour scale of the temperature map, in the pill's place while the whole planet is in view. */
+export function heatLegend(g: Game, hourly: boolean): string {
+  const [lo, hi] = tempSpan(g)
+  const gaps = !g.hasWeatherSat && g.state.scan.some(x => x <= 0)
+  return `<div class="heat"><b>${hourly ? '現在地表溫度' : '全天平均溫度'}</b><span class="num">${celsius(lo)}</span><i style="background:${HEAT_CSS}"></i><span class="num">${celsius(hi)}</span>${gaps ? '<span class="muted gap">暗處尚未掃描</span>' : ''}</div>`
+}

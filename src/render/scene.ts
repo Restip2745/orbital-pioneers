@@ -29,8 +29,9 @@ import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
 import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
 import { icon } from '../ui/icons'
 import { mapLook, onTheme } from '../ui/theme'
+import { heatColor } from '../ui/heat'
 import { along, convoyPos } from '../sim/network'
-import { SUN_FIXED, weatherAt, type Weather } from '../sim/weather'
+import { SUN_FIXED, surfaceTemp, tempSpan, weatherAt, type Weather } from '../sim/weather'
 import { CloudShell, DustDevils, Lightning, Precipitation, airLook, clearAir, easeAir, weatherStep, type Site } from './weatherView'
 
 export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow' | 'sun' | 'wind' | 'weather'
@@ -624,6 +625,8 @@ export class SceneView {
 
     const now = performance.now()
     if (this.overlayDirty || now - this.lastOverlay > 700) {
+      if (now - this.lastOverlay > 700) this.hourly = Math.abs(s.t - this.lastOverlayT) < 0.25 * g.solSeconds
+      this.lastOverlayT = s.t
       this.drawOverlay()
       this.lastOverlay = now
       this.overlayDirty = false
@@ -2196,6 +2199,11 @@ export class SceneView {
   private fogSig = NaN
   private wispData?: Float32Array
 
+  /** The temperature map shows the hour of the day, or whole-day averages once days fly past faster than it is redrawn. */
+  hourly = true
+  private lastOverlayT = 0
+  private heat?: HTMLCanvasElement
+
   private drawOverlay(): void {
     const g = this.game
     const s = g.state
@@ -2209,7 +2217,8 @@ export class SceneView {
         const scan = s.scan[i]
         const x = col * cw, y = row * ch
         // Unscanned and barely scanned land is fogged below, with soft edges.
-        if (scan <= 0) continue
+        if (scan <= 0 && !this.seesAll) continue
+        if (this.mapMode === 'temperature') continue // drawn below, without steps between regions
         if (this.mapMode !== 'terrain') {
           const v = g.tileView(col, row)
           let c = ''
@@ -2233,14 +2242,14 @@ export class SceneView {
             c = wx.storm || (wx.kind.fly !== undefined && wx.k > wx.kind.fly) ? 'rgb(255,90,80)'
               : wx.work < 0.985 ? ramp((1 - wx.work) / 0.25, [205, 200, 130], [255, 170, 60]) : ramp((wx.work - 0.985) / 0.08, [80, 150, 120], [110, 235, 160])
           }
-          else if (this.mapMode === 'temperature') c = ramp(((v.temperatureK ?? 200) - 150) / 150, [60, 80, 255], [255, 80, 40])
           else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
           ctx.fillStyle = c.replace('rgb', 'rgba').replace(')', `,${this.mapMode === 'survey' ? (v.surveyed ? 0.55 : 0.25) : 0.6})`)
           ctx.fillRect(x, y, cw, ch)
         }
       }
     }
-    this.drawFog(ctx)
+    if (this.mapMode === 'temperature') this.drawHeat(ctx)
+    if (!this.seesAll) this.drawFog(ctx)
     // Grid every tile, faint (data layers only: the plain terrain view stays clean).
     if (this.mapMode !== 'terrain') {
     ctx.strokeStyle = 'rgba(255,205,160,0.10)'
@@ -2291,6 +2300,31 @@ export class SceneView {
     }
     ctx.setLineDash([])
     this.overlay.texture.needsUpdate = true
+  }
+
+  /** A weather satellite watches the air over the whole planet, land the ark has not scanned included. */
+  private get seesAll(): boolean {
+    return this.game.hasWeatherSat && (this.mapMode === 'temperature' || this.mapMode === 'weather')
+  }
+
+  /** Surface temperature now, one reading per region, blended so that fronts and the day's warmth read as shapes. */
+  private drawHeat(ctx: CanvasRenderingContext2D): void {
+    const g = this.game
+    const [lo, hi] = tempSpan(g)
+    // One extra column on each side carries the far edge, so the map has no seam at 0° longitude.
+    const small = this.heat ??= Object.assign(document.createElement('canvas'), { width: TILE_COLS + 2, height: TILE_ROWS })
+    const sx = small.getContext('2d')!
+    const img = sx.createImageData(TILE_COLS + 2, TILE_ROWS)
+    for (let row = 0; row < TILE_ROWS; row++) for (let x = 0; x < TILE_COLS + 2; x++) {
+      const col = (x + TILE_COLS - 1) % TILE_COLS
+      const [r, gr, b] = heatColor((surfaceTemp(g, col, row, this.hourly ? 1 : 0) - lo) / (hi - lo))
+      img.data.set([r, gr, b, 190], (row * (TILE_COLS + 2) + x) * 4)
+    }
+    sx.putImageData(img, 0, 0)
+    const cw = OVERLAY_W / TILE_COLS
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(small, -cw, 0, OVERLAY_W + 2 * cw, OVERLAY_H)
   }
 
   /**
@@ -2346,7 +2380,17 @@ export class SceneView {
     bx.imageSmoothingEnabled = true
     bx.imageSmoothingQuality = 'high'
     bx.filter = `blur(${Math.round(OVERLAY_W / MW)}px)`
-    bx.drawImage(mid, 0, 0, OVERLAY_W, OVERLAY_H)
+    // The blur would thin the fog at the canvas edges, a pale streak over the pole at 0° longitude:
+    // draw a copy running over every edge, the neighbouring turn of the globe east and west.
+    const wide = Object.assign(document.createElement('canvas'), { width: MW + 2 * SUB, height: MH + 2 * SUB })
+    const wx = wide.getContext('2d')!
+    for (const x of [SUB - MW, SUB, SUB + MW]) {
+      wx.drawImage(mid, 0, 0, MW, 1, x, 0, MW, SUB)
+      wx.drawImage(mid, 0, MH - 1, MW, 1, x, SUB + MH, MW, SUB)
+      wx.drawImage(mid, x, SUB)
+    }
+    const px = OVERLAY_W / MW, py = OVERLAY_H / MH
+    bx.drawImage(wide, -SUB * px, -SUB * py, wide.width * px, wide.height * py)
     bx.filter = 'none'
     ctx.drawImage(big, 0, 0)
   }

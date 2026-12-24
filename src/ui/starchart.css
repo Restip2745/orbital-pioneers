@@ -118,3 +118,4 @@ html[data-theme='star'] {
 }
 @media (max-width: 820px), (max-height: 500px) { html[data-theme='star'] .modal { padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); } }
 html[data-theme="star"] #wxpill button { background: rgba(8, 10, 14, 0.78); border-color: transparent; }
+html[data-theme="star"] #wxpill .heat { background: rgba(8, 10, 14, 0.78); border-color: transparent; }
