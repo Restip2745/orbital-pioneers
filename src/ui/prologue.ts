@@ -366,7 +366,7 @@ export class Prologue {
     g.setArrivalInclination(this.inc, arrivalSpot(g))
     this.panel('')
     this.stage.free = false
-    await this.play([{ set: 'bridge', shot: 'go', dur: 3.8, lines: [{ at: 0.2, who: cap, text: `傾角 ${this.inc}°，收到。全員就位，準備捕獲燒機。` }] }], true)
+    await this.play([{ set: 'bridge', shot: 'go', dur: 3.8, lines: [{ at: 0.2, who: cap, text: `傾角 ${this.inc}°，收到。全員就位，準備入軌點火。` }] }], true)
     if (this.closed) return
     await this.black()
     this.stage.stop()
@@ -670,7 +670,7 @@ export function playArrivalCine(view: SceneView, g: Game, onPull: () => void, on
   const el = document.createElement('div')
   el.className = 'cine arrival'
   el.innerHTML = `<div class="cine-bar top"></div><div class="cine-bar bot"></div><div class="cine-fade" style="opacity:1"></div>
-    <div class="cine-cap"><div class="cine-ship">${esc(g.tier.ship.name)}</div><div class="cine-phase">捕獲燒機</div><div class="cine-tele num">${n0(g.state.orbit.altKm)} km 停泊軌道 · 傾角 ${Math.round(g.state.orbit.inc / DEG)}°</div></div>
+    <div class="cine-cap"><div class="cine-ship">${esc(g.tier.ship.name)}</div><div class="cine-phase">入軌點火</div><div class="cine-tele num">${n0(g.state.orbit.altKm)} km 停泊軌道 · 傾角 ${Math.round(g.state.orbit.inc / DEG)}°</div></div>
     <button class="cine-skip" type="button">跳過 ›</button>`
   const fade = el.querySelector<HTMLElement>('.cine-fade')!
   const skip = () => view.skipArrival()

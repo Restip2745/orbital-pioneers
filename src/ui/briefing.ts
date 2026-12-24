@@ -58,7 +58,7 @@ export function briefingPages(g: Game): BriefingPage[] {
   return [
     {
       title: '抵達報告',
-      say: `指揮官，${esc(ship)}已經完成捕獲燒機，進入 ${esc(p.name)} 的 ${n0(s.orbit.altKm)} km 停泊軌道，傾角 ${inc}°。
+      say: `指揮官，${esc(ship)}已經完成入軌點火，進入 ${esc(p.name)} 的 ${n0(s.orbit.altKm)} km 停泊軌道，傾角 ${inc}°。
         航程結束，全船系統正常。${n0(sh.stasis)} 名休眠者${sh.embryos ? `和 ${n0(sh.embryos)} 個胚胎` : ''}都還在艙裡等著，
         我和 ${sh.crew - 1} 名清醒船員聽候你的指揮。`,
       body: `<div class="bf-grid">

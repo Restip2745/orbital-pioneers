@@ -662,7 +662,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
         <div>
           <h3>抵達軌道傾角 <span id="incv" class="num">55°</span></h3>
           <input id="inc" type="range" min="0" max="90" value="55">
-          <div class="hint">捕獲時就決定了軌道傾角。之後改變傾角非常耗推進劑。傾角越高越能看到高緯度與極區冰層，但星下點經過赤道附近的次數越少。</div>
+          <div class="hint">入軌時就決定了軌道傾角。之後改變傾角非常耗推進劑。傾角越高越能看到高緯度與極區冰層，但星下點經過赤道附近的次數越少。</div>
         </div>
       </div>
       <div class="foot">
