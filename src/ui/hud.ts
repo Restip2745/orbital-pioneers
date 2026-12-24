@@ -1593,7 +1593,7 @@ export class Hud {
     }).join('')
     return `
       <div class="autorow ${s.requestPopups !== false ? 'on' : ''}" data-tip="自動彈出請求|開啟時，排在最前面的請求會直接跳出對話框；關閉後只有維生物資的緊急請求會跳出，其餘在這裡依順序處理。">
-        <span>${icon('lander')} 自動彈出請求：<b>${s.requestPopups !== false ? '開' : '關'}</b></span>
+        <span>${icon('lander')}<span class="one">自動彈出請求：<b>${s.requestPopups !== false ? '開' : '關'}</b></span></span>
         <button data-action="reqpopups">${s.requestPopups !== false ? '改在清單處理' : '開啟'}</button>
       </div>
       <h3>哨站請求 <span class="muted">方舟一次只能照顧一部分，用 ▲▼ 排定先後</span></h3>
@@ -2266,7 +2266,7 @@ export class Hud {
     return `<div class="snap">${grid([
       st('house', '居住', `${pop} / ${r.housing}`, { cls: crowd > 0.2 ? 'bad' : crowd > 0 ? 'warn' : '', tip: crowd > 0 ? `超出 ${pct(crowd)}，效率下降、衝突增加` : '居住容量內' }),
       st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)}`, { cls: r.powerGen >= r.powerUse ? '' : 'bad' }),
-      st('labor', '建造人力', `${f1(r.labor)} 工/sol`),
+      st('labor', '建造人力', f1(r.labor), { sub: '工/sol' }),
       st('dose', '平均劑量', `${f0(b.dose)} mSv`, { cls: b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : '' }),
       ...STOCK_KEYS.map(k => st(STOCK_ICON[k], STOCK_NAMES[k], t(b.stock[k]), { cls: r.net[k] < 0 ? 'warn' : '', sub: days(k) })),
     ])}</div>`
@@ -2299,15 +2299,15 @@ export class Hud {
     }
     return `
       ${b.charter ? `<div class="autorow on" data-tip="自治哨站|你同意了他們的自治請願：這裡永久自治，工作效率較高，指揮部不能再改回直接指揮。">
-        <span>${icon('staff')} <b>自治哨站</b> · 自行決定建設與人手</span></div>` : b.ark ? '' : `<div class="autorow ${g.isAuto(b) ? 'on' : ''}" data-tip="自治模式|開啟時居民會依需求自行安排建造，工作也比較有勁；缺材料或人手時，會跳出請求讓你決定要送什麼下去。">
-        <span>${icon('staff')} 自治模式：<b>${g.isAuto(b) ? '開' : '關'}</b></span>
+        <span>${icon('staff')}<span class="one"><b>自治哨站</b><small>自行決定建設與人手</small></span></span></div>` : b.ark ? '' : `<div class="autorow ${g.isAuto(b) ? 'on' : ''}" data-tip="自治模式|開啟時居民會依需求自行安排建造，工作也比較有勁；缺材料或人手時，會跳出請求讓你決定要送什麼下去。">
+        <span>${icon('staff')}<span class="one">自治模式：<b>${g.isAuto(b) ? '開' : '關'}</b></span></span>
         <button data-action="auto">${g.isAuto(b) ? '改為手動' : '開啟自治'}</button>
       </div>`}
       ${crisisRow(g, b)}
       ${relationsCard(g, b)}
       ${launchRow(g, b)}
       ${g.isAuto(b) ? `<div class="autorow ${b.askBuild !== false ? 'on' : ''}" data-tip="建設提案|開啟時，管理者每次要開工都會先跳出提案讓你核准或改選；關閉則由管理者自行決定。">
-        <span>${face(g.manager(b), 'mgr') || icon('person')} 管理者：<b>${esc(g.manager(b)?.name ?? '—')}</b> · ${b.askBuild !== false ? '開工前先提案' : '自行決定'}</span>
+        <span>${face(g.manager(b), 'mgr') || icon('person')}<span class="one">管理者：<b>${esc(g.manager(b)?.name ?? '—')}</b><small>${b.askBuild !== false ? '開工前先提案' : '自行決定建設'}</small></span></span>
         <button data-action="askbuild">${b.askBuild !== false ? '交給管理者' : '改回提案'}</button>
       </div>` : ''}
       ${b.plan?.length ? `<div class="card compact"><div class="hint">等材料到齊自動開工：</div>${b.plan.map(id => `<div class="title"><span>${g.buildingDef(id).name}</span><button data-action="unplan" data-arg="${id}">取消</button></div>`).join('')}</div>` : ''}
@@ -2331,11 +2331,11 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         st('robot', '機器人', `${b.robots}`),
         st('house', '居住容量', `${pop} / ${r.housing}`, { cls: pop > g.crowdLimit(b) ? 'bad' : pop > r.housing ? 'warn' : '', tip: `超收時效率下降、衝突增加；最多可擠 ${g.crowdLimit(b)} 人` }),
         st('shield', '屏蔽容量', `${Math.min(pop, r.shielding)} / ${r.shielding}`, { cls: pop > r.shielding ? 'warn' : '', tip: '住在覆土屏蔽下的人數' }),
-        st('dose', '平均累積劑量', `${f0(b.dose)} mSv`, { cls: b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : '' }),
+        st('dose', '平均劑量', `${f0(b.dose)} mSv`, { cls: b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : '', tip: '每人在這裡累積的平均輻射劑量' }),
         ...(gest || b.embryos ? [st('embryo', '培育中 / 庫存胚胎', `${gest} / ${f0(b.embryos)}`, { wide: true })] : []),
       ])}
       ${b.stasis ? `<div class="autorow ${b.wakePaused ? '' : 'on'}" data-tip="喚醒程序|每半 sol 依空床位、氧氣、水、食物與電力的餘裕喚醒最多 8 人。暫停時休眠者留在艙裡（休眠艙仍要耗電），等基地自給後再繼續。">
-        <span>${icon('stasis')} 休眠艙 <b>${f0(b.stasis)}</b> 人 · 喚醒程序：<b>${b.wakePaused ? '暫停中' : '進行中'}</b></span>
+        <span>${icon('stasis')}<span class="one">喚醒程序：<b>${b.wakePaused ? '暫停中' : '進行中'}</b><small>休眠艙還有 ${f0(b.stasis)} 人</small></span></span>
         <button data-action="wakepause">${b.wakePaused ? '繼續喚醒' : '暫停喚醒'}</button></div>` : ''}
       <h3>電力與人力</h3>
       ${grid([
@@ -2343,7 +2343,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         ...(r.powerLink ? [st('power', '輸電線', `${r.powerLink > 0 ? '收到' : '送出'} ${f0(Math.abs(r.powerLink))} kW`, { tip: '沿車隊路線架設的輸電線：電力有餘的哨站自動送電給不足的一方（已算進發電）' })] : []),
         st('sun', '太陽能係數', pct(r.solarFactor), { tip: '隨緯度、晝夜、天氣、沙塵暴與面板髒汙變化' }),
         st('staff', '設施人手', pct(r.staffRatio)),
-        st('labor', '建造人力', `${f1(r.labor)} 工/sol`),
+        st('labor', '建造人力', f1(r.labor), { sub: '工/sol' }),
         st('kit', '施工隊', `${g.buildCrews(b)} 隊`, { tip: '每約 4 人份的人力組成一隊，可同時施工的項目數（最多 6）。人越多、機器人越多，越能並行建設。' }),
       ])}
       <h3>庫存（t）</h3>
