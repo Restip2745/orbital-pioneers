@@ -70,6 +70,13 @@ const LANDER_KM = 0.021 // lander ≈ 25 m tall
 const PROBE_KM = 0.003
 /** Below this on-screen size (px) a unit is marked by its icon. */
 const ICON_BELOW_PX = 14
+/**
+ * Close to the ground the map's aids (icons, orbit and route lines, region
+ * outlines) fade out so only the place itself is left. Looking at a unit, they
+ * are gone once it is big enough on screen to need no icon, and full again at
+ * twice that distance; over open ground, by height (km): gone, full.
+ */
+const AIDS_FADE_KM: [number, number] = [6, 12]
 
 interface BaseVisual {
   group: THREE.Group
@@ -517,6 +524,8 @@ export class SceneView {
     }
     // Everything below reads world positions of things on the planet: use this frame's spin, not last frame's.
     this.planetGroup.updateMatrixWorld()
+    this.carryCamera(rot)
+    this.aids = this.aidStrength(rot)
 
     // Ship.
     const p = orbitPosition(g.planet, s.orbit, s.t)
@@ -532,7 +541,7 @@ export class SceneView {
     const docked = Math.max(0, g.landersFree())
     this.ship.landers.forEach((l, i) => (l.visible = i < docked))
     this.shipMarker.position.copy(shipPos)
-    const camDistShip = this.camera.position.distanceTo(shipPos)
+    const camDistShip = this.focusDist('ship') ?? this.camera.position.distanceTo(shipPos)
     this.shipMarker.visible = this.pixels(this.km(SHIP_KM * 1.1), camDistShip) < ICON_BELOW_PX * 2 && !this.occluded(shipPos)
     // Scan beam: a cone from the ship to the ground track.
     const alt = shipPos.length() - 1
@@ -610,6 +619,7 @@ export class SceneView {
     this.syncOutlines()
     // Map lines (region outlines) would cut across the sky in the landing scene.
     this.selection.visible = !this.cine
+    this.fadeAids()
     this.stackPins()
 
     const now = performance.now()
@@ -625,7 +635,9 @@ export class SceneView {
     this.updateAir(realDt)
     // Fade the map overlay when close to the ground so the terrain reads.
     const camAlt = this.camera.position.length() - 1
-    ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25))
+    // Right down at a site it goes altogether: it floats above the ground, and its fog drew dark streaks in the sky.
+    ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25)) * this.aids
+    this.overlay.mesh.visible = this.aids > 0
     if (!this.oblique && !this.cine) this.controls.update()
     // Unit views: "up" is away from the planet, so the horizon doesn't roll as the unit goes round.
     if (this.focusPoint) {
@@ -636,6 +648,84 @@ export class SceneView {
       this.camera.lookAt(this.controls.target)
     }
     this.renderer.render(this.scene, this.camera)
+  }
+
+  /** How much of the map's aids shows: 1 from afar, 0 close to the ground. */
+  private aids = 1
+
+  /**
+   * Turn the camera with the planet before anything is measured from it, when
+   * the view is fixed to the ground. Measured from last frame's camera, a site
+   * is off by the ground's travel in one frame (tens of km at high speed), which
+   * made icons blink in and out in close views.
+   */
+  private carryCamera(rot: number): void {
+    if (this.cine || this.focusBlend < 1 || !(this.oblique || this.focus.kind === 'tile')) return
+    const d = rot - this.lastRot
+    this.camera.position.applyAxisAngle(Y_AXIS, d)
+    this.controls.target.applyAxisAngle(Y_AXIS, d)
+    this.lastRot = rot
+  }
+
+  /** Distance to the ark or satellite the camera rides along with (it moves on before the camera does each frame); null if not followed. */
+  private focusDist(key: string): number | null {
+    const f = this.focus
+    if (this.cine || this.focusBlend < 1 || (f.kind === 'unit' ? f.key : f.kind) !== key) return null
+    return this.camera.position.distanceTo(this.controls.target)
+  }
+
+  private aidStrength(rot: number): number {
+    if (this.cine) return this.cine.t < CINE.cut ? 1 : 0
+    const f = this.focus
+    const c = this.camera.position
+    const R = this.game.planet.radiusKm
+    if (f.kind === 'unit' && this.oblique) {
+      const [sizeKm, px] = f.key.startsWith('b:') ? [this.baseSpanKm(f.key), ICON_BELOW_PX * 4] : [LANDER_KM * 1.2, ICON_BELOW_PX]
+      const size = this.pixels(this.km(sizeKm), c.distanceTo(this.controls.target))
+      return 1 - THREE.MathUtils.smoothstep(size / px, 0.5, 1)
+    }
+    if (f.kind !== 'tile') return 1
+    const { lat, lon } = latLonFromDir(c.x, c.y, c.z)
+    const ground = surfaceRadius(heightAt(this.heights, lat, lon - rot), R)
+    return THREE.MathUtils.smoothstep((c.length() - ground) * R, ...AIDS_FADE_KM)
+  }
+
+  /** Fade every map aid by the camera's closeness; runs after the syncs have decided what would show. */
+  private fadeAids(): void {
+    const k = this.aids
+    const fade = (o: THREE.Object3D | undefined, opacity: number, show = o?.visible ?? false) => {
+      if (!o) return
+      o.visible = show && k > 0
+      ;((o as THREE.Mesh).material as THREE.Material).opacity = opacity * k
+    }
+    fade(this.shipMarker, 1)
+    fade(this.orbitLine, 0.45)
+    fade(this.trackLine, 0.55)
+    fade(this.beam, 0.07)
+    for (const [id, v] of this.sats) {
+      fade(v.marker, 1)
+      fade(v.line, 0.18, id !== 'shipyard')
+    }
+    for (const v of this.bases.values()) {
+      fade(v.label, 1)
+      fade(v.beacon, v.beacon.material.opacity)
+    }
+    for (const v of this.annexVis.values()) {
+      fade(v.label, 1)
+      fade(v.beacon, 1)
+      fade(v.road, 0.8, true)
+    }
+    for (const v of this.missions.values()) fade(v.marker, 1)
+    for (const v of this.strandedMarks.values()) fade(v.sprite, 1)
+    for (const v of this.routeLines.values()) fade(v.line, 0.95, true)
+    // A convoy has no model, only its icon: keep the one being followed.
+    const followed = this.focus.kind === 'unit' ? this.focus.key : ''
+    for (const [id, v] of this.convoyMarks) if (followed !== `c:${id}`) fade(v.sprite, 1)
+      else v.sprite.material.opacity = 1
+    for (const sp of this.findMarks.values()) fade(sp, 1)
+    for (const sp of this.rankMarks.values()) fade(sp, 1)
+    for (const line of this.outlines.values()) fade(line, 0.9, true)
+    fade(this.nearGrid?.obj, 1, true)
   }
 
   /**
@@ -1890,7 +1980,7 @@ export class SceneView {
       v.group.lookAt(ahead)
       if (yard) setYardProgress(v.group, yardProgress(g))
       v.marker.position.copy(p)
-      const dist = this.camera.position.distanceTo(p)
+      const dist = this.focusDist(`sat:${id}`) ?? this.camera.position.distanceTo(p)
       const followed = this.focus.kind === 'unit' && this.focus.key === `sat:${id}`
       v.group.visible = !this.tooSmall(yard ? SAT_KM * 24 : SAT_KM * 5, dist)
       v.marker.visible = !followed && this.pixels(this.km(SAT_KM * 3), dist) < ICON_BELOW_PX * 2 && !this.occluded(p)
@@ -2394,7 +2484,7 @@ export class SceneView {
       const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
       ray.setFromCamera(ndc, this.camera)
       if (this.ship) {
-        const shipHit = ray.intersectObjects([this.shipMarker, this.ship.group], true)
+        const shipHit = ray.intersectObjects([this.shipMarker, this.ship.group].filter(o => o.visible), true)
         const planetHit = this.planetMesh ? ray.intersectObject(this.planetMesh) : []
         if (shipHit.length && (!planetHit.length || shipHit[0].distance < planetHit[0].distance)) return 'ship'
         // Unit icons: satellites, landers, convoys.

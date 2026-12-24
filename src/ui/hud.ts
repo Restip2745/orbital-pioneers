@@ -1215,14 +1215,25 @@ export class Hud {
     }
   }
 
-  private fuelRow(b: BaseState): string {
+  /** Surplus ground fuel going up to the ark. Nothing flies up to orbit once the ark has landed, so it goes away then. */
+  private fuelCard(b: BaseState): string {
     const g = this.game
-    if (!g.hasBuilding(b, 'pad')) return ''
+    if (g.state.ship.landed || !g.hasBuilding(b, 'pad')) return ''
+    const ark = g.tier.ship.name
+    const on = b.fuelExport !== false
     const can = g.fuelExportable(b)
     const gain = g.fuelRunGain(b)
-    return `<div class="autorow ${b.fuelExport !== false ? 'on' : ''}" data-tip="燃料回送|開啟時，從這裡返航的登陸艇會把盈餘的地產甲烷液氧帶回方舟號。基地保留 10 t 加上下一趟的回程燃料。">
-        <span>${icon('methalox')} 燃料回送：<b>${b.fuelExport !== false ? '開' : '關'}</b> <span class="muted">（可回送 ${f1(can)} t，專程回收淨得 ${f1(gain)} t）</span></span>
-        <span><button data-action="fuelexp">${b.fuelExport !== false ? '關閉' : '開啟'}</button><button data-action="fuelrun" ${gain < FUEL_RUN_MIN_GAIN || g.landersFree() < 1 ? 'disabled' : ''} title="${gain < FUEL_RUN_MIN_GAIN ? '盈餘還不夠：空載下降耗掉的燃料比載回來的多' : '派空載登陸艇專程回收燃料'}">回收</button></span>
+    const worth = gain >= FUEL_RUN_MIN_GAIN
+    const free = g.landersFree() > 0
+    // The reason a run can't go is written out: touch screens have no hover tips.
+    const note = can <= 0 ? '目前沒有盈餘燃料可以回送'
+      : !worth ? `可回送 ${f1(can)} t，空載下降就要耗 ${f1(can - gain)} t，還划不來`
+        : !free ? `可淨得 ${f1(gain)} t，等登陸艇有空`
+          : `可回送 ${f1(can)} t，扣掉下降耗用淨得 ${f1(gain)} t`
+    return `<div class="card fuelcard" data-tip="燃料回送|基地會先保留 10 t 和登陸艇的回程燃料，剩下的才算盈餘。">
+        <div class="title"><b>${icon('methalox')}燃料回送<span class="badge ${on ? 'good' : ''}">${on ? '開' : '關'}</span></b><button data-action="fuelexp">${on ? '關閉' : '開啟'}</button></div>
+        <div class="desc">${on ? `登陸艇從這裡返航時，會順便把盈餘燃料帶回${ark}。` : '返航的登陸艇不會帶走這裡的燃料，仍可派專程回收。'}</div>
+        <button class="act" data-action="fuelrun" ${worth && free ? '' : 'disabled'}>${icon('lander')}<span><b>派空艇專程回收</b><small>${note}</small></span></button>
       </div>`
   }
 
@@ -2304,12 +2315,12 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         <button class="act primary" data-action="dlg" data-arg="transport" ${g.landersFree() < 1 ? 'disabled' : ''}>${icon('lander')}<span><b>安排運輸</b><small>從飛船送人員與物資下來</small></span></button>
         <button class="act" data-action="dlg" data-arg="uplift" ${g.landersFree() < 1 ? 'disabled' : ''}>${icon('ship')}<span><b>送物資上方舟</b><small>地面材料補給軌道製造與加裝</small></span></button>
       </div>`}
+      ${this.fuelCard(b)}
       ${warnings.length ? `<div class="card warnlist">${warnings.map(w => `<div>${icon('risk')}${w}</div>`).join('')}</div>` : ''}
-      <h3>下一步建議</h3>
+      ${advice.length ? '<h3>下一步建議</h3>' : ''}
       ${advice.map(a => `<div class="card advice ${a.urgent ? 'urgent' : ''}"><div class="title"><b>${a.text}</b>
         ${a.build ? `<button class="primary" data-action="dlgbuild" data-arg="${a.build}">建造</button>` : a.transport ? `<button class="primary" data-action="advtr" data-arg="${a.transport}">安排運輸</button>` : ''}</div>
         <div class="desc">${a.why}</div></div>`).join('')}
-      ${this.fuelRow(b)}
       ${weatherSlot(b)}
       <h3>成員 <span class="muted">${b.adults} 人 · ${b.robots} 台機器人</span></h3>
       ${rosterChips(g.peopleAt(b.id), g.peopleAt(b.id, 'robot'), g.manager(b)?.id)}

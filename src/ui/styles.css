@@ -337,6 +337,9 @@ label.check { display: flex; align-items: center; gap: 6px; margin-right: auto; 
 #tip { position: fixed; z-index: 60; max-width: 240px; padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: var(--r-s); background: rgba(23, 19, 31, 0.96); font-size: var(--fs-sm); pointer-events: none; line-height: 1.45; }
 #tip b { color: var(--accent); font-weight: 600; }
 #tip div { color: var(--muted); margin-top: 2px; }
+.fuelcard .title { align-items: center; }
+.fuelcard .title .badge { margin-left: 8px; font-family: var(--mono); font-weight: 400; vertical-align: 1px; }
+.fuelcard button.act { width: 100%; margin-top: 4px; }
 .card.compact { padding: 5px 9px; margin: 4px 0; }
 .card.warnlist { border-color: var(--warn); font-size: var(--fs-sm); color: var(--warn); line-height: 1.6; }
 .card.warnlist div { display: flex; gap: 6px; align-items: center; }
