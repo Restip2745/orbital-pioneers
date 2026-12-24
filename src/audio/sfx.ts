@@ -3,8 +3,8 @@
  * from public/sfx/<id>-<take>.mp3. Their loudness is set when they are made, so
  * nothing here scales one sound against another.
  *
- * The palette is a spacecraft's, not an arcade's: real console keys and relays
- * for the interface, a suit radio before a crew member speaks, warm struck
+ * The palette is a spacecraft's, not an arcade's: taps on projected glass
+ * and moving air for the interface, a suit radio before a crew member speaks, warm struck
  * tones (in D, like the soundtrack) for notices, and engines, metal and air for
  * the world.
  *
@@ -19,19 +19,17 @@ interface Sound {
   gap: number
   /** Sounds in one group share a short gap (one alert at a time). */
   group?: 'alert' | 'ui' | 'world'
-  /** Vary the pitch a little on each play (only for sounds without a note in them). */
-  vary?: boolean
 }
 
 export const SOUNDS = {
   // interface
-  hover: { takes: 3, gap: 0.06, vary: true },
-  click: { takes: 4, gap: 0.03, vary: true },
-  tab: { takes: 3, gap: 0.03, vary: true },
-  toggle: { takes: 2, gap: 0.03, vary: true },
-  select: { takes: 2, gap: 0.08 },
-  confirm: { takes: 2, gap: 0.06, group: 'ui' },
-  deny: { takes: 2, gap: 0.15, group: 'ui' },
+  hover: { takes: 3, gap: 0.06 },
+  click: { takes: 4, gap: 0.03 },
+  tab: { takes: 2, gap: 0.03 },
+  toggle: { takes: 1, gap: 0.03 },
+  select: { takes: 1, gap: 0.08 },
+  confirm: { takes: 1, gap: 0.06, group: 'ui' },
+  deny: { takes: 1, gap: 0.15, group: 'ui' },
   open: { takes: 2, gap: 0.08 },
   close: { takes: 2, gap: 0.08, group: 'ui' },
   pause: { takes: 1, gap: 0.08 },
@@ -198,17 +196,16 @@ export class SfxPlayer {
     this.lastTake.set(id, k)
     this.plays++
     const t = this.take(filesOf(id)[k])
-    if (t instanceof Promise) t.then(x => { if (ctx.currentTime - now < TOO_LATE) this.start(x, level, r.vary) }).catch(this.onError)
-    else this.start(t, level, r.vary)
+    if (t instanceof Promise) t.then(x => { if (ctx.currentTime - now < TOO_LATE) this.start(x, level) }).catch(this.onError)
+    else this.start(t, level)
   }
 
-  private start(t: Take, level: number, vary = false): void {
+  private start(t: Take, level: number): void {
     const ctx = this.ctx!
     const src = ctx.createBufferSource()
     src.buffer = t.buf
-    if (vary) src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.05
     const g = ctx.createGain()
-    g.gain.value = level * (vary ? 0.88 + Math.random() * 0.24 : 1)
+    g.gain.value = level
     src.connect(g).connect(this.out!)
     this.live++
     src.onended = () => { this.live--; g.disconnect() }

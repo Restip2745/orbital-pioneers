@@ -1,4 +1,4 @@
-"""Render the game's sound effects: python3 scripts/sfx/make.py OUT_DIR [ui=a|b] [id ...]
+"""Render the game's sound effects: python3 scripts/sfx/make.py OUT_DIR [ui=b|a] [id ...]
 Writes <id>-<take>.mp3 (and .wav beside them with --wav). Needs numpy, scipy and ffmpeg."""
 import subprocess, sys, zlib
 from pathlib import Path
@@ -30,7 +30,7 @@ if __name__ == '__main__':
     args = sys.argv[1:]
     wav = '--wav' in args
     args = [a for a in args if a != '--wav']
-    ui = next((a[3:] for a in args if a.startswith('ui=')), 'a')
+    ui = next((a[3:] for a in args if a.startswith('ui=')), 'b')
     out, only = args[0], [a for a in args[1:] if not a.startswith('ui=')]
     Path(out).mkdir(parents=True, exist_ok=True)
     sets = [f'UI_{ui.upper()}', 'WORLD']
