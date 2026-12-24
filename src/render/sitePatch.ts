@@ -41,6 +41,8 @@ export class SitePatch {
   readonly radius: number
   private raw: Float32Array
   private local: Float32Array
+  /** Graded height of every grid point, as drawn. */
+  private drawnY: Float32Array
   private pads: Pad[] = []
   private roads: RoadBed[] = []
 
@@ -49,6 +51,7 @@ export class SitePatch {
     const n = (RINGS + 1) * SEGS
     this.local = new Float32Array(n * 3)
     this.raw = new Float32Array(n)
+    this.drawnY = new Float32Array(n)
     const rim = new Float32Array(n)
     const tint = new Float32Array(n)
     for (let i = 0; i <= RINGS; i++) {
@@ -102,6 +105,22 @@ export class SitePatch {
     return this.grade(x, z, this.natural(x, z))
   }
 
+  /** Height of the drawn triangles at a point, building units: what thin things laid on the ground must follow. */
+  drawn(x: number, z: number): number {
+    const r = Math.hypot(x, z)
+    if (r >= this.radius) return 0
+    const i = Math.min(RINGS - 1, Math.floor(RINGS * Math.sqrt(r / this.radius)))
+    const r0 = this.radius * (i / RINGS) ** 2, r1 = this.radius * ((i + 1) / RINGS) ** 2
+    let a = Math.atan2(z, x) / (Math.PI * 2) * SEGS
+    if (a < 0) a += SEGS
+    const j = Math.floor(a) % SEGS, j1 = (j + 1) % SEGS
+    const u = a - Math.floor(a), v = (r - r0) / (r1 - r0)
+    const h = this.drawnY
+    const A = h[i * SEGS + j], B = h[i * SEGS + j1], C = h[(i + 1) * SEGS + j], D = h[(i + 1) * SEGS + j1]
+    // The same two triangles the mesh is made of.
+    return u + v <= 1 ? A + (B - A) * u + (C - A) * v : D + (C - D) * (1 - u) + (B - D) * (1 - v)
+  }
+
   private grade(x: number, z: number, h: number): number {
     // Road beds first, so a pad wins where a road meets its building.
     for (const r of this.roads) {
@@ -140,6 +159,7 @@ export class SitePatch {
     for (let k = 0; k < pos.count; k++) {
       const x = this.local[k * 3], z = this.local[k * 3 + 2]
       const y = this.grade(x, z, this.raw[k])
+      this.drawnY[k] = y
       v.set(x, y, z).applyMatrix4(this.frame)
       pos.setXYZ(k, v.x, v.y, v.z)
       const { lat, lon } = latLonFromDir(v.x, v.y, v.z)
