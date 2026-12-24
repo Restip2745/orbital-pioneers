@@ -23,6 +23,10 @@ import { SpaceSet } from '../render/prologue/spaceSet'
 import { WorldsSet } from '../render/prologue/worldsSet'
 import { CryoSet } from '../render/prologue/cryoSet'
 import { BridgeSet } from '../render/prologue/bridgeSet'
+import { castOf, type Cast } from '../render/prologue/hero/cast'
+import { DeckSet } from '../render/prologue/hero/deckSet'
+import { HullSet } from '../render/prologue/hero/hullSet'
+import { HeroKit } from '../render/prologue/hero/load'
 import type { WorldGlobe } from '../render/prologue/globe'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 import { showArkEditor } from './arkEditor'
@@ -82,7 +86,11 @@ export class Prologue {
   private stage!: PrologueStage
   private space!: SpaceSet
   private worlds!: WorldsSet
-  private cryo?: CryoSet
+  private cryo?: CryoSet | DeckSet
+  private hull?: HullSet
+  /** The fine models for the scenes inside, fetched while the ark is leaving; null when they are not there. */
+  private hero: Promise<HeroKit | null> | null = null
+  private cast!: Cast
   private bridge?: BridgeSet
   private planets: (PlanetArchetype | null)[] = [...Object.values(PLANETS), null]
   private pick = 0
@@ -280,8 +288,12 @@ export class Prologue {
 
     const aboard = g.peopleAt('ship')
     const cap: Speaker = captainOf(g) ?? { name: g.tier.ship.name, role: '艦載電腦', kind: 'robot' }
-    const bot: Speaker = aboard.find(x => x.kind === 'robot') ?? { name: 'MT-01', role: '維修型', kind: 'robot', face: 'r|prologue' }
+    const bot: Speaker = aboard.find(x => x.kind === 'robot') ?? { name: 'MT-01', role: '維修型', kind: 'robot', face: 'r|mt01-243' }
     const watch = aboard.filter(x => x.kind === 'human' && x.name !== cap.name).slice(0, 3)
+    // Suits marked by department for the captain and the watch; the robot as its portrait has it.
+    const band = (x: Speaker) => characterOf(x).deptColor
+    this.cast = castOf([cap.kind === 'robot' ? '' : band(cap), ...[0, 1, 2].map(i => (watch[i] ? band(watch[i]) : ''))], characterOf(bot).look)
+    this.hero = HeroKit.load()
     const Y = text.years
     const asleep = [g.state.ship.stasis ? `${n0(g.state.ship.stasis)} 名休眠者` : '', g.state.ship.embryos ? `${n0(g.state.ship.embryos)} 個胚胎` : ''].filter(Boolean).join('和')
     const tower: Speaker = earthling('船塢管制', 'f|prologue-tower')
@@ -302,7 +314,7 @@ export class Prologue {
       { set: 'cryo', shot: 'power', dur: 9.5, enter: () => { clear(); this.boot(g) }, frame: t => this.bootTick(t), lines: [{ at: 0.5, who: bot, text: '目標接近。反應爐升載，依序重啟各系統。' }] },
       { set: 'cryo', shot: 'open', dur: 8, enter: clear, lines: [{ at: 0.4, who: bot, text: `喚醒程序開始。第一位：${cap.role}${cap.name}。` }] },
       { set: 'cryo', shot: 'talk', dur: 8.5, lines: [{ at: 0.4, who: cap, text: '……我們到了嗎？' }, { at: 3.6, who: bot, text: `航行 ${Y} 年。目標就在前面，${cap.role}。` }] },
-      { set: 'cryo', shot: 'crew', dur: 8, enter: () => this.roll(watch), lines: [{ at: 0.6, text: '第一批值勤人員陸續醒來。艙壓還沒恢復，得先穿著加壓衣。' }] },
+      { set: 'cryo', shot: 'crew', dur: 8, enter: () => this.roll(watch), lines: [{ at: 0.6, text: '第一批值勤人員陸續醒來，扶著艙門，重新習慣自己的腳。' }] },
       { set: 'space', shot: 'stage', dur: 11.5, enter: clear, frame: t => { if (t > 4.5) this.reveal(g.planet) }, lines: [
         { at: 0.5, text: '巡航級燒完了最後的燃料，在這裡和方舟分開。' },
         { at: 5, who: cap, text: p ? `那就是 ${g.planet.name}。比望遠鏡裡大得多。` : `終於看清楚了。我們叫它 ${g.planet.name}。` },
@@ -395,7 +407,7 @@ export class Prologue {
       f.i++
       f.said = 0
       this.caption(null)
-      if (!same) this.stage.show(this.setOf(s.set), s.shot)
+      if (!same) this.stage.show(this.setOf(s.set, s.shot), s.shot)
       s.enter?.()
     }
     if (same) go()
@@ -413,19 +425,24 @@ export class Prologue {
     f.done()
   }
 
-  private setOf(id: SetId) { return id === 'space' ? this.space : id === 'cryo' ? this.cryo! : this.bridge! }
+  private setOf(id: SetId, shot: string) { return shot === 'robot' && this.hull ? this.hull : id === 'space' ? this.space : id === 'cryo' ? this.cryo! : this.bridge! }
 
   /** Build what a shot needs, while the picture is black. */
   private async needSet(id: SetId, shot = ''): Promise<void> {
+    const kit = await this.hero
     if (id === 'cryo' && !this.cryo) {
-      this.cryo = new CryoSet(this.host.low)
+      this.cryo = kit ? new DeckSet(kit, this.cast, this.host.low) : new CryoSet(this.host.low)
       this.cryo.onCue = c => this.host.sound(c === 'pod' ? 'unload' : 'module')
+    }
+    if (shot === 'robot' && !this.hull && kit?.hull && kit.robotModel) {
+      this.hull = new HullSet(kit, this.cast.robot, this.host.low)
+      this.hull.ark.setModules(this.blueprint().modules, false)
     }
     if (id === 'space' && shot !== 'stage') return
     if (id === 'cryo') return
     const w = await this.globe!
     if (id === 'bridge' && !this.bridge) {
-      this.bridge = new BridgeSet(mapLook().orbit)
+      this.bridge = new BridgeSet(mapLook().orbit, kit ? { kit, cast: this.cast, low: this.host.low } : undefined)
       this.bridge.setWorld(this.game!.planet, w, this.space.sunDir, this.space.starColor)
       this.bridge.setInclination(this.inc)
     }

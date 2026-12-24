@@ -5,6 +5,9 @@ import { meanMotion, orbitPositionAtU, planetRotation } from '../../sim/orbit'
 import { surfaceMaterial } from '../surfaces'
 import { Builder, Figure, ROOT, buildSpace, clamp01, glow, smooth, turned, v3, type Look, type PrologueSet, type View } from './common'
 import type { WorldGlobe } from './globe'
+import { BridgeRoom } from './hero/bridgeRoom'
+import type { Cast } from './hero/cast'
+import type { HeroKit } from './hero/load'
 
 /**
  * The ark's bridge, in metres: the commander at the plotting table, the captain across from them,
@@ -36,18 +39,24 @@ export class BridgeSet implements PrologueSet {
   private u = 0
   private clock = 0
   private shot = ''
-  private commander = new Figure('Astronaut', 0, 0, 0)
-  private captain = new Figure('Astronaut', 0, 0, 0)
-  private crew = [new Figure('Astronaut', 0, 0, 0), new Figure('Robot', 0, 0, 0)]
+  /** The fine room and crew; without them, the game's own models in space suits. */
+  private fine: BridgeRoom | null = null
+  private commander: Figure | null = null
+  private others: Figure[] = []
   private tableGlow = new THREE.PointLight(0xffffff, 6, 6, 1.4)
 
-  constructor(accent: string) {
+  constructor(accent: string, hero?: { kit: HeroKit; cast: Cast; low: boolean }) {
     this.scene.add(this.root)
     this.root.position.copy(ROOT)
     this.scene.background = new THREE.Color(0x010204)
     this.sky = buildSpace()
     this.scene.add(this.sky)
-    this.room(accent)
+    if (hero?.kit.bridge && hero.kit.bridgeLit && hero.kit.bridgeDark) {
+      this.fine = new BridgeRoom(hero.kit, hero.cast, hero.low, accent, atlas(accent))
+      this.tableGlow.color.set(accent)
+      this.tableGlow.position.set(0, 1.35, 0)
+      this.root.add(this.fine.group, this.tableGlow, this.sun, this.sun.target, beam(accent))
+    } else this.room(accent)
 
     this.holoMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.FrontSide, blending: THREE.AdditiveBlending,
@@ -155,15 +164,9 @@ export class BridgeSet implements PrologueSet {
     rim.position.y = 0.985
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.72, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).multiplyScalar(0.35) }))
     lens.position.y = 0.985
-    // Light rising from the table into the projection.
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.62, 0.5, 48, 1, true).translate(0, 1.24, 0), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uC: { value: new THREE.Color(accent) } },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 uC; varying vec2 vUv; void main() { gl_FragColor = vec4(uC, 0.16 * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.6)); }',
-    }))
-    this.root.add(rim, lens, beam)
+    this.root.add(rim, lens, beam(accent))
     // Light: the new sun through the window, cool ceiling strips, warm spill from the table.
-    const fill = new THREE.PointLight(0xbfd4f5, 9, 14, 1.5)
+    const fill = new THREE.PointLight(0xbfd4f5, this.fine ? 4 : 9, 14, 1.5)
     fill.position.set(0, 3.5, 2.6)
     this.tableGlow.color.set(accent)
     this.tableGlow.position.set(0, 1.5, 0)
@@ -174,10 +177,12 @@ export class BridgeSet implements PrologueSet {
       f.act(action, at).light(0.42, 0.7)
       this.root.add(f.group)
     }
+    this.commander = new Figure('Astronaut', 0, 0, 0)
+    this.others = [new Figure('Astronaut', 0, 0, 0), new Figure('Astronaut', 0, 0, 0), new Figure('Robot', 0, 0, 0)]
     put(this.commander, -1.15, 1.75, Math.PI - 0.35, 'Idle', 0)
-    put(this.captain, 1.75, -0.35, -Math.PI / 2 - 0.1, 'Talk', 0.6)
-    put(this.crew[0], -3.85, -1.9, -Math.PI / 2, 'Idle', 2.2)
-    put(this.crew[1], 3.8, -2.6, Math.PI / 2, 'Work', 1)
+    put(this.others[0], 1.75, -0.35, -Math.PI / 2 - 0.1, 'Talk', 0.6)
+    put(this.others[1], -3.85, -1.9, -Math.PI / 2, 'Idle', 2.2)
+    put(this.others[2], 3.8, -2.6, Math.PI / 2, 'Work', 1)
   }
 
   /** Hang the world outside the window and over the table. `sun` is the direction its air rim is lit from. */
@@ -193,7 +198,10 @@ export class BridgeSet implements PrologueSet {
     this.sun.color.copy(star)
     this.holoMat.uniforms.uMap.value = w.color
     this.lastInc = -1
+    this.fine?.refresh()
   }
+
+  before(r: THREE.WebGLRenderer): void { this.fine?.before(r, this.scene, ROOT, [this.holo]) }
 
   setInclination(deg: number): void { this.inc = deg }
 
@@ -223,8 +231,7 @@ export class BridgeSet implements PrologueSet {
 
   private enter(shot: string): void {
     this.shot = shot
-    if (shot === 'go') this.commander.act('Point')
-    else this.commander.act('Idle')
+    this.commander?.act(shot === 'go' ? 'Point' : 'Idle')
   }
 
   update(shot: string, t: number, dt: number, look: Look): View {
@@ -247,9 +254,10 @@ export class BridgeSet implements PrologueSet {
     this.arkDot.position.set(Math.cos(this.u) * R, 0, -Math.sin(this.u) * R).applyQuaternion(q)
     this.orbit.visible = this.arkDot.visible = this.tracks.visible = show > 0.95
     ;(this.tracks.material as THREE.LineBasicMaterial).opacity = 0.42
-    this.tableGlow.intensity = 5.5 * clamp01(show + 0.3) * (0.97 + 0.03 * Math.sin(this.clock * 13))
+    this.tableGlow.intensity = (this.fine ? 2.2 : 5.5) * clamp01(show + 0.3) * (0.97 + 0.03 * Math.sin(this.clock * 13))
     if (this.world) this.world.children[0].rotation.y += dt * 0.004
-    for (const f of [this.commander, this.captain, ...this.crew]) f.update(dt)
+    for (const f of [this.commander, ...this.others]) f?.update(dt)
+    this.fine?.update(shot, t, dt)
     if (shot === 'enter') {
       const k = smooth(0, 6.5, t)
       return { pos: v3(-1.9 + k * 0.55, 1.72 + k * 0.5, 5.1 - k * 0.5), look: v3(-0.25 + k * 0.2, 1.62 + k * 0.12, -1), fov: 44, near: 0.1, far: 3000 }
@@ -261,6 +269,29 @@ export class BridgeSet implements PrologueSet {
     const at = v3(0, 1.86, 0)
     return { pos: turned(v3(-1.05, 2.4, 3.95), at, look, -0.12, 0.8), look: at, fov: 38, near: 0.1, far: 3000 }
   }
+}
+
+/** Light rising from the table into the projection. */
+function beam(accent: string): THREE.Mesh {
+  return new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.62, 0.5, 48, 1, true).translate(0, 1.24, 0), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uC: { value: new THREE.Color(accent) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 uC; varying vec2 vUv; void main() { gl_FragColor = vec4(uC, 0.16 * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.6)); }',
+  }))
+}
+
+/** Eight displays on one picture, four across. */
+function atlas(accent: string): THREE.Texture {
+  const c = document.createElement('canvas')
+  c.width = 384 * 4
+  c.height = 244 * 2
+  const x = c.getContext('2d')!
+  for (let i = 0; i < 8; i++) x.drawImage(screen(i, accent).image as HTMLCanvasElement, (i % 4) * 384, Math.floor(i / 4) * 244)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.flipY = false
+  t.anisotropy = 8
+  return t
 }
 
 /** A console display: a few of the readings a bridge would show, drawn once. */

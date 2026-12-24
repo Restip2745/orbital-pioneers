@@ -1,0 +1,10 @@
+The crew's pressure suit in the new-game opening (suit.glb.gz)
+
+The body the suit is fitted to, and the hands inside the gloves, are derived
+from MakeHuman (http://www.makehumancommunity.org), whose data was released
+under CC0 1.0 Universal in September 2020 by Data Collection AB, Joel Palmius
+and Jonas Hauquier.
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+
+Everything else here (suit, robot, rooms, hull, light maps, surfaces) was made
+for Orbital Dawn: tools/blender/hero.

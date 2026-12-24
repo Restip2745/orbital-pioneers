@@ -365,7 +365,7 @@ function podBack(): THREE.Texture {
 }
 
 /** Frost on the glass: dense at the edges, with a wiped-clear middle. */
-function frost(): THREE.Texture {
+export function frost(): THREE.Texture {
   const c = document.createElement('canvas')
   c.width = 256
   c.height = 512

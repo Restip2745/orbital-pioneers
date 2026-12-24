@@ -71,7 +71,7 @@ export async function fetchBytes(url: string): Promise<ArrayBuffer> {
 }
 
 /** The files are gzipped; a server may already have unpacked them on the way. */
-async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
+export async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   const head = new Uint8Array(buf, 0, 2)
   if (head[0] !== 0x1f || head[1] !== 0x8b) return buf
   if (typeof DecompressionStream === 'undefined') return gunzipSync(new Uint8Array(buf)).slice().buffer as ArrayBuffer
