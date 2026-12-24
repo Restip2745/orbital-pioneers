@@ -205,11 +205,11 @@ def build(look=True):
     return lo,hi,wl
 if __name__=='__main__':
     lo,hi,wl=build(False); [o.hide_set(True) or setattr(o,'hide_render',True) for o in PARTS]
-    n,a=bake_normals(lo,hi,None); P,ok=posmap(lo); nn,col=paint(P,ok,n,a); sv=lambda x,f,q:Image.fromarray((np.clip(x,0,1)*255).astype(np.uint8)).save(D+f,quality=q,method=6)
-    sv(nn*.5+.5,'eva_n.webp',84); sv(col,'eva_c.webp',84); sv(np.repeat(a[...,:1],3,-1)[::2,::2],'eva_ao.webp',78)
+    n,a=bake_normals(lo,hi,None); P,ok=posmap(lo); nn,col=paint(P,ok,n,a); sv=lambda x,f,q:Image.fromarray((np.clip(x,0,1)*255).astype(np.uint8)).save('/home/user/orbital-pioneers/public/hero/'+f,quality=q,method=6)
+    sv(nn*.5+.5,'suit_n.webp',84); sv(col,'suit_c.webp',84); sv(np.repeat(a[...,:1],3,-1)[::2,::2],'suit_ao.webp',78)
     c=corners(lo); j,w=top4(wl[c['vi']]); gc,gj,gw=gloves(); wt=weigher(lo,wl)
     def extra(G,sid):
-        m=G.material('suit',pbrMetallicRoughness={'baseColorTexture':{'index':G.image(D+'eva_c.webp')},'metallicFactor':0,'roughnessFactor':.82},normalTexture={'index':G.image(D+'eva_n.webp')},occlusionTexture={'index':G.image(D+'eva_ao.webp')})
+        m=G.material('suit') # its pictures lie beside the file: embedded ones need blob: fetches, which strict pages refuse
         G.j['scenes'][0]['nodes'].append(G.node(name='eva_suit',mesh=G.mesh('eva_suit',CH.gl(c['pos']),CH.gl(c['nor']),c['uv'],c['idx'],m,j,w),skin=sid))
         G.j['scenes'][0]['nodes'].append(G.node(name='eva_glove',mesh=G.mesh('eva_glove',CH.gl(gc['pos']),CH.gl(gc['nor']),gc['uv']*np.array([9,9]),gc['idx'],G.material('glove'),gj,gw,col=np.ones((len(gc['pos']),4))),skin=sid))
     # the cloth shades the pads and the pads each other

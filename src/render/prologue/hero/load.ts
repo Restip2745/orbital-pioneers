@@ -50,6 +50,8 @@ export interface Tiles { paint: THREE.Texture; tread: THREE.Texture; weave: THRE
 
 export class HeroKit {
   private suit!: THREE.Group
+  /** The suit's cloth: colour, relief, occlusion. */
+  private cloth = {} as Record<'c' | 'n' | 'ao', THREE.Texture>
   robotModel: THREE.Group | null = null
   deck!: THREE.Group
   bridge: THREE.Group | null = null
@@ -66,6 +68,7 @@ export class HeroKit {
       const people = Promise.all([
         ...(['Lit', 'Dark'] as const).map(n => texture(`bridge-${n.toLowerCase()}.webp`).then(t => { k[`bridge${n}`] = t }).catch(() => {})),
         glb('suit').then(g => { k.suit = g }),
+        ...(['c', 'n', 'ao'] as const).map(n => texture(`suit_${n}.webp`, { srgb: n === 'c' }).then(t => { k.cloth[n] = t })),
         ...(['robotModel', 'hull', 'bridge'] as const).map(n => glb(n === 'robotModel' ? 'robot' : n).then(g => { k[n] = g }).catch(() => {})),
       ])
       const [deck, lit, dark, paint, tread, weave, wear, decal] = await Promise.all([
@@ -92,8 +95,7 @@ export class HeroKit {
       m.frustumCulled = false
       m.userData.part = n
       if (n === 'suit') {
-        const mat = m.material as THREE.MeshStandardMaterial
-        mat.roughness = 0.86
+        const mat = m.material = new THREE.MeshStandardMaterial({ map: this.cloth.c, normalMap: this.cloth.n, aoMap: this.cloth.ao, roughness: 0.86 })
         mat.color.setScalar(0.78)
         mat.aoMapIntensity = 0.8
         weaveShader(mat, this.tiles.weave)
