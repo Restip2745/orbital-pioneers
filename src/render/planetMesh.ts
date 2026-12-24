@@ -299,7 +299,7 @@ const atmoFrag = /* glsl */ `
     vec3 viewDir = normalize(cameraPosition - vWorldPos);
     float rim = 1.0 - abs(dot(vNormal, viewDir));
     float day = smoothstep(-0.35, 0.5, dot(vNormal, uSunDir));
-    float glow = pow(rim, 3.5);
+    float glow = pow(max(rim, 0.0), 3.5);
     // Past the planet's edge the air thins with height: brightest along the ground, nothing at the top of the shell.
     float pass = length(cross(cameraPosition, viewDir));
     if (pass > 1.0) glow = 0.85 * pow(clamp((uTop - pass) / (uTop - 1.0), 0.0, 1.0), 2.0);

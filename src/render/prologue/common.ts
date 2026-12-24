@@ -131,12 +131,14 @@ const PLUME_FRAG = /* glsl */ `
   varying float vV; varying vec3 vN; varying vec3 vP;
   void main() {
     // Dense where the line of sight runs through the middle, thinning to nothing at the rim and the tail.
-    float face = abs(dot(normalize(vN), normalize(-vP)));
-    float along = pow(vV, 2.2);
-    float flick = 0.92 + 0.08 * sin(uTime * 61.0 + vV * 30.0) * sin(uTime * 37.0);
+    float face = min(abs(dot(normalize(vN), normalize(-vP))), 1.0);
+    // Smoothed edges read a little past the mesh, where vV drops below 0: pow() of that is not a number on many graphics cards.
+    float v = clamp(vV, 0.0, 1.0);
+    float along = pow(v, 2.2);
+    float flick = 0.92 + 0.08 * sin(uTime * 61.0 + v * 30.0) * sin(uTime * 37.0);
     float a = pow(face, 4.0) * along * uPower * flick;
-    vec3 c = mix(uEdge, uCore, pow(vV, 3.0) * face);
-    gl_FragColor = vec4(c * (0.6 + 2.6 * pow(vV, 6.0)), a);
+    vec3 c = mix(uEdge, uCore, pow(v, 3.0) * face);
+    gl_FragColor = vec4(c * (0.6 + 2.6 * pow(v, 6.0)), a);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`

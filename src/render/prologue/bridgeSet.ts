@@ -64,7 +64,7 @@ export class BridgeSet implements PrologueSet {
           float lat = abs(asin(clamp(vO.y, -1.0, 1.0)));
           // Latitudes the orbit passes over are lit; the rest stay a faint outline.
           float seen = 1.0 - smoothstep(uInc - 0.02, uInc + 0.05, lat);
-          float rim = pow(1.0 - max(dot(vN, vV), 0.0), 2.2);
+          float rim = pow(1.0 - clamp(dot(vN, vV), 0.0, 1.0), 2.2);
           float scan = 0.86 + 0.14 * sin(gl_FragCoord.y * 1.9 + uTime * 5.0);
           float cut = smoothstep(0.0, 0.05, uShow * 1.1 - (0.5 - 0.5 * vO.y));
           vec3 c = mix(uTint, m * 2.6 + uTint * 0.12, 0.7) * (0.2 + 2.3 * smoothstep(0.01, 0.4, l));
@@ -159,7 +159,7 @@ export class BridgeSet implements PrologueSet {
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.62, 0.5, 48, 1, true).translate(0, 1.24, 0), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uC: { value: new THREE.Color(accent) } },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 uC; varying vec2 vUv; void main() { gl_FragColor = vec4(uC, 0.16 * pow(1.0 - vUv.y, 1.6)); }',
+      fragmentShader: 'uniform vec3 uC; varying vec2 vUv; void main() { gl_FragColor = vec4(uC, 0.16 * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.6)); }',
     }))
     this.root.add(rim, lens, beam)
     // Light: the new sun through the window, cool ceiling strips, warm spill from the table.

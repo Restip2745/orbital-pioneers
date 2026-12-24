@@ -6,6 +6,22 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { ROOT, type Look, type PrologueSet } from './common'
 
 /**
+ * Keep broken pixels out of the bloom. One pixel that is not a number, or infinite, would be
+ * blurred into a black box over most of the picture; the test reads the bits, because graphics
+ * drivers may optimise isnan() away.
+ */
+function keepFinite(m: THREE.ShaderMaterial): void {
+  const read = 'vec4 texel = texture2D( tDiffuse, vUv );'
+  if (!m.fragmentShader.includes(read)) console.warn('bloom shader changed: broken pixels are no longer filtered')
+  m.fragmentShader = m.fragmentShader.replace(read, `${read}
+    bool broken = any( equal( floatBitsToUint( texel ) & uvec4( 0x7f800000u ), uvec4( 0x7f800000u ) ) );
+    // Nothing in the sets is brighter than about 30; far above that is the remains of a broken pixel.
+    if ( broken || any( greaterThan( abs( texel ), vec4( 200.0 ) ) ) ) texel = vec4( 0.0 );
+    texel = clamp( texel, 0.0, 30.0 );`)
+  m.needsUpdate = true
+}
+
+/**
  * Draws the prologue: one renderer and camera that move from set to set. The director
  * (src/ui/prologue.ts) says which set and shot is on; the set poses itself and gives the camera.
  *
@@ -47,6 +63,7 @@ export class PrologueStage {
       this.composer = new EffectComposer(this.renderer, target)
       this.pass = new RenderPass(new THREE.Scene(), this.camera)
       this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.42, 0.6, 1.15)
+      keepFinite(this.bloom.materialHighPassFilter)
       this.composer.addPass(this.pass)
       this.composer.addPass(this.bloom)
       this.composer.addPass(new OutputPass())

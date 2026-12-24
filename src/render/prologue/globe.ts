@@ -30,7 +30,8 @@ const AIR_FRAG = /* glsl */ `
     float alt = max(length(near) - uR, 0.0) / uH;
     float sun = dot(normalize(near), uSun);
     float day = smoothstep(-0.22, 0.25, sun);
-    float dusk = exp(-pow((sun + 0.02) / 0.16, 2.0));
+    float low = (sun + 0.02) / 0.16;
+    float dusk = exp(-low * low);
     float ahead = pow(max(dot(d, uSun), 0.0), 24.0);
     vec3 col = mix(uDay, uDusk, dusk * exp(-alt * 0.8)) * (day + ahead * 1.6 * smoothstep(-0.4, 0.0, sun));
     float a = exp(-alt * 1.15) * (1.0 - smoothstep(4.0, 6.5, alt));
@@ -99,7 +100,7 @@ const EARTH_FRAG = /* glsl */ `
     float glint = pow(max(dot(reflect(-uSun, n), v), 0.0), 90.0) * (1.0 - land) * (1.0 - cl);
     vec3 lit = (mix(col, vec3(0.62), cl * 0.9) * max(s, 0.0) * 1.75 + vec3(1.6, 1.3, 0.9) * glint * 0.7) * warm * day;
     // Air in front of the ground, thicker toward the edge.
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 2.6);
+    float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.6);
     lit += vec3(0.10, 0.26, 0.62) * (0.10 + 1.1 * rim) * day;
     // City lights: clusters along the coasts and in the temperate belts.
     float night = 1.0 - smoothstep(-0.12, 0.04, s);

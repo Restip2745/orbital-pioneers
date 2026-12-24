@@ -49,7 +49,8 @@ const NEB_FRAG = /* glsl */ `
   void main() {
     vec3 d = normalize(vPos);
     // Tilted galactic band.
-    float band = exp(-pow(dot(d, normalize(vec3(0.25, 1.0, 0.1))) * 3.2, 2.0));
+    float off = dot(d, normalize(vec3(0.25, 1.0, 0.1))) * 3.2;
+    float band = exp(-off * off);
     float n = fbm(d * 3.0 + 2.0);
     float n2 = fbm(d * 7.0 - 5.0);
     float dens = band * smoothstep(0.35, 0.85, n) * 0.55 + band * 0.08;
