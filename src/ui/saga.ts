@@ -50,7 +50,7 @@ function arkCare(g: Game): string {
       <div class="desc">方舟不能採礦：金屬、聚合物與零件只能靠開局存量和地面送上來。船況會一年年往下掉，維修材料越來越要靠地面。</div>
     </div>
     <div class="autorow ${sh.maintain !== false ? 'on' : ''}" data-tip="日常維護|每年約用掉 ${partsYear.toFixed(0)} t 零件，老化速度減半。零件用完就停擺。">
-      <span>${icon('parts')} 日常維護：<b>${sh.maintain !== false ? '開' : '關'}</b></span>
+      <span>${icon('parts')}<span class="one">日常維護：<b>${sh.maintain !== false ? '開' : '關'}</b></span></span>
       <button data-action="maintain">${sh.maintain !== false ? '暫停' : '恢復'}</button>
     </div>
     <div class="card"><div class="title"><b>${OVERHAUL.name}</b>${queued ? `<span class="muted num">${pct(queued.progress)}</span>` : `<button data-action="overhaul">排入組裝線</button>`}</div>
