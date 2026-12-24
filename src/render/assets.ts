@@ -23,7 +23,14 @@ const clips = new Map<string, THREE.AnimationClip>()
 
 const FILES = [crewUrl, landerUrl, arkUrl, buildingsUrl, orbitalUrl, worldsUrl, vehiclesUrl]
 
-export async function loadModels(): Promise<void> {
+let loading: Promise<void> | null = null
+
+/** Load every model file; later calls (the next game) share the first one's result. */
+export function loadModels(): Promise<void> {
+  return (loading ??= loadAll())
+}
+
+async function loadAll(): Promise<void> {
   const loader = new GLTFLoader()
   await loadSurfaces()
   await Promise.all(FILES.map(async url => {
@@ -45,7 +52,7 @@ export async function loadModels(): Promise<void> {
  * (a sandboxed page with a strict connect-src) refuse to fetch() a data: URL,
  * so decode those here and only fetch real URLs.
  */
-async function fetchBytes(url: string): Promise<ArrayBuffer> {
+export async function fetchBytes(url: string): Promise<ArrayBuffer> {
   if (url.startsWith('data:')) {
     const comma = url.indexOf(',')
     const meta = url.slice(5, comma)

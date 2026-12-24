@@ -25,7 +25,7 @@ import {
   addRouteLabor, baseSpecialty, hopDv, specialtyFor, keepTarget, linkedBases, networkLaborMul, powerLinkKw, routeBetween, routeSites, specialtyMul, stepNetwork, tileKm,
 } from './network'
 import {
-  argLat, circularSpeed, deltaV, hohmannDv, inertialToFixed, orbitPosition, period,
+  argLat, circularSpeed, deltaV, hohmannDv, inertialToFixed, orbitPosition, orbitPositionAtU, period,
   planeChangeDv, propellantFor, scanQuality, subSatellitePoint, swathHalfWidth,
 } from './orbit'
 import {
@@ -267,6 +267,29 @@ export class Game {
       if (this.state.outcome || (this.stopOnDecisions && this.interrupted)) break
     }
     this.state.rng = this.rng.state
+  }
+
+  /**
+   * The commander settles the capture orbit's inclination on arrival (the opening story asks for it
+   * after the world is made). `toward` picks the plane and the ark's place on it so that it comes in
+   * over that direction, as near as the inclination allows. Only before the clock has started.
+   */
+  setArrivalInclination(incDeg: number, toward?: Vec3): void {
+    const s = this.state
+    if (s.t > 0) return
+    const inc = Math.max(0, Math.min(90, incDeg))
+    s.orbit.inc = inc * DEG
+    if (toward) {
+      const o = { ...s.orbit }
+      let best = -Infinity
+      for (let node = 0; node < 360; node += 3) for (let u = 0; u < 360; u += 3) {
+        o.raan = node * DEG
+        const q = orbitPositionAtU(this.planet, o, u * DEG)
+        const d = q[0] * toward[0] + q[1] * toward[1] + q[2] * toward[2]
+        if (d > best + 1e-9) { best = d; s.orbit.raan = o.raan; s.orbit.u0 = u * DEG }
+      }
+    }
+    for (const e of s.log) e.text = e.text.replace(/停泊軌道，傾角 [\d.]+°/, `停泊軌道，傾角 ${inc}°`)
   }
 
   // ── Orbit & scanning ────────────────────────────────────────────────────

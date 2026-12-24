@@ -11,10 +11,11 @@ export const HEIGHT_H = 512
 /**
  * Sample the terrain height on an equirectangular grid once. The same grid
  * feeds the mesh displacement, the colour map and the bump map. Done in
- * slices so the loading screen can update.
+ * slices so the loading screen can update; `sliceMs` makes them short enough
+ * to run behind an animation (the prologue prepares the game while it plays).
  */
-export async function sampleHeights(terrain: Terrain, onProgress?: (f: number) => void): Promise<Float32Array> {
-  const W = HEIGHT_W, H = HEIGHT_H
+export async function sampleHeights(terrain: Terrain, onProgress?: (f: number) => void, W = HEIGHT_W, H = HEIGHT_H, sliceMs = 60): Promise<Float32Array> {
+  const rest = pacer(sliceMs)
   const out = new Float32Array((W + 1) * (H + 1))
   for (let j = 0; j <= H; j++) {
     const lat = Math.PI / 2 - (j / H) * Math.PI
@@ -23,12 +24,21 @@ export async function sampleHeights(terrain: Terrain, onProgress?: (f: number) =
       const [x, y, z] = dirFromLatLon(lat, lon)
       out[j * (W + 1) + i] = terrain.elevationKm(x, y, z)
     }
-    if (j % 32 === 0) {
-      onProgress?.(j / H)
-      await new Promise(r => setTimeout(r, 0))
-    }
+    if (await rest()) onProgress?.(j / H)
   }
   return out
+}
+
+/** Lets the page draw whenever `sliceMs` of work has gone by; true when it did. */
+export function pacer(sliceMs: number): () => Promise<boolean> {
+  let from = performance.now()
+  return async () => {
+    if (performance.now() - from < sliceMs) return false
+    // A short slice means something is animating: leave it most of the frame.
+    await new Promise(r => setTimeout(r, sliceMs < 20 ? 12 : 0))
+    from = performance.now()
+    return true
+  }
 }
 
 /** Bilinear lookup in the height grid by lat/lon (radians). */
@@ -136,8 +146,8 @@ function hex(c: string): [number, number, number] {
 }
 
 /** Colour and bump textures from the height grid. */
-export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { color: THREE.CanvasTexture; bump: THREE.CanvasTexture; sea?: THREE.CanvasTexture } {
-  const W = HEIGHT_W, H = HEIGHT_H
+export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, W = HEIGHT_W, H = HEIGHT_H, sliceMs = 60): Promise<{ color: THREE.CanvasTexture; bump: THREE.CanvasTexture; sea?: THREE.CanvasTexture }> {
+  const rest = pacer(sliceMs)
   const pal = terrain.planet.palette
   const low = hex(pal.low), mid = hex(pal.mid), high = hex(pal.high), ice = hex(pal.ice)
   const stain = hex(pal.stain ?? pal.low)
@@ -165,6 +175,7 @@ export function buildPlanetTextures(terrain: Terrain, grid: Float32Array): { col
   let hmin = Infinity, hmax = -Infinity
   for (const h of grid) { if (h < hmin) hmin = h; if (h > hmax) hmax = h }
   for (let j = 0; j < H; j++) {
+    await rest()
     const lat = Math.PI / 2 - ((j + 0.5) / H) * Math.PI
     for (let i = 0; i < W; i++) {
       const h = grid[j * (W + 1) + i]
@@ -281,7 +292,10 @@ const atmoFrag = /* glsl */ `
     vec3 viewDir = normalize(cameraPosition - vWorldPos);
     float rim = 1.0 - abs(dot(vNormal, viewDir));
     float day = smoothstep(-0.35, 0.5, dot(vNormal, uSunDir));
-    float alpha = pow(rim, 3.5) * uIntensity * (0.15 + 0.85 * day);
+    // Past the limb the air thins with height, so the shell's own edge never shows.
+    vec3 d = normalize(vWorldPos - cameraPosition);
+    float high = length(cross(cameraPosition, d));
+    float alpha = pow(rim, 3.5) * uIntensity * (0.15 + 0.85 * day) * pow(1.0 - smoothstep(0.998, 1.044, high), 2.0);
     gl_FragColor = vec4(uColor, alpha);
   }
 `
