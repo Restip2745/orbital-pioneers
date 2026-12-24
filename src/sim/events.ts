@@ -7,6 +7,7 @@ import { fmtBag, migrate, routeBetween, routeCut } from './network'
 import { crisisDef } from './crisis'
 import { weatherAt } from './weather'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from './policy'
+import { REGIMES, buyPower, goodsDemand, refuseReform, regimeLean, regimeOf, setRegime, type RegimeId } from './regime'
 import { recall, remember, scheduleFollowup, shiftTrust, trustOf } from './saga'
 
 /**
@@ -892,7 +893,7 @@ EVENTS.push({
     const left = c ? Math.max(1, (c.end - g.state.t) / g.solSeconds) : 1
     const list = b.buildings.filter(x => x.done && x.def !== 'outpost' && x.def !== 'arkhull')
     const ready = list.length > 0 && list.filter(x => x.hard).length >= list.length / 2
-    const risk = Math.min(0.4, 0.16 * (ready ? 0.4 : 1) * policyFx(g).accidents)
+    const risk = Math.min(0.4, 0.16 * (ready ? 0.4 : 1) * policyFx(g, b).accidents)
     return [
       {
         label: mid.act, detail: `消耗 2 t 零件，到危機結束前設施故障減半。約 ${Math.round(risk * 100)}% 機會有人回不來${ready ? '（設施大多已加固，比較安全）' : ''}。`,
@@ -1273,6 +1274,111 @@ export function proposeBuilding(g: Game, b: BaseState, defId: string, why: strin
   g.onEvent('outpostEvent', ev)
 }
 
+/** The outpost has grown out of mission rations: its people ask for rules of their own. */
+export function startReform(g: Game, b: BaseState): boolean {
+  const s = g.state
+  if (s.events?.some(e => e.baseId === b.id)) return false
+  const m = g.manager(b)
+  const lean = regimeLean(g, b)
+  s.events ??= []
+  const ev: GameEvent = { id: s.nextId++, defId: 'reform', baseId: b.id, t: s.t, people: m ? [m.id] : [], vars: { to: lean.id, why: lean.reasons.slice(0, 2).join('；') } }
+  if (m) ev.vars.n0 = m.name
+  s.events.push(ev)
+  g.log('warn', `「${b.name}」提議改行${REGIMES[lean.id].name}。`)
+  g.interrupted = true
+  g.onEvent('outpostEvent', ev)
+  return true
+}
+
+EVENTS.push(
+  {
+    id: 'reform',
+    art: 'people',
+    reporter: 'manager',
+    weight: () => 0, // raised by the outpost itself once it is ready
+    create: () => null,
+    title: (_g, ev, b) => `「${b.name}」提議改行${REGIMES[ev.vars.to as RegimeId].name}`,
+    text: (g, ev, b) => {
+      const to = ev.vars.to as RegimeId
+      const say = to === 'wage' ? '大家早就在私下交換配給和夜班了。與其裝作沒看見，不如好好記帳：基本吃住照舊保障，工作另外領點數，想要的東西自己買。'
+        : to === 'market' ? '我們已經自己管自己了。以後別的哨站要建材，請用生活物資來換；水、氧氣和糧食救急的時候，我們不收錢。'
+          : '這裡離了誰都不行。我們不想算誰做得多，想自己商量怎麼分，有困難一起扛。'
+      return `${who(g, ev)}：「${say}」「${b.name}」走到這一步的原因：${ev.vars.why}。`
+    },
+    options: (g, ev, b) => {
+      const to = ev.vars.to as RegimeId
+      const d = REGIMES[to]
+      const out: EventOption[] = [{
+        label: `同意改行${d.name}`, detail: `${d.pro}。${d.con}。`, trust: 10,
+        resolve: () => {
+          setRegime(g, b, to)
+          remember(g, b, 1, '上次我們想自己決定怎麼分配，指揮部答應了')
+          return d.paid ? `公布欄貼出第一張點數表，角落的房間成了小店，貨架還很空。${b.buildings.some(x => x.def === 'workshop') ? '' : '他們需要一座生活工坊。'}` : '當天的晚餐開成了第一次大會。吵了三個小時，最後大家一起洗了碗。'
+        },
+      }]
+      if (d.paid) out.push({
+        label: '同意，但要照舊支援其他哨站', detail: '他們會和以前一樣送出盈餘，也不收費；信任長期會低一些。',
+        resolve: () => {
+          setRegime(g, b, to, true)
+          return `${nm(g, ev)}：「可以。但大家會記得這是條件，不是心意。」`
+        },
+      })
+      out.push({
+        label: '維持任務配給', detail: '信任下降，大約 75 sol 後他們會再提。',
+        resolve: () => {
+          refuseReform(g, b)
+          remember(g, b, -1, '上次我們想自己決定怎麼分配，被指揮部擋了下來')
+          return '公布欄上的提案被拿了下來。交換沒有停，只是改在熄燈以後。'
+        },
+      })
+      return out
+    },
+  },
+  {
+    id: 'goods_short',
+    art: 'people',
+    reporter: 'manager',
+    weight: (_g, b) => (regimeOf(b).paid && buyPower(b) < 0.45 && b.adults >= 10 ? 5 : 0),
+    create: (g, b) => {
+      const m = g.manager(b)
+      return m ? { people: [m.id], vars: {} } : null
+    },
+    title: (_g, _ev, b) => `「${b.name}」有錢買不到東西`,
+    text: (g, ev) => `${who(g, ev)}：「點數越發越多，貨架卻是空的。一雙新襪子的價錢這個月漲了三倍，有人開始問，那我們加班是為了什麼？」`,
+    options: (g, ev, b) => {
+      const help = sendHelp(g, b, { polymers: 2, metals: 1 })
+      const hab = g.canBuild(b, 'workshop')
+      return [
+        {
+          label: '優先蓋一座生活工坊', trust: 2, detail: hab ? `現在還不能動工（${hab.replace(/。$/, '')}），先排入計畫。` : '每 sol 約 0.06 t 生活物資，夠 150 人用。',
+          resolve: () => {
+            if (hab) { g.planBuilding(b.id, 'workshop'); return `生活工坊排進了計畫。${nm(g, ev)}把這件事寫在貨架旁邊。` }
+            g.queueBuilding(b.id, 'workshop')
+            return '生活工坊開工了。有人已經在討論第一批要做什麼。'
+          },
+        },
+        {
+          label: '撥一批材料讓他們自己做', detail: by(help, '派登陸艇送 2 t 聚合物和 1 t 金屬，', '撥出 2 t 聚合物和 1 t 金屬，', '車隊送 2 t 聚合物和 1 t 金屬，') + `做成的生活物資約夠用 ${Math.round(3 / Math.max(0.004, goodsDemand(b)))} sol。`,
+          blocked: help.blocked, trust: 5,
+          resolve: () => {
+            if (!help.send()) return '這批材料沒能送出去。'
+            // The ark base sets its own materials aside; elsewhere they arrive as cargo first.
+            if (help.via === 'here') { b.stock.polymers += 2; b.stock.metals += 1 }
+            b.craft = (b.craft ?? 0) + 3
+            return '材料一到，縫紉機和列印機就會開工，貨架總算有盼頭了。'
+          },
+        },
+        { label: '請大家再等等', detail: '不花任何東西。', trust: -6, resolve: () => `${nm(g, ev)}說會轉告，語氣不太樂觀。` },
+        {
+          label: '改回任務配給', detail: '取消點數，之後他們還是可能再提。', trust: -12,
+          blocked: b.charter ? '自治哨站的規則由他們自己決定。' : '',
+          resolve: () => { setRegime(g, b, 'ration'); b.drift = -2; return '點數一夜之間成了廢紙。沒有人鬧事，但那天的食堂特別安靜。' },
+        },
+      ]
+    },
+  },
+)
+
 const DEFS = new Map(EVENTS.map(e => [e.id, e]))
 export const eventDef = (id: string): EventDef | undefined => DEFS.get(id)
 
@@ -1287,7 +1393,7 @@ export function maybeStartEvent(g: Game, b: BaseState, checks = 1): void {
   if (s.events?.some(e => e.baseId === b.id)) return
   if (!g.roll(1 - Math.pow(1 - 1 / 30, Math.max(1, Math.min(6, checks))))) return
   // Policies make some things likelier than others, and what just happened here doesn't come straight back.
-  const pol = policyFx(g).events
+  const pol = policyFx(g, b).events
   const again = (id: string) => { const t = b.evLast?.[id]; return t !== undefined && s.t - t < EVENT_REST_SOLS * g.solSeconds ? 0.15 : 1 }
   const options = EVENTS.map(e => ({ e, w: e.weight(g, b) * (pol[e.id] ?? 1) * again(e.id) })).filter(x => x.w > 0)
   const total = options.reduce((a, x) => a + x.w, 0)

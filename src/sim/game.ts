@@ -9,12 +9,14 @@ import { LocalTerrain, planSite, type SitePlan } from './localTerrain'
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
-import { maybeStartEvent, proposeBuilding, startFollowup, startOceanEvent, startFuelWarning } from './events'
+import { maybeStartEvent, startReform, proposeBuilding, startFollowup, startOceanEvent, startFuelWarning } from './events'
 import { createYard, stepYard } from './shipyard'
 import { stepLiftoff } from './liftoff'
 import { WEAR_PER_SOL, crisisLifePower, crisisLoss, crisisOvercast, crisisPower, crisisSolar, crisisStorms, runsInShelter, sheltering, stepCrisis, wearMul } from './crisis'
 import { AVERAGE, clearsIn, climateAt, flightHold, soiling, stepWeather, weatherAt } from './weather'
 import { policyFx } from './policy'
+import { charge, stepBudget, takeOn } from './budget'
+import { reformDue, stepRegimes } from './regime'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
   ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
@@ -686,6 +688,7 @@ export class Game {
     sh.robots -= p.robots
     sh.embryos -= p.embryos
     sh.crew -= p.crew
+    charge(this, base.id, metNeed - (p.stock.methalox ?? 0))
     const payload: TransportPayload = { ...p, stock: { ...p.stock }, items: { ...p.items } }
     payload.colonists = this.revive(p.colonists)
     const m = this.newMission('transport', base.col, base.row, payload, est.groundRefuel ? 0 : est.ascentProp, this.tier.lander.descentHours)
@@ -1926,6 +1929,7 @@ export class Game {
   private stepGovernors(): void {
     const s = this.state
     this.checkArkFuel()
+    stepBudget(this)
     for (const b of s.bases) {
       // A landed ark wakes its sleepers as the base can take them, twice a sol.
       if (b.stasis && !b.wakePaused && s.t >= (b.nextWakeT ?? 0)) {
@@ -1945,7 +1949,7 @@ export class Game {
       // Out of contact the base keeps working, but its reports and questions wait for the next pass.
       if (!inContact(this, b)) continue
       b.nextAutoT = s.t + this.solSeconds * 0.5
-      if (!startFollowup(this, b)) maybeStartEvent(this, b, b.lastReportT === undefined ? 1 : (s.t - b.lastReportT) / (this.solSeconds * 0.5))
+      if (reformDue(this, b) && startReform(this, b)) { /* they have a proposal to make */ } else if (!startFollowup(this, b)) maybeStartEvent(this, b, b.lastReportT === undefined ? 1 : (s.t - b.lastReportT) / (this.solSeconds * 0.5))
       b.lastReportT = s.t
       if (!this.isAuto(b)) continue
       const advice = baseAdvice(this, b)
@@ -2000,6 +2004,8 @@ export class Game {
     const prio = s.requests.reduce((a, x) => Math.max(a, x.priority ?? 0), 0) + 1
     const r: SupplyRequest = { id: s.nextId++, baseId: b.id, kind, title, why, forBuildings, t: s.t, priority: urgent ? -prio : prio }
     s.requests.push(r)
+    // Inside the outpost's share of the budget nobody needs to be asked.
+    if (takeOn(this, b, r)) return true
     this.log('warn', `「${b.name}」向方舟號提出請求：${title}。`)
     if (s.requestPopups !== false || urgent) this.interrupted = true
     this.onEvent('request', r)
@@ -2165,6 +2171,7 @@ export class Game {
     stepWeather(this, dtSols)
     stepNetwork(this, dtSols)
     stepAnnexes(this)
+    stepRegimes(this, dtSols)
     // Self-sufficient means living without the ark: no life support shipped
     // down, every outpost's air, water and food stores safe for a good while
     // (a dip that the stores ride out doesn't count), and life support powered.
@@ -2418,7 +2425,7 @@ export class Game {
   computeRates(b: BaseState, dtSols: number): void {
     const s = this.state
     const tr = this.tile(b.col, b.row)
-    const pol = policyFx(this)
+    const pol = policyFx(this, b)
     const shelter = sheltering(this, b)
     // Facilities out in a storm-bound hinterland region stand idle with the hauling.
     const done = b.buildings.filter(x => x.done && !x.broken && !((x.downUntil ?? 0) > s.t) && !findAnnex(b, x.annex)?.cut && !(shelter && !runsInShelter(this, x)))
@@ -2510,6 +2517,7 @@ export class Game {
     const net = emptyStock()
     const tox = s.unlocked.includes('perchlorate') ? 0 : tr.toxicity
     const works = new Map<string, number>()
+    let goods = 0
     for (let i = 0; i < defs.length; i++) {
       const d = defs[i]
       // Hinterland facilities work their own region's ground, and lose a little on the haul back.
@@ -2533,6 +2541,7 @@ export class Game {
           if (need > 0 && b.stock[k] < need) f *= b.stock[k] / need
         }
       }
+      if (d.makesGoods) goods += d.makesGoods * f
       if (d.consumes) for (const k of Object.keys(d.consumes) as (keyof Stock)[]) net[k] -= (d.consumes[k] ?? 0) * f
       if (d.produces) for (const k of Object.keys(d.produces) as (keyof Stock)[]) net[k] += (d.produces[k] ?? 0) * f
     }
@@ -2552,7 +2561,9 @@ export class Game {
       powerGen: gen, powerUse: lifeUse + indUse, lifePower: lifeUse, powerMean: avg, net, staffRatio, labor, solarFactor: solar, inStorm, housing, shielding,
       ...(lineKw ? { powerLink: lineKw } : {}),
     }
+    b.goodsRate = goods
     if (dtSols <= 0) return
+    if (goods > 0) b.goods = (b.goods ?? 0) + goods * dtSols
     stepWorkshops(this, b, works, dtSols)
 
     // Apply stock changes.

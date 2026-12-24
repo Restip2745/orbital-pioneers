@@ -11,6 +11,8 @@ import { PERSON, WHO } from './game'
 import { Terrain, TILE_COLS, TILE_ROWS, type TileTruth } from './terrain'
 import { DEG, angularDistance, dirFromLatLon, latLonFromDir } from './geo'
 import { STOCK_KEYS, emptyStock, type BaseState, type Convoy, type Route, type Stock } from './state'
+import { lifeKeepSols, roadWeight } from './budget'
+import { regimeOf, tradeTerms } from './regime'
 
 const ok = (msg = ''): Result => ({ ok: true, msg })
 const fail = (msg: string): Result => ({ ok: false, msg })
@@ -282,7 +284,10 @@ export function keepTarget(g: Game, b: BaseState, k: keyof Stock): number {
   let plan = 0
   for (const id of b.plan ?? []) plan += g.buildingCost(g.buildingDef(id))[k] ?? 0
   const floor = { metals: 8, polymers: 4, parts: 3, water: 3, food: 1, oxygen: 1, methalox: 0 }[k]
-  return Math.max(floor, use * 20) + plan
+  const life = k === 'food' || k === 'water' || k === 'oxygen'
+  // Outposts that pay their people hold on to more, unless they agreed to go on supporting the others.
+  const keep = b.levy ? 1 : regimeOf(b).keep
+  return Math.max(floor, use * (life ? lifeKeepSols(g) : 20)) * keep + plan
 }
 
 /** Construction sites on routes for this base's crews (a route takes one crew at each end). */
@@ -333,13 +338,17 @@ function stepRoutes(g: Game, dt: number): void {
       // Life support first, then building materials, then fuel.
       for (const k of ['oxygen', 'water', 'food', 'parts', 'metals', 'polymers'] as (keyof Stock)[]) {
         if (cap <= 1e-9) break
-        const needA = keepTarget(g, a, k) - a.stock[k], needB = keepTarget(g, b, k) - b.stock[k]
+        // The budget decides who is topped up first (and further) with materials; life support follows need alone.
+        const life = k === 'food' || k === 'water' || k === 'oxygen'
+        const needA = keepTarget(g, a, k) * (life ? 1 : roadWeight(g, a)) - a.stock[k], needB = keepTarget(g, b, k) * (life ? 1 : roadWeight(g, b)) - b.stock[k]
         // Whoever is further below its target gets from whoever is above.
         let from: BaseState | undefined, to: BaseState | undefined, x = 0
         if (needB > 0 && needA < 0) { from = a; to = b; x = Math.min(needB, -needA) }
         else if (needA > 0 && needB < 0) { from = b; to = a; x = Math.min(needA, -needB) }
         if (!from || !to || x <= 1e-6) continue
-        x = Math.min(x, cap)
+        const deal = tradeTerms(from, to, k, Math.min(x, cap))
+        x = deal.x
+        if (deal.pay > 0) { to.goods = (to.goods ?? 0) - deal.pay; from.goods = (from.goods ?? 0) + deal.pay }
         from.stock[k] -= x
         to.stock[k] += x
         cap -= x

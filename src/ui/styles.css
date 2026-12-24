@@ -274,6 +274,23 @@ ul.checks li.todo em { color: var(--warn); }
 .polfx .warn { display: block; color: var(--warn); }
 .mission { display: flex; justify-content: space-between; gap: 6px; padding: 4px 0; border-bottom: 1px dashed var(--line); font-size: var(--fs-sm); }
 
+/* Budget shares */
+.bshares { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.bshare { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
+.bs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-name svg { width: 15px; height: 15px; vertical-align: -2px; color: var(--accent); }
+.bs-step { display: flex; align-items: center; gap: 4px; }
+.bs-step b { min-width: 26px; text-align: center; font-size: var(--fs-lg); }
+.bs-step button { min-width: 34px; min-height: 30px; padding: 0; font-size: var(--fs-lg); line-height: 1; }
+.bs-bar { grid-column: 1 / -1; position: relative; height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: var(--r-s); overflow: hidden; }
+.bs-bar i, .bs-bar em { position: absolute; inset: 0 auto 0 0; display: block; }
+.bs-bar i { background: var(--accent); opacity: 0.45; }
+.bs-bar em { background: var(--accent); }
+.bs-note { grid-column: 1 / -1; font-size: var(--fs-sm); color: var(--muted); line-height: 1.45; }
+.regime .title svg { width: 15px; height: 15px; vertical-align: -2px; color: var(--accent); }
+.regime ul.checks { margin: 6px 0 4px; }
+@media (max-width: 820px) { .bs-step button { min-width: 44px; min-height: 40px; } }
+
 /* Toasts & modals */
 #toasts { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 30; pointer-events: none; }
 .toast { background: var(--bg-solid); border: 1px solid var(--line-strong); border-radius: var(--r-m); padding: 8px 14px; animation: fade 3.5s forwards; }

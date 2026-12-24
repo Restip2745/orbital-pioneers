@@ -414,7 +414,7 @@ const saltMat = new THREE.MeshStandardMaterial({ color: 0xb08a6a, roughness: 0.9
 const warmPipe = new THREE.MeshStandardMaterial({ color: 0xd87a3a, roughness: 0.5, metalness: 0.4 })
 
 /** Buildings people live and work in: these stand on stilts above the ice. */
-const ON_STILTS = new Set(['outpost', 'habitat', 'greenhouse', 'gestation', 'lab', 'fab', 'robotworks', 'cleanroom', 'depot', 'atmo', 'chem'])
+const ON_STILTS = new Set(['outpost', 'habitat', 'greenhouse', 'gestation', 'lab', 'fab', 'robotworks', 'cleanroom', 'depot', 'atmo', 'chem', 'workshop'])
 const STILT_H = 0.09
 
 /** Raise a building on insulated legs with aerogel pads. */
@@ -654,15 +654,29 @@ export function buildBuilding(def: string): THREE.Group {
 
 function buildBuildingBase(def: string): THREE.Group {
   // Blender kit (tools/blender/buildings.py); the primitives below are the fallback.
-  const model = cloneModel(`B_${def}`)
+  // The life-goods workshop: a lab-sized hall with its goods stacked outside.
+  const model = cloneModel(`B_${def}`) ?? (def === 'workshop' ? cloneModel('B_lab') : null)
   if (model) {
     const g = new THREE.Group()
     g.add(model)
+    if (def === 'workshop') addContainers(g)
     if (def === 'wind') addRotor(g, 'B_wind_rotor', 0, 0.86, 0.12, 0.6)
     if (def === 'geothermal') addPlume(g, -0.05, 0.5, 0.2)
     return g
   }
   return def === 'greenhouse' ? buildGreenhouse() : buildBuildingProcedural(def)
+}
+
+/** Stacked containers of finished goods along the workshop's front apron: what tells it apart from the lab hall it is built from. */
+function addContainers(g: THREE.Group): void {
+  const box = new THREE.Box3().setFromObject(g)
+  const z = box.max.z - 0.06
+  const paint = [0x9c4a38, 0xb98a3a, 0x3d6670, 0xb8b2a4].map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.25 }))
+  ;[[-0.24, 0, 0], [-0.24, 1, 2], [-0.12, 0, 3], [0, 0, 1], [0, 1, 0], [0.12, 0, 2]].forEach(([x, level, c]) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.043, 0.042), paint[c])
+    m.position.set(x, 0.045 + level * 0.045, z)
+    g.add(m)
+  })
 }
 
 function buildBuildingProcedural(def: string): THREE.Group {

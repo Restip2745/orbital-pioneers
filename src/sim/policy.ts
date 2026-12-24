@@ -5,6 +5,8 @@
  * event ("from now on we do it this way"), and they stay until changed.
  */
 import type { Game } from './game'
+import type { BaseState } from './state'
+import { regimeFx, regimeOf } from './regime'
 import { shiftTrust } from './saga'
 
 export type PolicyAxis = 'hours' | 'rations' | 'safety' | 'robots'
@@ -123,12 +125,15 @@ export function policyOption(axis: PolicyAxis, id: string): PolicyOption | undef
   return DEF.get(axis)?.options.find(o => o.id === id)
 }
 
-/** Everything the current policies add up to. */
-export function policyFx(g: Game): PolicyEffects {
+/**
+ * Everything the current policies add up to; with an outpost, its own way of
+ * sharing things out counts too. Where people are paid, what they eat is their
+ * own business: the colony's ration policy doesn't reach them.
+ */
+export function policyFx(g: Game, b?: BaseState): PolicyEffects {
   const out: PolicyEffects = { labor: 1, output: 1, food: 1, wear: 1, dose: 1, trust: 0, robots: 1, accidents: 1, events: {} }
-  if (!g.state.policies) return out
-  for (const d of POLICIES) {
-    const fx = policy(g, d.id).fx
+  const own = b ? regimeFx(b) : {}
+  for (const fx of [...POLICIES.filter(d => !(d.id === 'rations' && b && regimeOf(b).paid)).map(d => policy(g, d.id).fx), own]) {
     out.labor *= fx.labor ?? 1
     out.output *= fx.output ?? 1
     out.food *= fx.food ?? 1
@@ -160,7 +165,7 @@ export function setPolicy(g: Game, axis: PolicyAxis, id: string, decreed = false
   const s = g.state
   s.policies = { ...s.policies, [axis]: id }
   s.policyT = { ...s.policyT, [axis]: s.t }
-  if (o.onSet) for (const b of s.bases) shiftTrust(g, b, o.onSet, `方針改為${o.name}`)
+  if (o.onSet) for (const b of s.bases) if (!(axis === 'rations' && regimeOf(b).paid)) shiftTrust(g, b, o.onSet, `方針改為${o.name}`)
   g.log('info', `全殖民地${d.name}方針改為「${o.name}」${o.pro ? `：${o.pro}；${o.con}` : ''}。`, { to: 'ship', who: '船長|大副', say: `${d.name}方針改為「${o.name}」，已經通知所有哨站。` })
   return ''
 }

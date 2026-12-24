@@ -1,6 +1,8 @@
 import { eventStage } from '../render/eventStage'
 import { crisisCargo, crisisDef, evacuees, harden } from '../sim/crisis'
 import { policy, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
+import { defaultShares, leftOf, moveShare, release } from '../sim/budget'
+import { budgetPanel, budgetView, regimeCard } from './economy'
 import { crisisCard, crisisRow, crisisSols, crisisView, policyPanel, unprepared } from './crisis'
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
@@ -80,7 +82,7 @@ type BaseTab = 'overview' | 'build' | 'grow' | 'network'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift' | 'crisis'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift' | 'crisis' | 'budget'
 
 /** Dialogs the game opens on its own announce themselves; the rest just open. */
 const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm', crisis: 'alarm' }
@@ -678,6 +680,21 @@ export class Hud {
         if (b) this.crisisAction(a, b)
         break
       }
+      case 'bushare': {
+        const [id, n] = arg.split(':')
+        const why = moveShare(g, id, Number(n) > 0 ? 1 : -1)
+        if (why) this.toast(why, 'bad')
+        if (this.dialog?.kind === 'budget') this.renderDialog()
+        this.renderLeft()
+        break
+      }
+      case 'bureset': if (g.state.budget) { g.state.budget.shares = defaultShares(g); this.renderLeft() } break
+      case 'reqtake': {
+        const r = g.state.requests?.find(x => x.id === Number(arg))
+        if (r) release(g, r)
+        this.renderLeft()
+        break
+      }
       case 'policy': {
         const [axis, id] = arg.split(':')
         const o = policyOption(axis as PolicyAxis, id)
@@ -848,8 +865,16 @@ export class Hud {
       this.openDialog('event', b.col, b.row, { evId: ev.id })
       return
     }
+    // The budget: the first one, or one that ran out somewhere.
+    const bu = g.state.budget
+    if (bu?.news) {
+      bu.news = undefined
+      const b = g.state.bases[0]
+      if (b) { this.openDialog('budget', b.col, b.row); return }
+    }
     // Supply requests: the top of the player's queue, unless they handle them from the list.
-    const r = g.requestQueue()[0]
+    // What an outpost's budget covers goes out by itself.
+    const r = g.requestQueue().find(x => !x.auto)
     if (!r || (g.state.requestPopups === false && r.kind !== 'life')) return
     const b = g.state.bases.find(x => x.id === r.baseId)
     if (!b) { g.resolveRequest(r.id, 'no'); return }
@@ -885,12 +910,18 @@ export class Hud {
     const v = g.tileView(d.col, d.row)
     const base = g.baseAt(d.col, d.row)
     const crisis = d.kind === 'crisis' ? crisisView(g, d.reqId === 1) : null
-    const place = d.kind === 'crisis' ? esc(g.planet.name) : base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `區域 ${g.tileName(d.col, d.row)}`
+    const place = d.kind === 'crisis' || d.kind === 'budget' ? esc(g.planet.name) : base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `區域 ${g.tileName(d.col, d.row)}`
     let title = '', desc = '', body = '', confirm = '', disabled = false, buttons = ''
     /** Button labels follow one rule: the main action names verb + object, backing out is 取消, putting off is 稍後再說, and a dialog with nothing to decide just says 知道了. */
     const gotIt = '<button class="primary" data-action="dlgclose">知道了</button>'
     let speaker: Person | undefined
-    if (d.kind === 'crisis') {
+    if (d.kind === 'budget') {
+      const v = budgetView(g)
+      title = v?.title ?? '預算'
+      desc = v?.desc ?? ''
+      body = v?.body ?? ''
+      buttons = '<button class="primary" data-action="dlgclose">就這樣分配</button>'
+    } else if (d.kind === 'crisis') {
       title = crisis?.title ?? '危機已經過去'
       desc = crisis?.desc ?? ''
       body = crisis?.body ?? ''
@@ -1103,6 +1134,8 @@ export class Hud {
       const mgr = g.manager(base)
       speaker = mgr
       desc = r ? `${mgr ? `${esc(mgr.name)}（${esc(mgr.role)}）回報：` : ''}<b>${esc(r.title)}</b>：${esc(r.why)}` : ''
+      const over = r && r.kind !== 'fuel' && g.state.budget ? leftOf(g, base.id) : undefined
+      const overNote = over === undefined ? '' : `<div class="hint warn">這筆請求沒有自動出發：${over < 1 ? '這一期的份額已經用完' : `份額只剩約 ${f0(over)} t 燃料，或人員下來後電力可能不夠`}。你仍然可以派，會記在它的帳上。</div>`
       const names = r ? g.coverable(base, r.forBuildings).map(id => g.buildingDef(id).name) : []
       if (r?.kind === 'fuel') {
         const est = g.landerEstimate(base.col, base.row, 0)
@@ -1116,7 +1149,7 @@ export class Hud {
         buttons = `<button data-action="reqno">不需要</button><button data-action="reqlater">稍後再說</button>
           <button class="primary" data-action="reqsend" ${g.landersFree() < 1 ? 'disabled' : ''}>派出空載登陸艇</button>`
       } else {
-      body = `${this.baseSnapshot(base)}${names.length ? `<div class="hint">這一趟的材料夠開工：${names.join('、')}${g.isAuto(base) ? '（居民會依優先順序自行開工）' : '（送達後自動開工）'}</div>` : ''}
+      body = `${overNote}${this.baseSnapshot(base)}${names.length ? `<div class="hint">這一趟的材料夠開工：${names.join('、')}${g.isAuto(base) ? '（居民會依優先順序自行開工）' : '（送達後自動開工）'}</div>` : ''}
         <h3>要送什麼？</h3>${this.transportForm_(base)}`
       buttons = `<button data-action="reqno" title="這陣子不要再問">不需要</button>
         <button data-action="reqlater" title="幾個 sol 後再提醒">稍後再說</button>
@@ -1171,7 +1204,7 @@ export class Hud {
     }
     if (['probe', 'recon', 'outpost', 'transport', 'request', 'build', 'uplift', 'airlift'].includes(d.kind)) body += launchWeather(g, d.col, d.row)
     // Dead ends (nothing left to decide) offer only 知道了; dialogs that must be answered have no 取消.
-    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis'].includes(d.kind)
+    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis', 'budget'].includes(d.kind)
     const cancel = mustAnswer || buttons === gotIt ? '' : '<button data-action="dlgclose">取消</button>'
     const action = buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')
     const kits = d.kind === 'outpost' ? ` · 前哨套件 ${sh.outpostKits}` : d.kind === 'probe' ? ` · 探測器 ${sh.probes}` : ''
@@ -1468,8 +1501,8 @@ export class Hud {
   }
 
   private renderLeft(): void {
-    const nReq = this.game.state.requests?.length ?? 0
-    const tabs: [LeftTab, string][] = [['status', '狀態'], ['orbit', '軌道'], ['fab', '製造'], ['requests', `請求${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`], ['policy', `方針${this.game.state.crisis ? ' <span class="badge warn">!</span>' : ''}`], ['saga', '主線']]
+    const nReq = this.game.state.requests?.filter(r => !r.auto).length ?? 0
+    const tabs: [LeftTab, string][] = [['status', '狀態'], ['orbit', '軌道'], ['fab', '製造'], ['requests', `預算${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`], ['policy', `方針${this.game.state.crisis ? ' <span class="badge warn">!</span>' : ''}`], ['saga', '主線']]
     let body = ''
     if (this.leftTab === 'status') body = this.shipStatus()
     else if (this.leftTab === 'orbit') body = this.orbitPanel()
@@ -1583,7 +1616,7 @@ export class Hud {
       return `<div class="card compact"><div class="title"><b>${i + 1}. 「${esc(b?.name ?? '?')}」${esc(r.title)}</b>
           <span class="row tight"><button data-action="requp" data-arg="${r.id}" ${i === 0 ? 'disabled' : ''} title="提前">▲</button><button data-action="reqdown" data-arg="${r.id}" ${i === q.length - 1 ? 'disabled' : ''} title="延後">▼</button></span></div>
         <div class="meta">${esc(r.why)} · ${f1((s.t - r.t) / g.solSeconds)} sol 前</div>
-        <div class="row mt-1"><button class="primary" data-action="reqopen" data-arg="${r.id}">處理</button></div></div>`
+        ${r.auto ? `<div class="row tight mt-1"><span class="good">由預算支應，等登陸艇</span><button data-action="reqtake" data-arg="${r.id}">改由我決定</button></div>` : `<div class="row mt-1"><button class="primary" data-action="reqopen" data-arg="${r.id}">處理</button></div>`}</div>`
     }).join('')
     const contacts = s.bases.map(b => {
       const via = contactVia(g, b)
@@ -1591,7 +1624,7 @@ export class Hud {
       const label = via === 'relay' ? '<span class="good">中繼衛星</span>' : via === 'tower' ? '<span class="good">經中繼塔</span>' : via === 'pass' ? '<span class="good">方舟過頂中</span>' : `<span class="warn">失聯</span>${next !== null ? ` · ${f1((next - s.t) / 3600)} 小時後過頂` : ''}`
       return `<div class="mission"><span>${icon('house')} ${esc(b.name)}${hasTower(g, b) ? ' · 中繼塔' : ''}</span><span class="muted">${label}</span></div>`
     }).join('')
-    return `
+    return `${budgetPanel(g)}
       <div class="autorow ${s.requestPopups !== false ? 'on' : ''}" data-tip="自動彈出請求|開啟時，排在最前面的請求會直接跳出對話框；關閉後只有維生物資的緊急請求會跳出，其餘在這裡依順序處理。">
         <span>${icon('lander')} 自動彈出請求：<b>${s.requestPopups !== false ? '開' : '關'}</b></span>
         <button data-action="reqpopups">${s.requestPopups !== false ? '改在清單處理' : '開啟'}</button>
@@ -2305,6 +2338,7 @@ export class Hud {
       </div>`}
       ${crisisRow(g, b)}
       ${relationsCard(g, b)}
+      ${regimeCard(g, b)}
       ${launchRow(g, b)}
       ${g.isAuto(b) ? `<div class="autorow ${b.askBuild !== false ? 'on' : ''}" data-tip="建設提案|開啟時，管理者每次要開工都會先跳出提案讓你核准或改選；關閉則由管理者自行決定。">
         <span>${face(g.manager(b), 'mgr') || icon('person')} 管理者：<b>${esc(g.manager(b)?.name ?? '—')}</b> · ${b.askBuild !== false ? '開工前先提案' : '自行決定'}</span>
@@ -2404,6 +2438,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       d.power ? `<span class="${d.power > 0 ? 'good' : ''}">${d.power > 0 ? '+' : '−'}${Math.abs(d.power)} kW</span>` : '',
       d.solarPeakKw ? `<span class="good">峰值 ${d.solarPeakKw} kW</span>` : '',
       d.housing ? `<span class="good">居住 ${d.housing}</span>` : '',
+      d.makesGoods ? `<span class="good">+${d.makesGoods} 生活物資</span>` : '',
       d.shielding ? `<span class="good">屏蔽 ${d.shielding}</span>` : '',
       ...Object.entries(d.produces ?? {}).map(([k, v]) => `<span class="good">+${v} ${STOCK_NAMES[k as keyof Stock]}</span>`),
       ...Object.entries(d.consumes ?? {}).map(([k, v]) => `<span>−${v} ${STOCK_NAMES[k as keyof Stock]}</span>`),
@@ -2557,7 +2592,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
   private nextAction(): { ic: string; label: string; sub: string; arg: string; cls?: string } | null {
     const g = this.game
     const s = g.state
-    const nReq = s.requests?.length ?? 0
+    const nReq = s.requests?.filter(r => !r.auto).length ?? 0
     if (nReq) return { ic: 'handshake', label: '回應請求', sub: `${nReq} 件等你決定`, arg: 'requests', cls: 'warn' }
     const sos = (s.stranded ?? []).find(st => st.crew + st.colonists > 0 && !s.missions.some(m => m.rescueId === st.id))
     if (sos) return { ic: 'risk', label: '救援受困人員', sub: `${sos.crew + sos.colonists} 人在 ${g.tileName(sos.col, sos.row)}`, arg: `rescue:${sos.id}`, cls: 'bad' }
@@ -2914,6 +2949,7 @@ function buildingEffects(d: import('../data/types').BuildingDef): string {
     d.housing ? `居住 ${d.housing} 人` : '',
     d.shielding ? `屏蔽 ${d.shielding} 人` : '',
     d.staff ? `需要人手 ${d.staff}` : '',
+    d.makesGoods ? `產出 生活物資 ${d.makesGoods} /sol` : '',
     d.produces ? '產出 ' + Object.entries(d.produces).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${v}`).join('、') + ' /sol' : '',
     d.consumes ? '消耗 ' + Object.entries(d.consumes).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${v}`).join('、') + ' /sol' : '',
   ].filter(Boolean).join(' · ')

@@ -204,6 +204,19 @@ export interface BaseState {
   trust?: number
   /** What moved it lately, newest first. */
   trustLog?: { t: number; d: number; why: string }[]
+  /** How it shares things out (see sim/regime.ts); missing = mission rations. */
+  regime?: import('./regime').RegimeId
+  /** Agreed to go on supporting the others on the old terms after new rules. */
+  levy?: boolean
+  /** Private swaps growing toward a proposal: 1 = ready to ask; negative = turned down lately. */
+  drift?: number
+  /** Life goods in store, tonnes, and made per sol. */
+  goods?: number
+  goodsRate?: number
+  /** Life goods still to be made by hand from materials the command sent for it, t. */
+  craft?: number
+  /** What credits are worth here, 0–1.1. */
+  buyPower?: number
   /** Granted self-rule: always autonomous, works harder, can't be put back under direct command. */
   charter?: boolean
   /** No new self-rule petition before this time. */
@@ -261,6 +274,8 @@ export interface SupplyRequest {
   /** Buildings the base wants to start once the delivery lands. */
   forBuildings: string[]
   t: number
+  /** Flown from the outpost's budget share as soon as a lander is free (see sim/budget.ts). */
+  auto?: boolean
   /** Player's ordering: lower goes first. */
   priority?: number
 }
@@ -508,6 +523,8 @@ export interface GameState {
   crisisNews?: 'warn' | 'start' | 'end'
   /** Standing policies (see sim/policy.ts); missing = the default. */
   policies?: Partial<Record<import('./policy').PolicyAxis, string>>
+  /** The commander's budget; missing until there is enough to share out (see sim/budget.ts). */
+  budget?: import('./budget').BudgetState
   /** When each was last changed. */
   policyT?: Partial<Record<import('./policy').PolicyAxis, number>>
   /** When the next storm forms, if one is scheduled (the first one comes early so players meet the system). */
