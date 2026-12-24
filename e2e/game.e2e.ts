@@ -60,6 +60,8 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
   // Splash: any click opens the menu.
   await page.locator('.title-screen').click()
   await page.locator('[data-menu="new"]').click()
+  // A fixed world: with a random seed this walk-through fails now and then.
+  await page.locator('#seed').fill('E2E')
   await page.locator('#start').click()
   await opReady(page)
 
@@ -94,7 +96,13 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { __op: { sfx: { plays: number } } }).__op.sfx.plays)).toBeGreaterThan(2)
   await fastForward(page, 3 * 86400, 'g.state.missions.length === 0')
 
-  // Found an outpost there.
+  // Found an outpost there. Landing accidents (1 % a landing) and storm holds are part of the game, not of this test.
+  await page.evaluate(() => {
+    const g = (window as unknown as { __op: Op }).__op.game as unknown as { landingRisk(): number; state: { storms: unknown[]; nextStormT: number } }
+    g.landingRisk = () => 0
+    g.state.storms = []
+    g.state.nextStormT = -1
+  })
   await select()
   await page.locator('[data-action="dlg"][data-arg="outpost"]:visible').first().click()
   await page.locator('[data-action="outpost"]:visible').click()
