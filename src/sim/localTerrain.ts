@@ -33,6 +33,10 @@ const FOOT_M = 32
 /** Radius of the graded landing area at the centre, metres. */
 const LANDING_M = 90
 
+/** The scenery beyond the site (LocalTerrain.farM) starts here and is full from here, metres. */
+export const FAR_FROM_M = 1200
+const FAR_FULL_M = 8000
+
 export type SiteClass = 0 | 1 | 2 | 3
 
 export interface SiteClassInfo {
@@ -83,6 +87,8 @@ export class LocalTerrain {
   /** Methane-sea dunes: crest normal, wavelength, height. */
   private dune = { nx: 1, nz: 0, lambda: 2000, h: 0, phase: 0 }
   private scarp?: { nx: number; nz: number; off: number; h: number }
+  /** The country beyond the building ground (see farM): big old craters. */
+  private farCraters: Crater[] = []
   /** Overall roughness from the region's slope, ~0.5–1.6. */
   private k: number
   private h0 = 0
@@ -129,6 +135,77 @@ export class LocalTerrain {
       this.scarp = { nx: Math.cos(a), nz: Math.sin(a), off: rng.range(350, 1200), h: rng.range(30, 90) * k }
     }
     this.h0 = this.raw(0, 0)
+    const farCount = { rocky: 9, superEarth: 0, iceShell: 2, methaneSea: 0, tidalLock: 4 }[this.kind]
+    // Their own random stream, so the near ground (and what is built on it) never depends on them.
+    const far = new Rng(seed ^ 0x51f0a7b3)
+    for (let i = 0; i < farCount; i++) {
+      const d = 1200 + 5600 * Math.pow(far.next(), 1.8)
+      const a = far.range(0, Math.PI * 2), r = far.range(d * 0.9 + 3500, 26000)
+      this.farCraters.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, d, depth: 0.11 * d * far.range(0.4, 1) * (this.kind === 'iceShell' ? 0.4 : 1) })
+    }
+  }
+
+  /**
+   * The country round the site, metres, on top of heightM: what stands on the
+   * horizon. For the eye only. It is zero out to FAR_FROM_M, well past the last
+   * building plot, so slopes and building rules never see it.
+   *   - Arden: stepped mesas and big worn craters;
+   *   - Talis: more long ridges and low swells, nothing tall (ice creeps flat);
+   *   - Seran: rounded water-ice mountains standing out of the dunes;
+   *   - Lowen: sharp wind-cut ranges;
+   *   - Graven: broad worn ranges, half the height, cut by valleys (1.65 g).
+   */
+  farM(x: number, z: number): number {
+    const r = Math.hypot(x, z)
+    if (r <= FAR_FROM_M) return 0
+    const grow = smooth(FAR_FROM_M, FAR_FULL_M, r)
+    const k = 0.6 + 0.4 * this.k
+    let h = 0
+    switch (this.kind) {
+      case 'rocky': {
+        const m = this.fbm(x, z, 11000, 4, 51)
+        const edge = this.fbm(x, z, 1300, 3, 53) * 0.05
+        // Two benches of hard caprock with scree between them.
+        h = 330 * smooth(0.06, 0.13, m + edge) + 260 * smooth(0.2, 0.26, m + edge) + 420 * m
+        break
+      }
+      case 'superEarth': {
+        const m = this.fbm(x, z, 12000, 4, 51)
+        const v = Math.abs(this.fbm(x, z, 5200, 3, 57))
+        h = 900 * Math.max(0, m + 0.12) - 130 * (1 - smooth(0, 0.12, v))
+        break
+      }
+      case 'iceShell': {
+        h = this.fbm(x, z, 9000, 3, 51) * 130
+        for (let i = 0; i < 3; i++) {
+          const a = 0.5 + i * 1.13 + this.tile.elevationKm, w = 1100 + 260 * i
+          const off = (i % 2 ? -1 : 1) * (6500 + 4300 * i)
+          const d = x * Math.cos(a) + z * Math.sin(a) - off + this.fbm(x, z, 9000, 2, 61 + i) * 2600
+          const crest = (c: number) => Math.exp(-(((d - c) / (w * 0.5)) ** 2))
+          h += (170 + 50 * i) * (crest(-w * 0.62) + crest(w * 0.62))
+        }
+        break
+      }
+      case 'methaneSea': {
+        const m = this.fbm(x, z, 13000, 2, 51)
+        const ridge = this.n.ridged(x / 9000 + 3, z / 6000 - 8, 2.3, 4)
+        h = smooth(0.02, 0.3, m) * (180 + 1100 * ridge)
+        break
+      }
+      case 'tidalLock': {
+        const ridge = this.n.ridged(x / 12000 + 3, z / 5500 - 8, 2.3, 5)
+        h = (ridge - 0.3) * 1150 * smooth(-0.25, 0.25, this.fbm(x, z, 16000, 2, 51))
+        break
+      }
+    }
+    for (const c of this.farCraters) {
+      const q = Math.hypot(x - c.x, z - c.z) / (c.d / 2) * (1 + 0.35 * this.fbm(x, z, c.d * 0.45, 2, 71))
+      if (q > 3) continue
+      // Old and filled in: a flat floor, slumped walls, a low rim.
+      if (q < 1) h += c.depth * (smooth(0.45, 1, q) - 1) + c.depth * 0.3
+      else h += c.depth * 0.3 * Math.pow(q, -3)
+    }
+    return h * k * grow
   }
 
   private fbm(x: number, z: number, scale: number, oct: number, salt = 0): number {
@@ -138,35 +215,37 @@ export class LocalTerrain {
   /** Height before the landing area is graded, metres. */
   private raw(x: number, z: number): number {
     const k = this.k
+    // Far out only the big shapes are drawn: the horizon's grid is too coarse for the small ones.
+    const fine = 1 - smooth(5000, 11000, Math.hypot(x, z))
     let h = 0
     switch (this.kind) {
       case 'rocky':
-        h = this.fbm(x, z, 2600, 4) * 200 * k + this.fbm(x, z, 520, 3, 11) * 24 * k
+        h = this.fbm(x, z, 2600, fine > 0 ? 4 : 2) * 200 * k + this.fbm(x, z, 520, 3, 11) * 24 * k * fine
         break
       case 'tidalLock': {
         // Yardangs: ridges stretched along the steady terminator wind.
         const yard = this.n.ridged(x / 2400 + 5, z / 800 - 3, 1.7, 2)
-        h = this.fbm(x, z, 3000, 4) * 260 * k + (yard - 0.5) * 130 * k + this.fbm(x, z, 400, 3, 7) * 18 * k
+        h = this.fbm(x, z, 3000, 4) * 260 * k + (yard - 0.5) * 130 * k * fine + this.fbm(x, z, 400, 3, 7) * 18 * k * fine
         break
       }
       case 'superEarth': {
-        h = this.fbm(x, z, 3200, 4) * 150 * k + this.fbm(x, z, 900, 3, 5) * 30 * k
+        h = this.fbm(x, z, 3200, 4) * 150 * k + this.fbm(x, z, 900, 3, 5) * 30 * k * fine
         // Stream valleys: where a slow noise crosses zero, a soft V cut into the hills.
         const v = Math.abs(this.fbm(x, z, 2200, 3, 21))
-        h -= 55 * k * (1 - smooth(0, 0.09, v))
+        h -= 55 * k * (1 - smooth(0, 0.09, v)) * fine
         break
       }
       case 'iceShell': {
-        h = this.fbm(x, z, 1800, 3) * 18 + this.fbm(x, z, 250, 2, 3) * 4
+        h = this.fbm(x, z, 1800, 3) * 18 + this.fbm(x, z, 250, 2, 3) * 4 * fine
         for (const r of this.ridges) {
           const wob = this.fbm(x, z, 1500, 2, r.off) * r.w * 3 * r.wob * 10
           const d = x * r.nx + z * r.nz - r.off + wob
           // Two crests with a trough between them; flanks steepen to ~35–40°.
           const crest = (c: number) => Math.exp(-(((d - c) / (r.w * 0.55)) ** 2))
-          h += r.h * (crest(-r.w * 0.6) + crest(r.w * 0.6)) * 0.85
+          h += r.h * (crest(-r.w * 0.6) + crest(r.w * 0.6)) * 0.85 * fine
         }
         const chaos = this.tile.chaos ?? 0
-        if (chaos > 0.15) {
+        if (chaos > 0.15 && fine > 0) {
           // Rafts of old crust, broken off, tilted and frozen into a hummocky matrix.
           // A warped, rotated lattice so they don't line up like paving.
           const cs = 420
@@ -179,8 +258,8 @@ export class LocalTerrain {
           const size = 0.26 + 0.14 * hash
           const edge = Math.pow(Math.pow(Math.abs(fx), 3) + Math.pow(Math.abs(fz), 3), 1 / 3)
           const block = 1 - smooth(size, size + 0.1, edge)
-          h += block * chaos * (40 + 80 * hash) * (1 + 0.6 * tilt * (fx + 0.5 * fz))
-          h += this.fbm(x, z, 120, 2, 9) * 14 * chaos
+          h += fine * block * chaos * (40 + 80 * hash) * (1 + 0.6 * tilt * (fx + 0.5 * fz))
+          h += this.fbm(x, z, 120, 2, 9) * 14 * chaos * fine
         }
         break
       }
