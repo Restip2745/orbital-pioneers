@@ -4,6 +4,7 @@ import { buildSatellite, setYardProgress } from '../models'
 import {
   ArkRig, Builder, Figure, Puffs, ROOT, Star, buildSpace, glow, lerp, mixV, smooth, turned, v3, type Look, type PrologueSet, type View,
 } from './common'
+import { Surround, aimSun, type Shine } from './daylight'
 import { Earth, buildWorldGlobe, type WorldGlobe } from './globe'
 
 /**
@@ -30,8 +31,10 @@ export class SpaceSet implements PrologueSet {
   private arms: THREE.Group[] = []
   private yardModel = buildSatellite('shipyard')
   readonly sunDir = v3(-0.5, 0.42, 0.75).normalize()
-  private sun = new THREE.DirectionalLight(0xfff2e2, 3.3)
-  private bounce = new THREE.HemisphereLight(0x0a0d14, 0x3d5f92, 1)
+  private sun = new THREE.DirectionalLight(0xfff2e2, 3.6)
+  private surround = new Surround()
+  private shine: Shine = { dir: v3(0, -1, 0), cos: 1, colour: new THREE.Color(0), dark: 0 }
+  private stale = true
   readonly sky: THREE.Group
   private gas = new Puffs(40, 0xdfe8f4)
   private sparks = new Puffs(60, 0xffd9a0, true)
@@ -57,7 +60,9 @@ export class SpaceSet implements PrologueSet {
     this.sky = buildSpace()
     this.sky.add(this.star.group)
     this.scene.add(this.sky)
-    this.root.add(this.sun, this.sun.target, this.bounce)
+    this.sun.castShadow = !low
+    this.sun.shadow.mapSize.setScalar(4096)
+    this.root.add(this.sun, this.sun.target)
     this.arkFrame.rotation.y = X_AXIS_TURN
     this.arkFrame.add(this.ark.group)
     this.root.add(this.arkFrame, this.targetHolder, this.gas.group, this.sparks.group, this.weld, this.arc)
@@ -69,6 +74,7 @@ export class SpaceSet implements PrologueSet {
     const y = this.yardModel
     y.scale.setScalar(0.42)
     y.rotation.y = X_AXIS_TURN
+    this.ark.skin.dress(y)
     this.yard.add(y)
     this.yard.position.set(-0.15, -0.12, -1.75)
     this.root.add(this.yard)
@@ -88,7 +94,8 @@ export class SpaceSet implements PrologueSet {
       b.box(0.07, 0.07, 0.03, 0, 0, -0.1, paint)
       b.box(0.02, 0.012, 0.06, 0, 0.032, -0.062, paint).box(0.02, 0.012, 0.06, 0, -0.032, -0.062, paint)
       const g = b.build(false)
-      const lamp = glow(0xffd6a0, 0.05, 0.9)
+      this.ark.skin.dress(g)
+      const lamp = glow(0xffd6a0, 0.012, 0.7)
       lamp.position.set(0, 0.05, -0.1)
       g.add(lamp)
       g.position.x = x
@@ -111,7 +118,17 @@ export class SpaceSet implements PrologueSet {
 
   private setSun(x: number, y: number, z: number): void {
     this.sunDir.set(x, y, z).normalize()
-    this.sun.position.copy(this.sunDir).multiplyScalar(30)
+  }
+
+  private fill(dir: THREE.Vector3, cos: number, colour: [number, number, number], dark: number): void {
+    this.shine = { dir: dir.normalize(), cos, colour: new THREE.Color(...colour), dark }
+    this.stale = true
+  }
+
+  before(r: THREE.WebGLRenderer): void {
+    if (!this.stale) return
+    this.stale = false
+    this.surround.take(r, this.scene, this.shine, this.sunDir)
   }
 
   private cue(id: 'clamps' | 'ignite' | 'separate'): void {
@@ -148,14 +165,14 @@ export class SpaceSet implements PrologueSet {
     this.arc.visible = false
     this.starSize = 1
     this.sun.color.setRGB(1, 0.95, 0.88)
-    this.sun.intensity = 3.3
-    this.bounce.intensity = home ? 1.15 : 0.12
-    this.bounce.color.set(0x1a2233)
-    this.bounce.groundColor.set(home ? 0x4a74ad : 0x10131c)
-    this.ark.setLights(shot === 'coast' || shot === 'robot' ? 0.1 : 1)
+    this.sun.intensity = 3.6
+    // Earth fills what the sun leaves dark; further out there is only starlight.
+    this.fill(home ? v3(0, -1, 0) : v3(0.5, -0.2, -0.8), home ? R / (R + HEIGHT) : shot === 'stage' ? 0.9 : 2, home ? [0.4, 0.5, 0.64] : [0.3, 0.17, 0.1], home ? 0.03 : 0.04)
+    this.ark.setLights(shot === 'robot' ? 0.1 : 1, home ? 1 : 0.75)
     if (shot === 'robot' && !this.robot) {
       this.robot = new Figure('Robot', 0, 0, 0)
       this.robot.group.scale.setScalar(1 / 360)
+      this.ark.skin.dress(this.robot.group)
       const at = this.hullAt(0.0585, -0.2)
       this.robotRoot.position.copy(at)
       this.robotRoot.rotation.y = 0.9
@@ -166,6 +183,10 @@ export class SpaceSet implements PrologueSet {
 
   update(shot: string, t: number, dt: number, look: Look): View {
     const v = this.pose(shot, t, dt, look)
+    // Shadows need sharp edges: the map covers the ark, or only the robot's corner of it.
+    if (shot === 'robot') aimSun(this.sun, this.sunDir, this.arkFrame.localToWorld(this.robotRoot.position.clone()).sub(ROOT), 0.09, 2)
+    else if (this.yard.visible) aimSun(this.sun, this.sunDir, v3(-0.2, 0, -0.8), 2.1)
+    else aimSun(this.sun, this.sunDir, this.arkFrame.localToWorld(this.ark.group.position.clone().add(v3(0, 0, -0.6))).sub(ROOT), 1.5)
     this.star.set(this.sunDir, this.starSize, this.sun.color)
     return v
   }
@@ -193,14 +214,14 @@ export class SpaceSet implements PrologueSet {
         return { pos: v3(0, 0, 0), look: v3(0.6, -3.1 + t * 0.035, -10), fov: 38, far: 3000, near: 0.1 }
       }
       case 'yard': {
-        this.setSun(-0.72, 0.3, 0.62)
+        this.setSun(-0.12, 0.42, 0.9)
         e.rotation.set(0.5, 2.0 + t * 0.006, 0)
         this.sparksAt(t, dt)
         const k = smooth(0, 14, t)
         return { pos: mixV(v3(2.3, 0.75, 1.5), v3(1.3, 0.5, 2.1), k), look: mixV(v3(-0.1, -0.2, -0.7), v3(-0.3, -0.12, -0.2), k), fov: 36 }
       }
       case 'dock': {
-        this.setSun(-0.6, 0.42, 0.72)
+        this.setSun(-0.32, 0.46, 0.83)
         e.rotation.set(0.5, 2.2 + T * 0.004, 0)
         this.sparksAt(t, dt)
         const at = v3(-0.26, -0.02, 0)
@@ -208,7 +229,7 @@ export class SpaceSet implements PrologueSet {
         return { pos: p, look: at, fov: 35 }
       }
       case 'undock': {
-        this.setSun(-0.6, 0.42, 0.72)
+        this.setSun(0.12, 0.44, 0.89)
         e.rotation.set(0.5, 2.6 + t * 0.006, 0)
         // Clamps open, booms swing back, the ark slides clear on its gas jets.
         const open = smooth(0.8, 3.4, t)
@@ -242,19 +263,17 @@ export class SpaceSet implements PrologueSet {
       }
       case 'coast': {
         // Alone. The sun behind is only the brightest star; the windows go dark one deck at a time.
-        this.setSun(-1, 0.16, 0.34)
-        this.sun.intensity = lerp(1.6, 0.55, smooth(0, 9, t))
-        this.bounce.intensity = 0.25
+        this.setSun(-0.5, 0.34, 0.8)
+        this.sun.intensity = lerp(3.2, 1.3, smooth(0, 9, t))
         this.starSize = lerp(0.7, 0.12, smooth(0, 9, t))
-        this.ark.setLights(lerp(1, 0.08, smooth(1.5, 7, t)))
+        this.ark.setLights(lerp(1, 0.08, smooth(1.5, 7, t)), lerp(0.35, 0, smooth(0, 6, t)))
         const a = 0.55 + t * 0.045
         return { pos: v3(Math.cos(a) * 3.3 - 0.4, 0.55 + t * 0.03, Math.sin(a) * 3.3), look: v3(-0.42, 0, 0), fov: 32 }
       }
       case 'robot': {
         // A maintenance robot at work on the hull, decades from anywhere.
         this.setSun(-0.9, 0.35, 0.5)
-        this.sun.intensity = 0.8
-        this.bounce.intensity = 0.35
+        this.sun.intensity = 2.4
         const m = 1 / 360
         const r = this.robot!
         r.light(0.55, 1)
@@ -280,10 +299,10 @@ export class SpaceSet implements PrologueSet {
         // Tail first toward the new star, braking for months.
         this.setSun(1, 0.12, 0.42)
         this.sun.color.copy(this.starColor)
-        this.sun.intensity = lerp(1.2, 2.4, smooth(0, 8, t))
+        this.sun.intensity = lerp(2.2, 3.3, smooth(0, 8, t))
         this.starSize = lerp(0.25, 0.7, smooth(0, 8, t))
         this.ark.group.rotation.y = Math.PI
-        this.ark.setLights(0.1)
+        this.ark.setLights(0.1, 0.5)
         this.ark.cruisePlume.set(0.85 * smooth(0, 1.2, t), T)
         this.targetHolder.visible = false
         return { pos: v3(3.4 - t * 0.1, 0.7, 2.5), look: v3(0.9, 0.02, 0), fov: 33 }
@@ -292,8 +311,8 @@ export class SpaceSet implements PrologueSet {
         // 'stage': the spent cruise stage lets go, and the world comes round into the light.
         this.setSun(-0.75, 0.22, 0.42)
         this.sun.color.copy(this.starColor)
-        this.sun.intensity = 3
-        this.ark.setLights(lerp(0.1, 1, smooth(0, 3, t)))
+        this.sun.intensity = 3.4
+        this.ark.setLights(lerp(0.1, 1, smooth(0, 3, t)), 0.8)
         this.targetHolder.scale.setScalar(7)
         this.targetHolder.position.set(10, -1.6, -15)
         if (this.target) this.target.globe.rotation.y = 1.2 + t * 0.012

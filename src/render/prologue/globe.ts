@@ -67,7 +67,7 @@ const EARTH_VERT = /* glsl */ `
   varying vec3 vP; varying vec3 vN; varying vec3 vW;
   void main() { vP = normalize(position); vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
 const EARTH_FRAG = /* glsl */ `
-  uniform sampler2D uLand; uniform vec3 uSun; uniform float uTime; uniform float uCities;
+  uniform sampler2D uLand; uniform vec3 uSun; uniform vec3 uSunP; uniform float uTime; uniform float uCities;
   varying vec3 vP; varying vec3 vN; varying vec3 vW;
   ${NOISE}
   void main() {
@@ -94,14 +94,16 @@ const EARTH_FRAG = /* glsl */ `
     vec3 q = p * vec3(5.0, 8.0, 5.0) + vec3(uTime * 0.003, 0.0, 0.0);
     q += (vec3(noise(p * 6.0), noise(p * 6.0 + 9.0), noise(p * 6.0 + 21.0)) - 0.5) * 2.4;
     float cl = smoothstep(0.52, 0.8, fbm(q, OCT) + 0.05 * sin(lat * 9.0));
+    // Clouds are thick: the side away from the sun is greyer, and they shade the ground beside them.
+    float up = smoothstep(0.52, 0.8, fbm(q + uSunP * 0.22, 4) + 0.05 * sin(lat * 9.0));
     float s = dot(n, uSun);
     float day = smoothstep(-0.04, 0.16, s);
     vec3 warm = mix(vec3(1.0, 0.42, 0.18), vec3(1.0, 0.97, 0.92), smoothstep(0.0, 0.28, s));
     float glint = pow(max(dot(reflect(-uSun, n), v), 0.0), 90.0) * (1.0 - land) * (1.0 - cl);
-    vec3 lit = (mix(col, vec3(0.62), cl * 0.9) * max(s, 0.0) * 1.75 + vec3(1.6, 1.3, 0.9) * glint * 0.7) * warm * day;
+    vec3 lit = (mix(col, vec3(0.6) * (1.0 - 0.38 * up), cl * 0.92) * (1.0 - 0.3 * up * (1.0 - cl)) * max(s, 0.0) * 1.6 + vec3(1.6, 1.3, 0.9) * glint * 0.7) * warm * day;
     // Air in front of the ground, thicker toward the edge.
     float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.6);
-    lit += vec3(0.10, 0.26, 0.62) * (0.10 + 1.1 * rim) * day;
+    lit += vec3(0.10, 0.26, 0.62) * (0.07 + 0.8 * rim) * day * (0.35 + 0.65 * smoothstep(0.0, 0.6, s));
     // City lights: clusters along the coasts and in the temperate belts.
     float night = 1.0 - smoothstep(-0.12, 0.04, s);
     float belt = smoothstep(1.12, 0.75, al) * (1.0 - 0.85 * dry);
@@ -122,10 +124,16 @@ export class Earth {
   constructor(R: number, readonly sun: THREE.Vector3, low: boolean) {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: EARTH_VERT, fragmentShader: EARTH_FRAG.replace(/OCT/g, low ? '4' : '7'),
-      uniforms: { uLand: { value: blank() }, uSun: { value: sun }, uTime: { value: 0 }, uCities: { value: 1 } },
+      uniforms: { uLand: { value: blank() }, uSun: { value: sun }, uSunP: { value: new THREE.Vector3() }, uTime: { value: 0 }, uCities: { value: 1 } },
     })
     this.globe = new THREE.Mesh(new THREE.SphereGeometry(R, 384, 192), this.mat)
     const rim = new AirRim(R, R * 0.0062, new THREE.Color(0.22, 0.5, 1), new THREE.Color(1, 0.42, 0.16), sun, 1.5)
+    // The sun as the turning globe sees it.
+    const q = new THREE.Quaternion()
+    this.globe.onBeforeRender = () => {
+      this.mat.uniforms.uSunP.value.copy(sun).applyQuaternion(this.globe.getWorldQuaternion(q).invert())
+      this.mat.uniformsNeedUpdate = true
+    }
     this.group.add(this.globe, rim.mesh)
     void this.load()
   }

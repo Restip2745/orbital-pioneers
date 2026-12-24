@@ -81,7 +81,7 @@ export class BridgeSet implements PrologueSet {
           c += uTint * rim * 0.75;
           float edge = smoothstep(0.012, 0.0, abs(lat - uInc));
           c += uTint * edge * 0.9;
-          gl_FragColor = vec4(c * scan * cut, 0.92);
+          gl_FragColor = vec4(c * scan * cut * 0.62, 0.92);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -166,7 +166,7 @@ export class BridgeSet implements PrologueSet {
     lens.position.y = 0.985
     this.root.add(rim, lens, beam(accent))
     // Light: the new sun through the window, cool ceiling strips, warm spill from the table.
-    const fill = new THREE.PointLight(0xbfd4f5, this.fine ? 4 : 9, 14, 1.5)
+    const fill = new THREE.PointLight(0xbfd4f5, this.fine ? 2.4 : 7, 14, 1.5)
     fill.position.set(0, 3.5, 2.6)
     this.tableGlow.color.set(accent)
     this.tableGlow.position.set(0, 1.5, 0)
@@ -254,7 +254,7 @@ export class BridgeSet implements PrologueSet {
     this.arkDot.position.set(Math.cos(this.u) * R, 0, -Math.sin(this.u) * R).applyQuaternion(q)
     this.orbit.visible = this.arkDot.visible = this.tracks.visible = show > 0.95
     ;(this.tracks.material as THREE.LineBasicMaterial).opacity = 0.42
-    this.tableGlow.intensity = (this.fine ? 2.2 : 5.5) * clamp01(show + 0.3) * (0.97 + 0.03 * Math.sin(this.clock * 13))
+    this.tableGlow.intensity = (this.fine ? 1.5 : 4) * clamp01(show + 0.3) * (0.97 + 0.03 * Math.sin(this.clock * 13))
     if (this.world) this.world.children[0].rotation.y += dt * 0.004
     for (const f of [this.commander, ...this.others]) f?.update(dt)
     this.fine?.update(shot, t, dt)
