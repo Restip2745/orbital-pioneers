@@ -78,6 +78,8 @@ const RECON_FLAT_M = 420
 const ROCKS_FROM_KM = 5
 const LANDER_KM = 0.021 // lander ≈ 25 m tall
 const PROBE_KM = 0.003
+/** A craft higher than this over the ground is in the sky: ground weather is no longer drawn around it. */
+const FLIGHT_KM = 3
 /** Below this on-screen size (px) a unit is marked by its icon. */
 const ICON_BELOW_PX = 14
 /**
@@ -482,8 +484,18 @@ export class SceneView {
    */
   get cameraAltKm(): number {
     const alt = Math.max(0, this.camera.position.length() - 1)
-    const dist = this.camera.position.distanceTo(this.controls.target)
+    // Close to a craft in flight is not close to the ground.
+    const dist = this.targetInFlight ? Infinity : this.camera.position.distanceTo(this.controls.target)
     return Math.min(alt, dist) * this.game.planet.radiusKm
+  }
+
+  /** The camera follows a craft well above the ground (a lander or probe on its way), not a place on it. */
+  private get targetInFlight(): boolean {
+    const t = this.controls.target
+    if (this.focus.kind !== 'unit' || !this.focus.key.startsWith('m:') || t.lengthSq() < 0.8) return false
+    const { lat, lon } = latLonFromDir(t.x, t.y, t.z)
+    const ground = surfaceRadius(heightAt(this.heights, lat, lon - this.planetGroup.rotation.y), this.game.planet.radiusKm)
+    return (t.length() - ground) * this.game.planet.radiusKm > FLIGHT_KM
   }
 
   get currentFocus(): Focus {
@@ -1865,7 +1877,7 @@ export class SceneView {
     const g = this.game
     const c = this.camera.position
     const target = this.controls.target
-    const onGround = target.lengthSq() > 0.8 && target.lengthSq() < 1.2
+    const onGround = target.lengthSq() > 0.8 && target.lengthSq() < 1.2 && !this.targetInFlight
     const altKm = onGround ? c.distanceTo(target) * g.planet.radiusKm : this.cameraAltKm
     // From above, clouds ride over the map; data layers keep only a hint of them.
     const high = THREE.MathUtils.smoothstep(altKm, 26, 160)
