@@ -150,7 +150,7 @@ export class PrologueStage {
     c.updateProjectionMatrix()
     if (s.sky) s.sky.position.copy(c.position)
     if (!draw) return
-    s.before?.(this.renderer)
+    s.before?.(this.renderer, c)
     if (this.composer) {
       this.pass!.scene = s.scene
       this.composer.render(dt)

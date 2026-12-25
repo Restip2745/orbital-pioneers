@@ -91,6 +91,7 @@ body.cine-in #hud, body.cine-in #toasts { transition: opacity 1.2s ease; pointer
   .pl-cap { bottom: calc(7vh + 22px + env(safe-area-inset-bottom)); } .pl-cap p { font-size: 17px; }
   .pl-face { width: 58px; height: 58px; }
   .pl-year { left: 18px; top: calc(7vh + 62px); } .pl-year b { font-size: 34px; }
+  .pl-side::before { inset: -40px -18px -60px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.5) 25% 70%, transparent); }
   .pl-side { right: 18px; left: 18px; width: auto; top: calc(7vh + 60px); } .pl-sys { font-size: 13px; padding: 2px 0; } .pl-name h2 { font-size: 32px; }
   .pl-panel { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: auto; max-height: 56vh; border-radius: 0; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
   .pl-panel .pl-say { min-height: 0; padding-bottom: 9px; margin-bottom: 9px; } .pl-panel .pl-say p { font-size: 14px; }

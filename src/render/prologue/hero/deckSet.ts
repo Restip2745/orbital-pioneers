@@ -6,17 +6,23 @@ import type { Reach } from './rig'
 import { BAY, BAYS, Deck, lightGain } from './deck'
 import { Probe, shadeUnder } from './light'
 import type { Cast } from './cast'
-import { freeze, type HeroKit } from './load'
+import { freeze, splitHead, type HeroKit } from './load'
+import { AWAKE, Gaze, Helmet, waking } from '../helmet'
 
 /**
  * The stasis deck with the fine models. Same story as cryoSet.ts, which stands in when these
  * files are missing.
  *
  * Shots: patrol (dark, the robot on its round), power (lights come up bay by bay), open (one pod
- * opens and the captain steps out), talk (captain and robot), crew (the first watch gets up).
+ * opens and the captain steps out), talk (captain and robot), wake (the commander comes round,
+ * seen from inside their helmet), crew (the first watch gets up, seen by the commander).
  */
 /** Pods that open: the captain's, then the watch's. */
 const OPEN = [7, 10, 9, 14]
+/** The commander's: across the aisle from the captain, one pod nearer. */
+const MINE = 4
+/** Where the commander stops, looking down the aisle. */
+const ME: Stand = { x: -0.12, z: 3.08, yaw: 2.85 }
 /** Where the watch ends up, each on the open side of their own door and clear of the neighbour's. */
 const WATCH: Stand[] = [{ x: 0.36, z: 0.56, yaw: -0.4 }, { x: -0.3, z: -0.8, yaw: 0.15 }, { x: 0.14, z: -1.62, yaw: -0.1 }]
 /** Asleep they hang in the harness a little, which also keeps the helmet under the door's lintel. */
@@ -51,6 +57,11 @@ export class DeckSet implements PrologueSet {
   private captain: Actor
   private crew: Actor[]
   private robot: Actor | null
+  /** The commander, whose eyes some shots are seen through; the head is hidden in those. */
+  private me: Actor
+  private myHead: THREE.Object3D[]
+  private helmet = new Helmet()
+  private gaze = new Gaze()
   private acts = new Map<Actor, Act>()
   private shot = ''
   private probed = ''
@@ -80,20 +91,24 @@ export class DeckSet implements PrologueSet {
     this.crew = cast.crew.slice(1, 4).map((h, i) => new Actor(kit.person(h), false, i + 2))
     const r = kit.robot(cast.robot)
     this.robot = r ? new Actor(r.model, true, 9, 0, r.face) : null
+    const me = kit.person(cast.crew[4])
+    this.myHead = splitHead(me)
+    this.me = new Actor(me, false, 6)
     for (const a of this.all()) this.root.add(a.group)
+    this.scene.add(this.helmet.group)
     this.sleepers()
     this.scene.environmentIntensity = 1.15
   }
 
-  private all(): Actor[] { return [this.captain, ...this.crew, ...(this.robot ? [this.robot] : [])] }
+  private all(): Actor[] { return [this.captain, ...this.crew, ...(this.robot ? [this.robot] : []), this.me] }
 
   /** The ones who stay asleep: suits frozen where they stand, behind frosted glass. */
   private sleepers(): void {
-    const near = this.low ? 6 : 14
+    const near = this.low ? 7 : 14
     const a = this.captain, at: THREE.Matrix4[] = []
     a.update({ stand: { x: 0, z: 0, yaw: 0 }, still: 1, crouch: () => SLUMP }, 0, 0)
     for (let i = 0; i < near; i++) {
-      if (OPEN.includes(i)) continue
+      if (OPEN.includes(i) || i === MINE) continue
       const s = inPod(i)
       at.push(new THREE.Matrix4().compose(v3(s.x, 0.222, s.z), new THREE.Quaternion().setFromAxisAngle(v3(0, 1, 0), s.yaw), v3(1, 1, 1)))
     }
@@ -117,9 +132,14 @@ export class DeckSet implements PrologueSet {
     const cap = inPod(OPEN[0]), z = cap.z
     if (this.robot) this.robot.group.visible = shot !== 'power'
     // Whoever is not up yet stands asleep in their pod.
-    ;[this.captain, ...this.crew].forEach((c, k) => this.acts.set(c, { stand: inPod(OPEN[k]), ground, still: 1, crouch: () => SLUMP }))
+    ;[this.captain, ...this.crew, this.me].forEach((c, k) => this.acts.set(c, { stand: inPod([...OPEN, MINE][k]), ground, still: 1, crouch: () => SLUMP }))
     this.key.intensity = this.rim.intensity = this.podLight.intensity = this.headlamp.intensity = 0
-    for (const i of OPEN) this.deck.door(i, 0)
+    for (const i of [...OPEN, MINE]) this.deck.door(i, 0)
+    const mine = shot === 'wake' || shot === 'crew'
+    this.helmet.group.visible = mine
+    this.helmet.cut()
+    this.gaze.cut()
+    this.myHead.forEach(m => (m.visible = !mine))
     const out: Stand = { x: 0.42, z: z + 0.12, yaw: -1.75 }
     const bot: Stand = { x: -0.62, z: z - 0.28, yaw: 1.25 }
     const eyes = (a: Actor | null) => () => (a ? a.rig.at('Head').add(v3(0, 0.05, 0)) : null)
@@ -148,12 +168,25 @@ export class DeckSet implements PrologueSet {
         stand: out, look: t => (t < 1.1 ? v3(-1.2, 1.35, z + 2.5) : botFace()), talk: [[0.7, 2.3]],
         gestures: [{ side: 'R', from: -1, to: 2.7, out: 1.1, curl: 0.3, reach: () => near(this.captain, out.yaw, [-0.085, -0.075, 0.15], [0.55, 0.8, -0.05], [0.1, 0, -1], [-0.5, -1, 0.1]) }],
       })
-      if (this.robot) this.acts.set(this.robot, { stand: bot, look: capFace, talk: [[3.6, 7.6]], gestures: [{ side: 'R', from: 4.6, to: 7.4, in: 0.9, out: 0.9, curl: 0.15, reach: () => ({ at: v3(-0.2, 1.16, z + 0.22), fingers: v3(0.35, 0.15, 0.9).normalize(), palm: v3(-0.3, 0.85, 0).normalize() }) }] })
+      if (this.robot) this.acts.set(this.robot, { stand: bot, look: capFace, talk: [[3.6, 7.6]], gestures: [{ side: 'R', from: 4.6, to: 7.4, in: 0.9, out: 0.9, curl: 0.15, reach: () => ({ at: v3(-0.16, 1.14, z + 0.16), fingers: v3(0.88, 0.1, 0.42).normalize(), palm: v3(-0.12, 1, 0.1).normalize() }) }] })
+    }
+    if (shot === 'wake') {
+      this.deck.door(OPEN[0], 1.9)
+      const bed = inPod(MINE), hand = v3(-0.93, 1.13, bed.z - 0.27)
+      this.acts.set(this.captain, { stand: { x: 0.68, z: 2.2, yaw: -1.1 }, look: eyes(this.me), talk: [[6.2, 9]] })
+      if (this.robot) this.acts.set(this.robot, { stand: { x: -0.58, z: bed.z - 0.56, yaw: -0.95 }, look: eyes(this.me), lean: t => [0.12 * smooth(5, 6, t) * (1 - smooth(10, 11, t)), 0, 0], gestures: [{ side: 'R', from: 5.4, to: 11, in: 1, out: 1, curl: 0.18, reach: () => ({ at: hand, fingers: v3(-0.55, 0.05, 0.6).normalize(), palm: v3(0, 1, 0) }) }] })
+      this.acts.set(this.me, {
+        stand: bed, ground, walks: [planWalk(bed, ME, 8.4, { stride: 0.5, T: 0.85, ground, first: 'R' })],
+        crouch: t => SLUMP * (1 - smooth(9, 10.2, t)), lean: t => [0.14 * smooth(7, 8.2, t) * (1 - smooth(9.6, 10.8, t)), 0, 0],
+        gestures: [{ side: 'L', from: 6.6, to: 9.9, in: 1.3, out: 0.9, curl: 0.3, reach: () => ({ at: hand.clone().add(v3(-0.1, 0.05, 0.1)), fingers: v3(0.85, -0.1, -0.35).normalize(), palm: v3(0, -1, 0) }) }],
+      })
     }
     if (shot === 'crew') {
+      this.deck.door(MINE, 1.9)
+      this.acts.set(this.me, { stand: { ...ME, z: 3.35 }, ground })
       this.deck.door(OPEN[0], 1.9)
-      this.acts.set(this.captain, { stand: { ...out, x: 0.52, yaw: -2.7 }, look: t => (t < 4 ? v3(-0.6, 1.5, z - 3) : v3(0.4, 1.5, z - 4)) })
-      if (this.robot) this.acts.set(this.robot, { stand: { x: -0.72, z: z - 0.1, yaw: -2.85 }, look: t => v3(0.3, 1.4, z - 3 - t * 0.2) })
+      this.acts.set(this.captain, { stand: { ...out, x: 0.68, yaw: -2.7 }, look: t => (t < 4 ? v3(-0.6, 1.5, z - 3) : v3(0.4, 1.5, z - 4)) })
+      if (this.robot) this.acts.set(this.robot, { stand: { x: -0.78, z: z - 0.1, yaw: -2.85 }, look: t => v3(0.3, 1.4, z - 3 - t * 0.2) })
       this.crew.forEach((c, k) => {
         const from = inPod(OPEN[k + 1]), t0 = 1.7 + k * 0.75
         const to = WATCH[k]
@@ -218,7 +251,21 @@ export class DeckSet implements PrologueSet {
         view = { pos: mixV(v3(-0.95, 1.5, z + 2.0), v3(-0.62, 1.52, z + 2.35), k), look: mixV(v3(1.2, 1.22, z), v3(0.25, 1.2, z - 0.05), k), fov: 40 }
       } else if (shot === 'talk') {
         view = { pos: v3(-0.40 + t * 0.012, 1.56, z + 1.75), look: v3(-0.02, 1.43, z - 0.1), fov: 33 }
+      } else if (shot === 'wake') {
+        const pod = Deck.pod(MINE)
+        this.deck.door(MINE, t < 4.9 ? 0 : 1.9 * (0.05 * smooth(4.9, 5.2, t) + 0.95 * smooth(5.4, 7, t)))
+        if (t > 4.8 && !this.cued.has('pod')) { this.cued.add('pod'); this.onCue('pod') }
+        this.podLight.position.set(pod.x + 0.2, 1.85, pod.z)
+        this.podLight.intensity = 0.7
+        if (t > 4.95 && t < 8) for (let i = 0; i < (this.low ? 1 : 2); i++) if (Math.random() < dt * 24 * (1 - smooth(6.6, 8, t))) {
+          this.vapour.emit(v3(pod.x + 0.5, 0.4 + Math.random() * 0.9, pod.z + (Math.random() - 0.5) * 0.7), v3(0.55 + Math.random() * 0.4, -0.35, (Math.random() - 0.5) * 0.5), 0.2, 2.4, 0.5, 0.1)
+        }
+        this.lampsOver(0, 2.5)
+        this.probeAt.set(-0.3, 1.45, 2.6)
+        this.probeKey = 'mine'
+        view = { pos: v3(0, 0, 0), look: v3(0, 0, 1), fov: 56 }
       } else {
+        this.deck.door(OPEN[0], 1.9)
         OPEN.slice(1).forEach((i, k) => {
           this.deck.door(i, (k === 1 ? 2 : 1.6) * smooth(-0.2 + k * 0.6, 1.5 + k * 0.6, t))
           const p = Deck.pod(i)
@@ -227,12 +274,12 @@ export class DeckSet implements PrologueSet {
         this.lampsOver(0, z - 2.2)
         this.key.position.set(-0.5, 2.5, z + 0.4)
         this.rim.position.set(0.25, 2.5, z - 5.2)
-        const k = smooth(0, 7, t)
-        view = { pos: mixV(v3(-0.2, 1.62, z + 2.5), v3(-0.12, 1.68, z + 1.9), k), look: v3(0, 1.22, z - 3), fov: 42 }
+        view = { pos: v3(0, 0, 0), look: v3(0, 0, 1), fov: 50 }
       }
     }
     this.vapour.update(dt, 0.9)
     for (const a of this.all()) if (a.group.visible) { const act = this.acts.get(a); if (act) a.update(act, t, dt) }
+    if (this.helmet.group.visible) view = this.through(shot, t, dt, view.fov)
     if (shot === 'patrol' && this.robot) {
       const h = this.robot.rig.at('Head'), f = v3(0, 0, 1).applyQuaternion(this.robot.rig.turn('Head'))
       this.headlamp.position.copy(h).addScaledVector(f, 0.16)
@@ -254,10 +301,26 @@ export class DeckSet implements PrologueSet {
     return view
   }
 
-  before(r: THREE.WebGLRenderer): void {
+  /** What the commander sees. */
+  private through(shot: string, t: number, dt: number, fov: number): View {
+    const eye = this.me.rig.at('Eye_L').lerp(this.me.rig.at('Eye_R'), 0.5)
+    const face = (a: Actor | null, d = v3(0, 1.4, -6)) => (a ? a.rig.at('Head').add(v3(0, 0.02, 0)) : d)
+    const roll = 0.012 * Math.sin(t * 0.7)
+    if (shot === 'crew') {
+      this.helmet.set({ ...AWAKE, eyes: smooth(0, 0.35, t), display: 1 - smooth(0.7, 1.1, t), mist: 0.14 + 0.05 * Math.sin(t * 1.8) }, dt)
+      return this.gaze.view(eye, t < 6 ? v3(0, 1.3, -1.5) : face(this.crew[0]), dt, fov, roll)
+    }
+    this.helmet.set(waking(t), dt)
+    const bot = face(this.robot), cap = face(this.captain)
+    const at = t < 5.4 ? v3(0.6, 1.05 + 0.25 * smooth(2.4, 4, t), 3.0) : t < 6.6 ? bot.lerp(cap, 0.4) : t < 7.6 ? cap.lerp(bot, 0.35) : t < 9.4 ? v3(-0.75, 0.95, 2.72) : t < 11 ? cap : v3(0, 1.35, -1.5)
+    return this.gaze.view(eye, at, dt, fov, roll + 0.05 * (1 - smooth(2.5, 6, t)))
+  }
+
+  before(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+    this.helmet.fit(camera)
     if (this.probeKey === this.probed) return
     this.probed = this.probeKey
     this.scene.updateMatrixWorld()
-    this.probe.take(r, this.scene, this.probeAt.clone().add(ROOT), [...this.all().map(a => a.group), this.vapour.group])
+    this.probe.take(r, this.scene, this.probeAt.clone().add(ROOT), [...this.all().map(a => a.group), this.vapour.group, this.helmet.group])
   }
 }

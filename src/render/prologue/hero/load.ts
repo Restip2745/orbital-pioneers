@@ -172,6 +172,28 @@ export class HeroKit {
   }
 }
 
+/** Cut a figure's head, neck and collar off into meshes of their own, to be hidden when the picture is seen through its eyes. */
+export function splitHead(o: THREE.Object3D): THREE.Object3D[] {
+  const skins: THREE.SkinnedMesh[] = [], heads: THREE.Object3D[] = []
+  o.traverse(c => { if ((c as THREE.SkinnedMesh).isSkinnedMesh) skins.push(c as THREE.SkinnedMesh) })
+  for (const s of skins) {
+    const g = s.geometry, J = g.attributes.skinIndex, W = g.attributes.skinWeight, P = g.attributes.position, I = g.index
+    if (!I) continue
+    const top = s.skeleton.bones.map(b => /^(Head|Neck|Eye_[LR])$/.test(b.name))
+    const above = (i: number) => { let k = 0; for (let j = 1; j < 4; j++) if (W.getComponent(i, j) > W.getComponent(i, k)) k = j; return top[J.getComponent(i, k)] || P.getY(i) > 1.47 }
+    const parts: [number[], number[]] = [[], []]
+    for (let i = 0; i < I.count; i += 3) { const t = [I.getX(i), I.getX(i + 1), I.getX(i + 2)]; parts[t.some(above) ? 1 : 0].push(...t) }
+    if (!parts[1].length) continue
+    const cut = (idx: number[]) => { const n = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) n.setAttribute(k, a); n.setIndex(idx); return n }
+    const head = s.clone()
+    head.geometry = cut(parts[1])
+    s.geometry = cut(parts[0])
+    s.parent!.add(head)
+    heads.push(head)
+  }
+  return heads
+}
+
 /** Freeze a posed figure into plain meshes, one per material, for copies that never move. */
 export function freeze(o: THREE.Object3D): { geometry: THREE.BufferGeometry; material: THREE.Material; part: string }[] {
   o.updateMatrixWorld(true)

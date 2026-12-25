@@ -315,6 +315,10 @@ export class Prologue {
       { set: 'cryo', shot: 'power', dur: 9.5, enter: () => { clear(); this.boot(g) }, frame: t => this.bootTick(t), lines: [{ at: 0.5, who: AGI, text: '目標接近。反應爐升載，依序重啟各系統。' }] },
       { set: 'cryo', shot: 'open', dur: 8, enter: clear, lines: [{ at: 0.4, who: AGI, text: `喚醒程序開始。第一位：${cap.role}${cap.name}。` }] },
       { set: 'cryo', shot: 'talk', dur: 8.5, lines: [{ at: 0.4, who: cap, text: '……我們到了嗎？' }, { at: 3.6, who: bot, text: `到了，航行 ${Y} 年。先扶著我，${cap.role}，慢慢站。` }] },
+      { set: 'cryo', shot: 'wake', dur: 14, lines: [
+        { at: 0.5, who: AGI, text: '第二位：總指揮。體溫回升，心跳正常。早安，可以睜開眼睛了。' },
+        { at: 6.2, who: cap, text: '總指揮，我們到了。慢慢來，先抓住它的手。' },
+      ] },
       { set: 'cryo', shot: 'crew', dur: 8, enter: () => this.roll(watch), lines: [{ at: 0.6, text: '第一批值勤人員陸續醒來，扶著艙門，重新習慣自己的腳。' }] },
       { set: 'space', shot: 'stage', dur: 11.5, enter: clear, frame: t => { if (t > 4.5) this.reveal(g.planet) }, lines: [
         { at: 0.5, text: '巡航級燒完了最後的燃料，在這裡和方舟分開。' },
