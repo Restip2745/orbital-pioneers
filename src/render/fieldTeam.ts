@@ -312,10 +312,13 @@ const poolGeo = new THREE.CircleGeometry(0.5, 20).rotateX(-Math.PI / 2)
 function makeLamp(obj: THREE.Object3D, role: Role): { lamp: THREE.Sprite; pool: THREE.Mesh } {
   const lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lampTexture(), color: 0xfff1d6, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
   // Figure-local units are life-size metres (the figure is scaled by FIGURE_SCALE).
-  lamp.position.set(0, role === 'person' ? 1.75 : 1.72, 0.2)
+  // On the head, so it nods and kneels with it.
+  const head = obj.getObjectByName(role === 'person' ? 'Astronaut_Head' : 'Robot_Head')
+  if (head) lamp.position.set(0, role === 'person' ? 0.18 : 0.16, 0.2)
+  else lamp.position.set(0, role === 'person' ? 1.75 : 1.72, 0.2)
   lamp.scale.setScalar(1.2)
   lamp.visible = false
-  obj.add(lamp)
+  ;(head ?? obj).add(lamp)
   const pool = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({ map: lampTexture(), color: 0xffe2b0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
   const r = (role === 'person' ? 7 : 10) * FIGURE_SCALE * 0.5
   pool.scale.set(r * 2, 1, r * 2)

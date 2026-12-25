@@ -12,9 +12,9 @@ Outputs:
 Model contract: sizes in metres (astronaut and robot ~1.85 m, rover ~1.5 m tall),
 base at y = 0, up +Y, front toward +Z (Blender: up +Z, front -Y).
 They are seen from hundreds of metres up in the field and close up in event
-scenes. The robot follows the robot portraits (assets/c009..c024): an armoured
-helmet head with a dark face screen and a glowing kaomoji, a mechanical neck,
-bolted plates over dark joints, lifting eyes on the shoulders.
+scenes. Astronaut and robot are light versions of the opening's figures
+(public/hero/suit.glb.gz and robot.glb.gz, see hero_lite.py): change those first,
+then run this again.
 """
 
 import math
@@ -25,18 +25,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from common import *  # noqa: E402,F403
 import rig  # noqa: E402
+from hero_lite import Figure, cut  # noqa: E402
 
 M = {}
+# Triangles each figure may use, and its (joints, motions), filled in as it is built.
+BUDGET = {'Astronaut': 18500, 'Robot': 19500}
+RIGS = {}
 
 
 def make_materials():
-    M['suit'] = mat('Suit', srgb(0xe8e6e0), metal=0.0, rough=0.8)
+    M['suit'] = mat('SuitCloth', srgb(0xdcdad4), metal=0.0, rough=0.9)
     M['shell'] = mat('White', srgb(0xeceae5), metal=0.0, rough=0.45)
     M['suitDark'] = mat('SuitDark', srgb(0x4a4d53), metal=0.2, rough=0.6)
     M['joint'] = mat('Dark', srgb(0x2b2e33), metal=0.6, rough=0.45)
     M['steel'] = mat('Steel', srgb(0xa8adb2), metal=0.9, rough=0.35)
     M['stripe'] = mat('Stripe', srgb(0xe07020), metal=0.0, rough=0.5)
-    M['paint'] = mat('RobotPaint', srgb(0xe2761f), metal=0.1, rough=0.45)
+    # The figures' own surfaces: painted shells and suit cloth are plain (no texture: no plating, no grit), woven covers have a fine grain.
+    M['plain'] = mat('Shell', srgb(0xe9e8e4), metal=0.0, rough=0.5)
+    M['botGrey'] = mat('BotGrey', srgb(0x86898d), metal=0.1, rough=0.55)
+    M['botDark'] = mat('BotDark', srgb(0x35383c), metal=0.2, rough=0.55)
+    M['weave'] = mat('Weave', srgb(0x3a3c40), metal=0.0, rough=0.85)
+    M['suitGrey'] = mat('SuitGrey', srgb(0x9a9c9f), metal=0.0, rough=0.85)
     M['yellow'] = mat('Yellow', srgb(0xe6b31e), metal=0.1, rough=0.5)
     M['blue'] = mat('PumpBlue', srgb(0x2b5f8f), metal=0.2, rough=0.5)
     M['red'] = mat('RedPaint', srgb(0xa8281c), metal=0.1, rough=0.5)
@@ -91,297 +100,69 @@ def mirrored(fn):
 
 
 def build_astronaut():
+    """The opening's pressure suit: thick cloth, grey where it bends, hard helmet and boots, a chest unit."""
     start = len(PARTS)
 
-    def side(sx):
-        # Leg: lunar overshoe with a treaded sole, knee pad, cloth folds at the joints.
-        x = sx * 0.115
-        use_bone(f'Foot_{side_of(sx)}')
-        slabby('Sole', (0.135, 0.31, 0.035), (x, -0.035, 0.0175), M['joint'], 0.010, seg=1)
-        for k in range(6):
-            link(box('Tread', (0.139, 0.018, 0.016), (x, -0.165 + k * 0.053, 0.008)), M['joint'])
-        slabby('Boot', (0.128, 0.285, 0.085), (x, -0.035, 0.076), M['shell'], 0.028, top=(0.86, 0.66))
-        use_bone(f'Shin_{side_of(sx)}')
-        limb('Ankle', (x, 0.012, 0.09), (x, 0.012, 0.24), [(0.066, 0), (0.074, 0.25), (0.070, 0.6), (0.078, 0.9), (0.072, 1)], M['shell'])
-        limb('BootCuff', (x, 0.012, 0.215), (x, 0.012, 0.245), [(0.078, 0), (0.084, 0.3), (0.084, 0.7), (0.078, 1)], M['suitDark'])
-        limb('Shin', (x, 0.01, 0.235), (x, 0.0, 0.50), [(0.076, 0), (0.088, 0.12), (0.092, 0.45), (0.086, 0.62), (0.090, 0.72), (0.080, 0.82), (0.086, 0.9), (0.076, 1)], M['suit'])
-        use_bone(f'Thigh_{side_of(sx)}')
-        limb('Thigh', (x, 0.0, 0.485), (x * 0.95, 0.0, 0.90), [(0.076, 0), (0.090, 0.07), (0.082, 0.14), (0.096, 0.22), (0.104, 0.5), (0.108, 0.8), (0.100, 1)], M['suit'], 18)
-        limb('LegStripe', (x, 0.0, 0.69), (x * 0.98, 0.0, 0.725), [(0.1055, 0), (0.1075, 0.5), (0.1055, 1)], M['stripe'], 18)
-        use_bone(f'Shin_{side_of(sx)}')
-        slabby('KneePad', (0.105, 0.035, 0.125), (x, -0.082, 0.495), M['suitDark'], 0.014, top=(0.8, 1), bottom=(0.8, 1))
-        use_bone(f'Thigh_{side_of(sx)}')
-        # Cloth over the hip and knee, so a bent leg has no gap.
-        for q, r in (((x, 0, 0.495), 0.081), ((x * 0.96, 0, 0.90), 0.100)):
-            link(sphere('LegBall', r, q, 14, 8), M['suit'], smooth_angle=60)
-        slabby('ThighPocket', (0.030, 0.12, 0.14), (x + sx * 0.10, -0.005, 0.72 - 0.09), M['shell'], 0.010, seg=1)
-        # Arm: pivoted bearing at the shoulder, bent elbow, wrist ring, gloved hand.
-        sh, el, wr = Vector((sx * 0.262, 0.0, 1.385)), Vector((sx * 0.335, 0.012, 1.12)), Vector((sx * 0.335, -0.135, 0.91))
-        use_bone(f'UpperArm_{side_of(sx)}')
-        link(sphere('ShoulderBall', 0.098, sh, 18, 10), M['suit'], smooth_angle=60)
-        use_bone('Chest')
-        limb('ShoulderRing', sh + Vector((-sx * 0.055, 0, 0.018)), sh + Vector((-sx * 0.025, 0, 0.008)), [(0.098, 0), (0.106, 0.3), (0.106, 0.7), (0.098, 1)], M['steel'], 20)
-        use_bone(f'UpperArm_{side_of(sx)}')
-        limb('UpperArm', sh, el, [(0.092, 0), (0.086, 0.25), (0.082, 0.55), (0.076, 0.72), (0.082, 0.8), (0.074, 0.88), (0.080, 0.95), (0.070, 1)], M['suit'])
-        limb('ArmStripe', sh.lerp(el, 0.36), sh.lerp(el, 0.48), [(0.0865, 0), (0.0885, 0.5), (0.0855, 1)], M['stripe'])
-        link(sphere('Elbow', 0.076, el, 14, 8), M['suit'], smooth_angle=60)
-        use_bone(f'Forearm_{side_of(sx)}')
-        limb('Forearm', el, wr, [(0.074, 0), (0.080, 0.08), (0.072, 0.18), (0.078, 0.3), (0.070, 0.7), (0.060, 1)], M['suit'])
-        d = (wr - el).normalized()
-        limb('Wrist', wr - d * 0.02, wr + d * 0.022, [(0.062, 0), (0.069, 0.25), (0.069, 0.75), (0.060, 1)], M['blue'] if sx < 0 else M['red'])
-        use_bone(f'Hand_{side_of(sx)}')
-        limb('GloveCuff', wr + d * 0.015, wr + d * 0.06, [(0.058, 0), (0.054, 1)], M['suitDark'], 14)
-        palm = wr + d * 0.095
-        with placed(matrix=Matrix.Translation(palm) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()):
-            slabby('Palm', (0.092, 0.050, 0.095), (0, 0, 0), M['suitDark'], 0.018)
-            for f in range(4):
-                fx = -0.034 + f * 0.0227
-                limb('Finger', (fx, 0, 0.040), (fx, 0.012, 0.085), [(0.0125, 0), (0.0125, 1)], M['suitDark'], 7)
-                limb('FingerTip', (fx, 0.012, 0.083), (fx, 0.036, 0.110), [(0.0122, 0), (0.0115, 0.7), (0.006, 1)], M['joint'], 7)
-            limb('Thumb', (sx * -0.044, 0.004, -0.010), (sx * -0.066, 0.030, 0.045), [(0.0150, 0), (0.0145, 0.8), (0.007, 1)], M['suitDark'], 8)
-    mirrored(side)
-    use_bone('Forearm_L')
-    # Checklist cuff on the left forearm.
-    link(box('CuffPad', (0.075, 0.016, 0.105), (0.338, -0.135, 1.035), (0.62, 0, 0)), M['joint'], bevel=0.004)
-    link(box('CuffScreen', (0.056, 0.004, 0.075), (0.338, -0.1425, 1.041), (0.62, 0, 0)), M['eye'])
-    use_bone('Hips')
-    # Hips and brief section with a waist bearing; hard upper torso.
-    slabby('Hips', (0.355, 0.265, 0.17), (0, 0.0, 0.905), M['suit'], 0.05, bottom=(0.86, 0.9))
-    limb('WaistRing', (0, 0, 0.975), (0, 0, 1.012), [(0.176, 0), (0.186, 0.25), (0.186, 0.75), (0.176, 1)], M['steel'], 28, 0.82)
-    use_bone('Chest')
-    slabby('Belly', (0.36, 0.265, 0.10), (0, 0, 1.03), M['suit'], 0.035)
-    slabby('Torso', (0.43, 0.30, 0.36), (0, 0.0, 1.235), M['shell'], 0.065, bottom=(0.86, 0.9), top=(0.86, 0.86))
-    for s in (-1, 1):
-        link(box('Harness', (0.036, 0.012, 0.30), (s * 0.125, -0.150, 1.25), (0.03, 0, 0)), M['stripe'], bevel=0.004)
-        link(box('Buckle', (0.050, 0.018, 0.030), (s * 0.125, -0.154, 1.33)), M['steel'], bevel=0.004)
-        disc('WaistLug', 0.017, 0.03, (s * 0.17, -0.09, 0.955), (s, -0.5, 0), M['steel'], 10)
-    # Chest control unit: display, switches, hose connectors.
-    slabby('ChestUnit', (0.215, 0.075, 0.150), (0, -0.172, 1.155), M['suitDark'], 0.014, seg=1)
-    link(box('ChestScreen', (0.085, 0.006, 0.045), (-0.045, -0.2105, 1.185)), M['eye'])
-    for k in range(3):
-        link(box('Switch', (0.016, 0.018, 0.022), (0.030 + k * 0.026, -0.212, 1.188)), (M['red'], M['shell'], M['yellow'])[k], bevel=0.002)
-    for k in range(4):
-        disc('Knob', 0.013, 0.018, (-0.072 + k * 0.046, -0.214, 1.118), (0, -1, 0), M['steel'], 10)
-    for s in (-1, 1):
-        disc('HosePort', 0.024, 0.03, (s * 0.092, -0.165, 1.065), (s * 0.3, -1, -0.2), M['blue'] if s < 0 else M['red'], 14, 0.003)
-        sweep('Hose', [(s * 0.095, -0.180, 1.062), (s * 0.150, -0.215, 1.01), (s * 0.225, -0.100, 1.03), (s * 0.205, 0.10, 1.09), (s * 0.150, 0.18, 1.10)], 0.0145, M['suitDark'], 8, bend=0.07)
-    # Neck ring, helmet bubble, gold visor with its hood, lamps and a camera.
-    limb('NeckRing', (0, 0.0, 1.405), (0, -0.004, 1.455), [(0.150, 0), (0.158, 0.2), (0.158, 0.75), (0.146, 1)], M['steel'], 28)
-    use_bone('Head')
-    o = sphere('Helmet', 0.168, (0, 0.012, 1.600), 28, 16)
-    o.scale = (0.96, 1.03, 1.08)
-    link(o, M['shell'], smooth_angle=60)
-    v = sphere('Visor', 0.150, (0, -0.036, 1.598), 28, 16)
-    v.scale = (0.99, 0.98, 0.86)
-    link(v, M['visor'], smooth_angle=60)
-    # Rim round the visor opening.
-    n = 28
-    pts = []
-    for k in range(n + 1):
-        a = k / n * math.tau
-        pts.append((0.146 * math.cos(a), -0.075 + 0.042 * abs(math.cos(a)) ** 2, 1.600 + 0.133 * math.sin(a)))
-    sweep('VisorRim', pts, 0.0095, M['joint'], 6, bend=0.004)
-    for s in (-1, 1):
-        disc('EarPod', 0.044, 0.030, (s * 0.166, 0.018, 1.600), (s, 0, 0), M['stripe'], 20, 0.006)
-        slabby('LampBox', (0.040, 0.060, 0.034), (s * 0.138, -0.055, 1.722), M['suitDark'], 0.008, seg=1)
-        link(box('HelmetLamp', (0.030, 0.006, 0.024), (s * 0.138, -0.087, 1.722)), M['lamp'])
-    slabby('HelmetCam', (0.036, 0.055, 0.030), (0, -0.035, 1.788), M['joint'], 0.006, seg=1)
-    disc('CamEye', 0.009, 0.006, (0, -0.064, 1.788), (0, -1, 0), M['eye'], 10)
-    link(box('HelmetStripe', (0.030, 0.17, 0.006), (0, 0.085, 1.765), (0.42, 0, 0)), M['stripe'], bevel=0.002)
-    use_bone('Chest')
-    # Life-support pack: hard case, oxygen bottles, sublimator louvres, antenna, tether reel.
-    slabby('Backpack', (0.40, 0.185, 0.57), (0, 0.262, 1.235), M['shell'], 0.035, top=(0.88, 0.8))
-    slabby('PackHood', (0.33, 0.13, 0.10), (0, 0.255, 1.545), M['suitDark'], 0.022, top=(0.85, 0.75))
-    link(box('PackPanel', (0.28, 0.014, 0.30), (0, 0.356, 1.27)), M['body'], bevel=0.004)
-    for k in range(6):
-        link(box('PackVane', (0.22, 0.012, 0.013), (0, 0.365, 1.17 + k * 0.026), (0.5, 0, 0)), M['joint'])
-    link(box('PackLabel', (0.10, 0.004, 0.040), (-0.07, 0.365, 1.375)), M['stripe'])
-    lampx = 0.10
-    link(box('PackLight', (0.030, 0.010, 0.018), (lampx, 0.366, 1.378)), M['beacon'])
-    for s in (-1, 1):
-        limb('Bottle', (s * 0.085, 0.300, 0.90), (s * 0.085, 0.300, 0.985), [(0.030, 0), (0.050, 0.3), (0.054, 0.7), (0.054, 1)], M['blue'] if s < 0 else M['steel'], 14)
-        link(box('PackRail', (0.014, 0.022, 0.44), (s * 0.198, 0.275, 1.24)), M['suitDark'], bevel=0.004)
-    limb('Antenna', (0.135, 0.28, 1.55), (0.135, 0.29, 1.86), [(0.007, 0), (0.0045, 0.1), (0.003, 1)], M['joint'], 6)
-    link(sphere('AntennaTip', 0.009, (0.135, 0.29, 1.862), 8, 5), M['beacon'])
-    disc('Reel', 0.045, 0.030, (-0.19, 0.03, 0.945), (-1, 0, 0), M['steel'], 16, 0.004)
-    use_bone()
-    return join(PARTS[start:], 'Astronaut', rig.BONES)
+    def grey(fig, m, me):
+        """The suit's cloth is grey at the elbows, knees, hips and waist: cut it there."""
+        if m != 'suit':
+            return [(m, me)]
+        J = fig.rest
+        planes, zones = [], []
+        for s in 'LR':
+            U, F, W = (J[f'{b}_{s}'] for b in ('UpperArm', 'Forearm', 'Hand'))
+            T, K, A = (J[f'{b}_{s}'] for b in ('Thigh', 'Shin', 'Foot'))
+            for c, up, down, r, a, b in ((F, U, W, .13, .065, .06), (K, T, A, .17, .08, .075)):
+                da, db = (up - c).normalized(), (down - c).normalized()
+                near = lambda p, c=c, r=r: (p - c).length < r
+                planes += [(c + da * a, da, near), (c + db * b, db, near)]
+                zones.append(lambda p, c=c, r=r, da=da, db=db, a=a, b=b: (p - c).length < r and (p - c).dot(da) < a and (p - c).dot(db) < b)
+        z = J['Spine1'].z + .06
+        near = lambda p: abs(p.z - z) < .12 and abs(p.x) < .24
+        planes += [(Vector((0, 0, z + k)), Vector((0, 0, 1)), near) for k in (-.05, .05)]
+        zones.append(lambda p: abs(p.z - z) < .05 and abs(p.x) < .24)
+        return cut(me, 'suit', 'suit+grey', planes, lambda p: any(f(p) for f in zones))
+    fig = Figure('suit.glb.gz', BUDGET['Astronaut'], {
+        'suit': M['suit'], 'suit+grey': M['suitGrey'], 'cloth': M['suit'], 'white': M['plain'], 'grey': M['botGrey'], 'dark': M['botDark'], 'rubber': M['weave'], 'glove': M['weave'],
+        'visor': M['visor'], 'steel': M['steel'], 'metal': M['steel'], 'accent': M['stripe'], 'red': M['red'], 'blue': M['blue'], 'lamp': M['lamp'], 'cold': M['eye'],
+    }, share={'white': 1.8, 'accent': 1.5, 'dark': .7, 'rubber': .7, 'grey': .8}, split=grey, tile={M['weave'].name: .2})
+    RIGS['Astronaut'] = (fig_rest(fig), rig.ASTRONAUT)
+    return fig.shade(join(PARTS[start:], 'Astronaut', rig.BONES))
 
 
 def build_robot():
+    """The opening's robot: smooth white shells over bare actuators, woven covers at the neck and waist, a flat pack."""
     start = len(PARTS)
-    P, J, S = M['paint'], M['joint'], M['steel']
-
-    def bolt(p, out, r=0.0085):
-        disc('Bolt', r, 0.007, p, out, S, 6)
-
-    def eyebolt(p, rz=0.0):
-        with placed(p, rz):
-            for u in (-1, 1):
-                limb('EyeLeg', (u * 0.016, 0, 0), (u * 0.016, 0, 0.024), [(0.0055, 0), (0.0055, 1)], S, 6)
-            limb('EyeTop', (-0.0195, 0, 0.026), (0.0195, 0, 0.026), [(0.0055, 0), (0.0055, 1)], S, 6)
-
-    def side(sx):
-        # Foot: split toe, heel, ankle fork with two little actuators.
-        x = sx * 0.125
-        use_bone(f'Foot_{side_of(sx)}')
-        slabby('Toe', (0.135, 0.150, 0.060), (x, -0.120, 0.036), P, 0.014, top=(0.86, 0.62), seg=1)
-        slabby('ToeSole', (0.140, 0.155, 0.016), (x, -0.120, 0.008), J, 0.004, seg=1)
-        slabby('Heel', (0.120, 0.125, 0.070), (x, 0.030, 0.043), J, 0.014, top=(0.8, 0.75), seg=1)
-        link(box('HeelSole', (0.126, 0.135, 0.014), (x, 0.030, 0.007)), J, bevel=0.003)
-        disc('Ankle', 0.040, 0.105, (x, 0.0, 0.115), (1, 0, 0), S, 16, 0.006)
-        # Shin: dark core inside an armoured shell, calf piston behind.
-        use_bone(f'Shin_{side_of(sx)}')
-        limb('ShinCore', (x, 0, 0.11), (x, 0, 0.47), [(0.036, 0), (0.040, 0.5), (0.044, 1)], J, 12)
-        slabby('ShinPlate', (0.140, 0.125, 0.270), (x, -0.012, 0.302), P, 0.022, bottom=(0.72, 0.74), top=(1.0, 1.0))
-        link(box('ShinInset', (0.060, 0.012, 0.150), (x, -0.074, 0.315), (0.06, 0, 0)), J, bevel=0.004)
-        link(box('ShinStripe', (0.142, 0.110, 0.020), (x, -0.012, 0.405)), M['shell'], bevel=0.003)
-        for u in (-1, 1):
-            limb('Calf', (x + u * 0.032, 0.062, 0.135), (x + u * 0.032, 0.070, 0.300), [(0.008, 0), (0.008, 1)], S, 8)
-            limb('CalfCyl', (x + u * 0.032, 0.066, 0.225), (x + u * 0.032, 0.070, 0.400), [(0.014, 0), (0.014, 1)], J, 10)
-        # Knee: big drum with a guard.
-        disc('Knee', 0.056, 0.140, (x, 0.0, 0.485), (1, 0, 0), J, 20, 0.006)
-        disc('KneeCap', 0.038, 0.152, (x, 0.0, 0.485), (1, 0, 0), S, 16, 0.005)
-        slabby('KneeGuard', (0.105, 0.050, 0.120), (x, -0.066, 0.500), P, 0.016, top=(0.78, 0.8), bottom=(0.7, 0.8), seg=1)
-        bolt((x, -0.092, 0.500), (0, -1, 0))
-        # Thigh.
-        use_bone(f'Thigh_{side_of(sx)}')
-        limb('ThighCore', (x, 0, 0.49), (x * 0.94, 0, 0.87), [(0.044, 0), (0.050, 0.5), (0.054, 1)], J, 12)
-        slabby('ThighPlate', (0.158, 0.162, 0.245), (x + sx * 0.004, -0.004, 0.690), P, 0.028, bottom=(0.80, 0.78))
-        link(box('ThighVent', (0.010, 0.075, 0.075), (x + sx * 0.082, 0.0, 0.700)), J, bevel=0.002)
-        for k in range(3):
-            link(box('ThighSlat', (0.014, 0.072, 0.010), (x + sx * 0.083, 0.0, 0.678 + k * 0.022), (0, 0, 0)), S)
-        for z in (0.625, 0.765):
-            bolt((x + 0.045, -0.083 if z > 0.7 else -0.076, z), (0, -1, 0))
-            bolt((x - 0.045, -0.083 if z > 0.7 else -0.076, z), (0, -1, 0))
-        disc('HipJoint', 0.062, 0.080, (sx * 0.150, 0.0, 0.885), (1, 0, 0), J, 20, 0.008)
-        disc('HipCap', 0.040, 0.096, (sx * 0.152, 0.0, 0.885), (1, 0, 0), S, 14, 0.005)
-
-        # Arm: shoulder ball under a stepped pauldron, elbow drum, boxy forearm, three-finger-and-thumb hand.
-        sh, el, wr = Vector((sx * 0.268, 0.0, 1.372)), Vector((sx * 0.322, 0.014, 1.100)), Vector((sx * 0.322, -0.115, 0.880))
-        use_bone(f'UpperArm_{side_of(sx)}')
-        link(sphere('ShoulderBall', 0.076, sh, 16, 10), J, smooth_angle=60)
-        with placed(matrix=Matrix.Translation(sh + Vector((sx * 0.026, 0, 0.018))) @ Matrix.Rotation(sx * 0.22, 4, 'Y')):
-            slabby('Pauldron', (0.165, 0.215, 0.140), (0, 0, 0.012), P, 0.036, top=(0.72, 0.78))
-            slabby('PauldronLip', (0.176, 0.226, 0.030), (0, 0, -0.050), P, 0.010, seg=1)
-            link(box('PauldronStripe', (0.150, 0.040, 0.126), (sx * 0.0135, 0.0, 0.0175)), M['shell'], bevel=0.030)
-            bolt((sx * 0.086, 0.068, -0.030), (sx, 0, 0.1))
-            bolt((sx * 0.086, -0.068, -0.030), (sx, 0, 0.1))
-        eyebolt(sh + Vector((sx * 0.008, 0.0, 0.094)))
-        limb('UpperArmCore', sh, el, [(0.050, 0), (0.044, 1)], J, 12)
-        slab_m = Matrix.Translation(sh.lerp(el, 0.60)) @ (sh - el).normalized().to_track_quat('Z', 'Y').to_matrix().to_4x4()
-        with placed(matrix=slab_m):
-            limb('ArmSleeve', (0, 0, -0.058), (0, 0, 0.062), [(0.054, 0), (0.062, 0.12), (0.064, 0.88), (0.056, 1)], P, 8)
-        disc('Elbow', 0.050, 0.118, el, (1, 0, 0), J, 18, 0.006)
-        disc('ElbowCap', 0.032, 0.130, el, (1, 0, 0), S, 14, 0.004)
-        use_bone(f'Forearm_{side_of(sx)}')
-        fd = (wr - el).normalized()
-        with placed(matrix=Matrix.Translation(el.lerp(wr, 0.52)) @ (-fd).to_track_quat('Z', 'Y').to_matrix().to_4x4()):
-            slabby('Forearm', (0.118, 0.122, 0.190), (0, 0, 0), P, 0.024, bottom=(0.76, 0.76))
-            link(box('ForearmInset', (0.122, 0.050, 0.110), (0, 0, 0.012)), J, bevel=0.004)
-            link(box('ForearmBand', (0.112, 0.116, 0.016), (0, 0, -0.058)), M['shell'], bevel=0.004)
-            for u in (-1, 1):
-                limb('ArmPiston', (u * 0.036, -0.058, 0.105), (u * 0.036, -0.052, -0.090), [(0.008, 0), (0.008, 1)], S, 7)
-        limb('Wrist', wr - fd * 0.015, wr + fd * 0.035, [(0.036, 0), (0.042, 0.3), (0.042, 0.7), (0.034, 1)], S, 14)
-        use_bone(f'Hand_{side_of(sx)}')
-        with placed(matrix=Matrix.Translation(wr + fd * 0.075) @ fd.to_track_quat('Z', 'Y').to_matrix().to_4x4()):
-            slabby('Palm', (0.090, 0.046, 0.085), (0, 0, 0), J, 0.010, seg=1)
-            slabby('HandPlate', (0.080, 0.016, 0.070), (0, -0.026, 0.002), P, 0.005, seg=1)
-            for f in range(3):
-                fx = -0.030 + f * 0.030
-                disc('Knuckle', 0.0125, 0.024, (fx, 0.0, 0.046), (1, 0, 0), S, 10)
-                link(box('Finger1', (0.021, 0.022, 0.046), (fx, 0.004, 0.070), (-0.12, 0, 0)), J, bevel=0.004)
-                link(box('Finger2', (0.019, 0.020, 0.040), (fx, 0.020, 0.105), (-0.65, 0, 0)), J, bevel=0.004)
-            link(box('Thumb1', (0.022, 0.024, 0.048), (-sx * 0.052, 0.014, 0.010), (-0.35, sx * -0.5, 0)), J, bevel=0.004)
-            link(box('Thumb2', (0.019, 0.021, 0.036), (-sx * 0.066, 0.034, 0.045), (-0.55, 0, 0)), J, bevel=0.004)
-    mirrored(side)
-
-    # Pelvis, flexible waist, chest and back unit.
-    use_bone('Hips')
-    slabby('Pelvis', (0.235, 0.180, 0.125), (0, 0.0, 0.885), P, 0.026, bottom=(0.55, 0.75))
-    slabby('PelvisGuard', (0.105, 0.040, 0.130), (0, -0.094, 0.880), M['shell'], 0.012, bottom=(0.55, 0.8), seg=1)
-    for k in range(4):
-        limb('Waist', (0, 0.004, 0.945 + k * 0.027), (0, 0.004, 0.970 + k * 0.027), [(0.092, 0), (0.104, 0.3), (0.104, 0.7), (0.092, 1)], J, 20, 0.82)
-    use_bone('Chest')
-    for u in (-1, 1):
-        limb('WaistRam', (u * 0.105, -0.045, 0.930), (u * 0.125, -0.062, 1.085), [(0.011, 0), (0.011, 0.5), (0.016, 0.52), (0.016, 1)], S, 9)
-    slabby('Abdomen', (0.300, 0.215, 0.085), (0, 0, 1.075), J, 0.020)
-    slabby('Chest', (0.430, 0.265, 0.280), (0, 0.0, 1.250), P, 0.050, bottom=(0.74, 0.86), top=(0.90, 0.84))
-    for u in (-1, 1):
-        slabby('ChestPlate', (0.170, 0.050, 0.150), (u * 0.098, -0.122, 1.285), P, 0.016, (0.10, 0, 0), top=(0.92, 0.7), bottom=(0.86, 0.9), seg=1)
-        link(box('ChestStripe', (0.120, 0.006, 0.020), (u * 0.098, -0.149, 1.318), (0.10, 0, 0)), M['shell'])
-        for dz in (-0.052, 0.052):
-            bolt((u * 0.158, -0.150 - dz * 0.05, 1.285 + dz), (0, -1, 0), 0.0075)
-        slabby('Clamp', (0.052, 0.050, 0.060), (u * 0.150, -0.110, 1.395), J, 0.008, seg=1)
-        link(box('ClampBar', (0.040, 0.060, 0.012), (u * 0.150, -0.110, 1.402)), S, bevel=0.003)
-        # Side ribs with cooling slots.
-        for k in range(4):
-            link(box('RibSlot', (0.012, 0.120, 0.011), (u * 0.176, 0.0, 1.170 + k * 0.026), (0, u * 0.18, 0)), J)
-    slabby('ChestCore', (0.110, 0.030, 0.085), (0, -0.128, 1.155), J, 0.008, seg=1)
-    disc('CoreRing', 0.030, 0.014, (0, -0.146, 1.155), (0, -1, 0), S, 18, 0.003)
-    disc('CoreLight', 0.021, 0.018, (0, -0.146, 1.155), (0, -1, 0), M['face'], 16)
-    slabby('Collar', (0.250, 0.200, 0.055), (0, -0.008, 1.398), P, 0.016, top=(0.78, 0.82))
-    for u in (-1, 1):
-        disc('ShoulderLink', 0.046, 0.110, (u * 0.205, 0.0, 1.355), (1, 0, 0), J, 16, 0.006)
-    # Power pack: battery bricks, radiator fins, lifting handle, aerial.
-    slabby('Pack', (0.320, 0.140, 0.340), (0, 0.185, 1.235), J, 0.022, top=(0.9, 0.85))
-    for u in (-1, 1):
-        slabby('Battery', (0.125, 0.060, 0.230), (u * 0.075, 0.250, 1.220), P, 0.012, seg=1)
-        link(box('BatteryTag', (0.060, 0.006, 0.030), (u * 0.075, 0.281, 1.300)), M['yellow'])
-        link(box('BatteryLed', (0.030, 0.006, 0.008), (u * 0.075, 0.282, 1.145)), M['eye'])
-        sweep('PackHose', [(u * 0.110, 0.170, 1.085), (u * 0.150, 0.160, 1.020), (u * 0.120, 0.070, 1.000)], 0.012, J, 8, bend=0.04)
-    for k in range(7):
-        link(box('Fin', (0.240, 0.060, 0.007), (0, 0.215, 1.372 + k * 0.012)), S)
-    limb('Handle', (-0.075, 0.245, 1.478), (0.075, 0.245, 1.478), [(0.009, 0), (0.009, 1)], S, 8)
-    for u in (-1, 1):
-        limb('HandleLeg', (u * 0.075, 0.235, 1.430), (u * 0.075, 0.245, 1.480), [(0.008, 0), (0.008, 1)], S, 8)
-    limb('Aerial', (-0.130, 0.200, 1.390), (-0.140, 0.215, 1.840), [(0.009, 0), (0.005, 0.12), (0.003, 1)], J, 6)
-    link(sphere('AerialTip', 0.010, (-0.140, 0.215, 1.842), 8, 5), M['beacon'])
-
-    # Neck: ribbed column with four little rams.
-    for k in range(4):
-        limb('Neck', (0, 0.008, 1.412 + k * 0.022), (0, 0.008, 1.432 + k * 0.022), [(0.050, 0), (0.058, 0.3), (0.058, 0.7), (0.050, 1)], J, 16)
-    for u in (-1, 1):
-        for y in (-0.050, 0.055):
-            limb('NeckRam', (u * 0.075, y, 1.415), (u * 0.058, y * 0.9, 1.525), [(0.0095, 0), (0.0095, 0.5), (0.006, 0.52), (0.006, 1)], S, 8)
-
+    fig = Figure('robot.glb.gz', BUDGET['Robot'], {
+        'white': M['plain'], 'grey': M['botGrey'], 'dark': M['botDark'], 'seat': M['weave'], 'rubber': M['weave'], 'metal': M['steel'], 'steel': M['steel'],
+        'foil': M['foil'], 'yellow': M['yellow'], 'orange': M['stripe'], 'face': M['screen'],
+    }, share={'white': 2.4, 'orange': 2.5, 'dark': .6, 'seat': .7, 'rubber': .6}, tile={M['weave'].name: .2}, proud={'orange': .0016})
     use_bone('Head')
-    # Head: faceted helmet of armour plates round a recessed face screen.
-    z0 = 1.650
-    slabby('Skull', (0.268, 0.270, 0.270), (0, 0.020, z0), P, 0.055, top=(0.80, 0.78), bottom=(0.80, 0.80), seg=2)
-    slabby('Crest', (0.110, 0.225, 0.032), (0, 0.018, z0 + 0.136), P, 0.012, top=(0.72, 0.80), seg=1)
-    slabby('Brow', (0.236, 0.060, 0.062), (0, -0.112, z0 + 0.082), P, 0.014, (-0.22, 0, 0), top=(0.84, 0.8), seg=1)
-    link(box('BrowVent', (0.072, 0.012, 0.014), (0, -0.147, z0 + 0.094), (-0.22, 0, 0)), J)
-    slabby('Jaw', (0.196, 0.075, 0.062), (0, -0.106, z0 - 0.102), P, 0.014, (0.28, 0, 0), bottom=(0.62, 0.8), seg=1)
-    for k in range(5):
-        link(box('JawHazard', (0.018, 0.008, 0.040), (-0.058 + k * 0.029, -0.1445, z0 - 0.097), (0.28, 0.5, 0)), M['yellow'] if k % 2 == 0 else J)
-    slabby('Chin', (0.070, 0.050, 0.034), (0, -0.104, z0 - 0.140), J, 0.008, bottom=(0.7, 0.8), seg=1)
-    for u in (-1, 1):
-        slabby('Cheek', (0.034, 0.090, 0.150), (u * 0.118, -0.098, z0 - 0.010), P, 0.012, (0, 0, u * -0.28), top=(1, 0.8), bottom=(0.9, 0.7), seg=1)
-        disc('Ear', 0.056, 0.040, (u * 0.138, 0.020, z0 - 0.004), (u, 0, 0), P, 8, 0.008)
-        disc('EarHub', 0.030, 0.056, (u * 0.138, 0.020, z0 - 0.004), (u, 0, 0), J, 14, 0.004)
-        for k in range(3):
-            link(box('TempleSlot', (0.010, 0.050, 0.007), (u * 0.128, 0.095, z0 - 0.018 + k * 0.016)), J)
-        for z in (-0.072, 0.058):
-            bolt((u * 0.121, -0.139, z0 + z), (u * 0.3, -1, 0), 0.0065)
-        eyebolt((u * 0.088, 0.030, z0 + 0.128), 1.57)
-    # Screen: dark glass in a bevelled bezel, the smiling face drawn in light.
-    link(box('Bezel', (0.206, 0.030, 0.150), (0, -0.128, z0 - 0.008)), J, bevel=0.018, segments=2)
-    link(box('Screen', (0.178, 0.030, 0.124), (0, -0.1315, z0 - 0.008)), M['screen'], bevel=0.016, segments=2)
-    y = -0.1485
+    # The smiling face of the portraits, drawn in light on the screen.
+    c = fig.joint('Head') + Vector((0, -.02, .082))
 
-    def line(pts, r=0.0042):
-        sweep('Face', [(px, y, z0 - 0.008 + pz) for px, pz in pts], r, M['face'], 5, bend=0.006)
+    def line(pts, r):
+        out = []
+        for x, z in pts:
+            q = fig.surface('face', (c.x + x, c.y - .3, c.z + z), (0, 1, 0))
+            out.append(q + Vector((0, -.0012, 0)))
+        sweep('Face', out, r, M['face'], 5, bend=.004)
     for u in (-1, 1):
-        line([(u * 0.040 + 0.0175 * math.cos(a), 0.008 + 0.0190 * math.sin(a)) for a in (3.05, 2.4, 1.85, 1.29, 0.74, 0.09)])
-        line([(u * 0.066, 0.034), (u * 0.0745, 0.016), (u * 0.0765, 0.0), (u * 0.0745, -0.016), (u * 0.066, -0.034)], 0.0036)
-    line([(0.021 * math.cos(a), -0.020 + 0.014 * math.sin(a)) for a in (3.3, 3.9, 4.45, 4.98, 5.52, 6.12)])
-    # Work lamps on the temples.
-    for u in (-1, 1):
-        slabby('LampBox', (0.040, 0.050, 0.036), (u * 0.108, -0.062, z0 + 0.128), J, 0.007, seg=1)
-        link(box('HeadLamp', (0.030, 0.006, 0.026), (u * 0.108, -0.089, z0 + 0.128)), M['lamp'])
+        line([(u * .031 + .0150 * math.cos(a), .010 + .0165 * math.sin(a)) for a in (3.05, 2.4, 1.85, 1.29, .74, .09)], .0032)
+    line([(.017 * math.cos(a), -.028 + .011 * math.sin(a)) for a in (3.3, 3.9, 4.45, 4.98, 5.52, 6.12)], .0030)
     use_bone()
-    return join(PARTS[start:], 'Robot', rig.BONES)
+    RIGS['Robot'] = (fig_rest(fig), rig.ROBOT)
+    return fig.shade(join(PARTS[start:], 'Robot', rig.BONES))
+
+
+def fig_rest(fig):
+    """The game's joints on a figure of the opening."""
+    J = fig.joint
+    neck = (J('Neck') + J('Head')) / 2
+    out = {'Hips': J('Hips'), 'Chest': (J('Spine1') + J('Spine2')) / 2, 'Head': Vector((0, neck.y, neck.z))}
+    for s in 'LR':
+        out.update({f'{b}_{s}': J(f'{b}_{s}') for b in ('UpperArm', 'Forearm', 'Hand', 'Thigh', 'Shin', 'Foot')})
+    return {b: out[b] for b in rig.BONES}
 
 
 def build_rover():
@@ -487,23 +268,16 @@ def build_rover():
     return join(PARTS[start:], 'Rover')
 
 
-ASTRONAUT = rig.skeleton((0, 0, 0.92), (0, 0, 1.00), (0, 0.005, 1.43), (0.262, 0, 1.385), (0.335, 0.012, 1.12), (0.335, -0.135, 0.91),
-                         (0.111, 0, 0.90), (0.115, 0, 0.495), (0.115, 0.010, 0.115))
-ROBOT = rig.skeleton((0, 0, 0.885), (0, 0.004, 0.95), (0, 0.008, 1.505), (0.268, 0, 1.372), (0.322, 0.014, 1.10), (0.322, -0.115, 0.88),
-                     (0.125, 0, 0.885), (0.125, 0, 0.485), (0.125, 0, 0.115))
-RIGS = {'Astronaut': (ASTRONAUT, rig.ASTRONAUT), 'Robot': (ROBOT, rig.ROBOT)}
-
-
 def posed(src, action, t):
     """A copy of a figure frozen in a motion, for the previews."""
     rest, motions = RIGS[src.name.split('.')[0]]
     mats = rig.matrices(rest, rig.solve(rest, motions[action][1](t)))
     o = src.copy()
     o.data = src.data.copy()
-    own = [0] * len(o.data.vertices)
-    o.data.attributes['bone'].data.foreach_get('value', own)
-    for v, b in zip(o.data.vertices, own):
-        v.co = mats[rig.BONES[b]] @ v.co
+    one, two, share = (o.data.attributes[n].data for n in ('bone', 'bone2', 'weight'))
+    for k, v in enumerate(o.data.vertices):
+        w = share[k].value / 255
+        v.co = (mats[rig.BONES[one[k].value]] @ v.co) * w + (mats[rig.BONES[two[k].value]] @ v.co) * (1 - w)
     bpy.context.collection.objects.link(o)
     return o
 

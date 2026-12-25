@@ -366,7 +366,8 @@ def join(parts, name, bones=None):
     bm = bmesh.new()
     uvl = bm.loops.layers.uv.new('UVMap')
     tint = bm.loops.layers.uv.new('Tint')
-    owner = bm.verts.layers.int.new('bone') if bones else None
+    # Each vertex follows one bone, or two: 'weight' of 255 belongs to the first, the rest to the second.
+    owner, second, share = (bm.verts.layers.int.new(n) for n in ('bone', 'bone2', 'weight')) if bones else (None,) * 3
     for o in parts:
         first = len(bm.verts)
         me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), depsgraph=dg)
@@ -377,7 +378,7 @@ def join(parts, name, bones=None):
         for l in list(me.uv_layers):
             me.uv_layers.remove(l)
         world = o.matrix_basis
-        uv = _uv(me, np.array(world.to_scale()), CFG['tile'], rnd, bool(o.get('round')))
+        uv = _uv(me, np.array(world.to_scale()), o.get('tile') or CFG['tile'], rnd, bool(o.get('round')))
         if o.get('wire'):
             uv[:] = uv[0]
         me.uv_layers.new(name='UVMap').data.foreach_set('uv', uv.astype(np.float32).ravel())
@@ -391,8 +392,12 @@ def join(parts, name, bones=None):
         bm.from_mesh(me)
         if bones:
             bm.verts.ensure_lookup_table()
-            for v in bm.verts[first:]:
-                v[owner] = bones.index(o['bone'])
+            blend = [tuple(q.vector) for q in o.data.attributes['blend'].data] if 'blend' in o.data.attributes else None
+            for k, v in enumerate(bm.verts[first:]):
+                if blend:
+                    v[owner], v[second], v[share] = (round(q) for q in blend[k])
+                else:
+                    v[owner], v[share] = bones.index(o['bone']), 255
         bpy.data.meshes.remove(me)
         old = o.data
         bpy.data.objects.remove(o)
@@ -516,10 +521,11 @@ def export_glb(objs, filename, rigs=None):
         C = step(np.clip(cl[:, :3], 0, 1), 255, 5)
         yup = lambda a: np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1)
         rig = (rigs or {}).get(o.name)
-        B = np.zeros(len(me.vertices), np.int32)
+        B = np.zeros((3, len(me.vertices)), np.int32)
         if rig:
-            me.attributes['bone'].data.foreach_get('value', B)
-        rows = np.concatenate([yup(P), yup(Q), T, C, B[vi][:, None]], 1).astype(np.int16)
+            for k, n in enumerate(('bone', 'bone2', 'weight')):
+                me.attributes[n].data.foreach_get('value', B[k])
+        rows = np.concatenate([yup(P), yup(Q), T, C, B.T[vi]], 1).astype(np.int16)
         prims = []
         parts = {}
         for k, m in enumerate(me.materials):
@@ -550,8 +556,8 @@ def export_glb(objs, filename, rigs=None):
             if kind:
                 att['TEXCOORD_0'] = add(v[:, 6:8].copy(), 5122, 'VEC2', True)
             if rig:
-                att['JOINTS_0'] = add(np.concatenate([v[:, 11:12], pad, pad, pad], 1).astype(np.uint8), 5121, 'VEC4')
-                att['WEIGHTS_0'] = add(np.concatenate([pad + 255, pad, pad, pad], 1).astype(np.uint8), 5121, 'VEC4', True)
+                att['JOINTS_0'] = add(np.concatenate([v[:, 11:13], pad, pad], 1).astype(np.uint8), 5121, 'VEC4')
+                att['WEIGHTS_0'] = add(np.concatenate([v[:, 13:14], 255 - v[:, 13:14], pad, pad], 1).astype(np.uint8), 5121, 'VEC4', True)
             prims.append({'attributes': att, 'indices': add(idx.astype(np.uint16), 5123, 'SCALAR', target=34963), 'material': mats.index(key)})
             total += len(v)
         meshes.append({'name': o.name, 'primitives': prims})
