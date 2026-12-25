@@ -11,6 +11,7 @@ import math
 import random
 
 from common import *  # noqa: F401,F403
+from livery import cover, hall, plan, skin, stencil  # noqa: F401
 
 M = {}
 R = random.Random(11)
@@ -84,15 +85,21 @@ def window(loc, out, w=0.05, h=0.028, m=None):
 
 
 def door(loc, out, w=0.05, h=0.07, m=None, lamp=True, steps=0):
-    """Pressure door: frame, leaf with a wheel and a small port, a lamp over it. `loc` is the sill."""
+    """Pressure hatch: white leaf with cut corners in a dark seal, yellow handle, small port, a lamp over it. `loc` is the sill."""
     with on(loc, out):
-        t = 0.008
-        for s in (-1, 1):
-            blk('Jamb', t, 0.018, h + t, x=s * (w + t) / 2, m=M['grey'], bevel=0.002)
-        blk('Lintel', w + 2 * t, 0.022, t, z=h, m=M['grey'], bevel=0.002)
-        blk('Leaf', w, 0.008, h, m=m or M['decal'], bevel=0.003)
-        link(cyl('Wheel', w * 0.16, 0.006, 10, loc=(0, -0.007, h * 0.42), rot=(math.pi / 2, 0, 0)), M['dark'])
-        link(box('Port', (w * 0.4, 0.004, h * 0.14), (0, -0.005, h * 0.75)), M['cool'])
+        t, c = 0.007, w * 0.2
+        frame = lambda k, y: [(px, y, pz + h / 2) for px, pz, _ in plan(w + 2 * k, h + 2 * k, c + k * 0.6)]
+        for k, y0, y1, mm in ((t, 0.004, -0.009, M['orange']), (0.002, 0.0, -0.0105, M['dark']), (-0.003, 0.0, -0.013, m or M['white'])):
+            bm = bmesh.new()
+            back, front, face = ([bm.verts.new(p) for p in frame(q, y)] for q, y in ((k, y0), (k, y1 + 0.002), (k - 0.002, y1)))
+            bm.faces.new(face)
+            for r0, r1 in ((back, front), (front, face)):
+                for i in range(8):
+                    bm.faces.new((r0[i], r0[(i + 1) % 8], r1[(i + 1) % 8], r1[i]))
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            link(mesh_obj('Hatch', bm), mm, smooth_angle=20)
+        link(box('Port', (w * 0.36, 0.004, h * 0.16), (0, -0.0125, h * 0.74)), M['cool'])
+        link(box('Handle', (w * 0.5, 0.004, h * 0.05), (0, -0.0155, h * 0.42)), M['yellow'])
         if lamp:
             lamp_box('DoorLamp', 0, -0.013, h + 0.018, M['warm'], 0.010)
         for k in range(steps):
@@ -107,10 +114,10 @@ def shutter(loc, out, w, h, m=None, lit=False):
         for k in range(n):
             if lit and k < n * 0.45:
                 continue
-            blk('Slat', w, 0.010, h / n * 0.72, z=h * k / n, m=m or M['grey'], bevel=0.002)
+            blk('Slat', w, 0.010, h / n * 0.72, z=h * k / n, m=m or M['white'], bevel=0.002)
         for s in (-1, 1):
-            blk('Jamb', 0.014, 0.022, h + 0.012, x=s * (w / 2 + 0.007), m=M['decal'], bevel=0.002)
-            blk('Bollard', 0.010, 0.010, 0.035, x=s * (w / 2 + 0.007), y=-0.05, z=-0.0, m=M['decal'])
+            blk('Jamb', 0.014, 0.022, h + 0.012, x=s * (w / 2 + 0.007), m=M['dark'], bevel=0.002)
+            blk('Bollard', 0.010, 0.010, 0.035, x=s * (w / 2 + 0.007), y=-0.05, z=-0.0, m=M['yellow'])
         blk('Head', w + 0.03, 0.026, 0.016, z=h, m=M['dark'], bevel=0.003)
         for s in (-1, 1):
             lamp_box('Lamp', s * w * 0.3, -0.018, h + 0.006, M['warm'], 0.010)
@@ -226,9 +233,9 @@ def pump(x, y, z=0, rz=0.0, s=1.0):
     """Motor and pump on a skid."""
     with placed((x, y, z), rz, scale=s):
         blk('Skid', 0.09, 0.035, 0.008, m=M['dark'])
-        hcyl('Motor', 0.014, 0.04, x=0.018, z=0.026, m=M['pumpBlue'], sides=12, bevel=0.002)
+        hcyl('Motor', 0.014, 0.04, x=0.018, z=0.026, m=M['blue'], sides=12, bevel=0.002)
         for k in range(2):
-            hcyl('MotorFin', 0.016, 0.003, x=0.010 + k * 0.016, z=0.026, m=M['pumpBlue'], sides=12)
+            hcyl('MotorFin', 0.016, 0.003, x=0.010 + k * 0.016, z=0.026, m=M['blue'], sides=12)
         hcyl('Coupling', 0.006, 0.02, x=-0.01, z=0.026, m=M['steel'], sides=8)
         hcyl('Volute', 0.017, 0.016, x=-0.027, z=0.026, m=M['grey'], sides=14, bevel=0.002)
         vcyl('Outlet', 0.007, 0.03, x=-0.027, z=0.036, sides=8, m=M['grey'])
@@ -320,7 +327,7 @@ def htank(name, r, L, x, y, z, axis='Y', m=None, band=None):
 def sphere_tank(name, r, x, y, z, m=None, legs=6, band=None):
     """Spherical pressure vessel on legs, with cross-bracing, an equator ring, a stair and a top platform; z is the centre."""
     link(sphere(name, r, (x, y, z), 24, 13), m or M['white'], smooth_angle=60)
-    link(lathe('Equator', [(r, -0.007), (r + 0.004, -0.006), (r + 0.004, 0.006), (r, 0.007)], 24, cap_top=False, cap_bottom=False), band or M['decal']).location = (x, y, z)
+    link(lathe('Equator', [(r, -0.007), (r + 0.004, -0.006), (r + 0.004, 0.006), (r, 0.007)], 24, cap_top=False, cap_bottom=False), band or M['orange']).location = (x, y, z)
     c = [(x + r * 0.92 * math.cos(k / legs * math.tau), y + r * 0.92 * math.sin(k / legs * math.tau)) for k in range(legs)]
     for (ax, ay), (bx, by) in zip(c, c[1:] + c[:1]):
         post('Leg', (ax, ay, 0), (ax, ay, z), 0.007, M['grey'], 8)
@@ -350,7 +357,7 @@ def cable_tray(a, b, z):
     a, b = Vector((*a, z)), Vector((*b, z))
     d = (b - a).normalized()
     s = Vector((-d.y, d.x, 0))
-    for k, m in ((-1, M['dark']), (0, M['decal']), (1, M['dark'])):
+    for k, m in ((-1, M['dark']), (0, M['orange']), (1, M['dark'])):
         post('Cable', a + s * k * 0.006, b + s * k * 0.006, 0.0026, m, 5)
     n = max(1, int((b - a).length / 0.05))
     for k in range(n + 1):
@@ -359,15 +366,26 @@ def cable_tray(a, b, z):
 
 
 def crate(x, y, z=0, sx=0.07, sy=0.05, sz=0.045, m=None, rz=0.0):
-    """Ribbed cargo container with corner castings."""
+    """Sealed cargo case: smooth lid and body either side of a dark belt, corner guards, a label."""
     with placed((x, y, z), rz):
-        blk('Box', sx * 0.97, sy * 0.95, sz * 0.96, z=sz * 0.02, m=m or M['decal'])
-        n = max(3, int(sx / 0.018))
-        for k in range(n):
-            blk('Rib', 0.004, sy * 0.99, sz * 0.8, x=-sx / 2 + sx * (k + 0.5) / n, z=sz * 0.1, m=m or M['decal'])
+        c = min(sx, sy) * 0.10
+        for z0, z1, mm in ((0.0, 0.60, m or M['orange']), (0.70, 1.0, m or M['orange'])):
+            up = z1 == 1.0
+            r = [plan(sx, sy, c, z=sz * z0), plan(sx, sy, c, z=sz * z1 - (c * 0.5 if up else 0))] + ([plan(sx - c, sy - c, c, z=sz)] if up else [])
+            bm = bmesh.new()
+            vs = [[bm.verts.new(p) for p in q] for q in r]
+            for a, b in zip(vs, vs[1:]):
+                for i in range(8):
+                    bm.faces.new((a[i], a[(i + 1) % 8], b[(i + 1) % 8], b[i]))
+            bm.faces.new(vs[-1])
+            link(mesh_obj('Case', bm), mm, smooth_angle=20)
+        blk('Belt', sx * 0.95, sy * 0.93, sz * 0.12, z=sz * 0.59, m=M['dark'])
         for u in (-1, 1):
+            blk('Latch', sx * 0.09, sy * 1.015, sz * 0.22, x=u * sx * 0.27, z=sz * 0.54, m=M['steel'])
             for v in (-1, 1):
-                blk('Corner', 0.006, 0.006, sz, x=u * (sx / 2 - 0.003), y=v * (sy / 2 - 0.003), m=M['dark'])
+                blk('Guard', sx * 0.10, sy * 0.12, sz * 0.16, x=u * sx * 0.455, y=v * sy * 0.45, m=M['dark'])
+        if m is not M['white']:
+            blk('Label', sx * 0.30, sy * 1.008, sz * 0.24, z=sz * 0.22, m=M['white'])
 
 
 def dish_antenna(loc, r, tilt=1.1, az=0.0, m=None):

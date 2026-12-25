@@ -10,9 +10,11 @@ import { SceneView } from './render/scene'
 import { Briefing } from './ui/briefing'
 import { Hud, SPEEDS, type Controller } from './ui/hud'
 import { DEFAULT_PLANET, MISSION_PROFILES, PLANETS, getPlanet, getTier } from './data/registry'
-import { MODULES, MODULE_MAP } from './data/modules'
+import { MODULE_MAP } from './data/modules'
 import { blueprintOf, blueprintStats, type Blueprint } from './sim/blueprint'
 import { icon } from './ui/icons'
+import { showArkEditor } from './ui/arkEditor'
+import { Prologue, playArrivalCine } from './ui/prologue'
 import { showDepart } from './ui/yard'
 import { ARK2_MODULES, ARK2_STOCK, boardArk, type DepartChoice } from './sim/shipyard'
 import { saga } from './sim/saga'
@@ -415,7 +417,7 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
         <nav class="ts-menu">
           ${inGame ? item('resume', '返回遊戲', '', true) : ''}
           ${!inGame && latest ? item('continue', '繼續任務', `${esc(slotName(latest))} · ${esc(metaLine(latest))}`, true) : ''}
-          ${item('new', '新任務', '選擇方舟配置與星球', !inGame && !latest)}
+          ${item('new', '新任務', '選擇星球與方舟，啟程', !inGame && !latest)}
           ${inGame ? item('save', '存檔', '選擇存檔位置') : ''}
           ${anySave ? item('load', '讀取存檔', `${saves.list().length} 個存檔`) : ''}
           ${item('settings', '設定')}
@@ -485,7 +487,7 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
       score.duck(false)
       ctl.setSpeed(prevSpeed)
     } else if (id === 'new') {
-      showStart(inGame, prevSpeed)
+      showPrologue(inGame, prevSpeed)
     } else if (id === 'save') {
       showPanel(savePanel())
     } else if (id === 'continue') {
@@ -573,6 +575,47 @@ function showMainMenu(o: { splash?: boolean; inGame?: boolean; prevSpeed?: numbe
   })
 }
 
+// ── Opening story ───────────────────────────────────────────────────────────
+
+/** A new game as a story: pick a world, fit out the ark, cross, arrive (src/ui/prologue.ts). */
+function showPrologue(inGame = false, prevSpeed = ctl.speedIndex): void {
+  if (inGame) ctl.setSpeed(0)
+  modalRoot.innerHTML = ''
+  ambience.silence()
+  let building: Promise<SceneView> | null = null
+  let warm = false
+  void new Prologue({
+    low: effectiveQuality() === 'low',
+    sound: id => sfx.play(id),
+    quick: () => showStart(inGame, prevSpeed),
+    back: () => showMainMenu({ inGame, prevSpeed }),
+    depart: d => {
+      const g = new Game({ ...d, arrivalIncDeg: 55 })
+      g.state.briefing = 0
+      closeGame()
+      nextGame = g
+      building = buildView(g, undefined, 6)
+      return g
+    },
+    ready: async () => { await building },
+    warm: () => {
+      // Its first picture compiles every shader: draw one while nothing is on screen.
+      if (warm || !building) return
+      void building.then(v => {
+        if (warm || !document.querySelector('.pl-fade.on')) return
+        warm = true
+        v.resize(window.innerWidth, window.innerHeight)
+        v.update(0)
+      })
+    },
+    arrive: tutorial => {
+      const g = nextGame!
+      g.state.tutorial = { step: 0, enabled: tutorial }
+      void building!.then(v => runGame(g, v, true))
+    },
+  }).start()
+}
+
 // ── Title screen ────────────────────────────────────────────────────────────
 
 function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
@@ -619,7 +662,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
         <div>
           <h3>抵達軌道傾角 <span id="incv" class="num">55°</span></h3>
           <input id="inc" type="range" min="0" max="90" value="55">
-          <div class="hint">捕獲時就決定了軌道傾角。之後改變傾角非常耗推進劑。傾角越高越能看到高緯度與極區冰層，但星下點經過赤道附近的次數越少。</div>
+          <div class="hint">入軌時就決定了軌道傾角。之後改變傾角非常耗推進劑。傾角越高越能看到高緯度與極區冰層，但星下點經過赤道附近的次數越少。</div>
         </div>
       </div>
       <div class="foot">
@@ -687,99 +730,6 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
   }
 }
 
-/** Refit the ark before departure: modules in the slots, what goes in the holds. */
-function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blueprint) => void): void {
-  const tier = getTier('tier1')
-  const preset = MISSION_PROFILES.find(m => m.id === presetId)!
-  let bp: Blueprint = JSON.parse(JSON.stringify(start))
-  const el = document.createElement('div')
-  el.className = 'modal-bg arkedit-bg'
-  document.body.appendChild(el)
-  const n = (v: number) => Math.round(v).toLocaleString()
-  const fields: [string, string, string, () => number, (v: number) => void, (st: ReturnType<typeof blueprintStats>) => string][] = [
-    ['person', '船員', 'crew', () => bp.crew, v => (bp.crew = v), () => '最多 16'],
-    ['stasis', '休眠者', 'stasis', () => bp.stasis, v => (bp.stasis = v), st => `容量 ${n(st.caps.stasisCap)}`],
-    ['embryo', '胚胎', 'embryos', () => bp.embryos, v => (bp.embryos = v), st => `容量 ${n(st.caps.embryoCap)}`],
-    ['robot', '機器人', 'robots', () => bp.robots, v => (bp.robots = v), () => '每台 1.5 t'],
-    ['probe', '探測器', 'probes', () => bp.probes, v => (bp.probes = v), () => '每個 0.5 t'],
-    ['kit', '前哨套件', 'kits', () => bp.outpostKits, v => (bp.outpostKits = v), () => `每套 ${tier.outpostKit.massT} t`],
-    ['core', '反應爐芯', 'core', () => bp.items.reactorCore ?? 0, v => (bp.items.reactorCore = v), () => '每個 2 t'],
-    ['parts', '精密電子模組', 'elec', () => bp.items.electronics ?? 0, v => (bp.items.electronics = v), () => '每組 0.2 t'],
-    ['metals', '金屬', 'metals', () => bp.stock.metals, v => (bp.stock.metals = v), () => '貨艙'],
-    ['polymers', '聚合物', 'polymers', () => bp.stock.polymers, v => (bp.stock.polymers = v), () => '貨艙'],
-    ['parts', '零件', 'parts', () => bp.stock.parts, v => (bp.stock.parts = v), () => '貨艙'],
-    ['water', '水', 'water', () => bp.stock.water, v => (bp.stock.water = v), () => '貨艙'],
-    ['food', '食物', 'food', () => bp.stock.food, v => (bp.stock.food = v), () => '貨艙'],
-    ['oxygen', '氧氣', 'oxygen', () => bp.stock.oxygen, v => (bp.stock.oxygen = v), () => '貨艙'],
-    ['methalox', '甲烷液氧', 'methalox', () => bp.stock.methalox, v => (bp.stock.methalox = v), st => `容量 ${n(st.caps.methaloxT)}`],
-    ['hydrogen', '液氫', 'hydrogen', () => bp.stock.hydrogen, v => (bp.stock.hydrogen = v), st => `容量 ${n(st.caps.hydrogenT)}`],
-  ]
-  const summary = () => {
-    const st = blueprintStats(bp, tier)
-    const meter = (label: string, v: number, cap: number, unit: string) =>
-      `<div class="ae-m ${v > cap ? 'bad' : ''}"><span>${label}</span><b class="num">${n(v)} / ${n(cap)} ${unit}</b><div class="bar ${v > cap ? 'bad' : v / cap > 0.9 ? 'warn' : ''}"><i style="width:${Math.min(100, (v / cap) * 100)}%"></i></div></div>`
-    return `<div class="ae-sum">
-        ${meter('模組槽', st.caps.slotsUsed, st.caps.slots, '格')}
-        ${meter('出發質量', st.massT, 12000, 't')}
-        ${meter('待機耗電', st.standbyKw, st.reactorKw, 'kW')}
-        ${meter('散裝貨物', st.bulkT, st.caps.cargoT, 't')}
-      </div>
-      <div class="ae-facts">Δv <b class="num">${n(st.deltaV)} m/s</b> · 反應爐 <b class="num">${st.reactorYears} 年</b> · 機庫 <b class="num">${st.landers}</b> 艘登陸艇＋<b class="num">${bp.sats?.length ?? 0}</b> 顆衛星 / ${st.caps.bays} 艙位· 列印線 ×${st.caps.print} · 組裝線 ×${st.caps.assembly}</div>
-      ${st.errors.length ? `<div class="card warnlist">${st.errors.map(e => `<div>${icon('risk')}${e}</div>`).join('')}</div>` : '<div class="hint good">這艘方舟可以出發。</div>'}`
-  }
-  const render = () => {
-    // Two-slot modules first so the diagram packs cleanly.
-    const order = bp.modules.map((id, i) => ({ id, i })).sort((a, b) => (MODULE_MAP.get(b.id)?.slots ?? 1) - (MODULE_MAP.get(a.id)?.slots ?? 1))
-    const used = order.reduce((a, m) => a + (MODULE_MAP.get(m.id)?.slots ?? 1), 0)
-    el.innerHTML = `<div class="modal panel arkedit">
-      <h1 class="modal-title">組裝方舟 <span class="muted modal-sub">藍圖：${preset.name}</span></h1>
-      <div data-sum>${summary()}</div>
-      <div class="ae-grid">
-        <div>
-          <h3>模組槽 <span class="muted">（點一下拆掉）</span></h3>
-          <div class="ae-slots">${order.map(({ id, i }) => { const d = MODULE_MAP.get(id)!; return `<button class="ae-slot s${d.slots}" data-rm="${i}" title="${d.name}：${d.description}">${icon(d.icon)}<span>${d.name}</span></button>` }).join('')}${Array(Math.max(0, 16 - used)).fill('<i class="ae-slot empty"></i>').join('')}</div>
-          <h3>可用模組</h3>
-          <div class="ae-pal">${MODULES.map(d => `<button class="ae-mod" data-add="${d.id}" title="${d.description}">${icon(d.icon)}<span><b>${d.name}</b><small>${d.short}</small><small class="num">${d.slots} 格 · ${d.massT} t · ${d.kw} kW</small></span></button>`).join('')}</div>
-        </div>
-        <div>
-          <h3 class="first">機庫衛星 <span class="muted">（佔艙位，抵達即部署，每顆 30 t）</span></h3>
-          <div class="chips pick">${tier.orbital.map(o => `<button class="chip ${bp.sats?.includes(o.id) ? 'on' : ''}" data-sat="${o.id}" title="${o.description}">${icon('orbit')}${o.name}</button>`).join('')}</div>
-          <h3>運載</h3>
-          <div class="ae-load">${fields.map(([ic, label, key, get]) => `<label><span>${icon(ic)} ${label}</span><input type="number" min="0" value="${get()}" data-k="${key}"><small data-cap="${key}"></small></label>`).join('')}</div>
-        </div>
-      </div>
-      <div class="foot"><button data-reset>回到「${preset.name}」藍圖</button><span class="grow"></span><button data-cancel>取消</button><button class="primary" data-done>完成</button></div>
-    </div>`
-    caps()
-  }
-  const caps = () => {
-    const st = blueprintStats(bp, tier)
-    for (const [, , key, , , cap] of fields) {
-      const c = el.querySelector(`[data-cap="${key}"]`)
-      if (c) c.textContent = cap(st)
-    }
-  }
-  el.addEventListener('click', e => {
-    const t = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null
-    if (!t) return
-    if (t.dataset.add) { bp.modules.push(t.dataset.add); render() }
-    else if (t.dataset.sat) { const l = (bp.sats ??= []); const i = l.indexOf(t.dataset.sat); if (i >= 0) l.splice(i, 1); else l.push(t.dataset.sat); render() }
-    else if (t.dataset.rm !== undefined) { bp.modules.splice(Number(t.dataset.rm), 1); render() }
-    else if (t.hasAttribute('data-reset')) { bp = blueprintOf(preset); render() }
-    else if (t.hasAttribute('data-cancel')) el.remove()
-    else if (t.hasAttribute('data-done')) { done(bp); el.remove() }
-  })
-  el.addEventListener('input', e => {
-    const inp = e.target as HTMLInputElement
-    const f = fields.find(x => x[2] === inp.dataset.k)
-    if (!f) return
-    f[4](Math.max(0, Math.floor(Number(inp.value) || 0)))
-    el.querySelector('[data-sum]')!.innerHTML = summary()
-    caps()
-  })
-  render()
-}
-
 function alertBox(text: string): void {
   hud?.toast(text, 'bad')
 }
@@ -839,7 +789,7 @@ function waitTurn(show: () => void): void {
   else show()
 }
 function overlayBusy(): boolean {
-  return !!hud?.dialogOpen || !!document.querySelector('.modal-bg, .title-screen')
+  return !!hud?.dialogOpen || !!document.querySelector('.modal-bg, .title-screen, .prologue')
 }
 function showMilestone(m: { id?: string; name: string; text: string }): void {
   if (document.querySelector('.milestone-bg')) { milestoneQueue.push(m); return }
@@ -878,32 +828,54 @@ function showOutcome(): void {
   </div>`
   document.body.appendChild(el)
   el.querySelector<HTMLButtonElement>('#cont')!.onclick = () => el.remove()
-  el.querySelector<HTMLButtonElement>('#again')!.onclick = () => { el.remove(); showStart() }
+  el.querySelector<HTMLButtonElement>('#again')!.onclick = () => { el.remove(); showPrologue() }
 }
 
 // ── Game start & loop ──────────────────────────────────────────────────────
 
-async function startGame(g: Game): Promise<void> {
+/** Stop the running game and let go of its scene. */
+function closeGame(): void {
   cancelAnimationFrame(raf)
   hudRoot.hidden = true
+  view?.renderer.dispose()
+  view = null
+  game = null
+  waiting.length = 0
+}
+
+/** The game the opening story is on its way to. */
+let nextGame: Game | null = null
+
+/** Build a game's scene. A small `sliceMs` leaves room for something to animate meanwhile. */
+async function buildView(g: Game, onProgress?: (f: number, text: string) => void, sliceMs?: number): Promise<SceneView> {
+  const v = new SceneView(canvas, g, effectiveQuality())
+  await v.init(onProgress, sliceMs)
+  return v
+}
+
+async function startGame(g: Game): Promise<void> {
+  closeGame()
   const loading = document.createElement('div')
   loading.className = 'loading'
   loading.innerHTML = '<div class="num" style="letter-spacing:.2em;color:var(--accent)">ORBITAL DAWN</div><div id="lt" class="muted">準備中…</div><div class="bar"><i id="lb" style="width:0%"></i></div>'
   document.body.appendChild(loading)
-  // Tear down the previous scene.
-  view?.renderer.dispose()
-  game = g
-  waiting.length = 0
-  lastAutoSol = g.sol
-  lastAutoMs = performance.now()
-  autoPending = false
-  view = new SceneView(canvas, g, effectiveQuality())
-  applyQuality()
-  await view.init((f, text) => {
+  const v = await buildView(g, (f, text) => {
     ;(loading.querySelector('#lb') as HTMLElement).style.width = `${f * 100}%`
     loading.querySelector('#lt')!.textContent = text
   })
   loading.remove()
+  runGame(g, v)
+}
+
+/** Put the HUD on a built game and start its clock. `arrival`: come in on the end of the opening story. */
+function runGame(g: Game, v: SceneView, arrival = false): void {
+  game = g
+  view = v
+  nextGame = null
+  applyQuality()
+  lastAutoSol = g.sol
+  lastAutoMs = performance.now()
+  autoPending = false
   // A fresh HUD root for each game, so the last game's HUD stops listening to clicks.
   if (hud) {
     const fresh = hudRoot.cloneNode(false) as HTMLElement
@@ -911,9 +883,8 @@ async function startGame(g: Game): Promise<void> {
     hudRoot = fresh
     hudRoot.hidden = false
   }
-  hud = new Hud(hudRoot, g, view, ctl)
+  hud = new Hud(hudRoot, g, v, ctl)
   g.stopOnDecisions = true
-  const v = view
   const h = hud
   v.onPick = (tile, kind) => {
     // Double-clicking an outpost looks at it from an angle, like picking it from the unit list.
@@ -1001,20 +972,24 @@ async function startGame(g: Game): Promise<void> {
     }
   }
   raf = requestAnimationFrame(frame)
-  score.duck(false)
-  followStage(g)
+  if (!arrival) { score.duck(false); followStage(g) }
+  const speed = ctl.speedIndex || 3
   // A new game opens with the captain's briefing (time paused); the tutorial, if on, follows it.
-  if (g.state.briefing !== undefined) {
-    const speed = ctl.speedIndex || 3
+  const brief = () => {
+    if (g.state.briefing === undefined) return
     ctl.setSpeed(0)
     new Briefing(g, () => { ctl.setSpeed(speed); h.render(true) }).show()
   }
+  if (!arrival) { brief(); return }
+  ctl.setSpeed(0)
+  // The menu's music gives way to the game's as the camera pulls out; the HUD waits for it to stop.
+  playArrivalCine(v, g, () => { music.fadeOut(); score.duck(false); followStage(g) }, brief)
 }
 
 window.addEventListener('keydown', e => {
   if (!game || !view || !hud) return
   // The menu (or another full-screen panel) is up: the game underneath ignores keys.
-  if (document.querySelector('.title-screen, .modal-bg')) return
+  if (document.querySelector('.title-screen, .modal-bg, .prologue')) return
   if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'SELECT') return
   // While a dialog is open time stays paused; only Esc (close) works.
   if (hud.dialogOpen && e.key !== 'Escape') return

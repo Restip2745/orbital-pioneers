@@ -52,6 +52,18 @@ export function dressMaterial(m: THREE.Material): void {
   mat.roughnessMap = detail ? maps.rough : null
 }
 
+/**
+ * A new material of one kind of surface, for shapes made in code (the prologue's rooms).
+ * One texture repeat covers 1/uvScale of the texture coordinates, as in the model files.
+ */
+export function surfaceMaterial(kind: Kind, p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial(p)
+  m.name = `${kind}_code`
+  dressMaterial(m)
+  return m
+}
+export const SURFACE_UV = 1 / surfaces.uvScale
+
 /** Surface relief on or off (off for the low graphics setting). */
 export function setSurfaceDetail(on: boolean): void {
   if (on === detail) return

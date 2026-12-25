@@ -35,7 +35,9 @@
       "PumpBlue",
       "Seam",
       "CraneYellow",
-      "RobotPaint"
+      "RobotPaint",
+      "BotGrey",
+      "BotDark"
     ],
     "grain": [
       "Regolith",
@@ -50,7 +52,11 @@
       "Tholin",
       "Soil",
       "Road",
-      "IceSnow"
+      "IceSnow",
+      "Weave"
+    ],
+    "quilt": [
+      "Quilt"
     ],
     "foil": [
       "Foil",
@@ -76,6 +82,10 @@
     "grain": {
       "normal": 0.9,
       "env": 0.35
+    },
+    "quilt": {
+      "normal": 0.5,
+      "env": 0.55
     },
     "foil": {
       "normal": 0.9,

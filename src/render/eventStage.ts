@@ -533,13 +533,13 @@ function hand(o: THREE.Object3D): THREE.Object3D | null {
   return o.getObjectByName(`${o.userData.model}_Hand_R`) ?? null
 }
 
-/** Hold `prop` in the figure's right hand, or leave it where it is if the figure has no rig. */
-function hold(o: THREE.Object3D, prop: THREE.Object3D): void {
+/** Hold `prop` in the figure's right hand (`at`: from the wrist; the default is the palm), or leave it where it is if the figure has no rig. */
+function hold(o: THREE.Object3D, prop: THREE.Object3D, at: [number, number, number] = [0.02, -0.075, 0.05]): void {
   const h = hand(o)
   if (!h) return
   // Bones are in the model's own units; undo the figure's scale so the prop stays life-size.
   h.add(prop)
-  prop.position.set(0, 0.08, 0.04)
+  prop.position.set(...at)
   prop.scale.divideScalar(o.scale.x || 1)
 }
 
@@ -667,7 +667,7 @@ const SCENES: Record<string, SceneFn> = {
     const crateMat = new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.6, metalness: 0.2 })
     const crate = () => { const c = new THREE.Mesh(crateGeo, crateMat); c.castShadow = true; return c }
     const bots = [k.robot(-11, -14, 1.2), k.robot(-12, -12, 1.2)]
-    const carried = bots.map(b => { const c = crate(); hold(b, c); if (!c.parent) { b.add(c); c.position.set(0, 1.1, 0.4) } return c })
+    const carried = bots.map(b => { const c = crate(); hold(b, c, [0, 0.08, 0.04]); if (!c.parent) { b.add(c); c.position.set(0, 1.1, 0.4) } return c })
     const stack: THREE.Mesh[] = []
     const lead = k.astronaut(-4, -9, 0.6)
     const weld = k.astronaut(sx - r - 1.2, sz + 2.5, 1.4)
@@ -958,6 +958,7 @@ const SCENES: Record<string, SceneFn> = {
     tip.position.z = 0.17
     torch.add(tip)
     hold(crew, torch)
+    torch.rotation.x = 1.0 // with the arm raised to weld, the tip points ahead
     const sparks = k.particles(80, 0xffe2a0, true)
     const smoke = k.particles(24, 0x4a4440, false)
     const fl = k.light(0xc8e2ff, at.x, at.y, at.z, 14)

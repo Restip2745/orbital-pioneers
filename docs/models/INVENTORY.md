@@ -4,7 +4,8 @@
 
 ## 材質、檔案格式與載入
 
-- **表面種類**：`src/models/surfaces.json` 把每個 Blender 材質歸到六種表面（漆面 hull、金屬 metal、顆粒 grain、金箔 foil、太陽能板 solar、散熱板 radiator）。每種只有一組可重複的 512 px 貼圖（顏色、法線、粗糙度），由 `tools/blender/textures.py` 產生，全部約 380 KB。
+- **表面種類**：`src/models/surfaces.json` 把每個 Blender 材質歸到七種表面（漆面 hull、縫製隔熱毯 quilt、金屬 metal、顆粒 grain、金箔 foil、太陽能板 solar、散熱板 radiator）。每種只有一組可重複的 512 px 貼圖（顏色、法線、粗糙度），由 `tools/blender/textures.py` 產生，全部約 374 KB。
+- **共用外觀（NASA-punk）**：`tools/blender/livery.py` 是全部模型的配色與塗裝來源：平整的白色外殼板與深色接縫、橘色識別帶、黃色扶手、縫製隔熱毯，以及自製筆畫字型的噴字（`stencil()`）。要改整體風格先改這裡，再重跑各腳本。
 - **頂點顏色**：各零件自己的顏色、環境遮蔽和塵土都烘焙在頂點顏色裡，所以同一種表面的零件能合併成一次繪製，材質名稱是 `<種類>_paint` 或 `<種類>_bare`。程式不要用舊的材質名稱（例如 `Hull`）去找零件。
 - **檔案**：`common.py` 的 `export_glb()` 寫 16 位元座標（`KHR_mesh_quantization`）再 gzip；`src/render/assets.ts` 解壓並還原座標，`src/render/surfaces.ts` 套貼圖和反射環境。夜間反射光會跟著行星陰影變暗（`nightLights.ts`）。
 - **畫質**：「低」畫質會關掉法線和粗糙度貼圖。
@@ -45,7 +46,7 @@
 ## 太空人、機器人與六輪車
 
 - 腳本：`tools/blender/crew.py`（造型）、`tools/blender/rig.py`（骨骼與動作）
-- 輸出：`src/models/crew.glb.gz`（約 540 KB）：`Astronaut` 約 12,900 三角形、`Robot` 約 12,600、`Rover` 約 15,800。單位是公尺，腳底 y = 0，面向 +Z。
+- 輸出：`src/models/crew.glb.gz`（約 730 KB）：`Astronaut` 約 19,200 三角形、`Robot` 約 19,700、`Rover` 約 15,800。單位是公尺，腳底 y = 0，面向 +Z。
 - **骨骼**：太空人和機器人共用同一套，節點名稱是 `<模型>_<骨頭>`：`Hips`、`Chest`、`Head`，以及左右（`_L`、`_R`）的 `UpperArm`、`Forearm`、`Hand`、`Thigh`、`Shin`、`Foot`。要讓人物拿東西，就掛在 `Astronaut_Hand_R` 這類節點下。
 - **動作**（原地播放，名稱 `<模型>_<動作>`，用 `modelClip(模型, 動作)` 取得）：
 
@@ -62,7 +63,8 @@
 | `Work` | | 3.6 秒循環 | 彎腰搬起、放下 |
 
 - 人物一定要用 `cloneModel()` 複製：骨骼矩陣在那裡改成相對於人物自己計算，否則行星尺度下單精度不夠，人物會抖動。
-- 預覽：`crew_closeup.jpg`、`crew_robot.jpg`、`crew_motions.jpg`；遊戲內截圖 `crew_ingame_site.jpg`、`crew_ingame_close.jpg`。
+- 預覽：`crew_closeup.jpg`、`crew_robot.jpg`、`crew_motions.jpg`；遊戲內截圖 `crew_ingame_close.jpg`。
+- 太空人與機器人是開場精細模型（`public/hero/suit.glb.gz`、`robot.glb.gz`）的簡化版，由 `tools/blender/hero_lite.py` 減面、擺成待機姿勢並換到 15 根骨頭：要改外觀先改開場模型，再重跑 `crew.py`。
 - 遊戲裡由 `src/render/fieldTeam.ts` 負責：健康隊員和運作中的機器人在調查中心附近走走停停，步伐和走過的距離一致，停下時跪地檢查、掃描或搬運；受傷隊員留在登陸艇旁，故障機器人倒在原地；沙塵暴、提前召回或停留期滿時全員回到登陸艇旁。動作跟著遊戲時鐘，暫停就停住。
 
 ## 方舟本體與模組套件

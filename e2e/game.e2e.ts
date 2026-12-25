@@ -61,6 +61,7 @@ test('new game, probe, outpost, save and load', async ({ page }) => {
   // Splash: any click opens the menu.
   await page.locator('.title-screen').click()
   await page.locator('[data-menu="new"]').click()
+  await page.locator('[data-pl="quick"]').click()
   // A fixed world: with a random seed this walk-through fails now and then.
   await page.locator('#seed').fill('E2E')
   await page.locator('#start').click()
@@ -151,6 +152,7 @@ test('a broken save falls back to the autosave', async ({ page }) => {
   await page.goto('/')
   await page.locator('.title-screen').click()
   await page.locator('[data-menu="new"]').click()
+  await page.locator('[data-pl="quick"]').click()
   await page.locator('#start').click()
   await opReady(page)
   await page.locator('[data-bf="skip"]').click()
@@ -186,6 +188,7 @@ test('the open layer list stays clear of the event log and the cards above it', 
   await page.goto('/')
   await page.locator('.title-screen').click()
   await page.locator('[data-menu="new"]').click()
+  await page.locator('[data-pl="quick"]').click()
   // A fixed world with the clock stopped: a storm sighted early on would open its dialog over the buttons.
   await page.locator('#seed').fill('E2E')
   await page.locator('#start').click()
@@ -208,5 +211,37 @@ test('the open layer list stays clear of the event log and the cards above it', 
       expect(hits, `${width}x${height}, log ${logOpen ? 'open' : 'closed'}`).toEqual([])
     }
   }
+  expect(errors).toEqual([])
+})
+
+test('the opening story leads into the game', async ({ page }, info) => {
+  test.setTimeout(480_000)
+  // Full desktop size takes a software GPU over four minutes; the layout is the same from 821 px up.
+  if (info.project.name === 'desktop') await page.setViewportSize({ width: 960, height: 540 })
+  await page.goto('/')
+  // The story draws three scenes of its own: the light setting keeps this within reach of a software GPU.
+  await page.evaluate(() => localStorage.setItem('orbital-dawn-quality', 'low'))
+  await page.reload()
+  await page.locator('.title-screen').click()
+  await page.locator('[data-menu="new"]').click()
+  await page.locator('[data-pl="skip"]').click({ timeout: 90_000 })
+  await page.locator('[data-planet="super-earth"]').click({ timeout: 90_000 })
+  await page.locator('[data-pl="toDock"]').click()
+  await page.locator('[data-kit="seed"]').click({ timeout: 90_000 })
+  await page.locator('[data-pl="depart"]').click()
+  await page.locator('[data-pl="skip"]').click({ timeout: 90_000 })
+  await page.locator('[data-inc]').fill('38', { timeout: 120_000 })
+  await page.locator('[data-tut]').uncheck()
+  await page.locator('[data-pl="burn"]').click()
+  // The HUD stays away until the camera has pulled out to the view the game starts in.
+  await expect(page.locator('body')).toHaveClass(/cine-on/, { timeout: 180_000 })
+  await expect(page.locator('body')).not.toHaveClass(/cine-on/, { timeout: 180_000 })
+  await expect(page.locator('.briefing-bg')).toBeVisible({ timeout: 60_000 })
+  const st = await page.evaluate(() => {
+    const op = (window as unknown as { __op: { game: { state: { planetId: string; missionId: string; t: number; orbit: { inc: number }; tutorial: { enabled: boolean } } }; view: { camera: { position: { x: number; y: number; z: number } } } } }).__op
+    const s = op.game.state, c = op.view.camera.position
+    return { planet: s.planetId, mission: s.missionId, t: s.t, inc: Math.round((s.orbit.inc * 180) / Math.PI), tut: s.tutorial.enabled, cam: [c.x, c.y, c.z].map(v => Math.round(v * 100) / 100) }
+  })
+  expect(st).toEqual({ planet: 'super-earth', mission: 'seed', t: 0, inc: 38, tut: false, cam: [0.6, 1.4, 3.6] })
   expect(errors).toEqual([])
 })
