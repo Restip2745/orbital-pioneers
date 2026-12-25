@@ -310,7 +310,7 @@ export class Prologue {
       ] },
       { set: 'space', shot: 'coast', dur: 8.5, frame: years(1, Y * 0.3, 8.5), lines: [{ at: 0.6, text: '燈一層一層熄滅。身後的太陽，慢慢變成一顆普通的星星。' }, { at: 4.6, who: AGI, text: '航行日誌：一切正常。今天也沒有人需要聽這句話。' }] },
       { set: 'cryo', shot: 'patrol', dur: 9, frame: years(Y * 0.3, Y * 0.6, 9), lines: [{ at: 0.8, text: `${asleep ? `${asleep}都睡著，` : ''}船上醒著的只有${AGI_NAME}，讓機器人替它一格一格巡過去。` }] },
-      { set: 'space', shot: 'robot', dur: 7.5, frame: years(Y * 0.6, Y * 0.85, 7.5), lines: [{ at: 0.5, who: AGI, text: '外殼又被隕石塵打穿了，我派機器人出去補。它們帶著自己的本地模型，離了船也能判斷。' }] },
+      { set: 'space', shot: 'robot', dur: 7.5, frame: years(Y * 0.6, Y * 0.85, 7.5), lines: [{ at: 0.5, who: AGI, text: '外殼又被隕石塵打穿了，我派機器人出去補。這是第 213 次，每一次我都記著。' }] },
       { set: 'space', shot: 'brake', dur: 8.5, frame: years(Y * 0.95, Y - 0.2, 8.5), lines: [{ at: 0.6, text: '接近終點，方舟調頭，把引擎朝向前方，開始減速。' }] },
       { set: 'cryo', shot: 'power', dur: 9.5, enter: () => { clear(); this.boot(g) }, frame: t => this.bootTick(t), lines: [{ at: 0.5, who: AGI, text: '目標接近。反應爐升載，依序重啟各系統。' }] },
       { set: 'cryo', shot: 'open', dur: 8, enter: clear, lines: [{ at: 0.4, who: AGI, text: `喚醒程序開始。第一位：${cap.role}${cap.name}。` }] },
