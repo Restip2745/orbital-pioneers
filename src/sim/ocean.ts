@@ -590,12 +590,15 @@ export function seaScore(v: { heat?: number; curMs?: number; shallowKm?: number;
 export function betterSpot(g: Game, b: BaseState, reach = 3): { col: number; row: number; gain: number } | undefined {
   if (!floats(g) || moored(g, b)) return undefined
   const here = seaScore(g.tileView(b.col, b.row))
+  // Neighbours it trades with: nobody proposes to sail out of their reach.
+  const mates = routesOf(g, b.id).filter(r => !r.far).map(r => g.state.bases.find(q => q.id === (r.a === b.id ? r.b : r.a))).filter(q => !!q)
   let best: { col: number; row: number; gain: number } | undefined
   for (let dr = -reach; dr <= reach; dr++) for (let dc = -reach; dc <= reach; dc++) {
     const row = b.row + dr, col = (b.col + dc + TILE_COLS) % TILE_COLS
     if (row < 2 || row >= TILE_ROWS - 2 || (!dr && !dc)) continue
     const v = g.tileView(col, row)
     if ((v.scan <= 0 && !v.surveyed) || v.polarCap || g.baseAt(col, row) || annexAt(g, col, row)) continue
+    if (mates.some(q => tileKm(g, col, row, q!.col, q!.row) > ROUTE.maxKm)) continue
     const gain = seaScore(v) - here - 0.015 * Math.hypot(dr, dc)
     if (gain > (best?.gain ?? 0.12)) best = { col, row, gain }
   }

@@ -6,7 +6,7 @@ import { MILESTONES } from './saga'
 import { arkLandingCheck, landArk } from './landing'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import { transferToYard, moveYardCrew, yardNeed, yardProgress, segments as arkSegments, YARD_FULL_CREW } from './shipyard'
-import { buildRoute, keepTarget, launchPioneers, pioneerPlan, routesOf } from './network'
+import { buildRoute, keepTarget, launchPioneers, OVERLAND, pioneerPlan, routesOf, tileKm } from './network'
 import { levelOf } from './hinterland'
 import { MOOR_KM } from './ocean'
 import { crisisCargo, evacuees, harden, hardenCost, readiness, type CrisisRecord } from './crisis'
@@ -216,6 +216,8 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       const want = ['protect', 'study', 'exploit'].indexOf(o.ocean)
       if (opts[want] && !opts[want].blocked) return want
     }
+    // The city holds together: its parts stay in reach of each other, off the moorings.
+    if (seaCity && ev.defId === 'sea_move') return 1
     const i = opts.findIndex(x => !x.blocked)
     return i < 0 ? 0 : i
   }
@@ -229,9 +231,9 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       if ((t.shallowKm ?? 0) <= MOOR_KM || g.baseAt(col, row)) continue
       const a = assessSite(g, col, row)
       if (!a || a.blockers.length) continue
-      const near = Math.hypot(Math.min(Math.abs(col - home.col), TILE_COLS - Math.abs(col - home.col)), row - home.row)
-      if (near > 12) continue
-      out.push({ col, row, blockers: [], score: (t.heat ?? 0) * 2 - (t.curMs ?? 0) * 6 - near * 0.05 })
+      const km = tileKm(g, col, row, home.col, home.row)
+      if (km > OVERLAND.maxKm) continue
+      out.push({ col, row, blockers: [], score: (t.heat ?? 0) * 2 - (t.curMs ?? 0) * 6 - km / 8000 })
     }
     return out.sort((a, b) => b.score - a.score).slice(0, 8)
   }
@@ -536,6 +538,11 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       const home = g.state.bases[0]
       for (const b of g.state.bases) if (b !== home && !routesOf(g, b.id).length) buildRoute(g, home.id, b.id)
       const sh = g.state.ship
+      // Or from the sea itself: a crew sails out of the first outpost with a kit made there.
+      if (g.state.bases.length < 5 && sh.outpostKits < 1 && home.adults >= 60 && sol() - lastPioneer > 60 && !(g.state.convoys ?? []).some(c => c.kind === 'pioneer')) {
+        const to = seaSites().find(x => !pioneerPlan(g, home.id, x.col, x.row, 8).why)
+        if (to && launchPioneers(g, home.id, to.col, to.row, g.suggestBaseName(), 8, Math.min(2, home.robots)).ok) lastPioneer = sol()
+      }
       if (g.state.bases.length < 5 && sh.outpostKits < 1 && !sh.fabQueue.some(j => j.id === 'kit')) g.queueFab('product', 'kit')
     }
 
