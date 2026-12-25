@@ -30,6 +30,9 @@ import { allWorks, arkWorks, baseWorks } from '../sim/works'
 import { runningCount, worksList, worksStrip } from './works'
 import { launchWeather, outpostWeather, weatherCard, heatLegend, weatherPill } from './weather'
 import { cleanPanels, surfaceTemp } from '../sim/weather'
+import type { StudyId } from '../data/studies'
+import { chooseStudy, studyDef } from '../sim/research'
+import { studyDialog, studySection } from './study'
 import { playArkCine } from './arkCine'
 import { confirmLanding } from './landing'
 import { landArk } from '../sim/landing'
@@ -91,10 +94,10 @@ type FabView = 'make' | 'sat' | 'module'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift' | 'crisis' | 'budget' | 'intro'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift' | 'crisis' | 'budget' | 'intro' | 'study'
 
 /** Dialogs the game opens on its own announce themselves; the rest just open. */
-const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm', crisis: 'alarm', intro: 'event' }
+const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm', crisis: 'alarm', intro: 'event', study: 'event' }
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -726,6 +729,16 @@ export class Hud {
         break
       }
       case 'bureset': if (g.state.budget) { g.state.budget.shares = defaultShares(g); this.renderLeft() } break
+      case 'studypick': this.openStudy(); break
+      case 'studygo': {
+        const id = arg as StudyId
+        const change = g.state.study?.cur !== id
+        const ok = change && chooseStudy(g, id)
+        this.closeDialog()
+        if (ok) this.toast(`開始研究「${studyDef(g, id).name}」`, 'good')
+        this.render(true)
+        break
+      }
       case 'introopen': {
         const d = this.dialog
         this.closeDialog()
@@ -931,6 +944,8 @@ export class Hud {
       if (b) { this.openDialog('intro', b.col, b.row, { defId: feature }); return }
       g.state.featureNews = undefined
     }
+    // The AGI's proposals for what to study next.
+    if (g.state.study?.news) { this.openStudy(); return }
     // Supply requests: the top of the player's queue, unless they handle them from the list.
     // What an outpost's budget covers goes out by itself.
     const r = g.requestQueue().find(x => !x.auto)
@@ -941,6 +956,11 @@ export class Hud {
     this.openDialog('request', b.col, b.row, { reqId: r.id })
   }
 
+  private openStudy(): void {
+    const b = this.game.state.bases[0]
+    this.openDialog('study', b?.col ?? 0, b?.row ?? 0)
+  }
+
   closeDialog(): boolean {
     if (!this.dialog) return false
     // An event has to be answered; Esc doesn't dismiss it.
@@ -949,6 +969,7 @@ export class Hud {
     if (this.dialog.kind === 'request' && this.dialog.reqId !== undefined) this.game.resolveRequest(this.dialog.reqId, 'later')
     // News counts as told only now, so a save made while it was up tells it again.
     if (this.dialog.kind === 'intro') this.game.state.featureNews = undefined
+    if (this.dialog.kind === 'study' && this.game.state.study) this.game.state.study.news = undefined
     if (this.dialog.kind === 'budget' && this.game.state.budget) this.game.state.budget.news = undefined
     const prev = this.dialog.prevSpeed
     this.dialog = null
@@ -972,7 +993,7 @@ export class Hud {
     const v = g.tileView(d.col, d.row)
     const base = g.baseAt(d.col, d.row)
     const crisis = d.kind === 'crisis' ? crisisView(g, d.reqId === 1) : null
-    const place = d.kind === 'crisis' || d.kind === 'budget' ? esc(g.planet.name) : base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `區域 ${g.tileName(d.col, d.row)}`
+    const place = d.kind === 'crisis' || d.kind === 'budget' || d.kind === 'study' ? esc(g.planet.name) : base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `區域 ${g.tileName(d.col, d.row)}`
     let title = '', desc = '', body = '', confirm = '', disabled = false, buttons = ''
     /** Button labels follow one rule: the main action names verb + object, backing out is 取消, putting off is 稍後再說, and a dialog with nothing to decide just says 知道了. */
     const gotIt = '<button class="primary" data-action="dlgclose">知道了</button>'
@@ -991,6 +1012,13 @@ export class Hud {
       body = introBody(v)
       speaker = v.who
       buttons = `<button data-action="introopen" data-arg="${d.defId}">現在去看</button>${gotIt}`
+    } else if (d.kind === 'study') {
+      const v = studyDialog(g)
+      title = v.title
+      desc = v.say
+      body = v.body
+      speaker = AGI
+      buttons = v.buttons
     } else if (d.kind === 'crisis') {
       title = crisis?.title ?? '危機已經過去'
       desc = crisis?.desc ?? ''
@@ -1279,7 +1307,7 @@ export class Hud {
     }
     if (['probe', 'recon', 'outpost', 'transport', 'request', 'build', 'uplift', 'airlift'].includes(d.kind)) body += launchWeather(g, d.col, d.row)
     // Dead ends (nothing left to decide) offer only 知道了; dialogs that must be answered have no 取消.
-    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis', 'budget', 'intro'].includes(d.kind)
+    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis', 'budget', 'intro', 'study'].includes(d.kind)
     const cancel = mustAnswer || buttons === gotIt ? '' : '<button data-action="dlgclose">取消</button>'
     const action = buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')
     const kits = d.kind === 'outpost' ? ` · 前哨套件 ${sh.outpostKits}` : d.kind === 'probe' ? ` · 探測器 ${sh.probes}` : ''
@@ -1613,7 +1641,8 @@ export class Hud {
         st('fuel', '反應爐燃料', `${f1(sh.reactorYears)} 年`, { cls: sh.reactorYears < 3 ? 'bad' : '' }),
         st('wrench', '船況', pct(cond), { sub: conditionWord(cond) }),
       ])}
-      ${this.weatherSection()}`
+      ${this.weatherSection()}
+      ${studySection(g)}`
     return `
       <h3>反應爐與推進</h3>
       ${grid([
@@ -1646,9 +1675,7 @@ export class Hud {
       ${grid((['metals', 'polymers', 'parts', 'water', 'food', 'oxygen'] as (keyof Stock)[]).map(k =>
         st(STOCK_ICON[k], STOCK_NAMES[k], t(sh.stock[k]), k === 'food' && crewFoodSols !== Infinity ? { sub: `船員 ${f0(crewFoodSols)} sol` } : {})))}
       ${this.weatherSection()}
-      <h3>環境研究 <span class="num muted">${f1(g.state.research)} 點</span></h3>
-      <div class="hint">偵查隊與地面人員會持續累積研究點數。</div>
-      ${g.researchList().map(r => `<div class="card compact" data-tip="${esc(r.name)}|${esc(r.effect)}"><div class="title"><b>${r.name}</b><span class="badge ${g.state.unlocked.includes(r.id) ? 'good' : ''}">${g.state.unlocked.includes(r.id) ? '已解鎖' : r.at + ' 點'}</span></div></div>`).join('')}
+      ${studySection(g)}
     `
   }
 

@@ -229,6 +229,9 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   while (sol() < o.sols && !g.state.outcome) {
     // While the ark waits for its landers to come home before it lands, no new trips.
     const holding = arkLanding && !g.state.ship.landed && g.state.ship.stock.methalox < 150
+    // Introductions are read at once, as the dialogs do; the next one waits for that.
+    g.state.featureNews = undefined
+    if (g.state.budget) g.state.budget.news = undefined
     // Decisions first.
     for (const ev of [...(g.state.events ?? [])]) {
       resolveEvent(g, ev.id, firstOpen(ev.id))

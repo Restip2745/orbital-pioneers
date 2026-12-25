@@ -1,7 +1,7 @@
 import { lockReason } from './hinterland'
 import { climateAt } from './weather'
 import type { Game, TileView } from './game'
-import { FUEL_RUN_MIN_GAIN, ITEMS, PERSON, STOCK_NAMES, scalesPower } from './game'
+import { FUEL_RUN_MIN_GAIN, ITEMS, STOCK_NAMES, scalesPower } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import { specialtyMul } from './network'
 import type { BaseState, Stock } from './state'
@@ -339,7 +339,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   if (sh.stasis > 0 && room >= 6 && !(ready && !ready.ok)) {
     // Only as many as the base can feed and give air to: otherwise grow life support first.
     const n = Math.min(room, g.tier.lander.passengers)
-    const lacking = more.filter(([k]) => r.net[k] - n * PERSON[k as 'food' | 'oxygen' | 'water'] < 0)
+    const lacking = more.filter(([k]) => r.net[k] - n * g.personUse(k as 'food' | 'oxygen' | 'water') < 0)
     if (!lacking.length) out.push({ text: '喚醒並運送殖民者', why: `還有 ${room} 個床位，人越多建造越快。`, transport: 'people' })
     for (const [, id, label] of lacking) {
       if (!queued.some(d => d.id === id)) add({ text: `加蓋${g.buildingDef(id).name}`, why: `再接 ${n} 個人下來，${label}就不夠了。`, build: id, essential: true })

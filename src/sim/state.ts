@@ -545,6 +545,8 @@ export interface GameState {
   nextStormT?: number
   climate: Climate
   research: number
+  /** Research directions past the basic topics (see sim/research.ts); missing = not open yet. */
+  study?: import('./research').StudyState
   unlocked: string[]
   log: LogEntry[]
   selfSufficientSols: number
