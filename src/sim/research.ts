@@ -62,7 +62,7 @@ export function studyList(g: Game): StudyDef[] {
   return all.map(d => ({
     ...d, name: g.loc(d.name),
     // A sealed ocean gives knowledge, not seawater.
-    effect: g.loc(d.id === 'local' && l?.gain === 'ocean' && g.state.ocean?.choice === 'protect' ? '不動用海水，只從封存的樣本了解海洋裡的訊號' : d.effect),
+    effect: g.loc(d.id === 'local' && l?.gain === 'ocean' && g.state.ocean?.choice === 'protect' ? '不動用海水，只從封存的樣本了解海洋裡的訊號' : d.id === 'weather' && g.terrain.ocean ? `${d.effect}，巨浪預警的期間也縮短一半` : d.effect),
   }))
 }
 

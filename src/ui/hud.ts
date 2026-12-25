@@ -1,5 +1,5 @@
 import { eventStage } from '../render/eventStage'
-import { crisisCargo, crisisDef, evacuees, harden } from '../sim/crisis'
+import { crisisCargo, crisisDef, evacuees, harden, sheltering } from '../sim/crisis'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
 import { defaultShares, leftOf, moveShare, release } from '../sim/budget'
 import { budgetPanel, budgetView, regimeCard } from './economy'
@@ -16,7 +16,8 @@ import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
 import { Terrain } from '../sim/terrain'
-import { AIR_GAP_M, seaHs, MOOR_KM, currentAt, deckOf, driftPath, holdKw, moored, movePlan, seaPos, startMove, stopMove, warmth } from '../sim/ocean'
+import { AIR_GAP_M, bigWave, forecastsWaves, seaHs, waveWindow, windowWords } from '../sim/waves'
+import { MOOR_KM, currentAt, deckOf, driftPath, holdKw, moored, movePlan, seaPos, startMove, stopMove, warmth } from '../sim/ocean'
 import { SITE_CLASS, fmtSlope, type SitePlan } from '../sim/localTerrain'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
 import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
@@ -736,7 +737,7 @@ export class Hud {
         break
       }
       case 'crisis': this.openCrisis(false); break
-      case 'crharden': case 'crship': case 'crevac': case 'crshelter': case 'crpower': {
+      case 'crharden': case 'crship': case 'crevac': case 'crshelter': case 'crwindow': case 'crpower': {
         const b = g.state.bases.find(x => x.id === Number(arg))
         if (b) this.crisisAction(a, b)
         break
@@ -895,6 +896,9 @@ export class Hud {
     } else if (a === 'crevac') {
       const n = evacuees(g, b)
       if (n > 0) this.run(g.sendToStasis(b.id, n), `${n} 人回到方舟休眠。`)
+    } else if (a === 'crwindow') {
+      b.shelterWarned = b.shelterWarned ? undefined : true
+      this.ctl.sound('good')
     } else if (a === 'crshelter') {
       b.shelter = b.shelter ? undefined : true
       this.ctl.sound('good')
@@ -3228,6 +3232,8 @@ function seaCard(g: Game, b: BaseState): string {
   const next = fixed || m ? undefined : driftPath(g, b)[0]
   const state = m ? `搬遷中${m.held ? '（避風浪）' : ''}` : b.sea?.adrift ? '漂流中' : fixed ? '已下錨' : '推進器定位'
   const left = m ? Math.max(0, m.km - m.done) : 0
+  const only = !!b.shelter && !!b.shelterWarned && forecastsWaves(g)
+  const hs = seaHs(g, b.col, b.row), big = bigWave(hs), win = waveWindow(g), safe = sheltering(g, b)
   return `<h3>海況 <span class="muted">${state}</span></h3>
     ${m ? `<div class="card"><div class="title"><b>前往 ${g.tileName(m.col, m.row)}</b><button data-action="seastop">就地停下</button></div>
       <div class="bar"><i style="width:${(m.done / Math.max(1, m.km)) * 100}%"></i></div><div class="meta num">還有 ${f0(left)} km</div></div>` : ''}
@@ -3235,10 +3241,14 @@ function seaCard(g: Game, b: BaseState): string {
     ${grid([
       st('depth', '最淺水深', `${f1(t.shallowKm ?? 0)} km`, { cls: fixed ? 'good' : '', tip: fixed ? '錨抓住了海底，停電也不會漂走，但不能搬遷' : '太深，錨抓不到底' }),
       st('power', '海流', `${f2(c.ms)} m/s`, { sub: `往${compass(c.deg)}`, cls: c.eddy || c.storm ? 'warn' : '', tip: c.eddy ? '大渦旋正經過，水流比平常快' : c.storm ? '風暴推著水和平台走' : '平常的海流' }),
-      st('water', '現在浪高', `${f1(seaHs(g, b.col, b.row))} m`, { sub: `甲板離水 ${AIR_GAP_M} m`, cls: seaHs(g, b.col, b.row) > 5 ? 'warn' : '', tip: '隨風和風暴變化，單獨一道大浪可以到兩倍高。甲板架在立柱上，浪從底下穿過去' }),
+      st('water', '平均大浪', `${f1(hs)} m`, { cls: hs > 5 ? 'warn' : '', tip: '較高的那三分之一海浪的平均高度，也就是一般說的浪高。隨風和風暴變化' }),
+      st('risk', '最大單一浪', `約 ${f0(big.m)} m`, { sub: big.over > 0 ? `高過甲板底 ${f1(big.over)} m` : `甲板底離浪頭 ${f1(-big.over)} m`, cls: big.over > 0 ? 'bad' : big.over > -4 ? 'warn' : '', tip: `幾千道浪裡最高的一道，大約是平均大浪的兩倍。浪頭只有六成高出靜止的水面，甲板底離水 ${AIR_GAP_M} m，所以超過 30 m 的浪才會打上甲板` }),
       st('target', '定位用電', fixed ? '不用電' : `${f0(r?.want ?? 0)} kW`, { sub: fixed ? undefined : r && r.got < r.want * 0.98 ? `只供到 ${f0(r.got)} kW` : '供電足夠', cls: r && r.got < r.want * 0.98 ? 'bad' : '', tip: fixed ? '已經下錨，不需要推進器' : '推進器頂住海流要用的電。電力先供維生，再供定位，最後給工廠。不夠時電池能撐約 10 小時，之後哨站會漂走' }),
       st('house', '甲板位置', `${deck.used} / ${deck.slots}`, { sub: deck.coming ? `施工中 ${deck.coming} 個` : deck.used >= deck.slots ? '滿了' : `空位 ${deck.slots - deck.used} 個`, cls: deck.used >= deck.slots ? 'warn' : '', tip: DECK_TIP }),
     ])}
+    ${win ? `<div class="card warnlist"><div>${icon('risk')}<span>${g.loc(AGI_NAME)}預警：${windowWords(g, win)}可能出現極端巨浪。</span></div></div>` : ''}
+    <div class="autorow ${b.shelter ? 'on' : ''}" data-tip="停工避難|風暴或巨浪季一到，除了維生和發電，其他設施自動停工，所有人退到水密門後。巨浪打上甲板時，死亡機會降到十分之一，也沒有戶外意外。代價是那段時間停止生產和建造。"><span>${icon('shield')}<span class="one">風浪來時停工避難：<b>${b.shelter ? (safe ? '避難中' : '開') : '關'}</b></span></span><button data-action="crshelter" data-arg="${b.id}">${b.shelter ? '照常工作' : '開啟'}</button></div>
+    ${b.shelter && forecastsWaves(g) ? `<div class="autorow ${only ? 'on' : ''}" data-tip="巨浪季的避難時間|整季避難最安全，但整季停止生產。只在預警期間避難，其餘時間照常工作，仍有戶外意外的風險。"><span>${icon('clock')}<span class="one">巨浪季：<b>${only ? '只在預警期間避難' : '整季避難'}</b></span></span><button data-action="crwindow" data-arg="${b.id}">${only ? '改為整季' : '改為只在預警期間'}</button></div>` : ''}
     <div class="hint">設施要站在甲板上，甲板位置用完就不能再蓋，加蓋甲板模組可以增加。</div>
     ${fixed || m || b.sea?.adrift ? '' : `<div class="hint">想搬遷，就在地圖上點選目的地，再按「搬遷」。${next ? `如果停電，約 ${next.sol} sol 後會漂進 ${g.tileName(next.col, next.row)}。` : ''}</div>`}`
 }

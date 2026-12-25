@@ -10,6 +10,7 @@ import { buildRoute, keepTarget, launchPioneers, OVERLAND, pioneerPlan, routesOf
 import { answerNext, trialSites } from './nextgen'
 import { levelOf } from './hinterland'
 import { MOOR_KM } from './ocean'
+import { bigWave, crisisPeakHs, forecastsWaves, waveToll } from './waves'
 import { crisisCargo, evacuees, harden, hardenCost, readiness, type CrisisRecord } from './crisis'
 
 /**
@@ -282,6 +283,8 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     const cr = g.state.crisis
     if (crisisPlay === 'off') g.state.crisisNextT = Infinity
     if (cr?.phase === 'warn') crisisPops[cr.n] = g.groundPopulation()
+    // At sea sheltering is a standing order: back to work once the great waves are over.
+    if (!cr && g.terrain.ocean) for (const b of g.state.bases) b.shelter = undefined
     if (crisisPlay === 'prepare' && cr) {
       const left = (cr.start - g.state.t) / g.solSeconds
       for (const b of g.state.bases) {
@@ -289,7 +292,9 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
         if (cr.phase === 'warn' && (h.can === h.n || h.can >= 8 || left < 3)) harden(g, b)
         const r = readiness(g, b)
         if (!r) continue
-        b.shelter = !r.ok || r.hard.done < r.hard.total / 2
+        const hs = crisisPeakHs(g, b)
+        b.shelter = !r.ok || r.hard.done < r.hard.total / 2 || (hs !== undefined && waveToll(g, b, bigWave(hs).over, false).deaths > 0.3)
+        b.shelterWarned = r.ok && r.hard.done >= r.hard.total / 2 && forecastsWaves(g)
         if (left < 5) { const n = evacuees(g, b); if (n > 0) spend('evacuate', () => g.sendToStasis(b.id, n)) }
         else if (left < 40 && (!r.ok || h.can < h.n) && !holding && g.landersFree() > 0 && !g.state.missions.some(m => m.kind === 'transport' && m.baseId === b.id)) {
           const load = crisisCargo(g, b)

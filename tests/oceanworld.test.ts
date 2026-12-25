@@ -6,7 +6,9 @@ import { canAnnex } from '../src/sim/hinterland'
 import { arkLandingCheck } from '../src/sim/landing'
 import { buildRoute, routeBetween, tileKm } from '../src/sim/network'
 import { milestonesFor, optionalMilestone } from '../src/sim/saga'
-import { AIR_GAP_M, MOOR_KM, currentAt, deckOf, driftPath, holdKw, moored, movePlan, seaHs, startMove, stopMove } from '../src/sim/ocean'
+import { sheltering } from '../src/sim/crisis'
+import { AIR_GAP_M, bigWave, crestT, crisisPeakHs, drawWave, inWaveWindow, seaHs, waveHits, waveWindow } from '../src/sim/waves'
+import { MOOR_KM, currentAt, deckOf, driftPath, holdKw, moored, movePlan, startMove, stopMove } from '../src/sim/ocean'
 import { Terrain, TILE_COLS, TILE_ROWS } from '../src/sim/terrain'
 import { PLANETS } from '../src/data/registry'
 import * as THREE from 'three'
@@ -218,6 +220,9 @@ describe('ocean world', () => {
     add(g, b, 'solar', 'icemine', 'atmo')
     const dry = new Game({ seed: 'X', missionId: 'hibernation', arrivalIncDeg: 30, planetId: 'cold-arid-rocky' })
     const d = dry.foundBase(10, 18, 'D', 8, 4, rich)
+    const c0 = Terrain.center(b.col, b.row)
+    expect(eventDef('rogue_wave')!.weight(g, b)).toBe(0)
+    g.state.storms.push({ lat: c0.lat, lon: c0.lon, radius: 0.12, startT: 0, endT: 1e12 })
     for (const id of ['rogue_wave', 'whirlpool', 'pumice', 'flooding', 'sea_move']) {
       const def = eventDef(id)!
       expect(def.weight(dry, d), id).toBe(0)
@@ -235,7 +240,7 @@ describe('ocean world', () => {
 })
 
 describe('the sea in view', () => {
-  it('stays under the decks in the highest sea there is, and rises with a storm', () => {
+  it('stays under the decks in a cyclone, and rises with a storm', () => {
     const g = world()
     const b = find(g, t => t.waveM! < 3)
     const calm = seaHs(g, b.col, b.row)
@@ -244,17 +249,113 @@ describe('the sea in view', () => {
     expect(seaHs(g, b.col, b.row)).toBeGreaterThan(calm * 1.8)
     const u = waveUniforms(), w = new SeaWaves(u, new THREE.Vector3(1, 0, 0), 6e6, 5.5)
     w.aim(70, new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0))
-    w.update(0, 13, true)
+    w.update(0, 12, true)
     let top = 0, sq = 0, n = 0
     for (let t = 0; t < 40; t++) {
-      w.update(7.3, 13, true)
+      w.update(7.3, 12, true)
       for (let i = 0; i < 900; i++) {
         const y = w.at(new THREE.Vector3(1, (i % 30) * 23 / 6e6, Math.floor(i / 30) * 29 / 6e6))
         top = Math.max(top, y); sq += y * y; n++
       }
     }
-    expect(4 * Math.sqrt(sq / n)).toBeGreaterThan(11)
-    expect(4 * Math.sqrt(sq / n)).toBeLessThan(15)
+    expect(4 * Math.sqrt(sq / n)).toBeGreaterThan(10)
+    expect(4 * Math.sqrt(sq / n)).toBeLessThan(14)
     expect(top).toBeLessThan(AIR_GAP_M)
+  })
+})
+
+describe('waves over the deck', () => {
+  const season = (g: Game, severity = 1) => {
+    const t = g.state.t
+    g.state.crisis = { n: 0, phase: 'on', start: t, end: t + 24 * g.solSeconds, severity, deaths: {}, broken: {} }
+  }
+  const crowd = (g: Game) => {
+    const b = found(g, find(g, t => t.waveM! > 2.8 && t.waveM! < 3.4))
+    add(g, b, 'solar', 'icemine', 'atmo')
+    b.adults = 60
+    return b
+  }
+
+  it('pass under in a cyclone and come over in the great wave season', () => {
+    const g = world(), b = crowd(g)
+    season(g)
+    expect(bigWave(crisisPeakHs(g, b)!).over).toBeGreaterThan(0)
+    expect(bigWave(crisisPeakHs(g, b)!).m).toBeGreaterThan(30)
+    // Between two crests of the swell even the biggest passes under.
+    g.state.t = (crestT(g, 0) + crestT(g, 1)) / 2
+    expect(bigWave(seaHs(g, b.col, b.row)).over).toBeLessThan(0)
+    g.state.t = crestT(g, 1)
+    expect(seaHs(g, b.col, b.row)).toBeCloseTo(crisisPeakHs(g, b)!, 1)
+    for (let i = 0; i < 200; i++) expect(drawWave(g, 20)).toBeLessThanOrEqual(47)
+  })
+
+  it('kill and break things, far fewer people when the outpost shelters', () => {
+    const toll = (shelter: boolean, hard: boolean) => {
+      const g = world(), b = crowd(g)
+      season(g)
+      b.shelter = shelter
+      let dead = 0, broken = 0
+      for (let i = 0; i < 80; i++) {
+        b.adults = 60
+        for (const x of b.buildings) { x.broken = false; x.hard = hard }
+        waveHits(g, b, 34)
+        dead += 60 - b.adults
+        broken += b.buildings.filter(x => x.broken).length
+      }
+      return { dead: dead / 80, broken: broken / 80 }
+    }
+    const open = toll(false, false), ready = toll(false, true), safe = toll(true, false)
+    expect(open.dead).toBeGreaterThan(0.8)
+    expect(open.broken).toBeGreaterThan(0)
+    expect(ready.dead).toBeLessThan(open.dead * 0.7)
+    expect(ready.broken).toBeLessThan(open.broken)
+    expect(safe.dead).toBeLessThan(open.dead * 0.3)
+  })
+
+  it('leave an outpost alone when they pass under the deck', () => {
+    const g = world(), b = crowd(g)
+    waveHits(g, b, 29)
+    expect(b.adults).toBe(60)
+    expect(b.buildings.some(x => x.broken)).toBe(false)
+  })
+
+  it('are foreseen as a span of days once researched, and an outpost can shelter just then', () => {
+    const g = world(), b = crowd(g)
+    season(g)
+    const c = g.state.crisis!
+    const scan = () => {
+      let shut = 0, n = 0
+      for (g.state.t = c.start; g.state.t < c.end; g.state.t += 0.1 * g.solSeconds) { n++; if (sheltering(g, b)) shut++ }
+      return shut / n
+    }
+    b.shelter = true
+    b.shelterWarned = true
+    g.state.t = crestT(g, 1)
+    expect(waveWindow(g)).toBeUndefined()
+    expect(scan()).toBe(1)
+    g.state.unlocked.push('waveForecast')
+    for (let k = 0; crestT(g, k) < c.end; k++) {
+      g.state.t = crestT(g, k)
+      expect(inWaveWindow(g), `crest ${k}`).toBe(true)
+      expect(waveWindow(g)!.k).toBe(k)
+    }
+    const share = scan()
+    expect(share).toBeGreaterThan(0.25)
+    expect(share).toBeLessThan(0.7)
+    const wide = share
+    g.state.study = { pts: {}, done: ['weather'], bank: 0 }
+    expect(scan()).toBeLessThan(wide * 0.7)
+    expect(world().researchList().some(r => r.id === 'waveForecast')).toBe(true)
+  })
+
+  it('come with a warning from the AGI, once for each crest', () => {
+    const g = world(), b = crowd(g)
+    season(g)
+    g.state.unlocked.push('waveForecast')
+    const said = () => g.state.log.filter(l => l.text.includes('可能出現極端巨浪')).length
+    const until = crestT(g, 1)
+    for (let i = 0; i < 400 && g.state.t < until; i++) g.advance(0.05 * g.solSeconds)
+    expect(b.sea?.crest).toBe('0:1')
+    expect(said()).toBe(2)
   })
 })

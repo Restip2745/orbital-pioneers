@@ -7,7 +7,9 @@ import { STOCK_NAMES, type Game } from '../sim/game'
 import type { BaseState } from '../sim/state'
 import { breakable, crisisCargo, crisisDef, evacuees, hardenCost, prepared, readiness, type Readiness } from '../sim/crisis'
 import { POLICIES, policy, policyWait } from '../sim/policy'
+import { bigWave, crisisPeakHs, forecastsWaves, waveToll, waveWindow, windowWords } from '../sim/waves'
 import { unlocked } from '../sim/unlock'
+import { AGI_NAME } from '../data/agi'
 import { icon } from './icons'
 import { studyInPolicy, studySection } from './study'
 
@@ -45,6 +47,8 @@ function baseCard(g: Game, b: BaseState): string {
   const load = crisisCargo(g, b)
   const n = evacuees(g, b)
   const flying = supplied(g, b)
+  const waves = seaCheck(g, b)
+  const only = !!b.shelter && !!b.shelterWarned && forecastsWaves(g)
   const btn = (act: string, label: string, tip: string, o: { off?: boolean; on?: boolean } = {}) =>
     `<button class="${o.on ? 'active' : ''}" data-action="${act}" data-arg="${b.id}" data-tip="${esc(label)}|${esc(tip)}" ${o.off ? 'disabled' : ''}>${label}</button>`
   return `<div class="card crbase">
@@ -53,15 +57,40 @@ function baseCard(g: Game, b: BaseState): string {
       ${check(r.power.ok, '維生電力', `${f0(r.power.have)} / ${f0(r.power.need)} kW`, '危機期間預計的發電量，和讓所有人活下去需要的電力')}
       ${check(!short.length, '存量', short.length ? `還缺 ${short.join('、')}` : '夠用', '氧氣、水、食物，以及修理故障設施的零件，能不能用到危機結束')}
       ${check(half, '加固設施', `${r.hard.done} / ${r.hard.total}`, '加固過的設施，危機中的故障率只有四分之一；加固得越多，戶外意外也越少')}
-      <li class="mode"><span>${b.shelter ? '■' : '▶'}</span>危機期間<em>${b.shelter ? '停工避險' : '照常運作'}</em></li>
+      ${waves}
+      <li class="mode"><span>${b.shelter ? '■' : '▶'}</span>危機期間<em>${!b.shelter ? '照常運作' : only ? '只在預警期間避難' : '停工避難'}</em></li>
     </ul>
     <div class="crbtns">
       ${h.n ? btn('crharden', h.can && h.can < h.n ? `加固 ${h.can} 座` : '加固設施', `全部 ${h.n} 座要金屬 ${f1(h.metals)} t、零件 ${f1(h.parts)} t，之後五天建造人力 −30%。材料不夠就先加固維生設施。效果永久。基地現有金屬 ${f1(b.stock.metals)} t、零件 ${f1(b.stock.parts)} t。`, { off: !h.can }) : ''}
       ${!g.state.ship.landed && (load || flying) ? btn('crship', flying ? '補給已在路上' : '從方舟補給', load ? `派一艘登陸艇送下 ${Object.entries(load.stock).map(([k, v]) => `${STOCK_NAMES[k as 'food']} ${f1(v ?? 0)} t`).join('、')}` : '登陸艇已經出發', { off: flying || !load || g.landersFree() < 1 }) : ''}
       ${!r.power.ok ? btn('crpower', '加蓋發電設施', '打開這座哨站的建造清單') : ''}
       ${n > 0 ? btn('crevac', `送 ${n} 人回休眠`, '派登陸艇接走這座哨站養不起的人，回方舟休眠，之後可以再喚醒', { off: g.landersFree() < 1 }) : ''}
-      ${btn('crshelter', b.shelter ? '改為照常運作' : '改為停工避險', b.shelter ? `${on ? '現在' : '危機開始後'}只有維生和發電設施運轉，沒有人在外面冒險。按下後改為照常生產。` : `${on ? '立刻' : '危機開始後'}只留維生和發電設施運轉，不會有戶外意外，但停止生產。`, { on: b.shelter })}
+      ${btn('crshelter', b.shelter ? '改為照常運作' : '改為停工避難', b.shelter ? `${on ? '現在' : '危機開始後'}只有維生和發電設施運轉，沒有人在外面冒險。按下後改為照常生產。` : `${on ? '立刻' : '危機開始後'}只留維生和發電設施運轉，不會有戶外意外，但停止生產。`, { on: b.shelter })}
+      ${b.shelter && forecastsWaves(g) ? btn('crwindow', only ? '改為整季避難' : '只在預警期間避難', only ? '整個巨浪季都停工，最安全，但一直停止生產。' : `只在${g.loc(AGI_NAME)}預警的期間停工，其餘時間照常生產。沒有預警的時候仍有戶外意外的風險。`) : ''}
     </div></div>`
+}
+
+/** Lives a wave may cost, in words. */
+const lives = (n: number) => (n < 0.15 ? '幾乎不會有人罹難' : n < 1 ? '可能有人罹難' : `平均約 ${f0(n)} 人罹難`)
+
+/** At sea: the biggest wave to expect here, and what it does working on or sheltering. */
+function seaCheck(g: Game, b: BaseState): string {
+  const hs = crisisPeakHs(g, b)
+  if (hs === undefined) return ''
+  const w = bigWave(hs)
+  const at = (safe: boolean) => lives(waveToll(g, b, w.over, safe).deaths)
+  return check(w.over <= 0 || !!b.shelter, '最大單一浪', `約 ${f0(w.m)} m，${w.over > 0 ? `高過甲板底 ${f1(w.over)} m` : '從甲板下通過'}`,
+    `高峰時海浪平均約 ${f0(hs)} m，幾千道浪裡最大的一道約兩倍高。${w.over > 0 ? `每次高峰打上甲板一次：照常運作時${at(false)}，停工避難時${at(true)}。加固設施、先送人離開也會減少死傷。` : '這裡的浪多半打不到甲板，但仍可能出現更高的一道。'}`)
+}
+
+/** At sea: the span the AGI warns of, or why there is none. */
+function seaNews(g: Game): string {
+  if (!g.terrain.ocean) return ''
+  const w = waveWindow(g)
+  if (w) return `<div class="card warnlist"><div>${icon('risk')}<span><b>${g.loc(AGI_NAME)}預警</b>：${windowWords(g, w)}可能出現極端巨浪。</span></div></div>`
+  if (forecastsWaves(g)) return `<div class="hint">${g.loc(AGI_NAME)}會在極端巨浪可能出現前約 2 sol 指出是哪段期間。</div>`
+  const r = g.researchList().find(x => x.id === 'waveForecast')
+  return r ? `<div class="hint">現在還看不出極端巨浪哪幾天會來。研究點數累積到 ${r.at} 點，完成「${r.name}」後，${g.loc(AGI_NAME)}就能提前提示可能的期間。</div>` : ''
 }
 
 export interface CrisisView { title: string; desc: string; body: string; art: string }
@@ -94,7 +123,7 @@ export function crisisView(g: Game, end: boolean): CrisisView | null {
     art: def.art,
     title: on ? `${def.name}：還有 ${crisisSols(g)} sol 結束` : `預警：${crisisSols(g)} sol 後進入${def.name}`,
     desc: on ? '各哨站正在撐過危機。現在還可以調整：' : `${esc(def.cause)}（依據：${esc(def.sign)}。）`,
-    body: `${on ? '' : `<div class="card warnlist">${[...def.effects, `預計持續 ${Math.round((c.end - c.start) / g.solSeconds)} sol`].map(e => `<div>${icon('risk')}<span>${esc(e)}</span></div>`).join('')}</div>`}
+    body: `${seaNews(g)}${on ? '' : `<div class="card warnlist">${[...def.effects, `預計持續 ${Math.round((c.end - c.start) / g.solSeconds)} sol`].map(e => `<div>${icon('risk')}<span>${esc(e)}</span></div>`).join('')}</div>`}
       ${bases.length ? bases.map(b => baseCard(g, b)).join('') : '<div class="hint">目前沒有哨站受影響。</div>'}
       <div class="hint">${on ? '' : '關掉這個視窗後，隨時可以從「方舟」面板的「方針」分頁再打開。'}從方舟送維生物資會讓「連續自給」重新計算。</div>`,
   }
@@ -118,7 +147,7 @@ export function policyPanel(g: Game): string {
   const log = s.crisisLog ?? []
   const crisis = !def ? '' : s.crisis
     ? `<h3>行星危機</h3><div class="card warnlist"><div>${icon('risk')}<span><b>${esc(def.name)}</b>：${s.crisis.phase === 'on' ? `進行中，還有 ${crisisSols(g)} sol 結束` : `${crisisSols(g)} sol 後開始`}</span></div></div>
-      <div class="acts"><button class="act primary" data-action="crisis">${icon('shield')}<span><b>${s.crisis.phase === 'on' ? '查看各哨站狀況' : '準備各哨站'}</b><small>加固設施、補足存量、送人回休眠或停工避險</small></span></button></div>`
+      <div class="acts"><button class="act primary" data-action="crisis">${icon('shield')}<span><b>${s.crisis.phase === 'on' ? '查看各哨站狀況' : '準備各哨站'}</b><small>加固設施、補足存量、送人回休眠或停工避難</small></span></button></div>`
     : log.length ? `<h3>行星危機</h3><div class="hint">${esc(def.name)}會週期性出現，下一次約在 ${f0(((s.crisisNextT ?? s.t) - s.t) / g.solSeconds)} sol 後。</div>` : ''
   const past = log.length ? `<div class="card compact">${log.map((r, i) => `<div class="title"><span>第 ${i + 1} 次 · 第 ${Math.floor(r.start / g.solSeconds)} sol</span><span class="${r.deaths ? 'bad' : 'good'}">${r.deaths ? `罹難 ${r.deaths} 人` : '無人罹難'}</span></div>`).join('')}</div>` : ''
   const research = studyInPolicy(g) ? studySection(g) : ''

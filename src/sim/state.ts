@@ -225,8 +225,10 @@ export interface BaseState {
   fuelExport?: boolean
   /** Temporary labour multipliers from events. */
   mods?: { laborMul: number; until: number; why: string }[]
-  /** Sits the planet's crisis out: only life support and power run, nobody works outside. */
+  /** Sits the planet's crisis out (at sea: every storm): only life support and power run, nobody works outside. */
   shelter?: boolean
+  /** At sea: in the great wave season, shelters only while the AGI warns of extreme waves. */
+  shelterWarned?: boolean
   /** The mid-crisis repair was done: breakdowns halved until the crisis is over. */
   crisisGuard?: boolean
   /** What past decisions changed here for good. */

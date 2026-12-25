@@ -12,7 +12,8 @@ import { weatherAt } from './weather'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from './policy'
 import { REGIMES, buyPower, goodsDemand, refuseReform, regimeLean, regimeOf, setRegime, type RegimeId } from './regime'
 import { movePull, moverCount } from './moving'
-import { betterSpot, floats, moored, movePlan, seaHs, seaPos, startMove } from './ocean'
+import { betterSpot, floats, moored, movePlan, seaPos, startMove } from './ocean'
+import { AIR_GAP_M, CREST, drawWave, onDeck, seaHs } from './waves'
 import { recall, remember, scheduleFollowup, shiftTrust, trustOf } from './saga'
 
 /**
@@ -498,7 +499,8 @@ EVENTS.push({
       {
         label: '連夜築堤搶救', detail: '消耗 1 t 金屬與 1 t 零件，兩天內建造人力減半。',
         blocked: b.stock.metals < 1 || b.stock.parts < 1 ? '基地材料不足。' : '', trust: 3,
-        resolve: () => { b.stock.metals -= 1; b.stock.parts -= 1; g.addLaborMod(b, 0.5, 2, '築堤搶救'); return `${nm(g, ev)}帶人用冰岩塊和沙袋圍出臨時堤防，${name}保住了。` },
+        resolve: () => { b.stock.metals -= 1; b.stock.parts -= 1; g.addLaborMod(b, 0.5, 2, '築堤搶救'); return `${nm(g, ev)}帶人用冰岩塊和沙袋圍出臨時堤防，${name}保住了。`
+          },
       },
       {
         label: '架高基座', detail: '消耗 3 t 金屬與 1 t 零件，停機 5 sol。【長期影響】這座設施從此加固，故障和災損都大幅減少。',
@@ -1201,31 +1203,37 @@ EVENTS.push(
 
 // ── Ocean worlds ──────────────────────────────────────────────────────────
 
-/** Facilities that stand on deck and can be hit by a wave. */
-const onDeck = (g: Game, b: BaseState) => b.buildings.filter(x => x.done && !x.broken && x.def !== 'outpost' && x.def !== 'arkhull' && !x.annex && (g.buildingDef(x.def).deck ?? 1) > 0)
 const rough = (g: Game, b: BaseState) => g.stormOver(b.col, b.row) || (g.tile(b.col, b.row).waveM ?? 0) > 3
 
 EVENTS.push(
   {
     id: 'rogue_wave',
     art: 'storm',
-    // Now and then swells from different storms add up to one wave twice as high as the rest.
-    weight: (g, b) => (floats(g) && onDeck(g, b).length >= 2 ? (rough(g, b) ? 3 : 0.7) : 0),
+    // Swells from different storms add up to one wave twice as high as the rest. It passes under, but runs up the columns: only a high sea gets that far.
+    weight: (g, b) => (floats(g) && onDeck(g, b).length >= 2 && seaHs(g, b.col, b.row) >= 7 ? 4 : 0),
     create: (g, b) => {
       const x = victim(g, onDeck(g, b))
       const p = pickFor(g, b, FIXERS)
-      const m = Math.round(seaHs(g, b.col, b.row) * 2 + 3)
+      const m = Math.round(Math.min(AIR_GAP_M / CREST - 1, drawWave(g, seaHs(g, b.col, b.row))))
       return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, m } } : null
     },
     title: () => '瘋狗浪',
-    text: (g, ev, b) => `幾個方向的湧浪疊在一起，一道約 ${ev.vars.m} 公尺高的浪毫無預警地撞上「${b.name}」，浪頭沿著立柱竄上甲板。${g.buildingDef(String(ev.vars.def)).name}的外殼被打凹，固定栓斷了一半。${who(g, ev)}問：要怎麼處理？`,
+    text: (g, ev, b) => `幾個方向的湧浪疊在一起，一道約 ${ev.vars.m} 公尺高的浪毫無預警地撞上「${b.name}」。浪頭從甲板下掃過，水柱沿著立柱一路竄上甲板。${g.buildingDef(String(ev.vars.def)).name}的外殼被打凹，固定栓斷了一半。${who(g, ev)}問：要怎麼處理？`,
     options: (g, ev, b) => {
       const x = b.buildings.find(y => y.uid === ev.vars.uid)
       const name = g.buildingDef(String(ev.vars.def)).name
       return [
         {
-          label: '馬上搶修', detail: '消耗 1.5 t 零件，兩天內建造人力減半。', blocked: b.stock.parts < 1.5 ? '基地零件不到 1.5 t。' : '', trust: 2,
-          resolve: () => { b.stock.parts -= 1.5; g.addLaborMod(b, 0.5, 2, '海浪搶修'); return `${nm(g, ev)}帶人繫著安全索把固定栓一根根換掉，${name}保住了。` },
+          label: '馬上搶修', detail: '消耗 1.5 t 零件，兩天內建造人力減半。浪還很大，約 6% 機會有人被捲走。', blocked: b.stock.parts < 1.5 ? '基地零件不到 1.5 t。' : '', trust: 2,
+          resolve: () => {
+            b.stock.parts -= 1.5; g.addLaborMod(b, 0.5, 2, '海浪搶修')
+            const p = alive(g, ev)
+            if (p && g.roll(0.06)) {
+              g.removePerson(p.id, '在甲板上搶修時被浪捲走')
+              scheduleFollowup(g, b, 'memorial', 3 + g.random() * 4, [], { n0: nm(g, ev) })
+              return `固定栓換到最後一根時，又一道浪沿著立柱竄上來。${name}保住了，${nm(g, ev)}的安全索斷了。`
+            }
+            return `${nm(g, ev)}帶人繫著安全索把固定栓一根根換掉，${name}保住了。` },
         },
         {
           label: '等浪小了再修', detail: `${name}停機 8 sol，沒有人冒險。`,

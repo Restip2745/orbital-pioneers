@@ -78,6 +78,7 @@ export const RESEARCH = [
   { at: 10, id: 'stormWarning', name: '沙塵暴預警', effect: '沙塵暴警報由 1 sol 前提早到 2 sol 前；有氣象衛星時由 3 sol 前提早到 5 sol 前。哨站也會收到警報' },
   { at: 25, id: 'perchlorate', name: '過氯酸鹽處理', effect: '土壤毒性對溫室、化工廠和居民健康的影響 −80%' },
   { at: 35, id: 'dustShield', name: '電動除塵面板', effect: '太陽能板積塵速度 −80%。沙塵暴遮住的陽光無法補回' },
+  { at: 45, id: 'waveForecast', name: '巨浪預報', effect: '巨浪季中，守夜會提前約 2 sol 指出哪段期間可能出現極端巨浪，但算不出準確時刻，浪也不會因此變小' },
   { at: 50, id: 'sintering', name: '風化層燒結', effect: '居住艙、覆土屏蔽、登陸墊和重型發射場的金屬成本 −40%' },
   { at: 100, id: 'agronomy', name: '在地農藝學', effect: '溫室產量 +40%' },
 ] as const
@@ -2390,7 +2391,7 @@ export class Game {
   }
 
   /** `n` adults of an outpost die. */
-  private lose(where: BaseState, n: number, cause: string): void {
+  lose(where: BaseState, n: number, cause: string): void {
     if (n > 0) {
       where.adults -= n
       crisisLoss(this, where, 'deaths', n)
@@ -2483,7 +2484,7 @@ export class Game {
 
   /** Research topics that mean something on this world, as named there. */
   researchList(): { at: number; id: string; name: string; effect: string }[] {
-    return RESEARCH.filter(r => r.id !== 'dustShield' || panelsSoil(this)).map(r => {
+    return RESEARCH.filter(r => r.id === 'dustShield' ? panelsSoil(this) : r.id !== 'waveForecast' || this.terrain.ocean).map(r => {
       const effect = (!this.hasStorms && NO_STORMS[r.id]) || r.effect
       return { ...r, name: this.loc(r.name), effect: this.loc(effect) }
     })

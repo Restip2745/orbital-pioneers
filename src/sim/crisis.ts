@@ -18,6 +18,7 @@ import { crisisFor, type CrisisDef } from '../data/crises'
 import type { Game } from './game'
 import type { BaseState, BuildingState, Stock, TransportPayload } from './state'
 import { seaWear } from './ocean'
+import { forecastsWaves, inWaveWindow } from './waves'
 import { policyFx } from './policy'
 import { remember, shiftTrust } from './saga'
 
@@ -30,6 +31,8 @@ export interface CrisisState {
   severity: number
   /** The mid-crisis decision has been raised. */
   mid?: boolean
+  /** Ocean worlds: the last crest of the swell the AGI has warned of. */
+  warned?: number
   /** Recon teams in the field have been warned. */
   teams?: boolean
   /** People lost and facilities broken while it lasted, by base id. */
@@ -106,9 +109,13 @@ export function crisisOvercast(g: Game): boolean {
   return !!liveCrisis(g)?.def.globalStorm
 }
 
-/** This outpost is sitting the crisis out: only what keeps people alive runs. */
+/** This outpost is sitting the crisis out (at sea, any storm): only what keeps people alive runs. */
 export function sheltering(g: Game, b: BaseState): boolean {
-  return b.shelter === true && !!liveCrisis(g)
+  if (!b.shelter) return false
+  if (!g.terrain.ocean) return !!liveCrisis(g)
+  // Working on between the extreme waves takes a forecast of them.
+  if (liveCrisis(g)) return !b.shelterWarned || g.crisisPreview || !forecastsWaves(g) || inWaveWindow(g)
+  return g.stormOver(b.col, b.row)
 }
 
 /** Facilities that stay on while an outpost shelters. */
@@ -124,7 +131,7 @@ export function wearMul(g: Game, b: BaseState, x: BuildingState): number {
   const c = liveCrisis(g)
   if (!c) return m * (x.hard ? HARD_EVERYDAY : 1)
   m *= scaled(c.def.wear, c.severity) * (x.hard ? HARD_CRISIS : 1) * (b.crisisGuard ? 0.5 : 1)
-  return b.shelter && !runsInShelter(g, x) ? m * 0.3 : m
+  return sheltering(g, b) && !runsInShelter(g, x) ? m * 0.3 : m
 }
 
 /** Facilities that can break at all, and so can be reinforced. */
@@ -286,7 +293,7 @@ export function stepCrisis(g: Game, dtSols: number): void {
   if (s.t >= c.end) { finish(g, def); return }
   // Whoever goes on working outside takes the risk.
   const acc = ACCIDENT * c.severity
-  for (const b of s.bases) if (!b.shelter && b.adults > 0) {
+  for (const b of s.bases) if (!sheltering(g, b) && b.adults > 0) {
     const list = breakable(b)
     const hard = list.length ? list.filter(x => x.hard).length / list.length : 0
     g.accident(b, acc * policyFx(g, b).accidents * (1 - 0.75 * hard) * Math.min(OUTSIDE, b.adults) * dtSols, `「${def.name}」期間的戶外作業意外`)
@@ -313,7 +320,8 @@ function finish(g: Game, def: CrisisDef): void {
   ;(s.crisisLog ??= []).push({ n: c.n, name: def.name, start: c.start, end: c.end, deaths, broken })
   for (const b of s.bases) {
     b.crisisGuard = undefined
-    b.shelter = undefined
+    // At sea it is a standing order: every storm raises waves.
+    if (!g.terrain.ocean) b.shelter = undefined
     if (b.founded > c.start || g.basePopulation(b) === 0) continue
     const lost = c.deaths[b.id] ?? 0
     // The deaths themselves already cost trust; this is what people make of how it was handled.

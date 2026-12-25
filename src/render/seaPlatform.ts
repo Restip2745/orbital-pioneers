@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { AIR_GAP_M } from '../sim/ocean'
+import { AIR_GAP_M } from '../sim/waves'
 import { cloneModel } from './assets'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -9,8 +9,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * only slim columns pass through the surface, so the swell runs between them.
  *
  * Height: real rigs keep the underside of the deck about 13 to 20 m over still
- * water. The worst single waves here are some 26 m from trough to crest, about
- * 16 m of it above the mean, so AIR_GAP_M leaves two metres to spare.
+ * water. A cyclone's worst single waves here are some 26 m from trough to
+ * crest, about 16 m of it above the mean, and pass under AIR_GAP_M. Those of
+ * the great wave season can be higher and come over the deck (sim/waves.ts).
  *
  * Units are building units (60 m); y = 0 is the top of the deck.
  */
