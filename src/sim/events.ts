@@ -1,3 +1,4 @@
+import { studied } from './research'
 import { AGI } from '../data/agi'
 import type { Game } from './game'
 import { nightSpare } from './longnight'
@@ -197,10 +198,10 @@ export const EVENTS: EventDef[] = [
       return [
         ...opts,
         {
-          label: '就地隔離治療', detail: hasDoc ? '不動用藥品庫存，由基地的醫師照護。九成以上機會康復，期間基地人力下降。' : '不動用方舟資源。約七成機會康復，期間基地人力下降。',
+          label: '就地隔離治療', detail: `${hasDoc ? '不動用藥品庫存，由基地的醫師照護。九成以上' : studied(g, 'health') ? '不動用方舟資源。約八成五' : '不動用方舟資源。約七成'}機會康復，期間基地人力下降。`,
           resolve: () => {
             g.addLaborMod(b, 0.9, 5, `${nm(g, ev)}隔離治療`)
-            if (g.roll(hasDoc ? 0.92 : 0.7)) {
+            if (g.roll(studied(g, 'health') ? (hasDoc ? 0.97 : 0.85) : hasDoc ? 0.92 : 0.7)) {
               // Without a doctor the lungs may not fully recover.
               if (!hasDoc && g.roll(0.5)) scheduleFollowup(g, b, 'illness_after', 15 + g.random() * 20, ev.people, { n0: nm(g, ev) })
               return `${nm(g, ev)}撐過了最危險的一週，慢慢康復。${hasDoc ? '基地裡的醫師功不可沒。' : ''}`

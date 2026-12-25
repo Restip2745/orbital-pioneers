@@ -11,6 +11,7 @@
  * how big it has grown and what it already has, so the path away from the
  * ark's supply runs through the outposts themselves.
  */
+import { studied } from './research'
 import type { BuildingDef, BuildCategory } from '../data/types'
 import type { Game, Result } from './game'
 import { WHO } from './game'
@@ -327,7 +328,7 @@ export function stepWorkshops(g: Game, b: BaseState, output: Map<string, number>
     if (d.makesItems) {
       for (const [item, perSol] of Object.entries(d.makesItems)) {
         const key = `item:${item}`
-        b.works[key] = (b.works[key] ?? 0) + perSol * f * dtSols
+        b.works[key] = (b.works[key] ?? 0) + perSol * f * (id === 'cleanroom' && studied(g, 'fab') ? 1.4 : 1) * dtSols
         if (b.works[key] >= 1) {
           const n = Math.floor(b.works[key])
           b.works[key] -= n

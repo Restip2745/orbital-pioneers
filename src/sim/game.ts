@@ -1,7 +1,7 @@
 import type { BuildingDef, MissionProfile, PlanetArchetype, TechTier, ResourceBag } from '../data/types'
 import { SAVE_VERSION, migrateState } from '../save/migrate'
 import { DEFAULT_PLANET, PLANETS, getPlanet, getTier, localize, tierForPlanet, MISSION_PROFILES } from '../data/registry'
-import { stepRecon, reconResearch, reconDock, reconPreview, missionTraits, findAt, findMul } from './recon'
+import { stepRecon, reconDock, reconPreview, missionTraits, findAt, findMul } from './recon'
 import { MODULE_MAP, fabLine, shipCaps, LINE_NAMES, type ShipCaps } from '../data/modules'
 import { BULK_KEYS, blueprintOf, blueprintStats, type Blueprint } from './blueprint'
 import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type Seabed, type TileTruth } from './terrain'
@@ -13,6 +13,8 @@ import { maybeStartEvent, startMoveout, startReform, proposeBuilding, startFollo
 import { createYard, stepYard } from './shipyard'
 import { stepLiftoff } from './liftoff'
 import { WEAR_PER_SOL, crisisLifePower, crisisLoss, crisisOvercast, crisisPower, crisisSolar, crisisStorms, runsInShelter, sheltering, stepCrisis, wearMul } from './crisis'
+import { stepReserve } from './stormreserve'
+import { localGain, researchRate, stepStudy, studied } from './research'
 import { AVERAGE, clearsIn, climateAt, flightHold, panelsSoil, soiling, stepWeather, weatherAt } from './weather'
 import { MOOR_KM, holdPower, oceanBlock, seaHold, seaWork, stepOcean, warmth } from './ocean'
 import { policyFx } from './policy'
@@ -22,7 +24,7 @@ import { moveDue, stepMoving } from './moving'
 import { adoptFeatures, stepUnlocks } from './unlock'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
-  ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
+  ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
 } from './hinterland'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
 import { TRACKING, balancePower, hasLongNight, nightOk, nightRoom, sunPhase, type Balance } from './longnight'
@@ -175,6 +177,8 @@ export class Game {
   stopOnDecisions = false
   /** Rates are being worked out as if the coming crisis were here (see crisis.ts). */
   crisisPreview = false
+  /** Set while working out how things would look under a storm (sim/stormreserve.ts). */
+  stormPreview = false
 
   constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number; blueprint?: Blueprint; planetId?: string } | { load: GameState }) {
     if ('load' in opts) {
@@ -797,9 +801,10 @@ export class Game {
     if (left <= 0) return 0
     const r = b.rates
     const beds = Math.floor(r.housing - b.adults - b.children.reduce((a, c) => a + c.count, 0))
-    const air = r.net.oxygen / PERSON.oxygen, water = r.net.water / PERSON.water, food = r.net.food / PERSON.food
+    const useO = this.personUse('oxygen'), useW = this.personUse('water')
+    const air = r.net.oxygen / useO, water = r.net.water / useW, food = r.net.food / PERSON.food
     // Stores count too, a few months' worth: the farm and the air plant catch up as people arrive.
-    const stores = Math.min(b.stock.oxygen / PERSON.oxygen, b.stock.water / PERSON.water, b.stock.food / PERSON.food) / 120
+    const stores = Math.min(b.stock.oxygen / useO, b.stock.water / useW, b.stock.food / PERSON.food) / 120
     const power = Math.min(((r.night ? r.powerMean ?? 0 : r.powerGen) - r.powerUse) / this.personKwAt(b), nightRoom(this, b))
     const n = Math.min(left, 8, beds, Math.floor(Math.min(air, water, food) + stores), Math.floor(power))
     if (n <= 0) return 0
@@ -2244,6 +2249,7 @@ export class Game {
     stepOcean(this, dtSols)
     stepWeather(this, dtSols)
     stepLinks(this)
+    stepReserve(this)
     stepNetwork(this, dtSols)
     stepAnnexes(this)
     stepRegimes(this, dtSols)
@@ -2416,14 +2422,14 @@ export class Game {
     const st = this.tile(site.col, site.row)
     const dry = this.planet.dryFloor ?? 0.2
     switch (d.scalesWith) {
-      case 'ice': return (dry + 1.3 * st.ice * (d.deep ? 1 : Math.min(1, 8 / Math.max(1, st.iceDepthM)))) * findMul(this, site.col, site.row, 'ice')
+      case 'ice': return localGain(this, 'ice') * (dry + 1.3 * st.ice * (d.deep ? 1 : Math.min(1, 8 / Math.max(1, st.iceDepthM)))) * findMul(this, site.col, site.row, 'ice')
       case 'metal': return (0.2 + 1.3 * st.metal) * findMul(this, site.col, site.row, 'metal')
       case 'carbon': return (dry + 1.3 * (st.carbon ?? 0.5)) * findMul(this, site.col, site.row, 'carbon')
       case 'heat': return this.terrain.ocean ? warmth(this, site) : 0.2 + 1.3 * (st.heat ?? 0)
       // Rain swells the rivers: a storm overhead runs the turbines harder.
       case 'flow': return (0.15 + 1.3 * (st.flow ?? 0)) * (this.stormOver(site.col, site.row) ? 1.5 : wx ? wx.river : 1)
       // A gale is past the turbines' cut-out speed: most of them feather and stop.
-      case 'wind': return (0.25 + 1.1 * (st.wind ?? 0)) * (this.stormOver(site.col, site.row) ? 0.4 : wx ? wx.turbine : 1)
+      case 'wind': return localGain(this, 'wind') * (0.25 + 1.1 * (st.wind ?? 0)) * (this.stormOver(site.col, site.row) ? 0.4 : wx ? wx.turbine : 1)
       default: return 1
     }
   }
@@ -2449,6 +2455,11 @@ export class Game {
     }
   }
 
+  /** What one adult at an outpost uses up a sol, t: water and air go round further once recycling is worked out. */
+  personUse(k: 'food' | 'oxygen' | 'water'): number {
+    return PERSON[k] * (k !== 'food' && studied(this, 'loop') ? 0.85 : 1)
+  }
+
   /** Life-support power per person here, kW: more where cold air carries the heat off. */
   get personKw(): number {
     return PERSON.powerKw * (this.planet.lifePowerMul ?? 1)
@@ -2458,7 +2469,7 @@ export class Game {
   personKwAt(b: BaseState): number {
     const extra = (this.planet.lifePowerMul ?? 1) - 1
     const cave = !this.terrain.ocean && findAt(this, b.col, b.row)?.kind === 'lavaTube'
-    return PERSON.powerKw * (1 + (cave ? extra / 2 : extra)) * crisisLifePower(this)
+    return PERSON.powerKw * (1 + (cave ? extra / 2 : extra)) * crisisLifePower(this) * localGain(this, 'life')
   }
 
   /** Text written for Arden, in this world's words. */
@@ -2481,7 +2492,7 @@ export class Game {
 
   /** Is a region under a storm, or the whole world under the crisis's? */
   stormOver(col: number, row: number): boolean {
-    return crisisOvercast(this) || this.tileInStorm(col, row)
+    return this.stormPreview || crisisOvercast(this) || this.tileInStorm(col, row)
   }
 
   /**
@@ -2544,7 +2555,7 @@ export class Game {
     // Sitting out a long night in one hab (sim/events.ts long_night).
     const huddled = (b.huddle ?? 0) > s.t
     // Today's weather. Judging how an outpost would get through a crisis goes by an average day.
-    const wxAt = (site: { col: number; row: number }) => (this.crisisPreview ? AVERAGE : weatherAt(this, site.col, site.row))
+    const wxAt = (site: { col: number; row: number }) => (this.crisisPreview || this.stormPreview ? AVERAGE : weatherAt(this, site.col, site.row))
     const wx = wxAt(b)
     const labor = (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul * seaWork(this, b) * wx.work * (huddled ? HUDDLE.labor : 1)
 
@@ -2579,7 +2590,7 @@ export class Game {
         const kw = d.power * (d.staff > 0 ? staffRatio : 1) * (scalesPower(d) && site.annex ? 1 - loss : 1) * crisisPower(this, d)
         const now = site.annex ? wxAt(site) : wx
         // Turbines without a site rating (dense, even air) still turn with today's wind.
-        gen += kw * (scalesPower(d) ? this.groundFactor(d, site, now) : d.id === 'wind' ? now.turbine : 1)
+        gen += kw * (scalesPower(d) ? this.groundFactor(d, site, now) : d.id === 'wind' ? now.turbine * localGain(this, 'wind') : 1)
         avg += kw * (scalesPower(d) ? this.groundFactor(d, site) : 1)
       }
       if (d.power < 0) indUse += -d.power
@@ -2648,6 +2659,8 @@ export class Game {
       if (d.scalesWith && !scalesPower(d)) m *= this.groundFactor(d, site)
       if (d.drillKmPerSol && dtSols > 0) this.drill(b, d, m * opRatio * dtSols)
       if (d.needsOcean) m *= !b.ocean || s.ocean?.choice === 'protect' ? 0 : s.ocean?.choice === 'study' ? 0.6 : 1
+      if (d.id === 'chem') m *= localGain(this, 'chem')
+      if (d.id === 'seawater') m *= localGain(this, 'ocean')
       if (d.id === 'greenhouse' || d.id === 'chem') m *= 1 - 0.4 * tox
       if (d.id === 'greenhouse' && s.unlocked.includes('agronomy')) m *= 1.4
       let f = m * (runs ? opRatio : 1)
@@ -2673,8 +2686,8 @@ export class Game {
     const eaters = b.adults + kids * 0.5
     for (const n of power ? [net, usual] : [net]) {
       n.food -= eaters * PERSON.food * pol.food
-      n.oxygen -= eaters * PERSON.oxygen
-      n.water -= eaters * PERSON.water
+      n.oxygen -= eaters * this.personUse('oxygen')
+      n.water -= eaters * this.personUse('water')
       n.parts -= b.robots * ROBOT.parts
     }
 
@@ -2714,7 +2727,7 @@ export class Game {
       const shielded = Math.min(pop, shielding)
       // Warned in time of a burst from the star, people are under cover when it hits.
       const burst = !this.hasStorms && wx.dose > 1 && s.unlocked.includes('stormWarning') ? 1 + (wx.dose - 1) * 0.4 : wx.dose
-      const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5 * burst) / pop * pol.dose
+      const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5 * burst) / pop * pol.dose * (studied(this, 'health') ? 0.8 : 1)
       b.dose += rate * dtSols
       if (b.dose > 500) this.kill(b, (b.dose - 500) * 2e-7 * dtSols, '長期輻射劑量過高')
       if (tox > 0.75) this.kill(b, 0.00005 * dtSols, '土壤過氯酸鹽中毒')
@@ -3123,19 +3136,16 @@ export class Game {
 
   private stepResearch(dt: number): void {
     const s = this.state
-    let pts = 0
-    for (const m of s.missions) {
-      if (m.kind === 'recon' && m.phase === 'surface') pts += reconResearch(this, m)
-    }
-    pts += this.caps().research
-    for (const b of s.bases) pts += Math.min(b.adults, 20) * 0.05 + Math.min(b.robots, 20) * 0.01 + baseResearch(this, b)
-    s.research += pts * dt
-    for (const r of this.researchList()) {
+    const pts = researchRate(this) * dt
+    s.research += pts
+    const basics = this.researchList()
+    for (const r of basics) {
       if (s.research >= r.at && !s.unlocked.includes(r.id)) {
         s.unlocked.push(r.id)
         this.log('good', `環境研究突破：${r.name}（${r.effect}）。`)
       }
     }
+    stepStudy(this, pts, basics.every(r => s.unlocked.includes(r.id)))
   }
 
   private checkOutcome(): void {

@@ -3,7 +3,7 @@
  * with how sure it is and why. It informs and suggests; the commander decides.
  */
 import type { Game } from './game'
-import { OUTPOST_STORES, PERSON, STOCK_NAMES } from './game'
+import { OUTPOST_STORES, STOCK_NAMES } from './game'
 import type { ArkLandingCheck } from './landing'
 import { LAND_ELEV, nextPass } from './comms'
 import { reconPreview } from './recon'
@@ -25,11 +25,11 @@ const safe = (risk: number) => `${100 - Math.round(risk * 100)}%`
 const known = (g: Game, col: number, row: number) => g.tileView(col, row).surveyed
 
 /** The life-support stock that runs out first at the present rates, with what a delivery adds. Null = none is falling. */
-export function firstToRunOut(b: BaseState, p?: TransportPayload): { k: typeof LIFE[number]; sols: number } | null {
+export function firstToRunOut(g: Game, b: BaseState, p?: TransportPayload): { k: typeof LIFE[number]; sols: number } | null {
   const people = p ? p.colonists + p.crew : 0
   let first: { k: typeof LIFE[number]; sols: number } | null = null
   for (const k of LIFE) {
-    const use = people * PERSON[k] - b.rates.net[k]
+    const use = people * g.personUse(k) - b.rates.net[k]
     if (use <= 1e-6) continue
     const left = (b.stock[k] + (p?.stock[k] ?? 0)) / use
     if (!first || left < first.sols) first = { k, sols: left }
@@ -39,7 +39,7 @@ export function firstToRunOut(b: BaseState, p?: TransportPayload): { k: typeof L
 
 /** How long an outpost's stores last. */
 function supplies(g: Game, b: BaseState, lead: string, p?: TransportPayload): Forecast {
-  const f = firstToRunOut(b, p)
+  const f = firstToRunOut(g, b, p)
   const rough = g.state.crisis || b.rates.inStorm
   const n = f?.sols ?? FAR
   return {
@@ -64,7 +64,7 @@ export function forecastDelivery(g: Game, b: BaseState, p: TransportPayload): Fo
 
 /** An outpost asks for a decision: only worth a word when its stores are short. */
 export function forecastStores(g: Game, b: BaseState): Forecast | null {
-  const f = g.basePopulation(b) > 0 ? firstToRunOut(b) : null
+  const f = g.basePopulation(b) > 0 ? firstToRunOut(g, b) : null
   return f && f.sols < 40 ? supplies(g, b, `做決定時請一併考慮：「${b.name}」的`) : null
 }
 
@@ -89,7 +89,7 @@ export function forecastRecon(g: Game, col: number, row: number, robots: number,
 }
 
 export function forecastOutpost(g: Game, col: number, row: number, people: number): Forecast {
-  const air = people > 0 ? OUTPOST_STORES.oxygen / (people * PERSON.oxygen) : 0
+  const air = people > 0 ? OUTPOST_STORES.oxygen / (people * g.personUse('oxygen')) : 0
   const sure = known(g, col, row)
   return {
     text: `平安著陸的機會約 ${safe(g.landingRisk(col, row))}。${people > 0

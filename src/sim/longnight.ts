@@ -14,6 +14,7 @@ import { inertialToFixed, sunFixed } from './orbit'
 import { latLonFromDir } from './geo'
 import type { Game } from './game'
 import { PERSON } from './game'
+import { localGain } from './research'
 import type { BaseState } from './state'
 import { Terrain } from './terrain'
 
@@ -128,4 +129,4 @@ export function nightSpare(b: BaseState): number {
 export const nightOk = (b: BaseState): boolean => nightSpare(b) > -0.5
 
 /** How many more people the outpost can keep warm through the night. */
-export const nightRoom = (g: Game, b: BaseState): number => Math.max(0, Math.floor(nightSpare(b) / (PERSON.powerKw * (g.planet.lifePowerMul ?? 1))))
+export const nightRoom = (g: Game, b: BaseState): number => Math.max(0, Math.floor(nightSpare(b) / (PERSON.powerKw * (g.planet.lifePowerMul ?? 1) * localGain(g, 'life'))))

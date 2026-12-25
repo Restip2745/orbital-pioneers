@@ -3,7 +3,7 @@
  * PlanetArchetype.liftoff): what the first flight needs and where it stands.
  */
 import type { Game } from '../sim/game'
-import { liftoffNeeds, liftoffSite } from '../sim/liftoff'
+import { liftoffFuel, liftoffNeeds, liftoffSite } from '../sim/liftoff'
 import { icon } from './icons'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
@@ -24,7 +24,7 @@ export function liftoffPanel(g: Game): string {
     <div class="card">
       <div class="title"><b>${icon('ship')} ${esc(pad?.name ?? '發射場')}</b>${b ? `<span class="muted">${esc(b.name)}</span>` : ''}</div>
       <div class="desc">低軌道速度超過 11 km/s，化學火箭爬不出去。殖民地要自己造一枚核熱火箭，把 ${lo.adults} 個人送回軌道。</div>
-      <div class="meta">發射場需要：${chain.map(esc).join('、')}。首飛要燒 ${lo.fuelT} t 液氫：電解製氫廠很耗電，要先有足夠的地熱、核能或風力。</div>
+      <div class="meta">發射場需要：${chain.map(esc).join('、')}。首飛要燒 ${liftoffFuel(g)} t 液氫：電解製氫廠很耗電，要先有足夠的地熱、核能或風力。</div>
       ${b ? `<div class="meta">${need.length ? `還差：${need.map(esc).join('；')}` : '<span class="good">條件都齊了，下一個好天氣就發射。</span>'}</div>` : '<div class="hint">先建立哨站，讓方舟降落。</div>'}
     </div>`
 }

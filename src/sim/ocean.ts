@@ -30,6 +30,7 @@ import { annexAt, annexRange, regionSteps } from './hinterland'
 import { ROUTE, routesOf, tileKm } from './network'
 import { findAt } from './recon'
 import { CITY } from './saga'
+import { localGain } from './research'
 import { TILE_COLS, TILE_ROWS, Terrain, type TileTruth } from './terrain'
 import { clearAnnexes } from './oceanAnnex'
 import type { Annex, BaseState } from './state'
@@ -143,7 +144,7 @@ export function seaLoadKw(g: Game, b: BaseState): number {
   if (!floats(g) || moored(g, b)) return 0
   const p = seaPos(b)
   if (b.sea?.move && !b.sea.move.held) return TOW_KW * hullShare(b)
-  return holdKw(currentAt(g, p.lat, p.lon).ms) * hullShare(b)
+  return holdKw(currentAt(g, p.lat, p.lon).ms) * hullShare(b) * localGain(g, 'hold')
 }
 
 /** Output of the ocean-thermal plants (and the iron they pump up) at a site, 1 = the warmest sea on an ordinary day. */
@@ -298,7 +299,7 @@ export function movePlan(g: Game, b: BaseState, col: number, row: number): MoveP
     why: '', km, sols, kw, spare, path,
     cut: routesOf(g, b.id).map(r => g.state.bases.find(x => x.id === (r.a === b.id ? r.b : r.a))).filter((x): x is BaseState => !!x && tileKm(g, x.col, x.row, col, row) > ROUTE.maxKm),
     lost: (b.annexes ?? []).filter(a => regionSteps(col, row, a.col, a.row) > range),
-    holdThere: (v.shallowKm ?? Infinity) <= MOOR_KM ? 0 : holdKw(cur.ms) * hullShare(b),
+    holdThere: (v.shallowKm ?? Infinity) <= MOOR_KM ? 0 : holdKw(cur.ms) * hullShare(b) * localGain(g, 'hold'),
   }
   const busy = g.baseAt(col, row), taken = annexAt(g, col, row)
   if (moored(g, b)) plan.why = '這座哨站錨定在海底，不能搬。'
@@ -565,7 +566,7 @@ function stepEddies(g: Game, dt: number): void {
     x.said = true
     const p = seaPos(b)
     const days = Math.max(0, (angularDistance(p.lat, p.lon, x.lat, x.lon) * g.planet.radiusKm - EDDY_RAD_KM) / (Math.abs(x.vLon) * Math.cos(x.lat) * g.planet.radiusKm))
-    const kw = holdKw(x.ms + 0.1) * hullShare(b)
+    const kw = holdKw(x.ms + 0.1) * hullShare(b) * localGain(g, 'hold')
     const free = !moored(g, b)
     g.log(x.ms > 0.6 ? 'warn' : 'info', `一個大渦旋正朝「${b.name}」移動，約 ${Math.round(days)} sol 後抵達，水流最快每秒 ${x.ms.toFixed(1)} 公尺${free ? `，定位用電可能升到約 ${Math.round(kw)} kW` : ''}。`, {
       to: `b:${b.id}`, who: WHO.pilot, say: `浮標量到一個大渦旋，直徑快兩百公里，${x.warm ? '中心是暖水，溫差電廠會多發一點電' : '中心翻上冷水，溫差電廠的出力會掉'}。${free ? '它的水流會推著我們走，先把電準備好。' : '我們有錨，不會被帶走。'}`,

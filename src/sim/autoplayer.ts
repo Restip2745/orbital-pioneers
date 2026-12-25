@@ -249,6 +249,9 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   while (sol() < o.sols && !g.state.outcome) {
     // While the ark waits for its landers to come home before it lands, no new trips.
     const holding = arkLanding && !g.state.ship.landed && g.state.ship.stock.methalox < 150
+    // Introductions are read at once, as the dialogs do; the next one waits for that.
+    g.state.featureNews = undefined
+    if (g.state.budget) g.state.budget.news = undefined
     // Decisions first.
     for (const ev of [...(g.state.events ?? [])]) {
       resolveEvent(g, ev.id, firstOpen(ev.id))
@@ -533,12 +536,12 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       const home = g.state.bases[0]
       for (const b of g.state.bases) if (b !== home && !routesOf(g, b.id).length) buildRoute(g, home.id, b.id)
       const sh = g.state.ship
-      if (g.state.bases.length < 5 && sh.outpostKits < 1 && !sh.fabQueue.some(j => j.id === 'outpostKit')) g.queueFab('product', 'outpostKit')
+      if (g.state.bases.length < 5 && sh.outpostKits < 1 && !sh.fabQueue.some(j => j.id === 'kit')) g.queueFab('product', 'kit')
     }
 
     // Expand.
     if (g.state.bases.length && g.state.bases.length < (seaCity ? 5 : 4) && sol() - lastFound > 60 && !outpostFlying
-      && g.state.ship.outpostKits > 0 && g.state.ship.stasis >= 8 && g.landersFree() > 0 && (!frugal || g.state.ship.stock.methalox > RESERVE + 200)) {
+      && g.state.ship.outpostKits > 0 && g.state.ship.stasis >= 8 && g.landersFree() > 0 && (!frugal || g.state.ship.stock.methalox > (seaCity ? 250 : RESERVE + 200))) {
       if (foundAt()) lastFound = sol()
     }
 

@@ -13,6 +13,7 @@
  *  - Afterwards there is a tally, trust moves with it, and the next one is
  *    seen a little earlier, but is a little worse.
  */
+import { studied } from './research'
 import { crisisFor, type CrisisDef } from '../data/crises'
 import type { Game } from './game'
 import type { BaseState, BuildingState, Stock, TransportPayload } from './state'
@@ -118,7 +119,7 @@ export function runsInShelter(g: Game, x: BuildingState): boolean {
 
 /** Breakdown rate of one facility relative to an ordinary one on an ordinary day. */
 export function wearMul(g: Game, b: BaseState, x: BuildingState): number {
-  let m = (g.buildingDef(x.def).wear ?? 1) * policyFx(g, b).wear * (x.worn ? WORN_WEAR : 1)
+  let m = (g.buildingDef(x.def).wear ?? 1) * policyFx(g, b).wear * (x.worn ? WORN_WEAR : 1) * (studied(g, 'wear') ? 0.7 : 1)
   m *= seaWear(g, b)
   const c = liveCrisis(g)
   if (!c) return m * (x.hard ? HARD_EVERYDAY : 1)

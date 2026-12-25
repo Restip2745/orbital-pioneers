@@ -1047,8 +1047,9 @@ body.cine-on #hud, body.cine-on #toasts, body.cine-on #tip { opacity: 0; pointer
 .card.wx .warn.small svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 .chip.good { color: var(--good); } .chip.warn { color: var(--warn); }
 .card.wx .chip { padding: 1px 7px; }
-.wxf { display: flex; border-top: 1px solid var(--line); padding-top: 6px; }
-.wxd { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; line-height: 1.25; }
+/* Up to nine sols; past what fits, the rest goes on a second row (the panel redraws too often to scroll). */
+.wxf { display: grid; grid-template-columns: repeat(auto-fit, minmax(46px, 1fr)); row-gap: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
+.wxd { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; line-height: 1.25; }
 .wxd + .wxd { border-left: 1px solid var(--line); }
 .wxd i { font-style: normal; font-family: var(--mono); font-size: var(--fs-cap); color: var(--muted); }
 .wxd svg { width: 18px; height: 18px; color: var(--accent); margin: 2px 0; }
