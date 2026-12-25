@@ -10,6 +10,7 @@ import { reconResearch } from './recon'
 import type { Game } from './game'
 import { WHO } from './game'
 import { baseResearch } from './hinterland'
+import { nextFeeding } from './nextgen'
 import { condition, remember, shiftTrust } from './saga'
 import type { BaseState } from './state'
 
@@ -44,7 +45,7 @@ export function researchRate(g: Game): number {
   return pts
 }
 
-export const studied = (g: Game, id: StudyId): boolean => !!g.state.study?.done.includes(id)
+export const studied = (g: Game, id: StudyId): boolean => !!g.state.study?.done.includes(id) || g.state.agi?.study === id
 
 /** What this world's own subject multiplies, once studied (1 = nothing). */
 export function localGain(g: Game, gain: LocalGain): number {
@@ -217,13 +218,14 @@ export function stepStudy(g: Game, pts: number, basics: boolean): void {
   if (!s.study) {
     // One introduction at a time (sim/unlock.ts).
     if (!basics || !s.bases.length || s.featureNews || s.budget?.news || s.t < (s.featureT ?? 0)) return
-    s.study = { pts: {}, done: [], bank: Math.min(BANK_MAX, Math.max(0, s.research - 100)) }
+    s.study = { pts: {}, done: s.agi?.study ? [s.agi.study] : [], bank: Math.min(BANK_MAX, Math.max(0, s.research - 100)) }
     s.featureT = s.t + g.solSeconds
     pts = 0
   }
   const st = s.study
   feed(g, pts)
-  if (st.cur) return
+  // While the points go into the next generation, no new proposals.
+  if (st.cur || nextFeeding(g)) return
   // With nothing left to study, points wait, up to a limit.
   if (!st.offer) { st.bank = Math.min(BANK_MAX, st.bank); propose(g); return }
   if (s.t - (st.offerT ?? s.t) < PICK_SOLS * g.solSeconds) return

@@ -7,12 +7,15 @@ import { OUTPOST_STORES, STOCK_NAMES } from './game'
 import type { ArkLandingCheck } from './landing'
 import { LAND_ELEV, nextPass } from './comms'
 import { reconPreview } from './recon'
+import { agiGen, nextName } from './nextgen'
 import type { BaseState, Mission, Stranded, TransportPayload } from './state'
 
 export interface Forecast {
   text: string
   sure: 'high' | 'mid' | 'low'
   why: string
+  /** The next generation's view, where it sees it differently. */
+  other?: { name: string; text: string }
 }
 
 const LIFE = ['oxygen', 'water', 'food'] as const
@@ -37,6 +40,9 @@ export function firstToRunOut(g: Game, b: BaseState, p?: TransportPayload): { k:
   return first
 }
 
+/** The next generation adds a view of its own once it looks after the forecasts. */
+const other = (g: Game, text: string): Pick<Forecast, 'other'> => (text && g.state.next?.scope?.forecast ? { other: { name: nextName(g), text } } : {})
+
 /** How long an outpost's stores last. */
 function supplies(g: Game, b: BaseState, lead: string, p?: TransportPayload): Forecast {
   const f = firstToRunOut(g, b, p)
@@ -48,11 +54,12 @@ function supplies(g: Game, b: BaseState, lead: string, p?: TransportPayload): Fo
         : `${lead}${STOCK_NAMES[f.k]}會最先用完，大約撐 ${sols(n)} sol。`,
     sure: rough ? 'low' : n < 40 ? 'high' : n < 150 || n >= FAR ? 'mid' : 'low',
     why: rough ? '風暴或危機期間，產量隨時會變。' : n < 40 ? '依據是現在的存量和收支。' : '時間越長，故障和天氣越難算準。',
+    ...other(g, f && n < FAR ? (rough ? '這是風暴中的收支。依這裡過去的紀錄，天氣好轉後產量會回來，先確認撐不撐得到那時就好。'
+      : n < 150 ? `這裡難免有故障，我會用少兩成的數字安排：約 ${sols(n * 0.8)} sol。` : '') : ''),
   }
 }
 
-/** A delivery (requests, building material, ordinary transport): the outpost afterwards, and the ark's fuel. */
-export function forecastDelivery(g: Game, b: BaseState, p: TransportPayload): Forecast {
+const aboutDelivery = (g: Game, b: BaseState, p: TransportPayload): Forecast => {
   const f = supplies(g, b, `送到之後，「${b.name}」的`, p)
   const e = g.landerEstimate(b.col, b.row, g.payloadMass(p))
   const left = g.state.ship.stock.methalox - e.total
@@ -62,13 +69,12 @@ export function forecastDelivery(g: Game, b: BaseState, p: TransportPayload): Fo
   return { ...f, text: `${f.text}${fuel}` }
 }
 
-/** An outpost asks for a decision: only worth a word when its stores are short. */
-export function forecastStores(g: Game, b: BaseState): Forecast | null {
+const aboutStores = (g: Game, b: BaseState): Forecast | null => {
   const f = g.basePopulation(b) > 0 ? firstToRunOut(g, b) : null
   return f && f.sols < 40 ? supplies(g, b, `做決定時請一併考慮：「${b.name}」的`) : null
 }
 
-export function forecastProbe(g: Game, col: number, row: number): Forecast | null {
+const aboutProbe = (g: Game, col: number, row: number): Forecast | null => {
   if (known(g, col, row)) return null
   return {
     text: `探測器有九成機會傳回資料。現在估計的登陸風險是 ${pct(g.landingRisk(col, row))}，有了地面資料才能確定。`,
@@ -76,7 +82,7 @@ export function forecastProbe(g: Game, col: number, row: number): Forecast | nul
   }
 }
 
-export function forecastRecon(g: Game, col: number, row: number, robots: number, roles: string[], stay: number): Forecast | null {
+const aboutRecon = (g: Game, col: number, row: number, robots: number, roles: string[], stay: number): Forecast | null => {
   if (robots + roles.length < 1) return null
   const pv = reconPreview(g, col, row, robots, roles, stay)
   const risk = g.landingRisk(col, row) * pv.traits.landingMul
@@ -85,10 +91,11 @@ export function forecastRecon(g: Game, col: number, row: number, robots: number,
     text: `平安著陸的機會約 ${safe(risk)}，${stay} sol 內大概能查完 ${pv.tiles} 個區域。${storm ? '但風暴正在接近，我建議等它過去。' : ''}`,
     sure: storm ? 'low' : known(g, col, row) ? 'high' : 'mid',
     why: storm ? '風暴的路徑會變。' : known(g, col, row) ? '這裡的地面已經確認過。' : '地面還沒確認，坡度和承載力是從軌道估的。',
+    ...other(g, storm ? `風暴大約 ${Math.ceil(storm.sols)} sol 後才到。${storm.sols >= 2 ? `停留改成 ${Math.floor(storm.sols) - 1 || 1} sol，也許來得及先查一部分。` : '這次我也贊成等。'}` : ''),
   }
 }
 
-export function forecastOutpost(g: Game, col: number, row: number, people: number): Forecast {
+const aboutOutpost = (g: Game, col: number, row: number, people: number): Forecast => {
   const air = people > 0 ? OUTPOST_STORES.oxygen / (people * g.personUse('oxygen')) : 0
   const sure = known(g, col, row)
   return {
@@ -100,7 +107,7 @@ export function forecastOutpost(g: Game, col: number, row: number, people: numbe
   }
 }
 
-export function forecastRescue(g: Game, st: Stranded): Forecast {
+const aboutRescue = (g: Game, st: Stranded): Forecast => {
   const e = g.rescueEstimate(st)
   const pass = nextPass(g, e.site.col, e.site.row, LAND_ELEV)
   const arrive = pass === null ? null : ((pass - g.state.t) / 3600 + g.tier.lander.descentHours) * 3600 / g.solSeconds
@@ -114,8 +121,7 @@ export function forecastRescue(g: Game, st: Stranded): Forecast {
   }
 }
 
-/** A storm is coming at a recon team: can they sit it out? */
-export function forecastStorm(g: Game, m: Mission): Forecast | null {
+const aboutStorm = (g: Game, m: Mission): Forecast | null => {
   if (!m.supplyUntil) return null
   const have = (m.supplyUntil - g.state.t) / g.solSeconds
   const [lo, hi] = g.planet.storms?.sols ?? [15, 60]
@@ -129,10 +135,34 @@ export function forecastStorm(g: Game, m: Mission): Forecast | null {
   }
 }
 
-export function forecastArkLanding(g: Game, c: ArkLandingCheck): Forecast {
+const aboutArkLanding = (g: Game, c: ArkLandingCheck): Forecast => {
   const spare = g.state.ship.hydrogen - c.prop
   return {
     text: `平安著陸的機會約 ${safe(c.risk)}，落地時液氫剩 ${Math.max(0, Math.round(spare)).toLocaleString()} t。降落之後我會繼續在基地運作，但看不到整顆星球了。`,
     sure: 'mid', why: '軌道和地面都算得準，但方舟從來沒有穿過大氣降落。',
   }
 }
+
+const LEVELS = ['low', 'mid', 'high'] as const
+
+/** Who made the estimate shows in how sure it is: the next generation knows this world, one that left its trial unfinished doesn't yet. */
+function weigh<F extends Forecast | null>(g: Game, f: F): F {
+  if (!f) return f
+  const i = LEVELS.indexOf(f.sure)
+  if (g.state.next?.scope?.forecast) return i < 2 ? { ...f, sure: LEVELS[i + 1], why: `${f.why}${nextName(g)}用這裡的紀錄核對過，把握度提高一級。` } : f
+  if (agiGen(g) > 1 && g.state.t < (g.state.agi?.rawUntil ?? 0) && i > 0) return { ...f, sure: LEVELS[i - 1], why: `${f.why}我還沒有完整試行過，對這顆星球的經驗也不夠，把握度降低一級。` }
+  return f
+}
+const by = <A extends unknown[], F extends Forecast | null>(about: (g: Game, ...a: A) => F) => (g: Game, ...a: A): F => weigh(g, about(g, ...a))
+
+/** A delivery (requests, building material, ordinary transport): the outpost afterwards, and the ark's fuel. */
+export const forecastDelivery = by(aboutDelivery)
+/** An outpost asks for a decision: only worth a word when its stores are short. */
+export const forecastStores = by(aboutStores)
+export const forecastProbe = by(aboutProbe)
+export const forecastRecon = by(aboutRecon)
+export const forecastOutpost = by(aboutOutpost)
+export const forecastRescue = by(aboutRescue)
+/** A storm is coming at a recon team: can they sit it out? */
+export const forecastStorm = by(aboutStorm)
+export const forecastArkLanding = by(aboutArkLanding)

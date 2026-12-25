@@ -23,6 +23,7 @@ import type { BaseState } from './state'
 import { crisisOvercast } from './crisis'
 import { WHO } from './game'
 import { baseSpecialty, routeBetween, tileKm } from './network'
+import { nextRuns } from './nextgen'
 import { weatherAt } from './weather'
 
 /** Ground-to-ship central angle for a minimum elevation, rad. */
@@ -206,6 +207,8 @@ export function linkCut(g: Game, b: BaseState): string {
 
 /** Share of the current step an outpost's robots had the AGI to think for them (0–1). */
 export function agiFraction(g: Game, b: BaseState): number {
+  // The next generation runs in the outpost itself.
+  if (nextRuns(g, b)) return 1
   const frac = contactFractions(g)
   if (!linkCut(g, b)) return frac.get(b.id) ?? 0
   // Cut off from the sky: only the towers can lead out of the storm.

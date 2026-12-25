@@ -3,7 +3,9 @@ import { AGI_NAME } from '../data/agi'
 import type { StudyId } from '../data/studies'
 import type { Game } from '../sim/game'
 import { PICK_SOLS, choices, researchRate, studyCase, studyDef, studyList, studySols } from '../sim/research'
+import { nextFeeding } from '../sim/nextgen'
 import { icon } from './icons'
+import { nextCard } from './nextgen'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const time = (v: number) => (v === Infinity ? '目前沒有新的點數' : v < 1 ? '不到 1 sol 就能完成' : `約 ${Math.round(v)} sol 後完成`)
@@ -26,12 +28,12 @@ export function studySection(g: Game): string {
     const d = studyDef(g, st.cur)
     const have = st.pts[st.cur] ?? 0
     now = `<div class="card"><div class="title"><b>${icon(d.icon)} ${d.name}</b><span class="num muted">${Math.floor(have)} / ${d.points}</span></div>
-      ${bar(have, d.points)}<div class="meta">${d.effect}。${time(studySols(g, st.cur))}。</div>
+      ${bar(have, d.points)}<div class="meta">${d.effect}。${nextFeeding(g) ? '研究點數正投入下一代 AGI，這一項先暫停。' : `${time(studySols(g, st.cur))}。`}</div>
       <button data-action="studypick">換研究方向</button></div>`
   } else if (st.offer) now = `<div class="card"><div class="meta">${AGI_NAME}提出了新的研究方向，等你選擇。</div><button class="primary" data-action="studypick">選擇研究方向</button></div>`
   else now = `<div class="hint">${st.done.length >= studyList(g).length ? '所有研究方向都完成了。' : '其他方向要等相關設施開工後才能研究。'}</div>`
   const done = st.done.map(id => studyDef(g, id)).map(d => `<div class="card compact" data-tip="${esc(d.name)}|${esc(d.effect)}"><div class="title"><b>${d.name}</b><span class="badge good">已完成</span></div></div>`).join('')
-  return `${head}${now}${done}<div class="meta">基礎研究</div><div class="chips">${g.researchList().map(r => `<span class="chip good" data-tip="${esc(r.name)}|${esc(r.effect)}">${r.name}</span>`).join('')}</div>`
+  return `${head}${now}${nextCard(g)}${done}<div class="meta">基礎研究</div><div class="chips">${g.researchList().map(r => `<span class="chip good" data-tip="${esc(r.name)}|${esc(r.effect)}">${r.name}</span>`).join('')}</div>`
 }
 
 export function studyDialog(g: Game): { title: string; say: string; body: string; buttons: string } {
