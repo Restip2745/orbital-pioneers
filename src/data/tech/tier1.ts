@@ -1,4 +1,5 @@
 import type { TechTier } from '../types'
+import { AGI_NAME } from '../agi'
 
 /**
  * Tier 1 — the first generation of colony ship: fission reactor, nuclear
@@ -122,7 +123,7 @@ export const TIER1: TechTier = {
     },
     {
       id: 'commtower', name: '地面中繼塔', category: 'logistics',
-      description: '桅杆天線與中繼電台。有中繼塔的哨站彼此相距 800 km 內（通訊高地 1,500 km）或有路線相連，就能互相轉發，只要其中一座看得到方舟，整串都在線上。',
+      description: '桅杆天線與中繼電台。有中繼塔的哨站彼此相距 800 km 內（通訊高地 1,500 km）或有路線相連，就能互相轉發，只要其中一座看得到方舟，整串都在線上。遇到天災斷網時，也能借鄰近哨站的線路。',
       cost: { metals: 3, polymers: 1, parts: 1 }, labor: 12, power: -10, staff: 0,
     },
     {
@@ -185,7 +186,7 @@ export const TIER1: TechTier = {
   orbital: [
     {
       id: 'relay', name: '通訊中繼衛星',
-      description: '降低地面機器人的遙控延遲，機器人工作效率 +30%。',
+      description: `讓各哨站整天都連得上${AGI_NAME}，由它協助地面機器人判斷，工作效率 +30%。沙塵暴之類的天災會讓當地暫時斷網，機器人改用本地模型，效率較低。`,
       cost: { metals: 6, polymers: 2, parts: 4 }, buildSols: 15, shipPower: 20, robotEfficiency: 1.3,
     },
     {

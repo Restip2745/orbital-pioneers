@@ -33,6 +33,8 @@ export interface WeatherKind {
   dose?: number
   /** Landers stay put once it is this strong (0–1); a landing pad with beacons takes PAD_MARGIN more. */
   fly?: number
+  /** Drowns the broadband link to orbit: robots there lose the ark's AGI (sim/comms.ts). */
+  jams?: true
   /** How fast the panels get covered, share per sol (negative: it cleans them). */
   soil?: number
   // ── Look ──
@@ -160,7 +162,7 @@ const TALIS: PlanetWeather = {
   yearSols: 0, peakSol: 0, seasonK: 0, dayK: 22, airK: 0, heatPerK: 0, windMs: [0, 0], driftDeg: 0, pace: 0.3, soils: true,
   kinds: [
     { id: 'calm', name: '平靜', icon: 'star', tone: 'good', note: '沒有大氣，天空永遠是黑的。太空輻射在平均值附近，冰面安靜。', solar: 1.06, work: 1.03, dose: 0.85, soil: 0.001 },
-    { id: 'particles', name: '粒子風暴', icon: 'radiation', tone: 'bad', note: '恆星噴出的帶電粒子直接打在沒有磁場的地表。沒有屏蔽的人劑量大增，電子設備要切到安全模式。', work: 0.72, travel: 0.75, dose: 3, fly: 0.75 },
+    { id: 'particles', jams: true, name: '粒子風暴', icon: 'radiation', tone: 'bad', note: '恆星噴出的帶電粒子直接打在沒有磁場的地表。沒有屏蔽的人劑量大增，電子設備要切到安全模式。', work: 0.72, travel: 0.75, dose: 3, fly: 0.75 },
     { id: 'icefall', name: '冰晶落塵', icon: 'snow', tone: 'warn', note: '遠處噴口拋出的冰晶沿拋物線落回來。沒有空氣托著，落得又直又快，慢慢蓋住面板。', solar: 0.9, work: 0.94, soil: 0.03, precip: 'ice', rate: 0.45, frost: 0.4 },
     { id: 'tide', name: '潮汐震顫', icon: 'wxquake', tone: 'warn', note: '大衛星正在近點，冰殼被抬起又放下，地面不停微震，精細的施工得停下來。', work: 0.86, travel: 0.85 },
     { id: 'charge', name: '晨昏浮塵', icon: 'fog', note: '日夜交界的地表帶上靜電，細冰粒被斥離地面幾公分高，貼著冰面發出微光。', solar: 0.97, soil: 0.004, precip: 'ice', rate: 0.12 },
@@ -212,7 +214,7 @@ const LOWEN: PlanetWeather = {
     { id: 'snow', name: '降雪', icon: 'snow', note: '日面來的濕空氣在晨昏線上空遇冷，雪落在靠夜的一側。', solar: 0.75, work: 0.92, travel: 0.88, cloud: 0.85, haze: 2.5, precip: 'snow', rate: 0.6, frost: 0.8, tint: [0.66, 0.56, 0.54] },
     { id: 'fog', name: '冰霧', icon: 'fog', note: '暖濕空氣滑過冰冷的地面，凝成飄著冰晶的霧。', solar: 0.8, work: 0.94, travel: 0.82, fly: 0.85, haze: 7, tint: [0.72, 0.56, 0.52], frost: 0.3 },
     { id: 'foehn', name: '日面暖風', icon: 'temp', tone: 'good', note: '高空的暖空氣從日面回流、下沉，又乾又暖。', solar: 1.1, work: 1.05, haze: 0.8 },
-    { id: 'flare', name: '閃焰活躍', icon: 'radiation', tone: 'warn', note: '紅矮星表面連續爆發，照得到恆星的地方紫外線和質子都跟著升高。', solar: 1.12, work: 0.88, dose: 2 },
+    { id: 'flare', jams: true, name: '閃焰活躍', icon: 'radiation', tone: 'warn', note: '紅矮星表面連續爆發，照得到恆星的地方紫外線和質子都跟著升高。', solar: 1.12, work: 0.88, dose: 2 },
     { id: 'bake', name: '永晝晴空', icon: 'sun', note: '恆星釘在天上不動，地面燙得能煎蛋，天空沒有一片雲。', solar: 1.03, work: 0.92 },
     { id: 'hotwind', name: '熱沙風', icon: 'wind', tone: 'warn', note: '日面的上升氣流把四周的空氣抽進來，捲起燙人的沙。', solar: 0.85, work: 0.78, travel: 0.8, fly: 0.7, haze: 4, tint: [0.75, 0.42, 0.26], precip: 'dust', rate: 0.8 },
     { id: 'still', name: '永夜嚴寒', icon: 'star', note: '星光下的冰原，−110 °C，空氣幾乎不動。', work: 0.92 },
@@ -251,7 +253,7 @@ const GRAVEN: PlanetWeather = {
     { id: 'fog', name: '濃霧', icon: 'fog', tone: 'warn', note: '無風的清晨，地面的濕氣凝在原地，伸手不見五指。', solar: 0.8, work: 0.93, travel: 0.75, fly: 0.6, haze: 12, tint: [0.7, 0.74, 0.78], wet: 0.3 },
     { id: 'windy', name: '強風', icon: 'wind', tone: 'warn', note: '空氣密度是地球的三倍，每秒十五公尺的風就像地球上的暴風。', solar: 1.1, work: 0.8, travel: 0.88, wind: 0.8, fly: 0.5, cloud: 0.35 },
     { id: 'snow', name: '下雪', icon: 'snow', note: '氣溫降到冰點以下，雨變成又小又密的雪粒。', solar: 0.5, work: 0.84, travel: 0.75, fly: 0.8, cloud: 1, haze: 4, tint: [0.7, 0.74, 0.8], precip: 'snow', rate: 0.75, frost: 0.95 },
-    { id: 'ash', name: '火山灰', icon: 'wxhaze', tone: 'bad', note: '火山灰從灰暗的天空不停落下，像下著一場黑色的雪。', cloud: 1, haze: 6, tint: [0.3, 0.28, 0.27], precip: 'ash', rate: 0.8 },
+    { id: 'ash', jams: true, name: '火山灰', icon: 'wxhaze', tone: 'bad', note: '火山灰從灰暗的天空不停落下，像下著一場黑色的雪。', cloud: 1, haze: 6, tint: [0.3, 0.28, 0.27], precip: 'ash', rate: 0.8 },
   ],
   storm: { cloud: 1, haze: 5, tint: [0.34, 0.38, 0.45], precip: 'rain', rate: 1, wet: 1 },
   globe: { cloud: [1, 1, 1], heightKm: 26, cover: w => [smooth(0.3, 0.88, w), 0] },

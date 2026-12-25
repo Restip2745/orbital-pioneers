@@ -6,15 +6,24 @@
  *  - outposts talk to the ship (and through it, to each other) only during a
  *    pass, unless a relay satellite or a chain of ground relay towers links
  *    them in.
- * Out of contact, an outpost runs on its own: teleoperated robots slow down
- * and its reports wait for the next pass.
+ * Out of contact, an outpost runs on its own: its robots fall back from the
+ * ark's AGI to their own local models and slow down, and its reports wait for
+ * the next pass.
+ *
+ * A storm over an outpost (or a burst of particles from the star) cuts the
+ * broadband link to orbit even with a relay satellite up. Text still gets
+ * through on the emergency channel, so reports and requests go on, but the
+ * robots lose the AGI until it clears, unless relay towers lead out of it.
  */
 import type { Game } from './game'
 import { Terrain } from './terrain'
 import { DEG, angularDistance } from './geo'
 import { subSatellitePoint } from './orbit'
 import type { BaseState } from './state'
+import { crisisOvercast } from './crisis'
+import { WHO } from './game'
 import { baseSpecialty, routeBetween, tileKm } from './network'
+import { weatherAt } from './weather'
 
 /** Ground-to-ship central angle for a minimum elevation, rad. */
 export function coverageAngle(g: Game, minElevDeg: number): number {
@@ -81,6 +90,17 @@ export function towerRange(g: Game, a: BaseState, b: BaseState): number {
   return baseSpecialty(g, a).id === 'highland' || baseSpecialty(g, b).id === 'highland' ? 1500 : 800
 }
 
+/** Two outposts pass the link to each other: tower to tower (by range or along a route), or one without a tower next door to one. */
+function joined(g: Game, a: BaseState, b: BaseState): boolean {
+  const n = Number(hasTower(g, a)) + Number(hasTower(g, b))
+  if (!n) return false
+  const km = tileKm(g, a.col, a.row, b.col, b.row)
+  return n === 2 ? km <= towerRange(g, a, b) || !!routeBetween(g, a.id, b.id)?.done : km <= NEAR_TOWER_KM
+}
+
+/** A base without a tower still hears a tower base this close. */
+const NEAR_TOWER_KM = 400
+
 let contactMemo: { t0: number; t: number; sig: string; frac: Map<number, number> } | null = null
 
 /** Bases in view at one instant, with the tower chain passing the link along. */
@@ -104,7 +124,7 @@ function linkedAt(g: Game, t: number): Set<number> {
     // A base without a tower still hears a tower base next door (one hop).
     for (const b of s.bases) {
       if (set.has(b.id) || hasTower(g, b)) continue
-      if (towers.some(o => set.has(o.id) && tileKm(g, b.col, b.row, o.col, o.row) <= 400)) { set.add(b.id); grew = true }
+      if (towers.some(o => set.has(o.id) && tileKm(g, b.col, b.row, o.col, o.row) <= NEAR_TOWER_KM)) { set.add(b.id); grew = true }
     }
   }
   return set
@@ -155,5 +175,76 @@ export function contactVia(g: Game, b: BaseState): 'relay' | 'tower' | 'pass' | 
   return 'tower'
 }
 
-/** Robots out of contact can't be teleoperated: they fall back to slow autonomy. */
+/** Robots that can't reach the AGI think with their own local models, more slowly. */
 export const OFFLINE_ROBOT_EFF = 0.7
+
+// ── The AGI's service to the outposts ────────────────────────────────────
+
+/** How strong radio-drowning weather must be to cut the link, and how weak before it is back (so it doesn't flicker). */
+const CUT_AT = 0.6
+const BACK_AT = 0.4
+
+/** Share of a storm's radius where it is thick enough to drown the link; a dish still gets through its edges. */
+const STORM_CORE = 0.6
+const STORM_CORE_BACK = 0.75
+
+function stormDeep(g: Game, b: BaseState): boolean {
+  if (crisisOvercast(g)) return true
+  const share = b.localModels ? STORM_CORE_BACK : STORM_CORE
+  return g.state.storms.some(st => g.tileInStorm(b.col, b.row, { ...st, radius: st.radius * share }))
+}
+
+/** What cuts an outpost's broadband link to orbit right now (its name), or ''. */
+export function linkCut(g: Game, b: BaseState): string {
+  // The AGI came down with the ark: nothing to cut there.
+  if (g.state.ship.landed?.baseId === b.id) return ''
+  if (stormDeep(g, b)) return weatherAt(g, b.col, b.row).kind.name
+  if (g.crisisPreview) return ''
+  const wx = weatherAt(g, b.col, b.row)
+  return wx.kind.jams && wx.k > (b.localModels ? BACK_AT : CUT_AT) ? wx.kind.name : ''
+}
+
+/** Share of the current step an outpost's robots had the AGI to think for them (0–1). */
+export function agiFraction(g: Game, b: BaseState): number {
+  const frac = contactFractions(g)
+  if (!linkCut(g, b)) return frac.get(b.id) ?? 0
+  // Cut off from the sky: only the towers can lead out of the storm.
+  let best = 0
+  const seen = new Set([b.id])
+  const queue = [b]
+  for (let at = queue.pop(); at; at = queue.pop()) {
+    for (const o of g.state.bases) {
+      if (seen.has(o.id) || !joined(g, at, o)) continue
+      seen.add(o.id)
+      if (linkCut(g, o)) { if (hasTower(g, o)) queue.push(o) } else best = Math.max(best, frac.get(o.id) ?? 0)
+    }
+  }
+  return best
+}
+
+/** What keeps the AGI from an outpost that is otherwise linked all day (its name), or ''. */
+export function agiCut(g: Game, b: BaseState): string {
+  const why = linkCut(g, b)
+  return why && (hasRelaySat(g) || g.state.ship.landed) && linkedNow(g, b) && agiFraction(g, b) < 0.5 ? why : ''
+}
+
+/** Once a step: the AGI says when it loses an outpost's robots, and when it has them back. */
+export function stepLinks(g: Game): void {
+  const s = g.state
+  for (const b of s.bases) {
+    const why = agiCut(g, b)
+    if (!!why === !!b.localModels) continue
+    if (why) {
+      b.localModels = why
+      const first = !s.cutTold
+      s.cutTold = true
+      g.log('warn', `${why}切斷了「${b.name}」的連線，機器人改用本地模型，效率下降。`, {
+        to: ['ship', `b:${b.id}`], who: WHO.agi,
+        say: `${why}切斷了「${b.name}」的連線。平常那裡的機器人由我協助判斷，現在改用自己的本地模型，會慢一些，但不會停。${first ? '緊急頻道還傳得出文字，回報和請求不受影響。' : ''}`,
+      })
+    } else {
+      delete b.localModels
+      g.log('info', `「${b.name}」恢復連線，機器人的效率回來了。`, { to: ['ship', `b:${b.id}`], who: WHO.agi, say: `「${b.name}」重新連上了，機器人又有我幫忙，效率回到平常。` })
+    }
+  }
+}

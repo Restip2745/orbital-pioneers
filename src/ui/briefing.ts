@@ -9,6 +9,7 @@ import { DEG } from '../sim/geo'
 import { circularSpeed } from '../sim/orbit'
 import { icon } from './icons'
 import { talkingFace } from './faces'
+import { AGI, AGI_NAME } from '../data/agi'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
@@ -16,7 +17,9 @@ const n0 = (v: number) => Math.round(v).toLocaleString()
 
 export interface BriefingPage {
   title: string
-  /** What the captain says (HTML). */
+  /** Given by the ark's AGI instead of the captain: what the instruments know. */
+  agi?: boolean
+  /** What the speaker says (HTML). */
   say: string
   /** Facts shown under the speech (HTML). */
   body: string
@@ -59,7 +62,7 @@ export function briefingPages(g: Game): BriefingPage[] {
     {
       title: '抵達報告',
       say: `指揮官，${esc(ship)}已經完成入軌點火，進入 ${esc(p.name)} 的 ${n0(s.orbit.altKm)} km 停泊軌道，傾角 ${inc}°。
-        航程結束，全船系統正常。${n0(sh.stasis)} 名休眠者${sh.embryos ? `和 ${n0(sh.embryos)} 個胚胎` : ''}都還在艙裡等著，
+        航程結束，全船系統正常；這一路是 ${AGI_NAME} 把船帶過來的。${n0(sh.stasis)} 名休眠者${sh.embryos ? `和 ${n0(sh.embryos)} 個胚胎` : ''}都還在艙裡等著，
         我和 ${sh.crew - 1} 名清醒船員聽候你的指揮。`,
       body: `<div class="bf-grid">
           ${cell('person', '清醒船員', `${sh.crew}`)}
@@ -82,8 +85,9 @@ export function briefingPages(g: Game): BriefingPage[] {
     },
     {
       title: `我們對 ${esc(p.name)} 的了解`,
-      say: `進場途中我們用望遠鏡看了它好幾個月，大的輪廓已經清楚：${esc(p.description)}
-        但是地表細節幾乎還是空白。哪裡有冰、哪裡平坦、地面撐不撐得住基地，現在都只是猜測。`,
+      agi: true,
+      say: `你們還在睡的時候，我用望遠鏡看了它好幾個月，大的輪廓已經清楚：${esc(p.description)}
+        但是地表細節幾乎還是空白。哪裡有冰、哪裡平坦、地面撐不撐得住基地，現在都只是推測。之後我每次估算，都會告訴你把握有多大。`,
       body: `<h3>已經確定</h3>
         <div class="bf-grid">
           ${cell('planet', '半徑', `${n0(p.radiusKm)} km`)}
@@ -176,15 +180,15 @@ export class Briefing {
     const pages = briefingPages(g)
     const i = Math.min(pages.length - 1, g.state.briefing ?? 0)
     const pg = pages[i]
-    const cap = captainOf(g)
+    const cap = pg.agi ? AGI : captainOf(g) ?? AGI
     const last = i === pages.length - 1
     const tut = !!g.state.tutorial?.enabled
     el.innerHTML = g.loc(`<div class="modal panel briefing">
       <div class="bf-head"><span class="bf-tag num">艦長簡報 · ${i + 1} / ${pages.length}</span><h2>${pg.title}</h2></div>
       <div class="bf-say">
-        ${cap ? `<div class="bf-face">${talkingFace(cap)}</div>` : ''}
+        <div class="bf-face">${talkingFace(cap)}</div>
         <div class="bf-speech">
-          ${cap ? `<div class="bf-who"><b>${esc(cap.name)}</b> <span class="muted">${esc(cap.role)} · ${esc(g.tier.ship.name)}</span></div>` : ''}
+          <div class="bf-who"><b>${esc(cap.name)}</b> <span class="muted">${esc(cap.role)} · ${esc(g.tier.ship.name)}</span></div>
           <p>${pg.say}</p>
         </div>
       </div>

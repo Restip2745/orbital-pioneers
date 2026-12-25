@@ -257,7 +257,7 @@ export function stepCrisis(g: Game, dtSols: number): void {
     s.crisis = { n, phase: 'warn', start, end: start + def.sols * severity * sol, severity, deaths: {}, broken: {} }
     s.crisisNews = 'warn'
     g.interrupted = true
-    g.log('warn', `預警：約 ${Math.round((start - s.t) / sol)} sol 後進入「${def.name}」，預計持續 ${Math.round(def.sols * severity)} sol。`, { to: 'ship', who: '系統|通訊|領航', say: `「${def.name}」快來了，大約還有 ${Math.round((start - s.t) / sol)} sol。各哨站該開始準備了。` })
+    g.log('warn', `預警：約 ${Math.round((start - s.t) / sol)} sol 後進入「${def.name}」，預計持續 ${Math.round(def.sols * severity)} sol。`, { to: 'ship', who: 'AGI', say: `「${def.name}」快來了，大約還有 ${Math.round((start - s.t) / sol)} sol。各哨站該開始準備了。` })
     return
   }
   if (c.phase === 'warn') {
@@ -275,7 +275,7 @@ export function stepCrisis(g: Game, dtSols: number): void {
     if (def.globalStorm) s.storms.push({ id: s.nextId++, lat: 0, lon: 0, radius: Math.PI, maxRadius: Math.PI, global: true, crisis: true, startT: s.t, endT: c.end })
     s.crisisNews = 'start'
     g.interrupted = true
-    g.log('bad', `「${def.name}」開始了，預計持續 ${Math.round((c.end - c.start) / sol)} sol。`, { to: ['ship', ...s.bases.map(b => `b:${b.id}`)] })
+    g.log('bad', `「${def.name}」開始了，預計持續 ${Math.round((c.end - c.start) / sol)} sol。`, { to: ['ship', ...s.bases.map(b => `b:${b.id}`)], who: 'AGI' })
     g.onEvent('crisis', { phase: 'start' })
     return
   }
@@ -324,7 +324,7 @@ function finish(g: Game, def: CrisisDef): void {
   s.crisisNextT = c.start + def.every * (0.95 + 0.1 * g.random()) * g.solSeconds
   s.crisisNews = 'end'
   g.interrupted = true
-  g.log(deaths ? 'warn' : 'good', `「${def.name}」結束。${deaths ? `失去 ${deaths} 人` : '無人死亡'}，${broken} 座設施故障過。`, { to: ['ship', ...s.bases.map(b => `b:${b.id}`)] })
+  g.log(deaths ? 'warn' : 'good', `「${def.name}」結束。${deaths ? `失去 ${deaths} 人` : '無人死亡'}，${broken} 座設施故障過。`, { to: ['ship', ...s.bases.map(b => `b:${b.id}`)], who: 'AGI' })
   g.onEvent('crisis', { phase: 'end' })
 }
 

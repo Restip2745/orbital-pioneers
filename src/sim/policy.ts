@@ -8,6 +8,7 @@ import type { Game } from './game'
 import type { BaseState } from './state'
 import { regimeFx, regimeOf } from './regime'
 import { shiftTrust } from './saga'
+import { AGI_NAME } from '../data/agi'
 
 export type PolicyAxis = 'hours' | 'rations' | 'safety' | 'robots'
 
@@ -98,9 +99,9 @@ export const POLICIES: PolicyDef[] = [
   {
     id: 'robots', name: '機器人', icon: 'robot',
     options: [
-      { id: 'normal', name: '遙控為主', pro: '', con: '', fx: {} },
+      { id: 'normal', name: `${AGI_NAME}協助`, pro: '', con: '', fx: {} },
       {
-        id: 'free', name: '放手自主', pro: '機器人工作 +8%，和方舟失聯時幾乎不受影響', con: '行為異常的事件多一倍半',
+        id: 'free', name: '放手自主', pro: '機器人工作 +8%，斷網時幾乎不受影響', con: '行為異常的事件多一倍半',
         fx: { robots: 1.08, offline: 0.95, events: { robot: 2.5 } },
       },
       {

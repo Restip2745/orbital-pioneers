@@ -154,6 +154,8 @@ export interface BaseState {
   stormWarned?: number
   /** Bad weather already noted in the log (condition id). */
   wxSaid?: string
+  /** What has cut its robots off from the ark's AGI, while a relay satellite or the landed ark would otherwise keep them linked (sim/comms.ts). */
+  localModels?: string
   adults: number
   children: Cohort[]
   gestating: Cohort[]
@@ -513,6 +515,8 @@ export interface GameState {
   missions: Mission[]
   storms: Storm[]
   stormObs?: StormObs[]
+  /** The AGI has explained once what a cut link means. */
+  cutTold?: boolean
   /** Recon missions with a storm bearing down, waiting for the player to decide. */
   stormAlerts?: number[]
   /** Newly sighted storms the player hasn't been told about yet. */

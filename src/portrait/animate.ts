@@ -33,6 +33,8 @@ function showFrame(group: Element | null, frame: string): void {
 export function animatePortrait(root: Element, opts: AnimateOptions = {}): PortraitAnimator {
   const mouth = root.querySelector('.op-mouth')
   const eyes = root.querySelector('.op-eyes')
+  // The ark's AGI has no face: its light pattern ripples instead (CSS).
+  const mark = root.querySelector('.agi-mark')
   const frameMs = opts.frameMs ?? 85
   let talking = false
   let talkTimer = 0
@@ -43,7 +45,7 @@ export function animatePortrait(root: Element, opts: AnimateOptions = {}): Portr
 
   // Chatter: mostly open shapes, a closed frame now and then reads as syllable breaks.
   const step = () => {
-    if (!talking || dead) return
+    if (!talking || dead || !mouth) return
     const r = Math.random()
     let next = r < 0.18 ? '0' : r < 0.5 ? '1' : r < 0.78 ? '2' : '3'
     if (next === last) next = next === '0' ? '1' : '0'
@@ -70,6 +72,7 @@ export function animatePortrait(root: Element, opts: AnimateOptions = {}): Portr
     talk(on: boolean) {
       if (on === talking) return
       talking = on
+      mark?.classList.toggle('talk', on)
       window.clearTimeout(talkTimer)
       window.clearTimeout(stopTimer)
       if (on) step()

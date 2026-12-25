@@ -1,3 +1,4 @@
+import { AGI } from '../data/agi'
 import type { Game } from './game'
 import { FUEL_RUN_MIN_GAIN } from './game'
 import type { BaseState, BuildingState, GameEvent, TransportPayload } from './state'
@@ -693,6 +694,8 @@ EVENTS.push(
   },
   {
     id: 'ark_fuel',
+    // A forecast from the ark's own tanks: its AGI gives it, and the supply officer acts on it.
+    reporter: () => AGI,
     art: 'flare',
     followOnly: true,
     weight: () => 0,
@@ -702,8 +705,8 @@ EVENTS.push(
       const pad = g.hasBuilding(b, 'pad')
       const trips = Math.floor(Number(ev.vars.fuel) / Number(ev.vars.trip))
       const head = Number(ev.vars.level) >= 2
-        ? `${who(g, ev)}回報：方舟的甲烷液氧只剩 ${Math.round(Number(ev.vars.fuel))} t，只夠登陸艇空載往返「${b.name}」${trips} 趟。燃料一旦用完，停在船上的登陸艇就一艘也飛不下去，地面囤再多燃料也送不上來。`
-        : `${who(g, ev)}回報：方舟的甲烷液氧降到 ${Math.round(Number(ev.vars.fuel))} t，照現在的用法撐不了多久，大約只剩空載往返「${b.name}」${trips} 趟的量。趁還有餘裕，該讓地面開始把燃料送上來了。`
+        ? `方舟的甲烷液氧只剩 ${Math.round(Number(ev.vars.fuel))} t，只夠登陸艇空載往返「${b.name}」${trips} 趟。燃料一旦用完，停在船上的登陸艇就一艘也飛不下去，地面囤再多燃料也送不上來。`
+        : `方舟的甲烷液氧降到 ${Math.round(Number(ev.vars.fuel))} t，照現在的用法撐不了多久，大約只剩空載往返「${b.name}」${trips} 趟的量。趁還有餘裕，該讓地面開始把燃料送上來了。`
       return head + (pad ? `「${b.name}」的登陸墊上現在有 ${Math.round(b.stock.methalox)} t。` : `目前還沒有哨站能從地面加注回程燃料，得先送下登陸墊和燃料廠。`)
     },
     options: (g, ev, b) => {

@@ -24,7 +24,7 @@ import {
   ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
 } from './hinterland'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
-import { LAND_ELEV, OFFLINE_ROBOT_EFF, contactFractions, inContact, landingWindowBlock, nextPass } from './comms'
+import { LAND_ELEV, OFFLINE_ROBOT_EFF, agiFraction, inContact, landingWindowBlock, nextPass, stepLinks } from './comms'
 import {
   addRouteLabor, baseSpecialty, hopDv, specialtyFor, keepTarget, linkedBases, networkLaborMul, powerLinkKw, routeBetween, routeSites, specialtyMul, stepNetwork, tileKm,
 } from './network'
@@ -47,6 +47,8 @@ const ok = (msg = ''): Result => ({ ok: true, msg })
 const fail = (msg: string): Result => ({ ok: false, msg })
 
 /** Per-person life support needs per sol, tonnes; power kW. */
+/** What a new outpost lands with, t. */
+export const OUTPOST_STORES = { water: 2, food: 1, oxygen: 1, metals: 2, polymers: 1, parts: 1 }
 export const PERSON = { food: 0.0006, oxygen: 0.00084, water: 0.0005, powerKw: 2 }
 /** Repairing without spare parts: metal used up, and sols it takes on average for each facility. */
 const HAND_REPAIR = { metals: 1.5, sols: 4 }
@@ -1375,8 +1377,7 @@ export class Game {
   }
 
   private establishBase(m: Mission): void {
-    const base = this.foundBase(m.col, m.row, m.name || `前哨 ${this.state.bases.length + 1}`, m.payload.colonists, m.payload.robots,
-      { water: 2, food: 1, oxygen: 1, metals: 2, polymers: 1, parts: 1 })
+    const base = this.foundBase(m.col, m.row, m.name || `前哨 ${this.state.bases.length + 1}`, m.payload.colonists, m.payload.robots, OUTPOST_STORES)
     // Before anyone reports: the base and the lander must not both count the same people.
     m.baseId = base.id
     m.delivered = true
@@ -2199,6 +2200,7 @@ export class Game {
     stepCrisis(this, dtSols)
     this.stepStorms(dtSols)
     stepWeather(this, dtSols)
+    stepLinks(this)
     stepNetwork(this, dtSols)
     stepAnnexes(this)
     stepRegimes(this, dtSols)
@@ -2464,10 +2466,10 @@ export class Game {
     const loss = haulLoss(this, b)
 
     // Staffing.
-    // Out of contact, robots can't be teleoperated and fall back on slow autonomy.
-    const link = contactFractions(this).get(b.id) ?? 0
+    // Without the ark's AGI to think for them, robots fall back on their own local models (and a relay satellite is no help).
+    const link = agiFraction(this, b)
     const offline = pol.offline ?? OFFLINE_ROBOT_EFF
-    const robotEff = this.robotEfficiency() * pol.robots * (offline + (1 - offline) * link)
+    const robotEff = pol.robots * (offline + (this.robotEfficiency() - offline) * link)
     const staffNeed = defs.reduce((a, d) => a + d.staff, 0)
     const humanNeed = defs.filter(d => d.humanOnly).reduce((a, d) => a + d.staff, 0)
     const workers = b.adults + b.robots
@@ -2861,7 +2863,7 @@ export class Game {
           s.stormNews.push(o.id)
           this.interrupted = true
         }
-        this.log(hits.length ? 'warn' : 'info', `${sat ? '氣象衛星' : this.tier.ship.name}偵測到${st.global ? '全球性' : '區域性'}沙塵暴，中心 ${fmtLatLon(st.lat, st.lon)}，半徑約 ${Math.round(st.radius * this.planet.radiusKm)} km${hits.length ? `，正籠罩 ${hits.map(b => `「${b.name}」`).join('、')}` : ''}。`, { to: ['ship', ...hits.map(b => `b:${b.id}`)], who: WHO.comms })
+        this.log(hits.length ? 'warn' : 'info', `${sat ? '氣象衛星' : this.tier.ship.name}偵測到${st.global ? '全球性' : '區域性'}沙塵暴，中心 ${fmtLatLon(st.lat, st.lon)}，半徑約 ${Math.round(st.radius * this.planet.radiusKm)} km${hits.length ? `，正籠罩 ${hits.map(b => `「${b.name}」`).join('、')}` : ''}。`, { to: ['ship', ...hits.map(b => `b:${b.id}`)], who: WHO.agi })
       }
       if (s.t > o.t) o.grow = (st.radius - o.radius) / (s.t - o.t)
       Object.assign(o, { lat: st.lat, lon: st.lon, radius: st.radius, vLat: st.vLat ?? 0, vLon: st.vLon ?? 0, t: s.t })
@@ -3138,6 +3140,8 @@ export const ITEMS: Record<string, { name: string; massT: number; icon: string; 
 
 /** Role patterns for who speaks up on the ark. */
 export const WHO = {
+  // Forecasts and warnings aboard the ark (data/agi.ts).
+  agi: 'AGI',
   cap: '船長|大副', nav: '領航|船長', pilot: '駕駛|領航', eng: '工程|技師|系統', med: '醫', comms: '通訊|系統', supply: '補給',
   // Base jobs: who on the ground reports it (see Hud.reporter; falls back to the manager).
   build: '工程|建造|技師', fix: '技師|維修|工程', cargo: '補給|搬運|技師', fuel: '化學|技師|工程', drill: '地質|挖掘|工程',
