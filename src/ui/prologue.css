@@ -102,3 +102,5 @@ body.cine-in #hud, body.cine-in #toasts { transition: opacity 1.2s ease; pointer
   .pl-panel { max-height: calc(100vh - 16px); top: 8px; transform: none; padding: 10px 14px; }
   .pl-title { top: 24%; } .pl-side { top: 44px; } .pl-sys { padding: 1px 0; font-size: 12px; }
 }
+/* The AGI's pattern is drawn whole, not cropped to a face. */
+.pl-face svg.agi-mark { width: 100%; height: 100%; margin: 0; }

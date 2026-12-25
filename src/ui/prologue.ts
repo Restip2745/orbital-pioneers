@@ -32,6 +32,7 @@ import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 import { showArkEditor } from './arkEditor'
 import { captainOf } from './briefing'
 import { characterOf, talkingFace } from './faces'
+import { AGI, AGI_NAME } from '../data/agi'
 import { icon } from './icons'
 import { mapLook } from './theme'
 
@@ -287,7 +288,7 @@ export class Prologue {
     this.inc = text.inclination
 
     const aboard = g.peopleAt('ship')
-    const cap: Speaker = captainOf(g) ?? { name: g.tier.ship.name, role: '艦載電腦', kind: 'robot' }
+    const cap: Speaker = captainOf(g) ?? AGI
     const bot: Speaker = aboard.find(x => x.kind === 'robot') ?? { name: 'MT-01', role: '維修型', kind: 'robot', face: 'r|mt01-243' }
     const watch = aboard.filter(x => x.kind === 'human' && x.name !== cap.name).slice(0, 3)
     // Suits marked by department for the captain and the watch; the robot as its portrait has it.
@@ -304,35 +305,35 @@ export class Prologue {
     await this.play([
       { set: 'space', shot: 'undock', dur: 8.5, lines: [{ at: 0.4, who: tower, text: '繫留臂全部鬆開。方舟號，准許離塢。' }] },
       { set: 'space', shot: 'away', dur: 11.5, lines: [
-        { at: 0.6, text: '巡航引擎點火。加速要花上好幾個月。' },
-        { at: 5.8, text: `船員一個接一個躺進休眠艙。再睜開眼睛，會是 ${Y} 年後。` },
+        { at: 0.6, text: '巡航引擎點火。船員一個接一個躺進休眠艙。' },
+        { at: 5, who: AGI, text: `我是方舟的 AGI，${AGI_NAME}。船交給我，各位安心睡。再睜開眼睛，會是 ${Y} 年後。` },
       ] },
-      { set: 'space', shot: 'coast', dur: 8.5, frame: years(1, Y * 0.3, 8.5), lines: [{ at: 0.8, text: '燈一層一層熄滅。身後的太陽，慢慢變成一顆普通的星星。' }] },
-      { set: 'cryo', shot: 'patrol', dur: 9, frame: years(Y * 0.3, Y * 0.6, 9), lines: [{ at: 0.8, text: `${asleep ? `${asleep}都睡著，` : ''}船上只有機器人醒著，一格一格巡過去。` }] },
-      { set: 'space', shot: 'robot', dur: 7.5, frame: years(Y * 0.6, Y * 0.85, 7.5), lines: [{ at: 0.6, text: '隕石塵打穿了外殼，它們就出去補。一次又一次。' }] },
+      { set: 'space', shot: 'coast', dur: 8.5, frame: years(1, Y * 0.3, 8.5), lines: [{ at: 0.6, text: '燈一層一層熄滅。身後的太陽，慢慢變成一顆普通的星星。' }, { at: 4.6, who: AGI, text: '航行日誌：一切正常。今天也沒有人需要聽這句話。' }] },
+      { set: 'cryo', shot: 'patrol', dur: 9, frame: years(Y * 0.3, Y * 0.6, 9), lines: [{ at: 0.8, text: `${asleep ? `${asleep}都睡著，` : ''}船上醒著的只有${AGI_NAME}，讓機器人替它一格一格巡過去。` }] },
+      { set: 'space', shot: 'robot', dur: 7.5, frame: years(Y * 0.6, Y * 0.85, 7.5), lines: [{ at: 0.5, who: AGI, text: '外殼又被隕石塵打穿了，我派機器人出去補。這是第 213 次，每一次我都記著。' }] },
       { set: 'space', shot: 'brake', dur: 8.5, frame: years(Y * 0.95, Y - 0.2, 8.5), lines: [{ at: 0.6, text: '接近終點，方舟調頭，把引擎朝向前方，開始減速。' }] },
-      { set: 'cryo', shot: 'power', dur: 9.5, enter: () => { clear(); this.boot(g) }, frame: t => this.bootTick(t), lines: [{ at: 0.5, who: bot, text: '目標接近。反應爐升載，依序重啟各系統。' }] },
-      { set: 'cryo', shot: 'open', dur: 8, enter: clear, lines: [{ at: 0.4, who: bot, text: `喚醒程序開始。第一位：${cap.role}${cap.name}。` }] },
-      { set: 'cryo', shot: 'talk', dur: 8.5, lines: [{ at: 0.4, who: cap, text: '……我們到了嗎？' }, { at: 3.6, who: bot, text: `航行 ${Y} 年。目標就在前面，${cap.role}。` }] },
+      { set: 'cryo', shot: 'power', dur: 9.5, enter: () => { clear(); this.boot(g) }, frame: t => this.bootTick(t), lines: [{ at: 0.5, who: AGI, text: '目標接近。反應爐升載，依序重啟各系統。' }] },
+      { set: 'cryo', shot: 'open', dur: 8, enter: clear, lines: [{ at: 0.4, who: AGI, text: `喚醒程序開始。第一位：${cap.role}${cap.name}。` }] },
+      { set: 'cryo', shot: 'talk', dur: 8.5, lines: [{ at: 0.4, who: cap, text: '……我們到了嗎？' }, { at: 3.6, who: bot, text: `到了，航行 ${Y} 年。先扶著我，${cap.role}，慢慢站。` }] },
       { set: 'cryo', shot: 'crew', dur: 8, enter: () => this.roll(watch), lines: [{ at: 0.6, text: '第一批值勤人員陸續醒來，扶著艙門，重新習慣自己的腳。' }] },
       { set: 'space', shot: 'stage', dur: 11.5, enter: clear, frame: t => { if (t > 4.5) this.reveal(g.planet) }, lines: [
         { at: 0.5, text: '巡航級燒完了最後的燃料，在這裡和方舟分開。' },
         { at: 5, who: cap, text: p ? `那就是 ${g.planet.name}。比望遠鏡裡大得多。` : `終於看清楚了。我們叫它 ${g.planet.name}。` },
       ] },
-      { set: 'bridge', shot: 'enter', dur: 7.5, enter: clear, lines: [{ at: 0.8, who: cap, text: '總指揮，軌道資料都在桌上。進入軌道之前，還有一件事要你決定。' }] },
+      { set: 'bridge', shot: 'enter', dur: 7.5, enter: clear, lines: [{ at: 0.8, who: cap, text: '總指揮，軌道資料都在桌上。進入軌道之前，還有一件事要你決定。' + AGI_NAME + '算過了，先聽聽它的建議。' }] },
     ])
     if (this.closed) return
     clear()
     await this.cut(() => { this.stage.show(this.bridge!, 'orbit'); this.stage.free = true }, () => this.needSet('bridge'))
     if (this.closed) return
-    this.setOrbit(g, cap)
+    this.setOrbit(g)
     this.showOrbit()
   }
 
   /** Decision 3: how steep the arrival orbit is. */
-  private setOrbit(g: Game, cap: Speaker): void {
+  private setOrbit(g: Game): void {
     this.panel(`
-      ${this.speaker(cap)}
+      ${this.speaker(AGI)}
       <h2>抵達軌道 · ${esc(g.planet.name)}</h2>
       <div class="pl-inc"><label for="pl-inc">軌道傾角</label><b class="num" data-incv></b></div>
       <input id="pl-inc" data-inc type="range" min="0" max="90" step="1" value="${this.inc}">
@@ -340,6 +341,7 @@ export class Prologue {
       <div class="pl-cells" data-orbit-info></div>
       <label class="check"><input type="checkbox" data-tut ${this.tutorial ? 'checked' : ''}> 開始後顯示新手引導</label>
       <div class="hint">傾角越高，掃描得到的緯度越廣，但經過同一座哨站上空的次數越少。之後要再改很耗推進劑。</div>
+      <div class="hint">把握度 中：軌道算得很準，但地表目前只有望遠鏡的資料。</div>
       <div class="pl-foot"><button class="primary" data-pl="burn">進入軌道</button></div>`)
     this.say(g.loc(voyageOf(g.planet.id).advice))
   }
@@ -362,7 +364,7 @@ export class Prologue {
   /** The order is given: last look at the bridge, then the game's own scene takes over. */
   private async burn(): Promise<void> {
     const g = this.game!
-    const cap: Speaker = captainOf(g) ?? { name: g.tier.ship.name, role: '艦載電腦', kind: 'robot' }
+    const cap: Speaker = captainOf(g) ?? AGI
     g.setArrivalInclination(this.inc, arrivalSpot(g))
     this.panel('')
     this.stage.free = false
