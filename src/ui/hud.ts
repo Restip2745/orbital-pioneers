@@ -34,6 +34,9 @@ import { playArkCine } from './arkCine'
 import { confirmLanding } from './landing'
 import { landArk } from '../sim/landing'
 import { face, talkingFace } from './faces'
+import { AGI, AGI_NAME } from '../data/agi'
+import { agiIcon, agiNote } from './agi'
+import { forecastDelivery, forecastOutpost, forecastProbe, forecastRecon, forecastRescue, forecastStores, forecastStorm } from '../sim/forecast'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
 import {
@@ -979,7 +982,7 @@ export class Hud {
       title = v?.title ?? '運力分配'
       desc = v?.desc ?? ''
       body = v?.body ?? ''
-      if (v?.first) speaker = introducer(g, 'lift').who
+      speaker = introducer(g, 'lift').who
       buttons = '<button class="primary" data-action="dlgclose">就這樣分配</button>'
     } else if (d.kind === 'intro') {
       const v = introView(g, d.defId as Exclude<FeatureId, 'lift'>)
@@ -991,6 +994,7 @@ export class Hud {
     } else if (d.kind === 'crisis') {
       title = crisis?.title ?? '危機已經過去'
       desc = crisis?.desc ?? ''
+      speaker = AGI
       body = crisis?.body ?? ''
       buttons = d.reqId === 1 || !crisis ? gotIt : `<button class="primary" data-action="dlgclose">${g.state.crisis?.phase === 'on' ? '繼續' : '先這樣，繼續'}</button>`
     } else if (d.kind === 'probe') {
@@ -1000,7 +1004,7 @@ export class Hud {
         st('probe', '探測器庫存', `${sh.probes}`),
         st('scan', '目前資料', v.surveyed ? '已確認' : `軌道 ${pct(v.scan)}`),
         st('clock', '預計抵達', '約 1 小時'),
-      ])
+      ]) + agiNote(forecastProbe(g, d.col, d.row))
       confirm = '投放探測器'
       disabled = sh.probes < 1 || v.surveyed
     } else if (d.kind === 'pioneer') {
@@ -1051,6 +1055,7 @@ export class Hud {
     } else if (d.kind === 'stormnew') {
       const o = g.state.stormObs?.find(x => x.id === d.reqId)
       title = '偵測到新的沙塵暴'
+      speaker = AGI
       if (!o) {
         desc = '這場沙塵暴已經消散了。'
         buttons = gotIt
@@ -1102,7 +1107,7 @@ export class Hud {
             st('person', '隊員', `${m.payload.crew} 人`),
             st('robot', '機器人', `${m.payload.robots}`),
           ])}
-          <div class="hint">現在撤退只會完成著陸點這個區域的調查（停留超過一半則照常完成 9 個區域）；留下來則要賭沙塵暴在補給耗盡前過去。</div>`
+          <div class="hint">現在撤退只會完成著陸點這個區域的調查（停留超過一半則照常完成 9 個區域）；留下來則要賭沙塵暴在補給耗盡前過去。</div>${agiNote(forecastStorm(g, m))}`
         buttons = `<button data-action="dlgclose">繼續調查</button>
           <button class="primary" data-action="recall">立即撤退回方舟</button>`
       }
@@ -1129,7 +1134,7 @@ export class Hud {
             st('risk', '登陸風險', pct(e.site.risk), { cls: e.site.risk > 0.15 ? 'bad' : e.site.risk > 0.05 ? 'warn' : 'good', tip: '救援艇本身也可能在不良地面墜毀' }),
             st('target', '會合地點', g.tileName(e.site.col, e.site.row), { wide: true }),
           ])}
-          ${walk ? '<div class="hint">墜毀地點地面太差，倖存者會步行到鄰近較安全的地區與救援艇會合。</div>' : ''}`
+          ${walk ? '<div class="hint">墜毀地點地面太差，倖存者會步行到鄰近較安全的地區與救援艇會合。</div>' : ''}${agiNote(forecastRescue(g, sd))}`
         buttons = `<button data-action="dlgclose">稍後再說</button>
           <button class="primary" data-action="rescue" ${g.landersFree() < 1 ? 'disabled' : ''}>派出救援登陸艇</button>`
       }
@@ -1150,7 +1155,8 @@ export class Hud {
           const tip = r ? `${ROLE_INFO[r].label}：${ROLE_INFO[r].effect}` : '沒有特別專長'
           return `<button class="chip human ${rf.ids.includes(p.id) ? 'on' : ''}" data-action="reconcrew" data-arg="${p.id}" data-tip="${esc(p.name)}|${esc(p.role)} · ${esc(tip)}">${icon('person')}${esc(p.name)}<small>${esc(p.role)}</small>${r ? `<i>${ROLE_INFO[r].label}</i>` : ''}</button>`
         }).join('')}</div>
-        <div class="estimate" data-est="recon">${this.reconEst()}</div>`
+        <div class="estimate" data-est="recon">${this.reconEst()}</div>
+        <div data-est="agi">${this.agiEst()}</div>`
       confirm = '派出偵查隊'
       disabled = g.landersFree() < 1 || rf.ids.length + rf.robots < 1
     } else if (d.kind === 'outpost') {
@@ -1166,7 +1172,8 @@ export class Hud {
           <label><span>${icon('robot')} 機器人 <span class="muted">（船上 ${sh.robots}）</span></span><input type="number" min="0" max="4" value="${of.robots}" data-field="outpost.robots"></label>
         </div>
         <div class="estimate" data-est="outpost">${this.estText(g.landerEstimate(d.col, d.row, mass), mass)}</div>
-        ${!v.surveyed ? '<div class="hint warn">這個區域的地面狀況還沒確認，登陸風險包含未知的軟土與陡坡。</div>' : ''}`
+        ${!v.surveyed ? '<div class="hint warn">這個區域的地面狀況還沒確認，登陸風險包含未知的軟土與陡坡。</div>' : ''}
+        <div data-est="agi">${this.agiEst()}</div>`
       confirm = '建立前哨'
       disabled = sh.outpostKits < 1 || g.landersFree() < 1 || !!v.polarCap
     } else if (d.kind === 'build' && base && d.defId) {
@@ -1238,7 +1245,7 @@ export class Hud {
         // The one whose job this is reports it, not always the manager (see EventDef.reporter).
         speaker = eventReporter(g, ev, base, def) ?? people[0]
         body = `${people.length ? `<div class="chips">${people.map(p => chip(p, p.id === mgr?.id ? '管理者' : '')).join('')}</div>` : ''}
-          ${this.baseSnapshot(base)}
+          ${this.baseSnapshot(base)}${speaker === AGI ? '' : agiNote(forecastStores(g, base))}
           <div class="evopts">${def.options(g, ev, base).map((o, i) => `<button class="act ${i === 0 ? 'primary' : ''}" data-action="evopt" data-arg="${i}" ${o.blocked ? `disabled title="${esc(o.blocked)}"` : ''}>
             <span><b>${esc(o.label)}</b><small>${esc(o.blocked || o.detail)}</small></span></button>`).join('')}</div>`
         buttons = ' '
@@ -1861,6 +1868,7 @@ export class Hud {
     const re = who ? new RegExp(who) : null
     const pick = (ppl: Person[]) => (re && ppl.find(p => re.test(p.role))) || ppl[0]
     const [k, id] = unit.split(':')
+    if (k === 'ship' && re?.test(AGI.role)) return AGI
     if (k === 'ship') return pick(g.peopleAt('ship')) ?? pick(g.peopleAt('ship', 'robot'))
     if (k === 'm') {
       const m = g.state.missions.find(x => x.id === Number(id))
@@ -2268,6 +2276,18 @@ export class Hud {
     const tr = this.dlgEl.querySelector('[data-est="transport"]')
     const base = g.baseAt(d.col, d.row)
     if (tr && base) tr.innerHTML = this.transportEst(base)
+    const agi = this.dlgEl.querySelector('[data-est="agi"]')
+    if (agi) agi.innerHTML = tr && base ? agiNote(forecastDelivery(g, base, this.payload())) : this.agiEst()
+  }
+
+  /** The AGI's forecast for the team or outpost being set up in the dialog. */
+  private agiEst(): string {
+    const g = this.game
+    const d = this.dialog
+    if (!d) return ''
+    if (d.kind === 'outpost') return agiNote(forecastOutpost(g, d.col, d.row, this.outpostForm.colonists))
+    const f = this.reconForm
+    return agiNote(forecastRecon(g, d.col, d.row, f.robots, this.shipCrew().filter(p => f.ids.includes(p.id)).map(p => p.role), f.sols))
   }
 
   private movePayload(): TransportPayload {
@@ -2662,7 +2682,8 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         ${STOCK_KEYS.map(k => field(k, STOCK_ICON[k], STOCK_NAMES[k], sh.stock[k], 0.5)).join('')}
         ${Object.entries(ITEMS).map(([k, it]) => field(k, it.icon, it.name, sh.items[k] ?? 0)).join('')}
       </div>
-      <div class="estimate" data-est="transport">${this.transportEst(b)}</div>`
+      <div class="estimate" data-est="transport">${this.transportEst(b)}</div>
+      <div data-est="agi">${agiNote(forecastDelivery(this.game, b, this.payload()))}</div>`
   }
 
   /**
@@ -2739,7 +2760,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const now = performance.now()
     if (now - this.nextCache.t < 500) return this.nextCache.html
     const a = this.nextAction()
-    const html = a ? `<button class="nextact ${a.cls ?? ''}" data-action="next" data-arg="${a.arg}" data-tip="下一步|依目前狀況建議最值得做的事：先處理請求與危機，再推進主線里程碑。">${icon(a.ic)}<span><b>${esc(a.label)}</b><small>${esc(a.sub)}</small></span>${icon('next')}</button>` : ''
+    const html = a ? `<button class="nextact ${a.cls ?? ''}" data-action="next" data-arg="${a.arg}" data-tip="${AGI_NAME}建議的下一步|依目前狀況建議最值得做的事：先處理請求與危機，再推進主線里程碑。">${agiIcon()}<span><b>${esc(a.label)}</b><small>${esc(a.sub)}</small></span>${icon(a.ic)}</button>` : ''
     this.nextCache = { t: now, html }
     return html
   }

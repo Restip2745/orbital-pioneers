@@ -1,6 +1,8 @@
 import type { Game } from '../sim/game'
 import type { SceneView } from '../render/scene'
 import { assessSite } from '../sim/advisor'
+import { AGI_NAME } from '../data/agi'
+import { agiIcon } from './agi'
 
 interface Step {
   title: string
@@ -15,10 +17,10 @@ const anyBase = (g: Game, ids: string[]) => g.state.bases.some(b => ids.every(id
 export const STEPS: Step[] = [
   {
     title: '歡迎，指揮官',
-    body: () => `艦長已經報告完現況。第一個目標是在船上資源耗盡前，讓地面殖民地<b>自給自足</b>。
+    body: () => `我是方舟的 AGI，${AGI_NAME}。艦長已經報告完現況，操作的部分由我說明。第一個目標是在船上資源耗盡前，讓地面殖民地<b>自給自足</b>。
       遊戲沒有終點，可以一直經營下去；長期的主線是在軌道上建造第二艘方舟（「方舟」面板的「主線」分頁）。<br><br>
       大致流程是：<b>從軌道掃描 → 找好地點 → 派探測器確認 → 建立前哨 → 運物資下去擴建</b>。
-      這份引導會一步步帶你做，完成條件達成時會自動進到下一步。按標題列可以收起成一行，「關閉引導」則完全關掉，之後從右上角 ☰ 的「引導」再打開。`,
+      我會一步步帶你做，完成條件達成時會自動進到下一步。按標題列可以收起成一行，「關閉引導」則完全關掉，之後從右上角 ☰ 的「引導」再打開。`,
     // Read-and-continue, but once the clock has run a while the player is already under way.
     done: g => g.sol >= 0.25 || g.state.missions.length > 0 || g.state.bases.length > 0,
   },
@@ -122,7 +124,7 @@ export const STEPS: Step[] = [
         <li>在其他推薦地點開第二座基地分散風險</li>
         <li>長期可以蓋溫室氣體工廠，開始地球化</li>
       </ul>
-      基地「概況」頁的下一步建議會一直陪著你。`,
+      右下角的「下一步」是我當下的建議，做不做由你決定。有危險時我會先提醒你。`,
   },
 ]
 
@@ -178,7 +180,7 @@ export class Tutorial {
       const auto = !!st.done
       // The header row folds the card to one line (and back); it also stays folded while a side panel is open (CSS).
       html = `<button class="tut-head" data-tut="min" aria-expanded="${!t.min}" aria-label="${t.min ? '展開引導' : '收起引導'}">
-          <b>新手引導</b><span class="tut-t">${st.title}</span><span class="muted num">${t.step + 1} / ${STEPS.length}</span><i>${t.min ? '▸' : '▾'}</i></button>
+          ${agiIcon()}<b>${AGI_NAME} · 新手引導</b><span class="tut-t">${st.title}</span><span class="muted num">${t.step + 1} / ${STEPS.length}</span><i>${t.min ? '▸' : '▾'}</i></button>
         <div class="tut-full"><h3>${st.title}</h3>
         <div class="tut-body">${st.body(this.game, this.view)}</div>
         <div class="tut-foot">
