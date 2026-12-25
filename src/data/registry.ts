@@ -4,6 +4,7 @@ import { TALIS } from './planets/talis'
 import { SERAN } from './planets/seran'
 import { LOWEN } from './planets/lowen'
 import { GRAVEN } from './planets/graven'
+import { MIREN } from './planets/miren'
 import { TIER1 } from './tech/tier1'
 import { MISSIONS } from './missions'
 
@@ -17,6 +18,7 @@ export const PLANETS: Record<string, PlanetArchetype> = {
   [SERAN.id]: SERAN,
   [LOWEN.id]: LOWEN,
   [GRAVEN.id]: GRAVEN,
+  [MIREN.id]: MIREN,
 }
 
 /** The planet a new game starts on when none is chosen. */

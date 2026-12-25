@@ -38,6 +38,9 @@ describe('ground round a site', () => {
       const hit = ray.intersectObjects(meshes)[0]
       // Within a tenth of the height trucks and tracks float at, near the site.
       expect(Math.abs(patch.drawn(x, z)! - hit.point.y)).toBeLessThan(r < 48 ? 0.002 : 0.02)
+      // The same ground, asked for by a point on the planet face over it.
+      const on = patch.drawnUnder(new THREE.Vector3(x, 0, z).applyMatrix4(frame))!.applyMatrix4(inv)
+      expect(on.distanceTo(new THREE.Vector3(x, patch.drawn(x, z)!, z))).toBeLessThan(1e-6 * 400)
     }
     expect(patch.drawn(400, 0)).toBeUndefined()
   })

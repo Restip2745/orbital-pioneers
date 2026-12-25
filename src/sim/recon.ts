@@ -134,7 +134,8 @@ export function hiddenFind(g: Game, col: number, row: number): FindKind | null {
   const tr = g.terrain.tiles[i]
   if (tr.polarCap || tr.liquid) return null
   const h = (k: number) => hash01(g.terrain.seed * 0.001 + i * 131.7 + k * 17.3)
-  if (h(1) < 0.04) return 'lavaTube'
+  // On a moon-like world the tubes are where the lava ran: under the dark plains.
+  if (h(1) < (tr.mare === undefined ? 0.04 : tr.mare > 0.5 ? 0.12 : 0.01)) return 'lavaTube'
   if ((tr.carbon ?? tr.ice) > 0.3 && h(2) < 0.15) return 'iceVein'
   if (tr.metal > 0.4 && h(3) < 0.15) return 'oreVein'
   return null

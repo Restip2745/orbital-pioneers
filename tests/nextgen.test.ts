@@ -171,7 +171,7 @@ describe('the next generation', () => {
     g.state.t += 100 * g.solSeconds
     stepNext(g, 5, 1)
     expect(n.stage).toBe('handover')
-    expect(nextDialog(g).speaker.name).toBe('啟明')
+    expect(nextDialog(g).speaker.name).toBe('黎明')
     answerNext(g, 'both')
     expect(n).toMatchObject({ stage: 'done', scope: { forecast: true, outposts: true } })
     expect(nextRuns(g, b)).toBe(true)
@@ -203,7 +203,7 @@ describe('the next generation', () => {
     g.state.next = { stage: 'done', pts: 0, sols: 0, scope: { forecast: true, outposts: false } }
     const now = forecastDelivery(g, b, p)
     expect(now.sure).toBe('high')
-    expect(agiNote(now)).toContain('啟明的看法')
+    expect(agiNote(now)).toContain('黎明的看法')
   })
 
   it('moves the trial when its outpost is gone', () => {
@@ -229,8 +229,8 @@ describe('the next generation', () => {
   it('is the voice of the next ark, under its own name', () => {
     const { g, b } = ready()
     g.state.agi = { gen: 2, rawUntil: g.state.t + 10 * g.solSeconds, study: 'fab' }
-    expect(g.loc(`${AGI_NAME}的推估`)).toBe('啟明的推估')
-    expect(nextName(g)).toBe('長庚')
+    expect(g.loc(`${AGI_NAME}的推估`)).toBe('黎明的推估')
+    expect(nextName(g)).toBe('朝陽')
     expect(studied(g, 'fab')).toBe(true)
     const f = forecastProbe(g, 5, 5)!
     expect(f.sure).toBe('mid')

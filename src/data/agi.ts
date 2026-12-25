@@ -15,7 +15,7 @@ export const AGI_FACE = 'agi'
 export const AGI: Person = { id: -1, name: AGI_NAME, kind: 'robot', role: '方舟 AGI', loc: 'ship', since: 0, origin: 'built', face: AGI_FACE }
 
 /** The names of the line, oldest first: each generation is developed by the one before it (sim/nextgen.ts). */
-export const AGI_LINE = [AGI_NAME, '啟明', '長庚', '北辰', '曙星']
+export const AGI_LINE = [AGI_NAME, '黎明', '朝陽', '晴空', '星河']
 
 /** Generation n's name (1 = the first ark's). */
 export const agiLineName = (n: number): string => AGI_LINE[n - 1] ?? `${AGI_LINE[(n - 1) % AGI_LINE.length]}${Math.ceil(n / AGI_LINE.length)}`

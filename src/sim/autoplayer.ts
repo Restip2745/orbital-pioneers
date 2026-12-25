@@ -1,3 +1,4 @@
+import { PLANETS } from '../data/registry'
 import { FUEL_RUN_MIN_GAIN, Game } from './game'
 import { assessSite, baseAdvice, topSites } from './advisor'
 import { eventDef, resolveEvent } from './events'
@@ -117,7 +118,7 @@ export interface AutoOptions {
 }
 
 export function autoplay(seed: string, o: AutoOptions): RunReport {
-  const g = new Game({ seed, missionId: o.missionId ?? 'hibernation', arrivalIncDeg: 30, planetId: o.planetId })
+  const g = new Game({ seed, missionId: o.missionId ?? 'hibernation', arrivalIncDeg: PLANETS[o.planetId ?? '']?.style === 'lunar' ? 85 : 30, planetId: o.planetId })
   const solSec = g.solSeconds
   const stepSec = o.stepSec ?? solSec / 4
   const sampleEvery = o.sampleEvery ?? 50

@@ -11,6 +11,7 @@ import type { Game } from './game'
 import { WHO } from './game'
 import { baseResearch } from './hinterland'
 import { nextFeeding } from './nextgen'
+import { turnSols } from './longnight'
 import { condition, remember, shiftTrust } from './saga'
 import type { BaseState } from './state'
 
@@ -78,6 +79,7 @@ export function studyOpen(g: Game, id: StudyId): boolean {
     case 'ocean': return !!g.state.ocean?.choice
     case 'chem': return has(g, d => d.id === 'chem')
     case 'wind': return has(g, d => d.id === 'wind')
+    case 'life': return g.state.bases.some(b => b.adults > 0 && g.state.t - b.founded >= turnSols(g) * g.solSeconds)
     case 'liftoff': return has(g, d => !!d.launch) && !g.state.liftoff
     default: return false
   }

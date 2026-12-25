@@ -132,6 +132,11 @@ describe('research directions', () => {
     const fuel = liftoffFuel(heavy)
     learn(heavy, 'local')
     expect(liftoffFuel(heavy)).toBeCloseTo(fuel * 0.9)
+    const moon = world('moon-like'), hut = moon.foundBase(20, 14, '甲', 6, 2, stock)
+    const kw = moon.personKwAt(hut)
+    expect(choices(moon)).not.toContain('local')
+    learn(moon, 'local')
+    expect(moon.personKwAt(hut)).toBeCloseTo(kw * 0.85)
   })
 
   it('the ocean’s secret comes out, and a kept promise is remembered', () => {

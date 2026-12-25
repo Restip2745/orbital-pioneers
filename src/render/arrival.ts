@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three'
 import type { Game } from '../sim/game'
-import { SUN_FIXED } from '../sim/weather'
+import { sunFixed } from '../sim/orbit'
 
 /** Seconds. The pull-out begins while the ark is still turning, so nothing ever stops. */
 export const ARRIVAL = { burn: 0.7, burnEnd: 4.6, turnEnd: 7.6, pull: 5.2, end: 12.6 }
@@ -16,7 +16,7 @@ export const HOME_VIEW: [number, number, number] = [0.6, 1.4, 3.6]
 /** Where over the planet the ark should come in: in sunlight, and on the side the game's first view shows. */
 export function arrivalSpot(g: Game): [number, number, number] {
   const home = new THREE.Vector3(...HOME_VIEW).normalize()
-  const sun = new THREE.Vector3(...(g.terrain.starDir ?? SUN_FIXED)).normalize()
+  const sun = new THREE.Vector3(...(g.terrain.starDir ?? sunFixed(g.planet))).normalize()
   const at = home.clone()
   for (let k = 0.5; k < 3; k += 0.1) {
     const v = home.clone().addScaledVector(sun, k).normalize()

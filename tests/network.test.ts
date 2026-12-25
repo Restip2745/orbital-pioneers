@@ -21,7 +21,7 @@ describe('outpost network', () => {
     expect(specialtyFor({ metal: 0.3, ice: 0.05, iceDepthM: 30, elevationKm: 3, slopeDeg: 3 }, 0.5).id).toBe('highland')
     expect(specialtyFor({ metal: 0.3, ice: 0.05, iceDepthM: 30, elevationKm: 0, slopeDeg: 3 }, 0.1).id).toBe('solar')
     expect(specialtyFor({ metal: 0.3, ice: 0.05, iceDepthM: 30, elevationKm: 0, slopeDeg: 3 }, 0.9).id).toBe('general')
-    expect(Object.keys(SPECIALTIES)).toHaveLength(13)
+    expect(Object.keys(SPECIALTIES)).toHaveLength(16)
   })
 
   it('builds a route with both crews, then balances stock along it', () => {
