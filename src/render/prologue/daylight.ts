@@ -19,20 +19,41 @@ const LAMPS: [RegExp, Lamp][] = [
 
 const WHITE = new THREE.Color(1, 1, 1)
 
-/** The prologue's own copies of the game's ship materials: lit by the set's surroundings, with lamps that know the sun. */
+/**
+ * A ship's own copies of the game's ship materials: lit by the scene's surroundings, with lamps that know the sun.
+ * The prologue dresses its sets in it, and the game what flies in orbit (orbitLight.ts).
+ */
 export class Skin {
   private own = new Map<THREE.Material, THREE.MeshStandardMaterial>()
   private lamps: { m: THREE.MeshStandardMaterial; lamp: Lamp; colour: THREE.Color; nav: boolean }[] = []
   private on = 1
   private sun = 1
+  /** What each mesh wore before. */
+  private plain = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>()
+
+  /** `finish` has the last word on each new copy. */
+  constructor(private finish?: (m: THREE.MeshStandardMaterial) => void) {}
 
   dress(o: THREE.Object3D): void {
     o.traverse(c => {
       const m = c as THREE.Mesh
-      if (!m.isMesh) return
+      if (!m.isMesh || this.plain.has(m)) return
+      this.plain.set(m, m.material)
       m.material = Array.isArray(m.material) ? m.material.map(x => this.copy(x)) : this.copy(m.material)
       const see = !(Array.isArray(m.material) ? m.material[0] : m.material).transparent
       m.castShadow = m.receiveShadow = see
+    })
+  }
+
+  /** Back to the shared materials, without shadows. */
+  undress(o: THREE.Object3D): void {
+    o.traverse(c => {
+      const m = c as THREE.Mesh
+      const was = this.plain.get(m)
+      if (!was) return
+      m.material = was
+      m.castShadow = m.receiveShadow = false
+      this.plain.delete(m)
     })
   }
 
@@ -57,6 +78,7 @@ export class Skin {
       this.lamps.push({ m, lamp, colour, nav: src.name.startsWith('Nav') })
       this.apply()
     }
+    this.finish?.(m)
     return m
   }
 
