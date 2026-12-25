@@ -21,6 +21,10 @@ export const SERAN: PlanetArchetype = {
   id: 'methane-sea',
   name: '瑟蘭 d',
   tagline: '甲烷海洋與橘色濃霧。不用加壓衣，燃料遍地，但陽光幾乎沒有，保溫很耗電。',
+  difficulty: {
+    level: 2, power: 4, supplies: 3, lift: 1, hazards: 2,
+    note: '起降最省，也不怕輻射，難在每個人都要靠電保暖，太陽能又派不上用場。先蓋好電廠，再叫醒更多人。',
+  },
   description: '環繞氣態巨行星、潮汐鎖定的大型衛星。濃厚的氮氣大氣，地表 −179 °C，甲烷雨在水冰基岩上刻出河谷，匯成極區的甲烷海；赤道一帶是暗色有機沙丘。',
   style: 'methaneSea',
   hazy: true,

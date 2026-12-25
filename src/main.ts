@@ -17,6 +17,7 @@ import { icon } from './ui/icons'
 import { showArkEditor } from './ui/arkEditor'
 import { Prologue, playArrivalCine } from './ui/prologue'
 import { showDepart } from './ui/yard'
+import { difficultyFactors, difficultyLine } from './ui/difficulty'
 import { ARK2_MODULES, ARK2_STOCK, boardArk, departAgi, type DepartChoice } from './sim/shipyard'
 import { saga } from './sim/saga'
 import { MusicDirector } from './audio/music'
@@ -630,7 +631,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
   const planets = Object.values(PLANETS)
   const lead = (id: string) => id === 'random'
     ? '方舟號在數十年的航行後抵達一顆還不知道長什麼樣子的星球。'
-    : `方舟號在數十年的航行後抵達 <b>${getPlanet(id).name}</b> 的停泊軌道。${getPlanet(id).description}`
+    : `方舟號在數十年的航行後抵達 <b>${getPlanet(id).name}</b> 的停泊軌道。${getPlanet(id).description}${getPlanet(id).difficulty.note}`
   modalRoot.innerHTML = `
     <div class="modal-bg"><div class="modal panel">
       <h1>ORBITAL DAWN</h1>
@@ -639,11 +640,12 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
       <h3>目的地</h3>
       <div class="profiles planets">${planets.map(p => `
         <div class="profile planet-pick ${p.id === planetPick ? 'sel' : ''}" data-planet="${p.id}">
-          <b>${p.name}</b>
+          <b>${p.name}</b>${difficultyLine(p.difficulty)}
           <p>${p.tagline ?? p.description}</p>
           <div class="meta">重力 ${(p.gravity / 9.81).toFixed(2)} g · 均溫 ${Math.round(p.temperatureK - 273.15)} °C<br>日照 ${Math.round(p.insolation * 100)}% · ${p.pressureKPa < 0.001 ? '無大氣' : `大氣 ${p.pressureKPa} kPa`}</div>
+          ${difficultyFactors(p.difficulty)}
         </div>`).join('')}
-        <div class="profile planet-pick" data-planet="random"><b>隨機</b><p>抵達前不知道是哪一種星球。</p></div>
+        <div class="profile planet-pick" data-planet="random"><b>隨機</b>${difficultyLine(null)}<p>抵達前不知道是哪一種星球。</p></div>
       </div>
       <h3>任務配置</h3>
       <div class="profiles">${MISSION_PROFILES.map((m, i) => `

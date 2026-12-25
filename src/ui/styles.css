@@ -1105,3 +1105,19 @@ body.cine-on #hud, body.cine-on #toasts, body.cine-on #tip { opacity: 0; pointer
 .agi-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: var(--fs-sm); } .agi-h b { color: var(--accent); }
 .sure.high { color: var(--good); } .sure.mid { color: var(--warn); } .sure.low { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .agi-sun, .agi-mark.talk .agi-bars path { animation: none; } }
+
+/* Difficulty of a world, where a destination is picked (ui/difficulty.ts). */
+.pips { display: inline-flex; gap: 3px; }
+.pips i { width: 11px; height: 5px; box-shadow: inset 0 0 0 1px currentColor; opacity: 0.38; }
+.pips i.on { background: currentColor; opacity: 1; }
+.diff { display: flex; align-items: center; gap: 8px; margin: 5px 0; color: var(--accent); }
+.diff small { color: var(--muted); font-size: var(--fs-sm); }
+.diff em, .diff-factors em { font-style: normal; font-size: var(--fs-sm); font-weight: 600; }
+.diff-factors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; margin: 8px 0; }
+.diff-factors > div { display: flex; align-items: center; gap: 6px; color: var(--accent); white-space: nowrap; }
+.diff-factors svg { width: 14px; height: 14px; flex: none; }
+.diff-factors small { flex: 1; font-size: var(--fs-cap); color: var(--muted); }
+.diff-factors .pips { gap: 2px; } .diff-factors .pips i { width: 6px; }
+.diff-factors em { font-size: var(--fs-cap); font-weight: 400; color: var(--text); }
+/* Three cards side by side leave no room for the words: the marks say it. */
+@media (min-width: 821px) { .profile .diff-factors em { display: none; } }

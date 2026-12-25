@@ -5,6 +5,7 @@
  * specific planet or tech, so a new planet type or tech tier is a new data
  * file, not a code change.
  */
+import type { Difficulty } from './difficulty'
 
 /** Surface tags a building can require or forbid (see Envelope). */
 export type SurfaceTag = 'solid' | 'ocean' | 'ice' | 'gas'
@@ -108,6 +109,8 @@ export interface PlanetArchetype {
   id: string
   name: string
   description: string
+  /** How hard it is to settle, for the destination pickers (see data/difficulty.ts). */
+  difficulty: Difficulty
   radiusKm: number
   /** Surface gravity, m/s². μ = g·R². */
   gravity: number
