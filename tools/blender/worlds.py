@@ -30,7 +30,8 @@ from common import *  # noqa: E402,F403
 import buildings as B  # noqa: E402
 from kit import *  # noqa: E402,F403
 from kit import M, R  # noqa: E402
-from buildings import out_at  # noqa: E402
+from buildings import name, out_at  # noqa: E402
+from livery import drum_covers  # noqa: E402
 
 
 def make_materials():
@@ -45,9 +46,7 @@ def make_materials():
     M['tholin'] = mat('Tholin', srgb(0x6a4a2a), rough=0.95)
     M['methane'] = mat('LiquidMethane', srgb(0x1a140f), metal=0.3, rough=0.06)
     M['float'] = mat('FloatOrange', srgb(0xd8862a), metal=0.2, rough=0.6)
-    M['grating'] = mat('Grating', srgb(0x5a5f66), metal=0.6, rough=0.6)
     M['blade'] = mat('Blade', srgb(0xeeeae2), metal=0.05, rough=0.45)
-    M['steel'] = mat('Steel', srgb(0xa8adb3), metal=0.8, rough=0.35)
     M['iceSnow'] = mat('IceSnow', srgb(0xeaf1f6), rough=0.8)
 
 
@@ -84,13 +83,14 @@ def i_berm():
     o = dome('Cap', 0.2, 0, 0, 0.30, m=M['ice'], squash=0.42, seg=24)
     mound('Drift', 1.0, 0.86, 0.075, m=M['iceSnow'], rough=0.08, seg=40, rings=4)
     # Airlock tunnel, door and lights.
-    hcyl('Lock', 0.068, 0.2, y=-0.375, z=0.078, axis='Y', m=M['white'], sides=24)
+    o = hcyl('Lock', 0.068, 0.2, y=-0.375, z=0.078, axis='Y', m=M['quilt'], sides=24)
+    o['tile'] = 0.15
     for y in (-0.30, -0.38, -0.466):
         hcyl('LockRing', 0.074, 0.010, y=y, z=0.078, axis='Y', m=M['grey'], sides=24)
     door((0, -0.4755, 0.036), (0, -1, 0), 0.054, 0.078)
     blk('Apron', 0.15, 0.05, 0.034, y=-0.475, m=M['grating'])
     for s in (-1, 1):
-        post('Marker', (s * 0.11, -0.47, 0), (s * 0.11, -0.47, 0.13), 0.004, M['decal'], 6)
+        post('Marker', (s * 0.11, -0.47, 0), (s * 0.11, -0.47, 0.13), 0.004, M['orange'], 6)
         lamp_box('MarkerL', s * 0.11, -0.47, 0.135, M['warm'], 0.012)
     # Skylights, vents and an aerial through the vault; a radiator pair on legs.
     for x, y in ((0.13, 0.05), (-0.13, 0.05)):
@@ -118,12 +118,12 @@ def i_thermal():
         vcyl(f'Jacket{k}', 0.066, 0.055, z=0.075 + k * 0.07, sides=20, m=M['aerogel'], bevel=0.006)
         vcyl('Strap', 0.068, 0.006, z=0.099 + k * 0.07, sides=20, m=M['steel'])
     vcyl('Head', 0.085, 0.07, z=0.65, sides=20, m=M['grey'], bevel=0.008)
-    vcyl('HeadCap', 0.05, 0.02, z=0.72, sides=16, m=M['decal'], bevel=0.004)
+    vcyl('HeadCap', 0.05, 0.02, z=0.72, sides=16, m=M['orange'], bevel=0.004)
     beacon(0, 0, 0.74, 0.014)
     ladder((0, 0.068, 0.06), (0, 0.085, 0.68), (0, 1, 0))
     # Stirling hall: four cylinders with cooling fins, crankcase, generator, control cabin.
     blk('Skid', 0.46, 0.2, 0.016, y=-0.3, z=0.01, m=M['dark'], bevel=0.003)
-    blk('Block', 0.3, 0.13, 0.08, x=-0.05, y=-0.3, z=0.026, m=M['pumpBlue'], bevel=0.008)
+    blk('Block', 0.3, 0.13, 0.08, x=-0.05, y=-0.3, z=0.026, m=M['blue'], bevel=0.008)
     for i in range(4):
         x = -0.155 + i * 0.07
         vcyl(f'Cyl{i}', 0.022, 0.09, x=x, y=-0.3, z=0.106, m=M['steel'])
@@ -135,8 +135,8 @@ def i_thermal():
     for k in range(4):
         hcyl('GenFin', 0.052, 0.004, x=0.135 + k * 0.02, y=-0.3, z=0.076, m=M['grey'])
     pipe([(0.0, -0.06, 0.2), (0.0, -0.13, 0.2), (0.0, -0.17, 0.215), (0.0, -0.215, 0.215)], 0.014, M['pipe'])
-    pipe([(0.04, -0.06, 0.1), (0.04, -0.235, 0.1)], 0.011, M['pumpBlue'])
-    blk('Cabin', 0.12, 0.1, 0.1, x=0.36, y=-0.3, z=0.01, m=M['white'], bevel=0.006)
+    pipe([(0.04, -0.06, 0.1), (0.04, -0.235, 0.1)], 0.011, M['blue'])
+    hall(0.12, 0.1, 0.1, 0.36, -0.3, 0.01, c=0.012, eave=0.014, band=False)
     window((0.36, -0.3505, 0.075), (0, -1, 0), 0.07, 0.03)
     door((0.4205, -0.3, 0.012), (1, 0, 0), 0.045, 0.066)
     # Radiator wings on A-frames, angled to the cold sky, with their headers.
@@ -147,7 +147,7 @@ def i_thermal():
             link(o, M['radiator'], bevel=0.002)
         for q in (0.16, 0.44):
             z = 0.4 - (q - 0.3) * math.tan(0.35) * 1.0 - 0.012
-            hcyl('Header', 0.009, 0.38, x=s * q, y=0.0925, z=z, axis='Y', m=M['pipe'] if q < 0.3 else M['pumpBlue'], sides=8)
+            hcyl('Header', 0.009, 0.38, x=s * q, y=0.0925, z=z, axis='Y', m=M['pipe'] if q < 0.3 else M['blue'], sides=8)
             for y in (-0.06, 0.24):
                 post('Leg', (s * q, y, 0.0), (s * q, y, z), 0.006, M['truss'])
         for y in (-0.06, 0.24):
@@ -166,7 +166,7 @@ def i_borehole():
         o.scale = (1, 0.8, 0.3)
         link(o, M['ice'], smooth_angle=20)
     lattice_tower('Derrick', 0.28, 0.94, bays=9, r=0.0065, taper=0.66)
-    blk('Crown', 0.11, 0.11, 0.03, z=0.94, m=M['decal'], bevel=0.005)
+    blk('Crown', 0.11, 0.11, 0.03, z=0.94, m=M['orange'], bevel=0.005)
     for y in (-0.02, 0.02):
         hcyl('Sheave', 0.034, 0.008, y=y, z=1.0, axis='Y', m=M['steel'], sides=20)
     post('String', (0, 0, 0.0), (0, 0, 0.6), 0.012, M['pipe'], 10)
@@ -183,7 +183,8 @@ def i_borehole():
             post('DrumLeg', (-0.36 + s * 0.07, y + (y - 0.24) * 0.15, 0.02), (-0.36, y + (y - 0.24) * 0.15, 0.115), 0.006, M['dark'], 5)
     post('Cable', (-0.35, 0.24, 0.188), (-0.03, 0.0, 1.02), 0.0036, M['dark'])
     # Hot-water plant: boiler house, fins, stack, insulated line to the hole.
-    blk('Heater', 0.24, 0.19, 0.16, x=0.33, y=0.28, z=0.0, m=M['white'], bevel=0.007)
+    hall(0.24, 0.19, 0.16, 0.33, 0.28, 0)
+    name('HEAT', 0.45, 0.28, 0.07, 0.034, (1, 0, 0))
     roof_rail(0.215, 0.445, 0.19, 0.37, 0.16)
     hvac(0.3, 0.3, 0.16, 0.1, 0.08, 0.04)
     vcyl('Stack', 0.016, 0.16, x=0.41, y=0.24, z=0.16, sides=12, m=M['steel'])
@@ -191,7 +192,7 @@ def i_borehole():
     door((0.38, 0.1845, 0.0), (0, -1, 0), 0.046, 0.068)
     pipe([(0.21, 0.26, 0.06), (0.16, 0.26, 0.06), (0.1, 0.1, 0.06), (0.03, 0.03, 0.06)], 0.013, M['aerogel'])
     pump(0.17, 0.36, 0.0, 0.3)
-    blk('Hut', 0.17, 0.13, 0.11, x=0.34, y=-0.32, m=M['decal'], bevel=0.007)
+    hall(0.17, 0.13, 0.11, 0.34, -0.32, 0, c=0.014, eave=0.016, m=M['orange'], band=False)
     window((0.31, -0.3855, 0.065), (0, -1, 0), 0.06, 0.032)
     door((0.39, -0.3855, 0.0), (0, -1, 0), 0.044, 0.066, M['white'])
     hvac(0.34, -0.31, 0.11, 0.08, 0.07, 0.03)
@@ -231,11 +232,11 @@ def i_seawater():
     for k in range(6):
         blk('HeadLeg', 0.012, 0.02, 0.04, x=-0.42 + k * 0.168, y=0.02, m=M['dark'])
     for k in range(2):
-        vtank(f'Tank{k}', 0.095, 0.27, -0.33 + k * 0.215, -0.24, 0, ladder_at=-math.pi / 2, band=M['decal'])
+        vtank(f'Tank{k}', 0.095, 0.27, -0.33 + k * 0.215, -0.24, 0, ladder_at=-math.pi / 2, band=M['orange'])
     pipe([(-0.225, -0.24, 0.2), (-0.22, -0.24, 0.2)], 0.01)
     pump(-0.22, -0.12, 0, 0)
-    blk('Refinery', 0.24, 0.2, 0.2, x=0.3, y=-0.24, m=M['white'], bevel=0.007)
-    blk('Plinth', 0.25, 0.21, 0.03, x=0.3, y=-0.24, m=M['dark'], bevel=0.003)
+    hall(0.24, 0.2, 0.2, 0.3, -0.24, 0)
+    name('SALT', 0.42, -0.24, 0.09, 0.036, (1, 0, 0))
     roof_rail(0.185, 0.415, -0.335, -0.145, 0.2)
     hvac(0.27, -0.22, 0.2, 0.11, 0.09, 0.045)
     vcyl('Stack', 0.016, 0.28, x=0.38, y=-0.18, z=0.2, sides=12, m=M['steel'])
@@ -245,7 +246,7 @@ def i_seawater():
     window((0.33, -0.3405, 0.13), (0, -1, 0), 0.07, 0.034)
     pipe([(0.1, -0.33, 0.45), (0.1, -0.33, 0.47), (0.1, -0.24, 0.47), (0.1, -0.24, 0.12), (0.19, -0.24, 0.12)], 0.007)
     crate(0.0, -0.42, 0, m=M['white'])
-    crate(0.45, -0.42, 0, 0.06, 0.045, 0.04, m=M['pumpBlue'])
+    crate(0.45, -0.42, 0, 0.06, 0.045, 0.04, m=M['blue'])
 
 
 def i_pad():
@@ -258,7 +259,7 @@ def i_pad():
             blk(f'Plate{r}{c}', 0.152, 0.152, 0.014, x=c * 0.16, y=r * 0.16, z=0.024, m=M['slab'], bevel=0.003)
             for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
                 vcyl('Bolt', 0.0065, 0.005, c * 0.16 + dx * 0.063, r * 0.16 + dy * 0.063, 0.038, 6, m=M['steel'])
-    link(lathe('Ring', [(0.255, 0.0385), (0.270, 0.0385), (0.270, 0.0395), (0.255, 0.0395)], 40, cap_top=False, cap_bottom=False), M['decal'])
+    link(lathe('Ring', [(0.255, 0.0385), (0.270, 0.0385), (0.270, 0.0395), (0.255, 0.0395)], 40, cap_top=False, cap_bottom=False), M['orange'])
     for s in (-1, 1):
         blk('MarkV', 0.022, 0.15, 0.0015, x=s * 0.06, z=0.038, m=M['white'])
     blk('MarkH', 0.1, 0.022, 0.0015, z=0.038, m=M['white'])
@@ -266,34 +267,34 @@ def i_pad():
         a = i / 12 * math.tau
         x, y = 0.445 * math.cos(a), 0.445 * math.sin(a)
         vcyl('LampFoot', 0.013, 0.008, x, y, 0.022, 8, m=M['dark'])
-        vcyl('LampPost', 0.005, 0.03, x, y, 0.028, 6, m=M['decal'])
+        vcyl('LampPost', 0.005, 0.03, x, y, 0.028, 6, m=M['orange'])
         lamp_box('Lamp', x, y, 0.064, M['warm'], 0.013)
     berm_ring('Drift', 0.462, 0.5, 0.045, M['iceSnow'], seg=56, rough=0.10, gap=(-math.pi / 2, 0.17))
     for s in (-1, 1):
-        blk('Gate', 0.012, 0.012, 0.07, x=s * 0.075, y=-0.48, m=M['decal'])
+        blk('Gate', 0.012, 0.012, 0.07, x=s * 0.075, y=-0.48, m=M['orange'])
     rocks(14, 0.46, 0.5, 0.014, M['ice'])
 
 
 def i_sabatier():
     # Water electrolysis: stacks, a hydrogen sphere larger than the oxygen one, cold plumbing.
     link(lathe('Ice', [(0.0, 0.0), (0.49, 0.0), (0.475, 0.010), (0.0, 0.012)], 32), M['iceDark'])
-    sphere_tank('H2', 0.175, -0.22, 0.14, 0.235, band=M['decal'], legs=6)
-    sphere_tank('O2', 0.12, 0.23, 0.16, 0.18, band=M['pumpBlue'], legs=5)
+    sphere_tank('H2', 0.175, -0.22, 0.14, 0.235, band=M['orange'], legs=6)
+    sphere_tank('O2', 0.12, 0.23, 0.16, 0.18, band=M['blue'], legs=5)
     blk('Skid', 0.56, 0.2, 0.016, x=-0.05, y=-0.3, z=0.006, m=M['dark'], bevel=0.003)
     for i in range(5):
         x = -0.265 + i * 0.1
         for k in range(8):
             blk('Cell', 0.066, 0.012, 0.14, x=x, y=-0.36 + k * 0.0155, z=0.03, m=M['steel'] if k % 2 else M['dark'])
         for y in (-0.376, -0.24):
-            blk('EndPlate', 0.076, 0.014, 0.155, x=x, y=y, z=0.024, m=M['decal'], bevel=0.002)
+            blk('EndPlate', 0.076, 0.014, 0.155, x=x, y=y, z=0.024, m=M['orange'], bevel=0.002)
         for dx in (-0.032, 0.032):
             post('Tie', (x + dx, -0.38, 0.165), (x + dx, -0.236, 0.165), 0.0032, M['steel'], 5)
         pipe([(x, -0.3, 0.17), (x, -0.3, 0.2)], 0.006, M['steel'], flanges=False)
     hcyl('GasHeader', 0.010, 0.46, x=-0.065, y=-0.3, z=0.2, m=M['steel'], sides=10)
     pipe([(-0.22, -0.3, 0.2), (-0.22, -0.16, 0.2), (-0.22, -0.02, 0.12)], 0.010, M['aerogel'])
-    pipe([(0.165, -0.3, 0.2), (0.23, -0.3, 0.2), (0.23, -0.1, 0.12), (0.23, 0.05, 0.12)], 0.009, M['pumpBlue'])
+    pipe([(0.165, -0.3, 0.2), (0.23, -0.3, 0.2), (0.23, -0.1, 0.12), (0.23, 0.05, 0.12)], 0.009, M['blue'])
     valve((-0.22, -0.16, 0.2), 0.008)
-    blk('Control', 0.13, 0.13, 0.12, x=0.36, y=-0.32, z=0.008, m=M['white'], bevel=0.007)
+    hall(0.13, 0.13, 0.12, 0.36, -0.32, 0.008, c=0.014, eave=0.016, band=False)
     window((0.36, -0.3855, 0.09), (0, -1, 0), 0.075, 0.03, M['cool'])
     door((0.2945, -0.32, 0.01), (-1, 0, 0), 0.046, 0.07)
     hvac(0.36, -0.31, 0.128, 0.09, 0.08, 0.035)
@@ -323,19 +324,19 @@ def t_hydro():
     for x in (-0.36, -0.22):
         blk('Gate', 0.09, 0.02, 0.1, x=x, y=0.085, z=0.03, m=M['steel'], bevel=0.003)
         for s in (-1, 1):
-            blk('GateFrame', 0.010, 0.03, 0.17, x=x + s * 0.052, y=0.085, z=0.02, m=M['decal'], bevel=0.002)
-        blk('Hoist', 0.05, 0.03, 0.03, x=x, y=0.085, z=0.18, m=M['pumpBlue'], bevel=0.004)
-        blk('GateTop', 0.12, 0.024, 0.010, x=x, y=0.085, z=0.18, m=M['decal'])
+            blk('GateFrame', 0.010, 0.03, 0.17, x=x + s * 0.052, y=0.085, z=0.02, m=M['orange'], bevel=0.002)
+        blk('Hoist', 0.05, 0.03, 0.03, x=x, y=0.085, z=0.18, m=M['blue'], bevel=0.004)
+        blk('GateTop', 0.12, 0.024, 0.010, x=x, y=0.085, z=0.18, m=M['orange'])
     # Penstocks down to the house.
     for x in (0.14, 0.27):
         sweep('Pen', [(x, 0.13, 0.13), (x, 0.0, 0.12), (x, -0.12, 0.07)], 0.028, M['steel'], 14, bend=0.05)
         for y in (0.1, 0.04):
             hcyl('PenRing', 0.033, 0.008, x=x, y=y, z=0.128, axis='Y', m=M['grey'])
         hcyl('Tail', 0.034, 0.06, x=x, y=-0.3, z=0.04, axis='Y', m=M['dark'])
-        hcyl('TailRim', 0.039, 0.010, x=x, y=-0.33, z=0.04, axis='Y', m=M['decal'])
-    blk('House', 0.34, 0.2, 0.18, x=0.21, y=-0.19, m=M['white'], bevel=0.008)
+        hcyl('TailRim', 0.039, 0.010, x=x, y=-0.33, z=0.04, axis='Y', m=M['orange'])
+    hall(0.34, 0.2, 0.194, 0.21, -0.19, 0)
     blk('HouseBase', 0.36, 0.22, 0.045, x=0.21, y=-0.19, m=M['slab'], bevel=0.005)
-    blk('Roof', 0.36, 0.22, 0.014, x=0.21, y=-0.19, z=0.18, m=M['dark'], bevel=0.003)
+    name('HYDRO', 0.28, -0.29, 0.082, 0.032)
     hvac(0.14, -0.19, 0.194, 0.11, 0.09, 0.04, fans=1)
     for x in (0.26, 0.32):
         vent(x, -0.17, 0.194, 0.05, 0.011)
@@ -348,7 +349,7 @@ def t_hydro():
     for z in (0.46, 0.54):
         blk('Arm', 0.15, 0.010, 0.010, x=0.41, y=0.17, z=z, m=M['truss'])
         for s in (-1, 1):
-            vcyl('Insul', 0.007, 0.03, 0.41 + s * 0.065, 0.17, z - 0.03, 8, m=M['decal'])
+            vcyl('Insul', 0.007, 0.03, 0.41 + s * 0.065, 0.17, z - 0.03, 8, m=M['orange'])
     beacon(0.41, 0.17, 0.59, 0.012)
     for _ in range(9):
         o = sphere('Lump', 0.02 + 0.014 * R.random(), (-0.45 + 0.6 * R.random(), -0.11 - 0.06 * R.random(), 0.012), 7, 4)
@@ -372,7 +373,7 @@ def turbine(prefix, tower_h, base_r, top_r, tower_m, nacelle):
     z = tower_h + 0.04
     vcyl('Yaw', top_r + 0.010, 0.016, z=z - 0.02, sides=20, m=M['dark'])
     blk(f'{prefix}Nacelle', w, l, h, y=0.02, z=z - h / 2, m=M['white'], bevel=0.014)
-    blk('NacBand', w + 0.002, 0.014, h * 0.7, y=0.05, z=z - h * 0.35, m=M['decal'])
+    blk('NacBand', w + 0.002, 0.014, h * 0.7, y=0.05, z=z - h * 0.35, m=M['orange'])
     louvre((0, 0.02 + l / 2 + 0.001, z), (0, 1, 0), w * 0.6, h * 0.4, 4)
     for s in (-1, 1):
         louvre((s * (w / 2 + 0.001), 0.045, z), (s, 0, 0), l * 0.3, h * 0.3, 3)
@@ -451,16 +452,16 @@ def t_floater():
         blk('Beam', 0.86, 0.012, 0.018, y=-0.3 + k * 0.15, z=0.110, m=M['dark'])
     blk('Edge', 0.885, 0.785, 0.008, z=0.132, m=M['yellow'])
     rail([(-0.435, -0.385, 0.145), (0.435, -0.385, 0.145), (0.435, 0.385, 0.145), (-0.435, 0.385, 0.145)], 0.034, closed=True)
-    vtank('Column', 0.05, 0.6, -0.22, 0.12, 0.145, ladder_at=-math.pi / 2, band=M['decal'])
+    vtank('Column', 0.05, 0.6, -0.22, 0.12, 0.145, ladder_at=-math.pi / 2, band=M['orange'])
     for z in (0.36, 0.56):
         vcyl('Plat', 0.078, 0.005, -0.22, 0.12, z, 18, m=M['grating'])
         rail([(-0.22 + 0.075 * math.cos(k / 9 * math.tau), 0.12 + 0.075 * math.sin(k / 9 * math.tau), z + 0.005) for k in range(9)], 0.026, closed=True)
     beacon(-0.22, 0.12, 0.77, 0.013)
     with placed((0, 0, 0.145)):
-        for x, b in ((0.08, M['decal']), (0.31, M['pumpBlue'])):
+        for x, b in ((0.08, M['orange']), (0.31, M['blue'])):
             sphere_tank('Tank', 0.092, x, -0.14, 0.12, band=b, legs=5)
         pipe([(0.08, -0.14, 0.04), (-0.05, -0.14, 0.04), (-0.05, 0.12, 0.04), (-0.17, 0.12, 0.04)], 0.008)
-        blk('Hut', 0.24, 0.16, 0.12, x=0.22, y=0.23, m=M['white'], bevel=0.007)
+        hall(0.24, 0.16, 0.12, 0.22, 0.23, 0, c=0.016, eave=0.016, band=False)
         for x in (0.18, 0.27):
             window((x, 0.1495, 0.075), (0, -1, 0), 0.06, 0.032)
         door((0.0995, 0.23, 0.0), (-1, 0, 0), 0.046, 0.07)
@@ -513,7 +514,7 @@ def t_seabuoy():
     for k in range(3):
         a = k / 3 * math.tau
         post('Cup', (0.02, -0.02, 0.625), (0.02 + 0.024 * math.cos(a), -0.02 + 0.024 * math.sin(a), 0.625), 0.0015, M['steel'], 4)
-        link(sphere('CupB', 0.007, (0.02 + 0.026 * math.cos(a), -0.02 + 0.026 * math.sin(a), 0.625), 7, 4), M['decal'])
+        link(sphere('CupB', 0.007, (0.02 + 0.026 * math.cos(a), -0.02 + 0.026 * math.sin(a), 0.625), 7, 4), M['orange'])
     post('CupPost', (0.02, -0.02, 0.56), (0.02, -0.02, 0.627), 0.002, M['steel'], 4)
     beacon(0.0, 0.03, 0.56, 0.013, M['warm'])
     link(box('Wet', (0.5, 0.5, 0.004), (0, 0, 0.002)), M['methane'])
@@ -548,13 +549,10 @@ def b_geothermal():
         valve((x, y, 0.2), 0.008)
         pipe([(x + 0.02, y, 0.175), (-0.24, y, 0.175), (-0.24, 0.13, 0.175), (-0.11, 0.13, 0.175)], 0.014, M['aerogel'])
         rail([(x - 0.085, y - 0.085, 0.02), (x + 0.085, y - 0.085, 0.02), (x + 0.085, y + 0.085, 0.02), (x - 0.085, y + 0.085, 0.02)], 0.04, closed=True)
-    htank('Sep', 0.065, 0.3, -0.05, 0.13, 0.15, 'Y', band=M['decal'])
+    htank('Sep', 0.065, 0.3, -0.05, 0.13, 0.15, 'Y', band=M['orange'])
     # Turbine hall with roof plant.
-    blk('Hall', 0.36, 0.24, 0.18, x=0.24, y=-0.29, z=0.02, m=M['white'], bevel=0.007)
-    blk('Plinth', 0.37, 0.25, 0.03, x=0.24, y=-0.29, z=0.02, m=M['dark'], bevel=0.003)
-    for k in range(4):
-        blk('Pilaster', 0.012, 0.252, 0.165, x=0.065 + k * 0.1167, y=-0.29, z=0.03, m=M['grey'], bevel=0.002)
-    blk('HallRoof', 0.38, 0.26, 0.014, x=0.24, y=-0.29, z=0.2, m=M['grey'], bevel=0.003)
+    hall(0.36, 0.24, 0.194, 0.24, -0.29)
+    name('GEO', 0.42, -0.29, 0.11, 0.045, (1, 0, 0))
     roof_rail(0.06, 0.42, -0.41, -0.17, 0.214)
     hvac(0.17, -0.28, 0.214, 0.12, 0.09, 0.04, fans=2)
     vent(0.34, -0.25, 0.214, 0.06, 0.014)
@@ -583,7 +581,7 @@ def b_geothermal():
     pump(-0.28, -0.38, 0.02, 0, 1.3)
     vcyl('Vent', 0.026, 0.40, x=-0.05, y=-0.2, z=0.02, sides=16, m=M['steel'])
     for z in (0.12, 0.26, 0.38):
-        vcyl('VentRing', 0.031, 0.010, x=-0.05, y=-0.2, z=z, sides=16, m=M['decal'])
+        vcyl('VentRing', 0.031, 0.010, x=-0.05, y=-0.2, z=z, sides=16, m=M['orange'])
     vcyl('Silencer', 0.038, 0.06, x=-0.05, y=-0.2, z=0.42, sides=16, m=M['dark'], bevel=0.003)
     crate(-0.4, -0.36, 0.02, m=M['white'], rz=1.57)
 
