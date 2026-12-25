@@ -6,6 +6,7 @@
  */
 import './prologue.css'
 import { MISSION_PROFILES, PLANETS, getPlanet, getTier } from '../data/registry'
+import { difficultyFactors, difficultyLine, difficultyPips } from './difficulty'
 import { MODULE_MAP } from '../data/modules'
 import { INTRO, UNKNOWN_WORLD, voyageOf } from '../data/prologue'
 import type { PlanetArchetype } from '../data/types'
@@ -176,7 +177,7 @@ export class Prologue {
     const who = earthling('天文官', 'f|prologue-astronomer')
     this.panel(`
       ${this.speaker(who)}
-      <div class="pl-nav"><button data-pl="prev" aria-label="上一顆">‹</button><div class="pl-dots">${this.planets.map((p, i) => `<button data-world="${i}" data-planet="${p?.id ?? 'random'}">${p ? p.name : '未知'}</button>`).join('')}</div><button data-pl="next" aria-label="下一顆">›</button></div>
+      <div class="pl-nav"><button data-pl="prev" aria-label="上一顆">‹</button><div class="pl-dots">${this.planets.map((p, i) => `<button data-world="${i}" data-planet="${p?.id ?? 'random'}">${p ? p.name : '未知'}${difficultyPips(p?.difficulty ?? null)}</button>`).join('')}</div><button data-pl="next" aria-label="下一顆">›</button></div>
       <div data-world-info></div>
       <details class="pl-adv"><summary>進階：星球種子</summary>
         <div class="row"><input data-seed type="text" class="grow" value="${esc(this.seed)}" aria-label="星球種子"><button data-pl="reseed">隨機</button></div>
@@ -194,13 +195,14 @@ export class Prologue {
     const cell = (ic: string, label: string, v: string) => `<div class="pl-cell">${icon(ic)}<span><small>${label}</small><b>${v}</b></span></div>`
     const box = this.q('[data-world-info]')
     if (!p) {
-      box.innerHTML = `<h2>${UNKNOWN_WORLD.name}</h2><p class="lead">${UNKNOWN_WORLD.tagline}</p>`
+      box.innerHTML = `<h2>${UNKNOWN_WORLD.name}</h2>${difficultyLine(null)}<p class="lead">${UNKNOWN_WORLD.tagline}</p>`
       this.fit()
       return
     }
     const s = Game.previewPlanet(this.seed || 'x', p.id)
     const y = voyageOf(p.id).years
-    box.innerHTML = `<h2>${esc(p.name)}</h2><p class="lead">${esc(p.tagline ?? p.description)}</p>
+    box.innerHTML = `<h2>${esc(p.name)}</h2>${difficultyLine(p.difficulty)}<p class="lead">${esc(p.difficulty.note)}</p>
+      ${difficultyFactors(p.difficulty)}
       <div class="pl-cells">
         ${cell('mass', '表面重力', `${(s.gravity / 9.81).toFixed(2)} g`)}
         ${cell('planet', '半徑', `${n0(s.radiusKm)} km`)}
