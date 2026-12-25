@@ -4,6 +4,7 @@
 
 | 文件 | 內容 | 什麼時候看 |
 | --- | --- | --- |
+| [prologue.md](prologue.md) | 新任務開場的流程、規則與程式位置 | 改開場，或新增星球 |
 | [agi/](agi/README.md) | 方舟 AGI「守夜」的原則、連線規則、下一代「黎明」 | 寫輔助訊息、預警、推估之前 |
 | [research/](research/README.md) | 基礎研究、研究方向、長風暴提醒 | 改研究或新增星球 |
 | [economy/](economy/README.md) | 運力分配、哨站的分配方式、搬遷、功能逐步開放（英文） | 改經濟、請求，或新增要逐步開放的功能 |
@@ -13,5 +14,3 @@
 | [sfx.md](sfx.md) | 音效的製作、規則與登記 | 加音效 |
 | [portrait/](portrait/) | 頭像繪製用的對位範本 | 畫新的頭像部位 |
 | [screenshots/](screenshots/) | 首頁用的遊戲截圖（2026-12-25） | 介面大改後重拍 |
-
-開場精細模型的製作方式在 [`tools/blender/hero/README.md`](../tools/blender/hero/README.md)。
