@@ -103,6 +103,7 @@ html[data-theme='star'] {
   .profile:hover, .ae-mod:hover:not(:disabled) { border-color: #fff; background: linear-gradient(rgba(255, 255, 255, 0.16), transparent 80%); box-shadow: none; }
   .profile.sel { background: #fff; color: #0a0c10; } .profile.sel p, .profile.sel .meta { color: #4c525c; } .profile.sel .pmods svg { color: #7a3f22; } .profile.sel .pmods i { border-color: rgba(0, 0, 0, 0.2); }
   .profile.sel .custom-tag { color: #7a3f22; border-color: currentColor; }
+  .profile.sel .diff, .profile.sel .diff-factors > div { color: #7a3f22; } .profile.sel .diff small, .profile.sel .diff-factors small { color: #4c525c; } .profile.sel .diff-factors em { color: #0a0c10; }
   .ae-slot { background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 -1px 0 var(--line-strong); } .ae-slot.empty { background: none; border: 1px dashed var(--line-strong); box-shadow: none; }
   .slotbar i { background: rgba(255, 255, 255, 0.08); border: 0; }
   .milestone.done, .seg.done { border-color: var(--good); }

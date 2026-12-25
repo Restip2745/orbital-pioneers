@@ -21,6 +21,10 @@ export const MIREN: PlanetArchetype = {
   id: 'moon-like',
   name: '米倫 g',
   tagline: '沒有空氣的岩石小星球。金屬、氧和陽光充足，水和碳只在極區的冷阱裡，一夜長達兩週。',
+  difficulty: {
+    level: 1, power: 3, supplies: 2, lift: 1, hazards: 2,
+    note: '起降省燃料，也沒有風暴，容錯最大，適合第一次玩。記得在極區有冰的地方落腳，並為兩週的長夜備好電。',
+  },
   description: '沒有大氣、也沒有磁場的岩石星球，佈滿撞擊坑，暗色的玄武岩平原連成一片。自轉很慢，連續兩週白天、兩週黑夜。水冰只留在極區永遠曬不到太陽的坑底。',
   style: 'lunar',
   airless: true,
