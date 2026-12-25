@@ -18,7 +18,7 @@ import { showArkEditor } from './ui/arkEditor'
 import { Prologue, playArrivalCine } from './ui/prologue'
 import { showDepart } from './ui/yard'
 import { difficultyFactors, difficultyLine } from './ui/difficulty'
-import { ARK2_MODULES, ARK2_STOCK, boardArk, type DepartChoice } from './sim/shipyard'
+import { ARK2_MODULES, ARK2_STOCK, boardArk, departAgi, type DepartChoice } from './sim/shipyard'
 import { saga } from './sim/saga'
 import { MusicDirector } from './audio/music'
 import { SfxPlayer, clickSound, type SfxId } from './audio/sfx'
@@ -229,6 +229,8 @@ function newRound(old: Game, c: DepartChoice): void {
   saves.write(archiveId(sg.gen ?? 1), 'archive', old.state, old.serialize(), { planet: old.planet.name, sol: old.sol, population: old.groundPopulation(), thumb: view?.snapshot() || undefined })
   const g = new Game({ seed: Math.random().toString(36).slice(2, 8).toUpperCase(), missionId: 'hibernation', arrivalIncDeg: 25 + Math.round(Math.random() * 40), blueprint: bp, planetId: randomPlanetId() })
   g.state.saga = { done: {}, gen: (sg.gen ?? 1) + 1, history }
+  const agi = departAgi(old, c)
+  g.state.agi = { ...agi, ...(agi.rawUntil ? { rawUntil: g.state.t + agi.rawUntil * g.solSeconds } : {}) }
   // A new world, named by the people who reach it.
   const stars = ['凱倫', '薩爾', '米拉', '托勒', '維加', '伊歐', '赫蘭', '索拉']
   const taken = new Set(history.map(h => h.planet))

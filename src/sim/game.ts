@@ -13,6 +13,8 @@ import { maybeStartEvent, startMoveout, startReform, proposeBuilding, startFollo
 import { createYard, stepYard } from './shipyard'
 import { stepLiftoff } from './liftoff'
 import { WEAR_PER_SOL, crisisLifePower, crisisLoss, crisisOvercast, crisisPower, crisisSolar, crisisStorms, runsInShelter, sheltering, stepCrisis, wearMul } from './crisis'
+import { AGI_NAME, agiLineName } from '../data/agi'
+import { SITE_GAIN, nextRuns, stepNext } from './nextgen'
 import { stepReserve } from './stormreserve'
 import { localGain, researchRate, stepStudy, studied } from './research'
 import { AVERAGE, clearsIn, climateAt, flightHold, panelsSoil, soiling, stepWeather, weatherAt } from './weather'
@@ -2445,7 +2447,9 @@ export class Game {
 
   /** Text written for Arden, in this world's words. */
   loc(text: string): string {
-    return localize(this.planet, text)
+    const said = localize(this.planet, text)
+    const gen = this.state.agi?.gen ?? 1
+    return gen > 1 ? said.replaceAll(AGI_NAME, agiLineName(gen)) : said
   }
 
   /** Research topics that mean something on this world, as named there. */
@@ -2528,7 +2532,8 @@ export class Game {
     // Today's weather. Judging how an outpost would get through a crisis goes by an average day.
     const wxAt = (site: { col: number; row: number }) => (this.crisisPreview || this.stormPreview ? AVERAGE : weatherAt(this, site.col, site.row))
     const wx = wxAt(b)
-    const labor = (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul * wx.work * (huddled ? HUDDLE.labor : 1)
+    const next = nextRuns(this, b) ? SITE_GAIN : 1
+    const labor = next * (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul * wx.work * (huddled ? HUDDLE.labor : 1)
 
     // Power.
     const { factor: open, inStorm } = this.solarFactor(b)
@@ -2623,7 +2628,7 @@ export class Game {
       const runs = d.staff > 0 || d.power < 0
       let m = spMul * (site.annex ? 1 - loss : 1)
       // Working rules: longer shifts or fewer safety stops get more out of staffed plants.
-      if (d.staff > 0) m *= pol.output
+      if (d.staff > 0) m *= pol.output * next
       for (const l of b.lasting ?? []) m *= d.scalesWith === 'ice' ? l.water ?? 1 : d.scalesWith === 'metal' ? l.metals ?? 1 : 1
       if (d.scalesWith && !scalesPower(d)) m *= this.groundFactor(d, site)
       if (d.drillKmPerSol && dtSols > 0) this.drill(b, d, m * opRatio * dtSols)
@@ -3108,7 +3113,7 @@ export class Game {
         this.log('good', `環境研究突破：${r.name}（${r.effect}）。`)
       }
     }
-    stepStudy(this, pts, basics.every(r => s.unlocked.includes(r.id)))
+    stepStudy(this, stepNext(this, pts, dt), basics.every(r => s.unlocked.includes(r.id)))
   }
 
   private checkOutcome(): void {

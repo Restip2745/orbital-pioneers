@@ -582,6 +582,10 @@ export interface GameState {
   research: number
   /** Research directions past the basic topics (see sim/research.ts); missing = not open yet. */
   study?: import('./research').StudyState
+  /** The ark's AGI developing its successor (see sim/nextgen.ts); missing = not proposed yet. */
+  next?: import('./nextgen').NextState
+  /** A later ark's AGI; missing = the first ark's. */
+  agi?: import('./nextgen').ArkAgi
   unlocked: string[]
   log: LogEntry[]
   selfSufficientSols: number

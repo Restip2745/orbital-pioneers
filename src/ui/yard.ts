@@ -1,11 +1,16 @@
 /**
  * The shipyard and the second ark in the 主線 panel, and the departure dialog.
  */
+import { AGI_NAME } from '../data/agi'
+import type { StudyId } from '../data/studies'
+import { RAW_SOLS, nextName } from '../sim/nextgen'
+import { studyDef } from '../sim/research'
+import { agiIcon } from './agi'
 import type { Game } from '../sim/game'
 import { STOCK_NAMES } from '../sim/game'
 import type { Stock } from '../sim/state'
 import {
-  ARK2_CAPS, YARD_FULL_CREW, YARD_MIN_CREW, departPool, launchCapacity, segmentDone, segments, yardNeed, yardProgress, type DepartChoice,
+  studiesToTake, ARK2_CAPS, YARD_FULL_CREW, YARD_MIN_CREW, departPool, launchCapacity, segmentDone, segments, yardNeed, yardProgress, type DepartChoice,
 } from '../sim/shipyard'
 import { icon } from './icons'
 
@@ -73,7 +78,11 @@ export function showDepart(g: Game, onGo: (c: DepartChoice) => void, onCancel: (
     robots: Math.min(ARK2_CAPS.robots, pool.robots),
   }
   const c: DepartChoice = { crew: max.crew, colonists: Math.min(max.colonists, Math.round(pool.colonists / 3)), embryos: Math.min(max.embryos, Math.round(pool.embryos / 2)), robots: Math.min(max.robots, Math.round(pool.robots / 3)) }
-  const rows: [keyof DepartChoice, string, string][] = [['crew', '船員', 'person'], ['colonists', '殖民者（休眠）', 'stasis'], ['embryos', '胚胎', 'embryo'], ['robots', '機器人', 'robot']]
+  const carry = studiesToTake(g)
+  const next = nextName(g)
+  const ready = g.state.next?.stage === 'done'
+  const rows: ['crew' | 'colonists' | 'embryos' | 'robots', string, string][] = [['crew', '船員', 'person'], ['colonists', '殖民者（休眠）', 'stasis'], ['embryos', '胚胎', 'embryo'], ['robots', '機器人', 'robot']]
+  c.study = carry[0]
   const el = document.createElement('div')
   el.className = 'modal-bg'
   const draw = () => {
@@ -82,18 +91,22 @@ export function showDepart(g: Game, onGo: (c: DepartChoice) => void, onCancel: (
       <p class="lead">選擇誰要上船。殖民者會在出發前搭船塢的接駁艇上去，進入休眠。留下的人會繼續經營 ${esc(g.planet.name)} 的殖民地，但這一局會在這裡結束，下一局從新的星球開始。</p>
       ${rows.map(([k, label, ic]) => `<div class="row"><label>${icon(ic)} ${label}</label><span class="num"><b data-v="${k}">${c[k].toLocaleString()}</b> / ${max[k].toLocaleString()}</span></div>
         <input type="range" min="0" max="${max[k]}" step="${k === 'embryos' ? 100 : 1}" value="${c[k]}" data-k="${k}" ${max[k] === 0 ? 'disabled' : ''}>`).join('')}
+      <div class="agi-note">${agiIcon(true)}<div><div class="agi-h"><b>這艘方舟的 AGI：${next}</b></div><p>${ready ? `${next}已經試行過，可以直接接手。${g.loc(AGI_NAME)}會留下來陪這裡的殖民地。` : `${next}還沒有完成試行，會在航程中完成訓練。抵達後的前 ${RAW_SOLS} sol，推估的把握度會低一級。`}</p>
+        ${carry.length ? `<label class="row"><span>帶走一項研究成果</span><select id="dstudy">${carry.map(id => `<option value="${id}" ${c.study === id ? 'selected' : ''}>${studyDef(g, id).name}</option>`).join('')}</select></label>` : ''}</div></div>
       <p class="hint">船上空間：船員 ${ARK2_CAPS.crew}、休眠 ${ARK2_CAPS.colonists}、胚胎 ${ARK2_CAPS.embryos.toLocaleString()}、機器人 ${ARK2_CAPS.robots}。<span class="bad" id="dwarn" ${c.crew < 2 ? '' : 'hidden'}>至少要 2 名船員才能開船。</span></p>
       <div class="foot"><button id="dcancel">取消</button><button class="primary" id="dgo" ${c.crew < 2 ? 'disabled' : ''}>開船出發</button></div>
     </div>`
     el.querySelectorAll<HTMLInputElement>('input[data-k]').forEach(inp => {
       inp.oninput = () => {
-        const k = inp.dataset.k as keyof DepartChoice
+        const k = inp.dataset.k as 'crew' | 'colonists' | 'embryos' | 'robots'
         c[k] = Number(inp.value)
         el.querySelector(`[data-v="${k}"]`)!.textContent = c[k].toLocaleString()
         el.querySelector<HTMLButtonElement>('#dgo')!.disabled = c.crew < 2
         el.querySelector<HTMLElement>('#dwarn')!.hidden = c.crew >= 2
       }
     })
+    const pick = el.querySelector<HTMLSelectElement>('#dstudy')
+    if (pick) pick.onchange = () => { c.study = pick.value as StudyId }
     el.querySelector<HTMLButtonElement>('#dcancel')!.onclick = () => { el.remove(); onCancel() }
     el.querySelector<HTMLButtonElement>('#dgo')!.onclick = () => { el.remove(); onGo({ ...c }) }
   }

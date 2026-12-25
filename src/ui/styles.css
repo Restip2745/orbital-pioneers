@@ -1100,6 +1100,8 @@ body.cine-on #hud, body.cine-on #toasts, body.cine-on #tip { opacity: 0; pointer
 .agi-note > div { flex: 1; min-width: 0; }
 .agi-note p { margin: 2px 0; font-size: var(--fs-body); }
 .agi-note small { color: var(--muted); font-size: var(--fs-sm); }
+.agi-other { border-top: 1px solid var(--line); padding-top: 5px; } .agi-other b { color: var(--accent); font-weight: 500; }
+.dlg ul.plain { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; } .chip.now { color: var(--accent); border-color: var(--accent); }
 .agi-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: var(--fs-sm); } .agi-h b { color: var(--accent); }
 .sure.high { color: var(--good); } .sure.mid { color: var(--warn); } .sure.low { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .agi-sun, .agi-mark.talk .agi-bars path { animation: none; } }
