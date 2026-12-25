@@ -3,13 +3,14 @@ import { clamp01, lerp, smooth, v3, type View } from './common'
 
 /**
  * The picture from inside a pressure helmet: the rim round the visor, the glass itself (mist,
- * reflections), a small suit display and the wearer's eyelids. It hangs on the camera and is
- * built to fit whatever part of the picture is in view, so it frames wide and tall screens alike.
+ * reflections), a small suit display and the wearer's eyelids. It hangs on the camera. The visor
+ * is round like everybody's, and wider than the picture's short side: a wide screen shows its
+ * left and right, a tall one its top and bottom.
  */
 /** Distance from the eye to the visor's seal, metres. */
 const D = 0.2
-/** Half of the opening as a share of half the picture: the letterbox bars cover the outer tenth. */
-const WIDE = 0.95, UP = 0.8, DOWN = 0.76
+/** The visor's radius for a picture `w` by `h` (halves). The letterbox bars cover the top and bottom tenth. */
+const radius = (w: number, h: number) => Math.max(w * 0.9, h * 0.8)
 
 export interface HelmetState {
   /** How far the eyes are open, 0 to 1. */
@@ -52,22 +53,23 @@ export class Helmet {
   ]
   private glass = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { uFit: { value: new THREE.Vector2(1, 1) }, uAspect: { value: 1 }, uMist: { value: 0 }, uHaze: { value: 0 }, uTurn: { value: new THREE.Vector2() }, uTime: { value: 0 } },
+    uniforms: { uFit: { value: new THREE.Vector2(1, 1) }, uAspect: { value: 1 }, uRadius: { value: 1 }, uMist: { value: 0 }, uHaze: { value: 0 }, uTurn: { value: new THREE.Vector2() }, uTime: { value: 0 } },
     vertexShader: QUAD,
-    fragmentShader: `varying vec2 vP; uniform float uAspect, uMist, uHaze, uTime; uniform vec2 uTurn;
+    fragmentShader: `varying vec2 vP; uniform float uAspect, uRadius, uMist, uHaze, uTime; uniform vec2 uTurn;
       float hash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
       float noise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( hash( i ), hash( i + vec2( 1, 0 ) ), f.x ), mix( hash( i + vec2( 0, 1 ) ), hash( i + vec2( 1, 1 ) ), f.x ), f.y ); }
       float cloud( vec2 p ) { return noise( p ) * 0.55 + noise( p * 2.3 + 7.1 ) * 0.3 + noise( p * 5.1 + 3.7 ) * 0.15; }
       void main() {
         vec2 p = vP, q = vec2( vP.x * uAspect, vP.y );
-        float edge = clamp( pow( clamp( abs( p.x ), 0.0, 1.5 ), 6.0 ) + pow( clamp( abs( p.y ) * 1.18, 0.0, 1.5 ), 6.0 ), 0.0, 1.0 );
+        float rad = length( q ) / uRadius, edge = smoothstep( 0.72, 1.0, rad );
+        edge *= edge;
         // Breath settles low on the glass and creeps in from the rim.
         float low = smoothstep( 0.15, -0.95, p.y ) * ( 1.0 - 0.35 * smoothstep( 0.2, 1.0, abs( p.x ) ) ) + edge * 0.55;
         float mist = clamp( uMist * low * ( 0.55 + 0.9 * cloud( q * 3.0 + vec2( 0.0, uTime * 0.02 ) ) ), 0.0, 0.85 );
         // The ceiling lamps, bent along the upper curve of the visor; they slide as the head turns.
         float a = q.x * 0.55 + uTurn.x * 1.6, arc = p.y - ( 0.7 - 0.16 * a * a ) - uTurn.y;
         float lamps = smoothstep( 0.3, 0.75, 0.5 + 0.5 * sin( a * 11.0 ) ) * smoothstep( 0.035, 0.0, abs( arc ) ) * smoothstep( 1.5, 0.3, abs( a ) );
-        float side = smoothstep( 0.05, 0.0, abs( abs( p.x ) - 0.86 + 0.1 * p.y * p.y ) ) * smoothstep( 0.8, 0.1, abs( p.y ) );
+        float side = smoothstep( 0.025, 0.0, abs( rad - 0.92 ) ) * smoothstep( 0.75, 0.2, abs( p.y ) );
         vec3 c = vec3( 0.42, 0.5, 0.56 ) * mist + vec3( 0.8, 0.92, 1.0 ) * ( lamps * 0.1 + side * 0.035 );
         float al = mist * 0.8;
         // A trace of the visor's gold film, and the dark of the helmet closing in at the edge.
@@ -154,6 +156,7 @@ export class Helmet {
     const g = this.glass.uniforms
     g.uFit.value.set(w, h)
     g.uAspect.value = cam.aspect
+    g.uRadius.value = radius(w, h) / h
     g.uMist.value = s.mist
     g.uHaze.value = s.haze
     g.uTurn.value.set(Math.atan2(dir.x, -dir.z) % 1.2, dir.y * 0.4)
@@ -163,11 +166,11 @@ export class Helmet {
     this.lidMesh.visible = s.eyes < 0.995
     this.led.color.setRGB(0.1, 0.42, 0.7).multiplyScalar(0.25 + 0.75 * s.display)
     // Two small read-outs, level with the chin on a wide screen and never wider than a third of a tall one.
-    const size = Math.min(h * 0.46, w * 0.6)
+    const size = Math.min(h * 0.46, w * 0.6), right = Math.min(w * 0.93, Math.sqrt(radius(w, h) ** 2 - (h * 0.4) ** 2) * 0.97)
     this.panels.forEach((p, k) => {
       p.visible = s.display > 0.01
       p.scale.set(size, size, 1)
-      p.position.set((k ? 1 : -1) * (w * (WIDE - 0.06) - size * 0.5), -h * 0.16, -D * 1.01)
+      p.position.set((k ? 1 : -1) * (right - size * 0.5), -h * 0.16, -D * 1.01)
       p.rotation.y = (k ? -1 : 1) * 0.3
     })
     ;(this.panels[0].material as THREE.MeshBasicMaterial).opacity = s.display * (s.display < 1 ? 0.6 + 0.4 * Math.sin(this.clock * 50) : 1) * 0.8
@@ -179,11 +182,7 @@ export class Helmet {
     this.rim.clear()
     this.rim.add(...this.panels)
     this.parts.splice(0).forEach(c => c.geometry.dispose())
-    const N = 128, cx = w * WIDE, up = h * UP, dn = h * DOWN
-    const at = (i: number): THREE.Vector2 => {
-      const a = (i / N) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), p = 2 / 3.6
-      return new THREE.Vector2(Math.sign(c) * Math.abs(c) ** p * cx, Math.sign(s) * Math.abs(s) ** p * (s > 0 ? up : dn))
-    }
+    const N = 160, R = radius(w, h)
     // [outward, toward the eye], metres; one strip of material between each pair.
     const bands: [number, [number, number][]][] = [
       [0, [[0, 0.0], [-0.0015, 0.003], [-0.001, 0.0065], [0.002, 0.009]]],
@@ -192,12 +191,12 @@ export class Helmet {
     ]
     for (const [m, prof] of bands) {
       const pos: number[] = [], idx: number[] = []
-      for (let i = 0; i <= N; i++) {
-        const a = at(i), b = at(i + 0.5).sub(at(i - 0.5)).normalize(), n = new THREE.Vector2(b.y, -b.x)
-        for (const [o, e] of prof) pos.push(a.x + n.x * o, a.y + n.y * o, -D + e)
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2
+        for (const [o, e] of prof) pos.push(Math.cos(a) * (R + o), Math.sin(a) * (R + o), -D + e)
       }
       const k = prof.length
-      for (let i = 0; i < N; i++) for (let j = 0; j < k - 1; j++) { const p = i * k + j; idx.push(p, p + 1, p + k, p + 1, p + k + 1, p + k) }
+      for (let i = 0; i < N; i++) for (let j = 0; j < k - 1; j++) { const p = i * k + j, q = ((i + 1) % N) * k + j; idx.push(p, p + 1, q, p + 1, q + 1, q) }
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
       g.setIndex(idx)
@@ -206,10 +205,12 @@ export class Helmet {
       mesh.material.side = THREE.DoubleSide
       this.parts.push(mesh)
     }
-    for (const x of [-0.62, 0.62]) {
-      const y = -dn * (1 - Math.abs(x) ** 3.6) ** (1 / 3.6)
-      const led = new THREE.Mesh(new THREE.CapsuleGeometry(0.0008, 0.006, 3, 8).rotateZ(Math.PI / 2), this.led)
-      led.position.set(x * cx, y - 0.0045, -D + 0.0125)
+    // Two small lamps low on the metal ring, where this picture shows it.
+    const low = w > h ? 0.36 : 1.12
+    for (const a of [-low, Math.PI + low]) {
+      const led = new THREE.Mesh(new THREE.CapsuleGeometry(0.0008, 0.006, 3, 8), this.led)
+      led.position.set(Math.cos(a) * (R + 0.0045), Math.sin(a) * (R + 0.0045), -D + 0.0125)
+      led.rotation.z = a
       this.parts.push(led)
     }
     this.rim.add(...this.parts)
