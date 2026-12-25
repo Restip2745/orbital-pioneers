@@ -4,7 +4,8 @@
 
 ## 材質、檔案格式與載入
 
-- **表面種類**：`src/models/surfaces.json` 把每個 Blender 材質歸到六種表面（漆面 hull、金屬 metal、顆粒 grain、金箔 foil、太陽能板 solar、散熱板 radiator）。每種只有一組可重複的 512 px 貼圖（顏色、法線、粗糙度），由 `tools/blender/textures.py` 產生，全部約 380 KB。
+- **表面種類**：`src/models/surfaces.json` 把每個 Blender 材質歸到七種表面（漆面 hull、縫製隔熱毯 quilt、金屬 metal、顆粒 grain、金箔 foil、太陽能板 solar、散熱板 radiator）。每種只有一組可重複的 512 px 貼圖（顏色、法線、粗糙度），由 `tools/blender/textures.py` 產生，全部約 374 KB。
+- **共用外觀（NASA-punk）**：`tools/blender/livery.py` 是全部模型的配色與塗裝來源：平整的白色外殼板與深色接縫、橘色識別帶、黃色扶手、縫製隔熱毯，以及自製筆畫字型的噴字（`stencil()`）。要改整體風格先改這裡，再重跑各腳本。
 - **頂點顏色**：各零件自己的顏色、環境遮蔽和塵土都烘焙在頂點顏色裡，所以同一種表面的零件能合併成一次繪製，材質名稱是 `<種類>_paint` 或 `<種類>_bare`。程式不要用舊的材質名稱（例如 `Hull`）去找零件。
 - **檔案**：`common.py` 的 `export_glb()` 寫 16 位元座標（`KHR_mesh_quantization`）再 gzip；`src/render/assets.ts` 解壓並還原座標，`src/render/surfaces.ts` 套貼圖和反射環境。夜間反射光會跟著行星陰影變暗（`nightLights.ts`）。
 - **畫質**：「低」畫質會關掉法線和粗糙度貼圖。

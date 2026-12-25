@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from common import *  # noqa: E402,F403
 import kit  # noqa: E402
+from livery import cover, paint, stencil  # noqa: E402
 from kit import (window, door, louvre, panel_box, rail, ladder, fan, flange, pipe, valve, vcyl, blk, post, lamp_box, beacon,  # noqa: E402
                  dish_antenna, lattice_tower, vtank, pump, hvac, crate, on)
 
@@ -45,13 +46,10 @@ def T(x, y, z):
 
 
 def make_materials():
-    M['hull'] = mat('Hull', srgb(0xd4d8dc), metal=0.25, rough=0.45)
-    M['hullDark'] = mat('HullDark', srgb(0x4a4f56), metal=0.6, rough=0.5)
-    M['truss'] = mat('Truss', srgb(0x8c939b), metal=0.8, rough=0.4)
-    M['seam'] = mat('Seam', srgb(0x23262b), metal=0.4, rough=0.6)
-    M['foil'] = mat('Foil', srgb(0xc99a3c), metal=1.0, rough=0.28)
-    M['tank'] = mat('TankWhite', srgb(0xe8e4da), metal=0.0, rough=0.65)
-    M['radiator'] = mat('Radiator', srgb(0xe9e6de), metal=0.05, rough=0.7)
+    paint(M)
+    M['hull'] = M['white']
+    M['hullDark'] = M['dark']
+    M['truss'] = mat('Truss', srgb(0xa9acae), metal=0.4, rough=0.5)
     M['engine'] = mat('Engine', srgb(0x8d8780), metal=0.9, rough=0.42)
     M['panel'] = mat('Solar', srgb(0x1b2a52), metal=0.5, rough=0.3)
     M['window'] = mat('Window', srgb(0x0d1a22), rough=0.1, emit=srgb(0x9fe8ff), emit_strength=3.0)
@@ -59,17 +57,11 @@ def make_materials():
     M['green'] = mat('FarmGlow', srgb(0x0c2a12), rough=0.2, emit=srgb(0x6ff08a), emit_strength=2.5)
     M['red'] = mat('NavRed', srgb(0x300808), rough=0.4, emit=srgb(0xff3030), emit_strength=5.0)
     M['navGreen'] = mat('NavGreen', srgb(0x083010), rough=0.4, emit=srgb(0x30ff60), emit_strength=5.0)
-    M['decal'] = mat('Decal', srgb(0xd36a1f), metal=0.1, rough=0.5)
     M['reactor'] = mat('ReactorGlow', srgb(0x102030), rough=0.3, emit=srgb(0x66ccff), emit_strength=4.0)
-    M['steel'] = mat('Steel', srgb(0xa8adb2), metal=0.9, rough=0.35)
     M['pipe'] = mat('Pipe', srgb(0xb7a27a), metal=0.8, rough=0.4)
-    M['blue'] = mat('PumpBlue', srgb(0x2b5f8f), metal=0.2, rough=0.5)
-    M['yellow'] = mat('Yellow', srgb(0xd9a21c), metal=0.1, rough=0.5)
     M['aerogel'] = mat('Aerogel', srgb(0xe9e4d6), rough=0.8)
-    M['red2'] = mat('RedPaint', srgb(0xa8281c), metal=0.1, rough=0.5)
     # The base kit's fittings (doors, windows, rails...) in the ship's colours.
-    kit.M.update(grey=M['hull'], white=M['tank'], dark=M['hullDark'], seam=M['seam'], truss=M['truss'], steel=M['steel'],
-                 decal=M['decal'], grating=M['hullDark'], yellow=M['yellow'], pumpBlue=M['blue'], red2=M['red2'], foil=M['foil'],
+    kit.M.update({k: M[k] for k in ('grey', 'white', 'dark', 'seam', 'truss', 'steel', 'orange', 'yellow', 'blue', 'red2', 'foil', 'quilt')}, grating=M['dark'],
                  warm=M['warm'], cool=M['window'], red=M['red'], warmGlass=M['warm'], slab=M['hullDark'])
 
 
@@ -131,19 +123,39 @@ def plates(prefix, r, z0, z1, n, rows=1, m=None, gap=0.0016, t=0.0014, skip=(), 
             q = r + t * (0.8 + 0.5 * rnd.random())
             bm = bmesh.new()
             rows_ = []
-            for z in (a0z, a1z):
+            # Two more rows near the ends, so the shade baked at the hoops stays by the hoops.
+            levels = [a0z + (a1z - a0z) * q for q in (0, 0.2, 0.8, 1)]
+            for z in levels:
                 rows_.append([bm.verts.new(T(q * math.cos(a0 + (a1 - a0) * j / sub), q * math.sin(a0 + (a1 - a0) * j / sub), z)) for j in range(sub + 1)])
             lows = []
             for z in (a0z, a1z):
                 lows.append([bm.verts.new(T((q - t) * math.cos(a0 + (a1 - a0) * j / sub), (q - t) * math.sin(a0 + (a1 - a0) * j / sub), z)) for j in range(sub + 1)])
             for j in range(sub):
-                bm.faces.new((rows_[0][j], rows_[0][j + 1], rows_[1][j + 1], rows_[1][j]))
+                for p, q in zip(rows_, rows_[1:]):
+                    bm.faces.new((p[j], p[j + 1], q[j + 1], q[j]))
                 bm.faces.new((rows_[0][j], lows[0][j], lows[0][j + 1], rows_[0][j + 1]))
-                bm.faces.new((rows_[1][j], rows_[1][j + 1], lows[1][j + 1], lows[1][j]))
-            bm.faces.new((rows_[0][0], rows_[1][0], lows[1][0], lows[0][0]))
-            bm.faces.new((rows_[0][-1], lows[0][-1], lows[1][-1], rows_[1][-1]))
+                bm.faces.new((rows_[-1][j], rows_[-1][j + 1], lows[1][j + 1], lows[1][j]))
+            bm.faces.new([r[0] for r in rows_] + [lows[1][0], lows[0][0]])
+            bm.faces.new([rows_[0][-1], lows[0][-1], lows[1][-1]] + [r[-1] for r in rows_[:0:-1]])
             bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
             link(mesh_obj(f'{prefix}{k}_{i}', bm), m or M['hull'], smooth_angle=30)
+
+
+def side_covers(sx, sy, L, n, sides=('+y', '-y', '-x'), x=0.0, m=None):
+    """Smooth covers on the sides of a box module (three.js section sx × sy, length L along Z), n along it."""
+    a, b = sx / 2, sy / 2
+    ends = {'+x': ((a, -b), (a, b)), '-x': ((-a, b), (-a, -b)), '+y': ((a, b), (-a, b)), '-y': ((-a, -b), (a, -b))}
+    for k in range(n):
+        z0, z1 = -L / 2 + L * k / n, -L / 2 + L * (k + 1) / n
+        for q in sides:
+            (px, py), (qx, qy) = ends[q]
+            cover(T(px + x, py, z0), T(qx + x, qy, z0), T(qx + x, qy, z1), T(px + x, py, z1), m, t=0.0022, edge=0.0014, gap=0.0012)
+
+
+def lettering(text, p, out, h, up=(0, 0, 1), m=None, bend=0.0):
+    """A stencil on the skin at three.js point p."""
+    with placed(matrix=facing(T(*p), T(*out), T(*up))):
+        stencil(text, h, m, at=(0, -0.0003, 0), bend=bend)
 
 
 def zlib_crc(s):
@@ -198,12 +210,13 @@ def build_hull():
             i = k // 2 % 4
             a = i * math.pi / 2
             link(tbox(f'Oru{k}', (0.012, 0.030, 0.034), polar(0.029, a, z + 0.026), a), (M['hull'], M['foil'], M['hullDark'])[k // 2 % 3], bevel=0.002)
-            link(tbox(f'OruLid{k}', (0.002, 0.020, 0.022), polar(0.0355, a, z + 0.026), a), M['tank'])
+            link(tbox(f'OruLid{k}', (0.002, 0.020, 0.022), polar(0.0355, a, z + 0.026), a), M['white'])
 
     # Command section at the nose: armoured pressurised drum, two window rows, docking port.
-    link(tlathe('Command', [(0.045, 0.40), (0.066, 0.42), (0.070, 0.49), (0.056, 0.52), (0.036, 0.545), (0.0, 0.545)], 36, cap_bottom=False), M['hull'], bevel=0.002)
-    plates('CmdA', 0.0675, 0.422, 0.448, 12, 1, sub=3)
-    plates('CmdB', 0.0695, 0.473, 0.489, 12, 1, sub=3, phase=0.13)
+    link(tlathe('Command', [(0.045, 0.40), (0.066, 0.42), (0.070, 0.49), (0.0686, 0.493), (0.0672, 0.496), (0.0585, 0.5146), (0.056, 0.52), (0.036, 0.545), (0.0, 0.545)], 36, cap_bottom=False), M['hull'], bevel=0.002)
+    plates('CmdA', 0.0675, 0.422, 0.448, 8, 1, sub=5)
+    plates('CmdB', 0.0695, 0.473, 0.489, 8, 1, sub=5, m=M['orange'])
+    link(tlathe('NoseBand', [(0.0590, 0.5145), (0.0565, 0.5200)], 36, cap_bottom=False, cap_top=False), M['hullDark'])
     link(tlathe('CommandBand', [(0.0708, 0.450), (0.0708, 0.471)], 36, cap_bottom=False, cap_top=False), M['seam'])
     for z in (0.4215, 0.449, 0.472, 0.4905):
         tring('CmdHoop', 0.0705, z, 0.003, 0.0018, 36, M['hullDark'])
@@ -226,11 +239,13 @@ def build_hull():
         link(tbox(f'DockPetal{i}', (0.0025, 0.013, 0.012), polar(0.0245, a, 0.570), a), M['steel'], bevel=0.001)
     for i in range(12):
         a = i / 12 * math.tau
-        link(tbox(f'DockLatch{i}', (0.003, 0.004, 0.005), polar(0.0345, a, 0.553), a), M['decal' if i % 3 == 0 else 'hull'])
-    link(tcyl('DockHatch', 0.017, 0.003, (0, 0, 0.5495), 20), M['tank'], bevel=0.0008)
+        link(tbox(f'DockLatch{i}', (0.003, 0.004, 0.005), polar(0.0345, a, 0.553), a), M['orange' if i % 3 == 0 else 'hull'])
+    link(tcyl('DockHatch', 0.017, 0.003, (0, 0, 0.5495), 20), M['white'], bevel=0.0008)
     for i in range(4):
         a = i / 4 * math.tau + 0.4
         link(tbox(f'DockLight{i}', (0.005, 0.005, 0.004), polar(0.041, a, 0.5455), a), M['warm'])
+    for a in (0.0, math.pi):
+        lettering('DAWN', polar(0.0697, a, 0.4345), (math.cos(a), math.sin(a), 0), 0.013, bend=0.0697)
     # Attitude quads, side hatches and antennas on the command drum.
     for i in range(4):
         a = i / 4 * math.tau + math.pi / 4
@@ -285,7 +300,7 @@ def build_hull():
         link(tbox(f'CradleClamp{i}', (0.010, 0.026, 0.018), polar(0.114, a, 0.09), a), M['hullDark'], bevel=0.002)
         for s in (-1, 1):
             p = Vector(polar(0.121, a, 0.09)) + d * s * 0.012
-            link(tbox(f'CradleJaw{i}{s}', (0.010, 0.004, 0.012), p, a), M['decal'], bevel=0.001)
+            link(tbox(f'CradleJaw{i}{s}', (0.010, 0.004, 0.012), p, a), M['orange'], bevel=0.001)
 
     # Module mounting rails: the modules clip onto these (4 columns), with berthing pins and umbilicals.
     for c in range(4):
@@ -298,22 +313,21 @@ def build_hull():
             z = -0.14 + k * 0.05
             link(tbox(f'RailTie{c}{k}', (0.008, 0.020, 0.006), polar(0.042, a, z), a), M['hullDark'])
             if k % 2:
-                link(tcyl('Berth', 0.0045, 0.012, Vector(polar(0.046, a, z + 0.025)), 8), M['decal'])
+                link(tcyl('Berth', 0.0045, 0.012, Vector(polar(0.046, a, z + 0.025)), 8), M['orange'])
         link(tstrut('RailLine', Vector(polar(0.041, a, -0.15)) + d * 0.013, Vector(polar(0.041, a, 0.27)) + d * 0.013, 0.0021, 5), M['pipe'])
 
     # Propellant: four insulated hydrogen tanks between the radiator planes.
     for i in range(4):
         a = i / 4 * math.tau + math.pi / 4
         x, y, _ = polar(0.088, a, 0)
-        link(tlathe(f'Tank{i}', _capsule_profile(0.048, 0.19, 7), 28, loc=(x, y, -0.22)), M['tank'])
+        link(tlathe(f'Tank{i}', _capsule_profile(0.048, 0.19, 7), 28, loc=(x, y, -0.22)), M['quilt'])
         for zb in (-0.265, -0.22, -0.175):
-            tring(f'TankBand{i}{zb}', 0.048, zb, 0.005, 0.0016, 28, M['seam'] if zb != -0.22 else M['decal'], loc=(x, y, 0))
+            tring(f'TankBand{i}{zb}', 0.048, zb, 0.005, 0.0016, 28, M['hullDark'] if zb != -0.22 else M['orange'], loc=(x, y, 0))
         for z in (-0.3075, -0.1325):
             link(tcyl('TankBoss', 0.013, 0.010, (x, y, z), 14), M['steel'], bevel=0.001)
-        # Blanket seams along the tank, a feed line down its inner side, valves.
-        for k in range(8):
-            b = k / 8 * math.tau
-            link(tbox('TankSeam', (0.0012, 0.0016, 0.094), (x + 0.0482 * math.cos(b), y + 0.0482 * math.sin(b), -0.22), b), M['aerogel'])
+        d = Vector((math.cos(a), math.sin(a), 0))
+        lettering('LH2', Vector((x, y, -0.198)) + d * 0.0486, d, 0.015, bend=0.0486)
+        # A feed line down its inner side, valves.
         q0, q1 = polar(0.088, a, -0.314), polar(0.032, a, -0.335)
         sweep('Feed', [T(*q0), T(*polar(0.088, a, -0.328)), T(*polar(0.05, a, -0.335)), T(*q1)], 0.0042, M['aerogel'], 8)
         with placed(matrix=Matrix.Translation(T(*polar(0.066, a, -0.333)))):
@@ -370,7 +384,7 @@ def build_hull():
         link(tcyl(f'PumpBand{i}', 0.0094, 0.004, polar(0.032, a, -0.446), 12), M['hullDark'])
         sweep('PumpLine', [T(*polar(0.032, a, -0.456)), T(*polar(0.036, a + 0.25, -0.466)), T(*polar(0.0275, a + 0.55, -0.459))], 0.0026, M['pipe'], 6)
         b = a + math.pi / 3
-        link(tstrut(f'Gimbal{i}', polar(0.040, b, -0.434), polar(0.041, b, -0.455), 0.0030, 8), M['tank'])
+        link(tstrut(f'Gimbal{i}', polar(0.040, b, -0.434), polar(0.041, b, -0.455), 0.0030, 8), M['white'])
         link(tstrut(f'GimbalRod{i}', polar(0.041, b, -0.455), polar(0.0385, b, -0.476), 0.0017, 6), M['steel'])
     prof = [(0.018, -0.436), (0.0165, -0.444), (0.022, -0.456), (0.0330, -0.471), (0.0440, -0.487), (0.0545, -0.503), (0.064, -0.519)]
     inner = [(r - 0.0022, z) for r, z in reversed(prof)]
@@ -384,7 +398,7 @@ def build_hull():
     link(tcyl('Throat', 0.0145, 0.004, (0, 0, -0.447), 20), M['seam'])
     link(tlathe('BellLip', [(0.0675, -0.522), (0.0675, -0.516), (0.0620, -0.516), (0.0620, -0.522)], 44, cap_top=False, cap_bottom=False), M['hullDark'])
     # Hazard stripe at the reactor end of the spine.
-    link(tlathe('Hazard', [(0.049, -0.292), (0.049, -0.284)], 4, cap_top=False, cap_bottom=False, phase=math.pi / 4), M['decal'])
+    link(tlathe('Hazard', [(0.049, -0.292), (0.049, -0.284)], 4, cap_top=False, cap_bottom=False, phase=math.pi / 4), M['orange'])
     return join(PARTS[start:], 'ArkHull')
 
 
@@ -416,12 +430,25 @@ def build_ring():
     bpy.ops.mesh.primitive_torus_add(major_radius=R, minor_radius=r, major_segments=segs * 2, minor_segments=14, location=(0, 0, 0))
     ring = bpy.context.active_object
     ring.rotation_euler = ALONG_Z
-    link(ring, M['hull'], smooth_angle=50)
+    # Smooth covers, every third segment a quilted blanket.
+    bpy.context.view_layer.update()
+    for quilted in (False, True):
+        o = ring if quilted else ring.copy()
+        if not quilted:
+            o.data = ring.data.copy()
+            bpy.context.collection.objects.link(o)
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        at = lambda f: int(math.atan2(f.calc_center_median().y, f.calc_center_median().x) / math.tau * segs + 0.5) % segs
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if (at(f) % 3 == 0) != quilted], context='FACES')
+        bm.to_mesh(o.data)
+        bm.free()
+        link(o, M['quilt'] if quilted else M['white'], smooth_angle=50)
     for i in range(segs):
         a = (i + 0.5) / segs * math.tau
         # Joint collars between segments, their axis along the ring's tangent.
         tangent = Vector(T(-math.sin(a), math.cos(a), 0))
-        for w, q, m in ((0.0065, 0.0022, M['hullDark']), (0.0022, 0.0034, M['steel'])):
+        for w, q, m in ((0.0050, 0.0016, M['hullDark']), (0.0022, 0.0026, M['orange' if i % 6 == 0 else 'grey'])):
             j = cyl(f'Joint{i}', r + q, w, 16)
             j.matrix_world = Matrix.Translation(T(R * math.cos(a), R * math.sin(a), 0)) @ tangent.to_track_quat('Z', 'Y').to_matrix().to_4x4()
             link(j, m)
@@ -430,7 +457,7 @@ def build_ring():
         for s in (-1, 1):
             p = polar(R, b, s * (r + 0.001))
             if i % 3 == 0:
-                link(tbox('RingBox', (0.018, 0.016, 0.006), p, b), M['tank'], bevel=0.0015)
+                link(tbox('RingBox', (0.018, 0.016, 0.006), p, b), M['white'], bevel=0.0015)
                 link(tbox('RingBoxLid', (0.012, 0.010, 0.0074), p, b), M['hullDark'])
             elif i % 3 == 1:
                 t = Vector((-math.sin(b), math.cos(b), 0)) * 0.012
@@ -446,6 +473,9 @@ def build_ring():
     # Inner face (the ceiling side): cable tray and coolant line all the way round.
     for q, z, w, m in ((R - r - 0.0002, 0.006, 0.004, M['pipe']), (R - r - 0.0002, -0.006, 0.004, M['blue'])):
         link(tlathe('RingLine', [(q, z - w / 2), (q - 0.003, z - w / 2), (q - 0.003, z + w / 2), (q, z + w / 2)], segs * 2, cap_top=False, cap_bottom=False), m)
+    for i in range(4):
+        a = (i / 4 + 1 / 24) * math.tau
+        lettering(str(i + 1), polar(R, a, r + 0.0002), (0, 0, 1), 0.016, up=(math.cos(a), math.sin(a), 0))
     # Hub and spokes (spokes are elevator shafts: a tube in a light cage).
     link(tcyl('Hub', 0.058, 0.04, (0, 0, 0), 32), M['hull'], bevel=0.003)
     for z in (-0.013, 0.013):
@@ -453,7 +483,7 @@ def build_ring():
     for i in range(8):
         a = (i + 0.5) / 8 * math.tau
         for s in (-1, 1):
-            link(tbox('HubHatch', (0.014, 0.012, 0.003), polar(0.045, a, s * 0.0205), a), M['tank' if i % 2 else 'hullDark'], bevel=0.0008)
+            link(tbox('HubHatch', (0.014, 0.012, 0.003), polar(0.045, a, s * 0.0205), a), M['white' if i % 2 else 'hullDark'], bevel=0.0008)
     for i in range(4):
         a = i / 4 * math.tau
         d = Vector((-math.sin(a), math.cos(a), 0))
@@ -467,7 +497,7 @@ def build_ring():
                 link(tstrut('SpokeCage', Vector(polar(0.058, a, 0)) + o, Vector(polar(R - r + 0.004, a, 0)) + o, 0.0014, 4), M['truss'])
         for q, m in ((0.0655, M['hullDark']), (R - r - 0.002, M['hullDark'])):
             link(tstrut('SpokeFoot', polar(q - 0.004, a, 0), polar(q + 0.004, a, 0), 0.0125, 12), m, bevel=0.001)
-        link(tbox(f'SpokeCar{i}', (0.016, 0.022, 0.022), polar(0.125, a, 0), a), M['tank'], bevel=0.003)
+        link(tbox(f'SpokeCar{i}', (0.016, 0.022, 0.022), polar(0.125, a, 0), a), M['white'], bevel=0.003)
         link(tbox(f'SpokeCarWin{i}', (0.008, 0.0235, 0.007), polar(0.125, a, 0.003), a), M['warm'])
     for i in range(4):
         a = i / 4 * math.tau + math.pi / 4
@@ -501,6 +531,12 @@ def end_rings(prefix, r, L, sides=20, m=None):
             link(tbox(f'{prefix}Latch', (0.003, 0.004, 0.008), polar(r + 0.0022, a, s * (L / 2 - 0.007)), a), M['steel'])
 
 
+def drum(r, L, sides, m=None):
+    """Plain round module body, with rows near the ends to keep the baked shade there."""
+    e = L / 2
+    return link(tlathe('Body', [(r - 0.002, -e), (r, -e + 0.002), (r, -e * 0.72), (r, 0), (r, e * 0.72), (r, e - 0.002), (r - 0.002, e)], sides), m or M['white'])
+
+
 def outw(p, s=0.1, out=(1, 0, 0)):
     return fit(p, out, s)
 
@@ -510,7 +546,7 @@ def build_module(mid):
     L = module_len(mid)
     if mid == 'stasis':
         # Hexagonal cryo-bay: rows of sleeper pods under glass, coolant headers, insulation belt.
-        link(tcyl('Body', 0.036, L, (0, 0, 0), 6), M['hull'], bevel=0.003)
+        link(tcyl('Body', 0.036, L, (0, 0, 0), 6), M['white'], bevel=0.003)
         link(tcyl('Band', 0.0385, 0.018, (0, 0, 0), 6), M['foil'], bevel=0.001)
         for z in (-0.0115, 0.0115):
             link(tcyl('BandHoop', 0.0392, 0.003, (0, 0, z), 6), M['hullDark'])
@@ -530,7 +566,7 @@ def build_module(mid):
         end_rings('S', 0.036, L, 6)
     elif mid == 'embryo':
         # Cryogenic vault: vacuum-jacketed dewar with cooler heads and its own radiator fin.
-        link(tlathe('Body', _capsule_profile(0.030, L, 5), 24), M['tank'])
+        link(tlathe('Body', _capsule_profile(0.030, L, 5), 24), M['white'])
         for z in (-0.021, -0.007, 0.007, 0.021):
             tring('Rib', 0.030, z, 0.004, 0.002, 24, M['seam'])
         for i in range(3):
@@ -558,20 +594,19 @@ def build_module(mid):
             link(tbox('Mullion', (0.0024, 0.0018, 0.074), polar(0.0351, a, 0), a), M['hull'])
         for s in (-1, 1):
             a = math.pi + s * 0.5
-            link(tlathe('Nutrient', _capsule_profile(0.0065, 0.05, 4), 10, loc=polar(0.040, a, 0)), M['blue'] if s > 0 else M['tank'])
+            link(tlathe('Nutrient', _capsule_profile(0.0065, 0.05, 4), 10, loc=polar(0.040, a, 0)), M['blue'] if s > 0 else M['white'])
         end_rings('F', 0.033, L)
     elif mid == 'printer':
         # Foundry box: a glowing build chamber behind a window, feed hoppers, louvres and radiator strips.
         link(tbox('Body', (0.058, 0.050, L), (0, 0, 0)), M['hullDark'], bevel=0.004)
-        for z in (-L / 2 + 0.006, L / 2 - 0.006, 0.004):
-            link(tbox('Rib', (0.061, 0.053, 0.004), (0, 0, z)), M['steel'], bevel=0.001)
+        side_covers(0.058, 0.050, L - 0.004, 2)
         link(tbox('Chamber', (0.004, 0.034, 0.024), (0.0285, 0, 0.022)), M['hull'], bevel=0.001)
         with outw((0.0308, 0, 0.022), 0.30):
             window(F0, FY, 0.075, 0.045, M['warm'])
         with outw((0.0292, 0, -0.018), 0.30):
             louvre(F0, FY, 0.12, 0.085, 6)
         for s in (-1, 1):
-            link(tcyl('Hopper', 0.009, 0.026, (0.012, s * 0.030, 0.02), 14), M['decal'], bevel=0.0015)
+            link(tcyl('Hopper', 0.009, 0.026, (0.012, s * 0.030, 0.02), 14), M['orange'], bevel=0.0015)
             link(tlathe('HopperEnd', [(0.009, 0.007), (0.003, 0.0)], 14, loc=(0.012, s * 0.030, 0.0)), M['steel'])
             link(tstrut('Chute', (0.012, s * 0.030, 0.002), (0.012, s * 0.022, -0.012), 0.003, 8), M['steel'])
             link(tbox('Rad', (0.034, 0.002, 0.026), (0, s * 0.0262, -0.024)), M['radiator'])
@@ -580,29 +615,29 @@ def build_module(mid):
     elif mid == 'assembly':
         # Assembly hall: big roller door, work lights, a folded manipulator on the outer face, tool lockers.
         link(tbox('Body', (0.062, 0.058, L), (0, 0, 0)), M['hullDark'], bevel=0.004)
-        for k in range(6):
-            link(tbox('Rib', (0.0655, 0.0615, 0.004), (0, 0, -L / 2 + 0.008 + k * (L - 0.016) / 5)), M['hull'], bevel=0.001)
-        with outw((0.0312, -0.006, -0.052), 0.32):
+        side_covers(0.062, 0.058, L - 0.004, 3)
+        side_covers(0.062, 0.058, L - 0.004, 3, ('+x',))
+        with outw((0.0334, -0.006, -0.052), 0.32):
             with placed((0, 0, -0.02)):
                 kit.shutter(F0, FY, 0.10, 0.13, M['hull'], lit=True)
-        link(tbox('Strip', (0.002, 0.005, L * 0.8), (0.0325, 0.0235, 0)), M['warm'])
-        with outw((0.0312, 0.004, 0.066), 0.3):
+        link(tbox('Strip', (0.002, 0.005, L * 0.8), (0.0338, 0.0235, 0)), M['warm'])
+        with outw((0.0334, 0.004, 0.066), 0.3):
             louvre(F0, FY, 0.09, 0.05, 5)
         link(cyl('ArmBase', 0.007, 0.010, 14, loc=T(0.035, -0.010, 0.012), rot=(0, math.pi / 2, 0)), M['hull'], bevel=0.001)
         pts = [(0.041, -0.010, 0.012), (0.050, -0.010, 0.040), (0.043, -0.010, 0.066), (0.050, -0.006, 0.076)]
         for a, b in zip(pts, pts[1:]):
-            link(tstrut('Arm', a, b, 0.0028, 8), M['tank'])
-            link(sphere('ArmJ', 0.0045, T(*b), 10, 6), M['decal'])
+            link(tstrut('Arm', a, b, 0.0028, 8), M['white'])
+            link(sphere('ArmJ', 0.0045, T(*b), 10, 6), M['orange'])
         for s in (-1, 1):
             link(tstrut('Grip', pts[-1], (0.056, -0.006 + s * 0.004, 0.081), 0.0013, 5), M['steel'])
         for k in range(4):
-            link(tbox('Locker', (0.040, 0.004, 0.030), (0, -0.0305, -0.057 + k * 0.038)), M['tank'] if k % 2 else M['hull'], bevel=0.0012)
-            link(tbox('RoofBox', (0.030, 0.006, 0.022), (0, 0.0315, -0.057 + k * 0.038)), M['steel'] if k % 2 else M['hullDark'], bevel=0.0012)
+            link(tbox('Locker', (0.034, 0.005, 0.026), (0, -0.0325, -0.057 + k * 0.038)), M['foil'] if k % 2 else M['grey'], bevel=0.0012)
+            link(tbox('RoofBox', (0.026, 0.006, 0.020), (0, 0.0335, -0.057 + k * 0.038)), M['grey'] if k % 2 else M['hullDark'], bevel=0.0012)
     elif mid in ('methalox', 'hydrogen'):
         # Propellant: twin methane and oxygen spheres in a cradle, or one large foil-wrapped hydrogen dewar.
         if mid == 'methalox':
-            for s, band in ((-1, M['decal']), (1, M['blue'])):
-                link(tlathe(f'Tank{s}', _capsule_profile(0.032, 0.044 + 0.022, 6), 24, loc=(0, 0, s * 0.0205 * 0 + s * 0.011)), M['tank'])
+            for s, band in ((-1, M['orange']), (1, M['blue'])):
+                link(tlathe(f'Tank{s}', _capsule_profile(0.032, 0.044 + 0.022, 6), 24, loc=(0, 0, s * 0.0205 * 0 + s * 0.011)), M['white'])
                 tring('Girth', 0.0320, s * 0.0135, 0.006, 0.0016, 24, band)
             tring('Waist', 0.0320, 0, 0.004, 0.0030, 24, M['hullDark'])
             r = 0.032
@@ -633,15 +668,14 @@ def build_module(mid):
             link(tcyl('CaskCap', 0.005, 0.006, polar(0.0225, a, L * 0.43 + 0.001), 8), M['red2'])
         for z in (-L / 2 + 0.004, -0.011, 0.011, L / 2 - 0.004):
             link(tcyl('Rack', 0.0355, 0.004, (0, 0, z), 20), M['hullDark'], bevel=0.0008)
-        tring('Hazard', 0.0355, 0, 0.012, 0.0008, 20, M['decal'])
+        tring('Hazard', 0.0355, 0, 0.012, 0.0008, 20, M['orange'])
         tring('Hazard2', 0.0362, 0, 0.004, 0.0008, 20, M['yellow'])
     elif mid == 'cargo':
         # Four strapped containers in a frame.
         for i, (x, y) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
-            m = (M['hull'], M['decal'], M['blue'], M['tank'])[i]
+            m = (M['white'], M['orange'], M['blue'], M['white'])[i]
             link(tbox('Box', (0.026, 0.026, L * 0.94), (x * 0.0142, y * 0.0142, 0)), m, bevel=0.0012)
-            for k in range(6):
-                link(tbox('Rib', (0.0276, 0.0276, 0.0034), (x * 0.0142, y * 0.0142, -0.034 + k * 0.0136)), m)
+            link(tbox('Belt', (0.0272, 0.0272, 0.006), (x * 0.0142, y * 0.0142, 0.018)), M['hullDark'])
         for z in (-L / 2 + 0.003, 0, L / 2 - 0.003):
             for s in (-1, 1):
                 link(tbox('FrameH', (0.063, 0.003, 0.005), (0, s * 0.0305, z)), M['hullDark'])
@@ -649,12 +683,13 @@ def build_module(mid):
         for x in (-1, 1):
             for y in (-1, 1):
                 link(tbox('Corner', (0.004, 0.004, L), (x * 0.0305, y * 0.0305, 0)), M['steel'])
-        link(tbox('Label', (0.0008, 0.012, 0.010), (0.0287, 0.0142, 0.0005)), M['tank'])
+        link(tbox('Label', (0.0008, 0.012, 0.010), (0.0287, 0.0142, 0.0005)), M['white'])
     elif mid == 'hangar':
         # Lander hangar: clam-shell doors ajar over a lit bay, guide lights.
-        link(tbox('Body', (0.062, 0.066, L), (-0.003, 0, 0)), M['hullDark'], bevel=0.005)
-        for k in range(5):
-            link(tbox('Rib', (0.066, 0.070, 0.0045), (-0.003, 0, -L / 2 + 0.008 + k * (L - 0.016) / 4)), M['hull'], bevel=0.001)
+        link(tbox('Body', (0.062, 0.066, L), (-0.003, 0, 0)), M['hullDark'], bevel=0.003)
+        side_covers(0.062, 0.066, L - 0.004, 3, x=-0.003)
+        for s in (-1, 1):
+            lettering('BAY', (-0.003, s * 0.0355, 0), (0, s, 0), 0.016, up=(1, 0, 0))
         link(tbox('Bay', (0.002, 0.016, L * 0.72), (0.0285, 0, 0)), M['warm'])
         for s in (-1, 1):
             leaf = tbox('Leaf', (0.004, 0.026, L * 0.76), (0.0325, s * 0.0215, 0), 0)
@@ -663,12 +698,12 @@ def build_module(mid):
             for k in range(6):
                 o = tbox('LeafRib', (0.0058, 0.025, 0.003), (0.0332, s * 0.0215, -L * 0.33 + k * L * 0.132))
                 o.rotation_euler = (0, s * 0.22, 0)
-                link(o, M['decal'] if k in (0, 5) else M['steel'])
+                link(o, M['orange'] if k in (0, 5) else M['grey'])
             for z in (-L * 0.42, L * 0.42):
                 link(tbox('Guide', (0.004, 0.005, 0.005), (0.0315, s * 0.025, z)), M['window'])
             link(tstrut('Hinge', (0.030, s * 0.0345, -L * 0.38), (0.030, s * 0.0345, L * 0.38), 0.0022, 6), M['steel'])
     elif mid == 'medbay':
-        link(tcyl('Body', 0.032, L, (0, 0, 0), 28), M['tank'], bevel=0.003)
+        drum(0.032, L, 28)
         link(tbox('CrossBack', (0.0022, 0.024, 0.024), (0.0320, 0, 0)), M['hull'], bevel=0.001)
         link(tbox('CrossV', (0.002, 0.006, 0.019), (0.0335, 0, 0)), M['red'])
         link(tbox('CrossH', (0.002, 0.019, 0.006), (0.0335, 0, 0)), M['red'])
@@ -684,8 +719,8 @@ def build_module(mid):
         end_rings('M', 0.032, L)
     elif mid == 'lab':
         # Laboratory: observation blister, instrument boom, sample airlock, exposed experiment pallets.
-        link(tcyl('Body', 0.030, L, (0, 0, 0), 28), M['hull'], bevel=0.002)
-        plates('LabP', 0.0300, -0.036, 0.036, 8, 3, skip=((1, 0), (1, 7), (2, 0), (2, 7)), sub=3)
+        drum(0.030, L, 28)
+        plates('LabP', 0.0300, -0.036, 0.036, 6, 2, skip=((0, 0), (0, 5), (1, 0), (1, 5)), sub=4)
         link(cyl('DomeBase', 0.0175, 0.006, 20, loc=T(0.0305, 0, 0.012), rot=(0, math.pi / 2, 0)), M['hullDark'], bevel=0.001)
         d = sphere('Dome', 0.0145, T(0.033, 0, 0.012), 16, 8)
         link(d, M['window'], smooth_angle=20)
@@ -704,11 +739,11 @@ def build_module(mid):
     elif mid == 'shield':
         # Storm cellar: water-filled armour in stacked staves with hoops, one heavy hatch.
         link(tcyl('Body', 0.036, L, (0, 0, 0), 24), M['hullDark'], bevel=0.002)
-        plates('Stave', 0.0368, -L / 2 + 0.004, L / 2 - 0.004, 16, 3, m=M['hull'], t=0.0034, gap=0.0024, sub=1, skip=((1, 0), (1, 15)))
-        for k in range(4):
-            tring('Hoop', 0.0396, -L / 2 + 0.004 + k * (L - 0.008) / 3, 0.0036, 0.0022, 24, M['steel'])
-        with outw((0.0385, 0, 0), 0.30):
-            link(cyl('Hatch', 0.036, 0.014, 18, loc=(0, 0, 0), rot=(math.pi / 2, 0, 0)), M['decal'], bevel=0.003)
+        plates('Stave', 0.0368, -L / 2 + 0.004, L / 2 - 0.004, 8, 2, t=0.0030, gap=0.0020, sub=3)
+        for z in (-L / 2 + 0.012, L / 2 - 0.012):
+            tring('Hoop', 0.0404, z, 0.005, 0.0008, 24, M['orange'])
+        with outw((0.0402, 0, 0), 0.30):
+            link(cyl('Hatch', 0.036, 0.014, 18, loc=(0, 0, 0), rot=(math.pi / 2, 0, 0)), M['orange'], bevel=0.003)
             link(cyl('HatchRim', 0.043, 0.008, 18, loc=(0, 0.002, 0), rot=(math.pi / 2, 0, 0)), M['steel'], bevel=0.002)
             for k in range(4):
                 post('Spoke', (0, -0.010, 0), (0.024 * math.cos(k * math.pi / 2), -0.010, 0.024 * math.sin(k * math.pi / 2)), 0.003, M['hullDark'], 5)
@@ -719,7 +754,7 @@ def build_module(mid):
         for k in range(4):
             link(tbox('Panels', (0.0014, 0.034, L * 0.84), (0.0205 + k * 0.0022, 0, 0)), M['panel'] if k % 2 == 1 else M['hull'])
         for z in (-0.024, 0.024):
-            link(tbox('PanelClamp', (0.012, 0.006, 0.005), (0.023, 0, z)), M['decal'])
+            link(tbox('PanelClamp', (0.012, 0.006, 0.005), (0.023, 0, z)), M['orange'])
         with placed(matrix=Matrix.Translation(T(0, 0, L * 0.30)) @ Matrix.Rotation(math.pi / 2, 4, 'X')):
             dish_antenna((0, 0, 0), 0.015, math.pi, 0.0)
         for s in (-1, 1):
@@ -754,10 +789,10 @@ def ark_leg():
             sg = 1 if k % 2 else -1
             link(strut('Lace', (sg * w(t0), s * y(t0), z(t0)), (-sg * w(t1), s * y(t1), z(t1)), 0.0014, 5), M['truss'])
     link(box('Fairing', (0.0035, 0.020, L * 0.62), (0.0105, 0, L * 0.36), (0, -0.018, 0)), M['hull'], bevel=0.0015)
-    link(box('FairStripe', (0.0045, 0.0205, 0.010), (0.0095, 0, L * 0.55), (0, -0.018, 0)), M['decal'])
+    link(box('FairStripe', (0.0045, 0.0205, 0.010), (0.0095, 0, L * 0.55), (0, -0.018, 0)), M['orange'])
     # Shock absorber: polished piston out of a cylinder, hydraulic lines alongside.
     link(cyl('ShockCyl', 0.0082, L * 0.22, 16, loc=(0, 0, L * 0.72)), M['hullDark'], bevel=0.0015)
-    link(cyl('ShockRing', 0.0095, 0.005, 16, loc=(0, 0, L * 0.83)), M['decal'], bevel=0.001)
+    link(cyl('ShockRing', 0.0095, 0.005, 16, loc=(0, 0, L * 0.83)), M['orange'], bevel=0.001)
     link(cyl('Piston', 0.0055, L * 0.20, 14, loc=(0, 0, L * 0.90)), M['steel'])
     link(sphere('Ball', 0.0085, (0, 0, L), 12, 8), M['steel'])
     link(box('StrutLug', (0.012, 0.016, 0.012), (-0.006, 0, L * 0.55)), M['steel'], bevel=0.002)
@@ -775,7 +810,7 @@ def ark_foot():
         a = k / 8 * math.tau
         link(box('Web', (0.018, 0.0018, 0.005), (0.018 * math.cos(a), 0.018 * math.sin(a), 0.0055), (0, 0.14, a)), M['steel'])
     link(cyl('Socket', 0.0115, 0.010, 16, loc=(0, 0, 0.007), r2=0.0095), M['steel'], bevel=0.0012)
-    link(lathe('PadRim', [(0.0322, -0.001), (0.0322, 0.0012)], 28, cap_top=False, cap_bottom=False), M['decal'])
+    link(lathe('PadRim', [(0.0322, -0.001), (0.0322, 0.0012)], 28, cap_top=False, cap_bottom=False), M['orange'])
     return join(PARTS[start:], 'ArkFoot')
 
 
@@ -783,7 +818,7 @@ def ark_gantry():
     # Service tower. three.js +Z (Blender -Y) points away from the hull; the access arm reaches back 0.15.
     start = len(PARTS)
     H, w, R_ = 0.62, 0.034, 0.2
-    orange, S = M['decal'], 0.3
+    orange, S = M['white'], 0.3
     c = [(-w / 2, -w / 2), (w / 2, -w / 2), (w / 2, w / 2), (-w / 2, w / 2)]
     levels = 14
     for i, (x, y) in enumerate(c):
@@ -798,7 +833,7 @@ def ark_gantry():
     # Elevator rails, car, counterweight; landings with railings every few levels.
     for x in (-0.008, 0.008):
         link(strut('LiftRail', (x, 0.0, 0.0), (x, 0.0, H), 0.0011, 4), M['steel'])
-    link(box('Car', (0.022, 0.020, 0.030), (0, 0, H * 0.38)), M['tank'], bevel=0.002)
+    link(box('Car', (0.022, 0.020, 0.030), (0, 0, H * 0.38)), M['white'], bevel=0.002)
     for s in (-1, 1):
         link(box('CarWin', (0.014, 0.0212, 0.009), (0, 0, H * 0.38 + 0.005)), M['warm'])
     for k in (3, 6, 9, 12):
@@ -821,7 +856,7 @@ def ark_gantry():
     for x, m in ((-0.0205, M['blue']), (-0.0235, M['aerogel']), (0.0205, M['pipe']), (0.0235, M['steel'])):
         link(strut('Riser', (x, 0.004, 0.0), (x, 0.004, H - 0.02), 0.0016, 6), m)
     # Head house with windows all round, a small crane, beacon.
-    link(box('Cab', (0.046, 0.046, 0.032), (0, 0, H + 0.016)), M['tank'], bevel=0.003)
+    link(box('Cab', (0.046, 0.046, 0.032), (0, 0, H + 0.016)), M['white'], bevel=0.003)
     link(box('CabRoof', (0.050, 0.050, 0.003), (0, 0, H + 0.0335)), M['hullDark'], bevel=0.001)
     for out in ((0, -1, 0), (1, 0, 0), (-1, 0, 0)):
         with placed(matrix=facing(Vector(out) * 0.0232 + Vector((0, 0, H + 0.019)), out) @ Matrix.Scale(0.32, 4)):
@@ -838,26 +873,26 @@ def ark_gantry():
     # Access arm into the hull: ribbed pressurised tunnel on a truss, with a bellows at the end; a lower umbilical arm.
     reach = R_ - 0.05
     z = H - 0.010
-    link(box('Arm', (0.015, reach - 0.022, 0.016), (0, 0.022 + (reach - 0.022) / 2, z)), M['tank'], bevel=0.002)
+    link(box('Arm', (0.015, reach - 0.022, 0.016), (0, 0.022 + (reach - 0.022) / 2, z)), M['white'], bevel=0.002)
     for k in range(7):
         link(box('ArmRib', (0.0172, 0.0026, 0.0182), (0, 0.032 + k * 0.0165, z)), M['hull'], bevel=0.0006)
     for s in (-1, 1):
         for k in range(6):
             link(box('ArmWin', (0.0004, 0.007, 0.004), (s * 0.0077, 0.040 + k * 0.0165, z + 0.002)), M['warm'])
-        link(strut('ArmStay', (s * 0.012, 0.017, H - 0.075), (s * 0.006, 0.095, z - 0.009), 0.0014, 5), orange)
+        link(strut('ArmStay', (s * 0.012, 0.017, H - 0.075), (s * 0.006, 0.095, z - 0.009), 0.0014, 5), M['orange'])
     for k in range(4):
         link(box('Bellows', (0.018 - 0.001 * (k % 2), 0.0022, 0.019 - 0.001 * (k % 2)), (0, reach - 0.008 + k * 0.0026, z)), M['hullDark'])
     link(strut('Umb', (0.010, 0.017, H * 0.44), (0.010, 0.095, H * 0.44), 0.0022, 6), orange)
     sweep('UmbHose', [(0.010, 0.017, H * 0.44 - 0.004), (0.010, 0.055, H * 0.44 - 0.020), (0.010, 0.095, H * 0.44 - 0.003)], 0.0018, M['aerogel'], 6, bend=0.03)
     # Elevator lobby at the foot.
-    link(box('Lobby', (0.054, 0.050, 0.024), (0, -0.006, 0.012)), M['tank'], bevel=0.002)
+    link(box('Lobby', (0.054, 0.050, 0.024), (0, -0.006, 0.012)), M['white'], bevel=0.002)
     link(box('LobbyRoof', (0.058, 0.054, 0.0025), (0, -0.006, 0.0252)), M['hullDark'], bevel=0.0008)
     with placed((0, -0.0312, 0.0008), scale=0.26):
         door((0, 0, 0), FY, 0.05, 0.068)
         for x in (-0.068, 0.068):
             window((x, 0, 0.048), FY, 0.045, 0.034, M['warm'])
     with placed((0.0, -0.045, 0), scale=0.24):
-        crate(0.14, 0.02, 0, m=M['tank'])
+        crate(0.14, 0.02, 0, m=M['white'])
         crate(0.14, -0.05, 0, m=M['blue'], rz=0.2)
         crate(-0.15, 0.0, 0, rz=1.4)
         pump(-0.15, 0.10, 0, 1.57)
@@ -868,7 +903,7 @@ def ark_airlock():
     # Ground airlock: ribbed drum with a domed roof; its outer door faces three.js +X.
     start = len(PARTS)
     link(cyl('Base', 0.0225, 0.003, 24, loc=(0, 0, 0.0015)), M['hullDark'], bevel=0.0006)
-    link(lathe('Shell', [(0.020, 0.002), (0.0185, 0.0215), (0.0160, 0.0268), (0.0100, 0.0305), (0.0004, 0.0318)], 24, cap_bottom=False), M['tank'], smooth_angle=45)
+    link(lathe('Shell', [(0.020, 0.002), (0.0185, 0.0215), (0.0160, 0.0268), (0.0100, 0.0305), (0.0004, 0.0318)], 24, cap_bottom=False), M['white'], smooth_angle=45)
     for q, z in ((0.0198, 0.0065), (0.0190, 0.0150), (0.0187, 0.0215)):
         link(lathe('Hoop', [(q, z - 0.0008), (q + 0.0012, z - 0.0008), (q + 0.0012, z + 0.0008), (q, z + 0.0008)], 24, cap_top=False, cap_bottom=False), M['hull'])
     link(cyl('Hatch', 0.0055, 0.0025, 14, loc=(0, 0, 0.0325)), M['steel'], bevel=0.0006)

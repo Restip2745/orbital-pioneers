@@ -27,6 +27,7 @@ sys.path.insert(0, HERE)
 from common import *  # noqa: E402,F403  (bpy, Vector, Matrix, mesh helpers, render helpers)
 import kit  # noqa: E402
 from kit import dish_antenna, window  # noqa: E402
+from livery import cover, paint, stencil  # noqa: E402
 
 # ── Materials (kept few and PBR-plain so they map 1:1 onto MeshStandardMaterial) ──
 
@@ -34,25 +35,15 @@ M = {}
 
 
 def make_materials():
-    M['hull'] = mat('Hull', srgb(0xd9dcdf), metal=0.15, rough=0.45)      # white thermal paint
-    M['hullDark'] = mat('HullDark', srgb(0x4a4f56), metal=0.6, rough=0.5)  # structure, trusses
-    M['seam'] = mat('Seam', srgb(0x23262b), metal=0.4, rough=0.6)         # panel seams, bands
-    M['foil'] = mat('Foil', srgb(0xc99a3c), metal=1.0, rough=0.28)        # gold MLI blanket
-    M['shield'] = mat('Shield', srgb(0x2a1d16), metal=0.0, rough=0.92)    # charred ablator
+    paint(M)
+    M['hull'], M['hullDark'], M['pipe'] = M['white'], M['dark'], M['grey']
+    M['shield'] = mat('Shield', srgb(0x2a1d16), rough=0.92)               # charred ablator
     M['engine'] = mat('Engine', srgb(0x8d8780), metal=0.9, rough=0.42)    # niobium bells
     M['window'] = mat('Window', srgb(0x0d1a22), metal=0.2, rough=0.1, emit=srgb(0x9fe8ff), emit_strength=2.5)
     M['warm'] = mat('WarmLight', srgb(0x302010), rough=0.4, emit=srgb(0xffc070), emit_strength=3.0)
     M['red'] = mat('NavRed', srgb(0x300808), rough=0.4, emit=srgb(0xff3030), emit_strength=4.0)
     M['green'] = mat('NavGreen', srgb(0x083010), rough=0.4, emit=srgb(0x30ff60), emit_strength=4.0)
-    M['decal'] = mat('Decal', srgb(0xd36a1f), metal=0.1, rough=0.5)        # orange hazard / ID stripe
-    M['steel'] = mat('Steel', srgb(0xa8adb2), metal=0.9, rough=0.35)
-    M['radiator'] = mat('Radiator', srgb(0xe9e6de), metal=0.05, rough=0.7)
-    M['white'] = mat('White', srgb(0xe8e4da), metal=0.0, rough=0.6)
-    M['blue'] = mat('PumpBlue', srgb(0x2b5f8f), metal=0.2, rough=0.5)
-    M['yellow'] = mat('Yellow', srgb(0xd9a21c), metal=0.1, rough=0.5)
-    M['pipe'] = mat('Pipe', srgb(0xb7a27a), metal=0.8, rough=0.4)
-    kit.M.update(grey=M['hull'], white=M['white'], dark=M['hullDark'], seam=M['seam'], truss=M['steel'], steel=M['steel'],
-                 decal=M['decal'], yellow=M['yellow'], foil=M['foil'], warm=M['warm'], cool=M['window'], red=M['red'])
+    kit.M.update(M, cool=M['window'])
 
 
 # ── The lander ─────────────────────────────────────────────────────────────
@@ -89,6 +80,14 @@ def panel(k, t, w, h, d, m, z0, z1, off=0.0, bevel=0.003):
     return link(o, m, bevel=bevel)
 
 
+def facet(k, z0, z1, t0=0.0, t1=1.0, m=None, t=0.007):
+    """A smooth cover filling side k of the hull between two heights (t0..t1 of the way across)."""
+    b0, b1 = (k - 0.5) / OCT * math.tau, (k + 0.5) / OCT * math.tau
+    p = lambda b, z: Vector((cabin_r(z) * math.cos(b), cabin_r(z) * math.sin(b), z))
+    lo, hi = (p(b0, z0), p(b1, z0)), (p(b0, z1), p(b1, z1))
+    return cover(lo[0].lerp(lo[1], t0), lo[0].lerp(lo[1], t1), hi[0].lerp(hi[1], t1), hi[0].lerp(hi[1], t0), m, t=t, edge=0.005, gap=0.0035)
+
+
 def build_lander():
     # Aeroshell / thrust plate: wide, shallow, charred ablator tiles on the underside.
     link(lathe('Aeroshell', [(0.12, 0.270), (0.26, 0.279), (0.40, 0.290), (0.43, 0.315), (0.40, 0.335), (0.0, 0.335)], 48), M['shield'], bevel=0.004)
@@ -117,7 +116,7 @@ def build_lander():
 
     # Propulsion bay: octagonal frustum in gold blankets, tanks bulging behind the corner posts.
     link(lathe('PropBay', [(0.352, 0.335), (0.352, 0.44), (0.0, 0.44)], OCT, phase=OCT_PHASE), M['foil'], bevel=0.004)
-    link(lathe('PropBayUpper', [(0.36, 0.44), (0.33, 0.60), (0.0, 0.60)], OCT, cap_bottom=False, phase=OCT_PHASE), M['hull'], bevel=0.004)
+    link(lathe('PropBayUpper', [(0.36, 0.44), (0.33, 0.60), (0.0, 0.60)], OCT, cap_bottom=False, phase=OCT_PHASE), M['hullDark'], bevel=0.004)
     for k in range(OCT):
         a = k / OCT * math.tau
         # Blanket seams, tie-downs and a black equipment door on every other lower face.
@@ -130,7 +129,6 @@ def build_lander():
         # Corner posts.
         b = a + math.pi / OCT
         link(strut('Corner', (0.357 * math.cos(b), 0.357 * math.sin(b), 0.336), (0.360 * math.cos(b), 0.360 * math.sin(b), 0.440), 0.0085, 8), M['hullDark'])
-        link(strut('CornerU', (0.360 * math.cos(b), 0.360 * math.sin(b), 0.446), (0.331 * math.cos(b), 0.331 * math.sin(b), 0.594), 0.0065, 8), M['steel'])
     for z, r in ((0.440, 0.364), (0.600, 0.334)):
         link(lathe(f'Band{z}', [(r - 0.02, z - 0.008), (r, z - 0.006), (r, z + 0.006), (r - 0.02, z + 0.008)], OCT, cap_bottom=False, cap_top=False, phase=OCT_PHASE), M['seam'])
     # Upper-bay faces: radiators to the sides, armour panels, service hatches, helium bottles behind.
@@ -142,15 +140,15 @@ def build_lander():
             for j in range(5):
                 panel(k, 0, 0.205, 0.0035, 0.004, M['pipe'], 0.452 + 0.024 * j, 0.492 + 0.024 * j, off=0.011, bevel=0)
         elif k in (6, 2):
-            for t in (-0.062, 0.062):
-                panel(k, t, 0.112, 0.124, 0.006, M['white'], 0.452, 0.590)
-                panel(k, t, 0.060, 0.044, 0.010, M['hull'], 0.500, 0.572)
-                panel(k, t * 1.55, 0.008, 0.012, 0.014, M['decal'], 0.500, 0.572, bevel=0.001)
+            # Two equipment bays, each a smooth door with its latches.
+            for q in (0, 1):
+                facet(k, 0.450, 0.592, q / 2, (q + 1) / 2)
+                panel(k, (q - 0.5) * 0.225, 0.008, 0.026, 0.004, M['yellow'], 0.500, 0.572, off=0.007, bevel=0.001)
         else:
-            panel(k, 0, 0.226, 0.058, 0.006, M['white'], 0.524, 0.590)
-            panel(k, 0.052, 0.110, 0.056, 0.006, M['hull'], 0.452, 0.516)
-            panel(k, -0.060, 0.090, 0.056, 0.012, M['foil'], 0.452, 0.516)
-            panel(k, 0.0, 0.10, 0.008, 0.010, M['yellow'], 0.545, 0.571, bevel=0.001)
+            facet(k, 0.516, 0.592)
+            facet(k, 0.450, 0.516, 0.42, 1.0, M['quilt'])
+            facet(k, 0.450, 0.516, 0.0, 0.42, M['foil'])
+            panel(k, 0.0, 0.10, 0.006, 0.010, M['yellow'], 0.545, 0.571, off=0.004, bevel=0.001)
     for s in (-1, 1):
         for y in (0.055, 0.105):
             o = lathe('Bottle', [(0.004, -0.055), (0.018, -0.050), (0.026, -0.036), (0.026, 0.036), (0.018, 0.050), (0.004, 0.055)], 16)
@@ -158,32 +156,32 @@ def build_lander():
             link(o, M['steel'] if y > 0.1 else M['white'], smooth_angle=50)
 
     # Crew/cargo cabin: tapered octagon in armour panels, dark cockpit band at the front.
-    link(lathe('Cabin', [(0.33, 0.60), (0.29, 0.74), (0.20, 0.86), (0.0, 0.86)], OCT, cap_bottom=False, phase=OCT_PHASE), M['hull'], bevel=0.005)
+    link(lathe('Cabin', [(0.33, 0.60), (0.29, 0.74), (0.20, 0.86), (0.0, 0.86)], OCT, cap_bottom=False, phase=OCT_PHASE), M['hullDark'], bevel=0.005)
     for k in range(OCT):
         front, hatch = k == 6, k == 0
+        facet(k, 0.604, 0.640, m=M['orange'])
         if not front and not hatch:
-            panel(k, -0.054, 0.098, 0.084, 0.0055, M['white'], 0.648, 0.736)
-            panel(k, 0.054, 0.098, 0.084, 0.0055, M['white'], 0.648, 0.736)
-        panel(k, 0, 0.150 if k != 2 else 0.12, 0.080, 0.0055, M['white'] if k % 2 else M['hull'], 0.752, 0.836)
+            facet(k, 0.640, 0.738)
+        facet(k, 0.742, 0.856)
         if k in (5, 7, 1, 3):
-            panel(k, 0.0, 0.052, 0.034, 0.010, M['hullDark'], 0.676, 0.718, off=0.002)
-            panel(k, 0.0, 0.040, 0.023, 0.012, M['window'] if k > 3 else M['warm'], 0.682, 0.712, off=0.002, bevel=0.001)
-        b = k / OCT * math.tau + math.pi / OCT
-        link(strut('CabinPost', (0.329 * math.cos(b), 0.329 * math.sin(b), 0.606), (0.290 * math.cos(b), 0.290 * math.sin(b), 0.738), 0.006, 8), M['steel'])
-        link(strut('CabinPostU', (0.290 * math.cos(b), 0.290 * math.sin(b), 0.742), (0.202 * math.cos(b), 0.202 * math.sin(b), 0.858), 0.005, 8), M['steel'])
-    link(lathe('CabinBand', [(0.284, 0.734), (0.294, 0.736), (0.293, 0.744), (0.282, 0.746)], OCT, cap_bottom=False, cap_top=False, phase=OCT_PHASE), M['hullDark'])
+            panel(k, 0.0, 0.066, 0.046, 0.006, M['hullDark'], 0.672, 0.722, off=0.006)
+            panel(k, 0.0, 0.050, 0.030, 0.010, M['window'] if k > 3 else M['warm'], 0.680, 0.714, off=0.005, bevel=0.001)
+    for k, text, h, z0, z1 in ((2, 'LM', 0.052, 0.650, 0.728), (6, 'DAWN', 0.030, 0.752, 0.846), (2, 'DAWN', 0.030, 0.752, 0.846)):
+        a = k / OCT * math.tau
+        p0, p1 = apothem(cabin_r(z0)), apothem(cabin_r(z1))
+        n = Vector((z1 - z0, 0, p0 - p1)).normalized()
+        with placed(matrix=Matrix.Rotation(a, 4, 'Z') @ facing(Vector(((p0 + p1) / 2, 0, (z0 + z1) / 2)) + n * 0.0075, n)):
+            stencil(text, h)
     # Cockpit: three framed panes under a sun visor, landing windows below them.
-    panel(6, 0, 0.226, 0.074, 0.010, M['seam'], 0.656, 0.730)
+    panel(6, 0, 0.226, 0.078, 0.010, M['seam'], 0.652, 0.732)
     for wx in (-0.072, 0.0, 0.072):
         panel(6, wx, 0.060, 0.050, 0.013, M['window'], 0.664, 0.724, bevel=0.004)
     for wx in (-0.108, -0.036, 0.036, 0.108):
         panel(6, wx, 0.007, 0.070, 0.017, M['steel'], 0.656, 0.730, bevel=0.0015)
     panel(6, 0, 0.236, 0.008, 0.040, M['hullDark'], 0.728, 0.740, bevel=0.002)
-    for wx in (-0.055, 0.055):
-        panel(6, wx, 0.050, 0.022, 0.009, M['window'], 0.625, 0.650, bevel=0.002)
     # Side hatch (+X face): frame, leaf with a wheel, porch light, grab rails.
     panel(0, 0, 0.128, 0.122, 0.010, M['hullDark'], 0.612, 0.736)
-    panel(0, 0, 0.100, 0.102, 0.016, M['decal'], 0.618, 0.728, bevel=0.005)
+    panel(0, 0, 0.100, 0.102, 0.016, M['white'], 0.618, 0.728, bevel=0.005)
     panel(0, 0, 0.036, 0.024, 0.019, M['window'], 0.690, 0.716, bevel=0.002)
     with placed(matrix=facing((apothem(cabin_r(0.655)) + 0.018, 0, 0.655), (1, 0, 0.28))):
         link(lathe('Wheel', [(0.017, -0.002), (0.020, 0), (0.017, 0.002)], 16, cap_top=False, cap_bottom=False), M['steel']).rotation_euler = (math.pi / 2, 0, 0)
@@ -208,8 +206,6 @@ def build_lander():
     for k in range(15):
         p = top.lerp(bot, (k + 0.6) / 15)
         link(strut(f'Rung{k}', (p.x, -0.034, p.z), (p.x, 0.034, p.z), 0.0028, 5), M['yellow'])
-    # ID stripe around the cabin.
-    link(lathe('IDStripe', [(0.3275, 0.618), (0.3235, 0.632)], OCT, cap_bottom=False, cap_top=False, phase=OCT_PHASE), M['decal'])
 
     # RCS quads at four corners of the cabin base, on outriggers with their feed lines.
     for i in range(4):
@@ -236,7 +232,7 @@ def build_lander():
     for i in range(3):
         a = i / 3 * math.tau
         o = box(f'DockGuide{i}', (0.007, 0.034, 0.036), (0.104 * math.cos(a), 0.104 * math.sin(a), 0.958), (0, -0.30, a))
-        link(o, M['decal'], bevel=0.002)
+        link(o, M['orange'], bevel=0.002)
     # Star trackers, lidar and a whip on the shoulder.
     for y in (-0.030, 0.030):
         link(cyl('Star', 0.011, 0.034, 14, loc=(-0.185, y, 0.872), rot=(0, -0.7, 0), r2=0.014), M['hullDark'], bevel=0.001)
@@ -267,10 +263,10 @@ def build_lander():
         u = (foot - hip).normalized()
         # Primary strut: a telescoping shock absorber with collars, piston and a brake line.
         mid = hip.lerp(foot, 0.55)
-        link(strut(f'LegUpper{i}', hip, mid, 0.0195, 16), M['white'], bevel=0.002)
+        link(strut(f'LegUpper{i}', hip, mid, 0.0195, 16), M['quilt'], bevel=0.002)
         for t in (0.10, 0.30, 0.50):
             q = hip.lerp(foot, t)
-            link(strut('LegHoop', q - u * 0.005, q + u * 0.005, 0.0222, 16), M['hullDark'] if t < 0.5 else M['decal'], bevel=0.0012)
+            link(strut('LegHoop', q - u * 0.005, q + u * 0.005, 0.0222, 16), M['hullDark'] if t < 0.5 else M['orange'], bevel=0.0012)
         link(strut(f'LegLower{i}', mid, foot + Vector((0, 0, 0.025)), 0.0125, 14), M['steel'])
         link(strut(f'LegCollar{i}', mid - u * 0.012, mid + u * 0.014, 0.0235, 16), M['hullDark'], bevel=0.002)
         n = Vector((c, s_, 0)).cross(u).cross(u).normalized() * -0.024
@@ -291,7 +287,7 @@ def build_lander():
             for k in range(8):
                 b = k / 8 * math.tau
                 link(box('PadRib', (0.042, 0.004, 0.010), (0.036 * math.cos(b), 0.036 * math.sin(b), 0.016), (0, -0.12, b)), M['steel'])
-            link(lathe('PadRim', [(0.0715, 0.0195), (0.0715, 0.0235)], 28, cap_top=False, cap_bottom=False), M['decal'])
+            link(lathe('PadRim', [(0.0715, 0.0195), (0.0715, 0.0235)], 28, cap_top=False, cap_bottom=False), M['orange'])
             link(sphere('PadBall', 0.0185, (0, 0, 0.030), 14, 8), M['steel'])
 
 

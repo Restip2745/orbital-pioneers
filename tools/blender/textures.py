@@ -67,9 +67,9 @@ def write(kind, c, h, strength, r):
         save(f'{kind}_r', r, 60)
 
 
-def plates(rows, seam=1.6):
-    """Staggered plating: signed groove depth, a tone per plate, and the rivet dots along its edges."""
-    groove, tone, rivet = np.zeros((N, N)), np.zeros((N, N)), np.zeros((N, N))
+def covers(rows, seam=1.5):
+    """Broad plain covers in rows: the shadow gaps between them, and a tone for each."""
+    gap, tone = np.zeros((N, N)), np.zeros((N, N))
     y0 = 0
     for h, cuts in rows:
         row = (Y >= y0) & (Y < y0 + h)
@@ -77,17 +77,25 @@ def plates(rows, seam=1.6):
         for a, b in zip(xs, xs[1:] + [xs[0] + N]):
             inside = row & (((X - a) % N) < (b - a))
             tone[inside] = rng.normal(0, 1)
-            dx = np.minimum((X - a) % N, (b - X) % N)
-            dy = np.minimum(Y - y0, y0 + h - Y)
-            edge = np.minimum(dx, dy)
-            groove[inside] = np.maximum(groove, np.exp(-(edge / seam) ** 2))[inside]
-            inset = 7
-            for (u, v, other) in ((dx, dy, Y - y0), (dy, dx, (X - a) % N)):
-                along = (other + 8) % 16 - 8
-                d = np.hypot(u - inset, along)
-                rivet[inside] = np.maximum(rivet, np.where(v > inset - 1, np.clip(2.2 - d, 0, 1), 0))[inside]
+            edge = np.minimum(np.minimum((X - a) % N, (b - X) % N), np.minimum(Y - y0, y0 + h - Y))
+            gap[inside] = np.exp(-(edge / seam) ** 2)[inside]
         y0 += h
-    return groove, tone, rivet
+    return gap, tone
+
+
+def box_edge(x0, y0, w, h, r):
+    """Distance to the outline of a rounded rectangle."""
+    qx, qy = np.abs(X - x0 - w / 2) - w / 2 + r, np.abs(Y - y0 - h / 2) - h / 2 + r
+    return np.abs(np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r)
+
+
+def note(x0, y0, w, h=4):
+    """A line of stencilled lettering, too small to read: strokes with gaps between words."""
+    ink = ((X >= x0) & (X < x0 + w) & (Y >= y0) & (Y < y0 + h)).astype(float)
+    if h > 5:
+        return ink
+    k = ((X - x0) // 4).astype(int) % 13
+    return ink * np.isin(k, (3, 9), invert=True) * ((X - x0) % 4 < 3) * np.where((X + Y) % 3 < 1, 0.55, 1)
 
 
 def main():
@@ -95,18 +103,41 @@ def main():
     fine, broad = noise(0.4, 40), noise(1.6, 2, 60)
     streak = noise(1.2, 2, 200, (0.12, 1))     # runs along v
 
-    # Painted hull: big aligned plates with a few access panels, fine seams, faint streaks and handling marks.
-    g, t, rv = plates([(192, [0, 256]), (64, [0, 96, 256]), (192, [0, 256]), (64, [0, 256, 400])], 0.95)
+    # Painted hull: broad smooth covers with thin shadow gaps, a flush hatch held by corner
+    # fasteners, and the small stencilled notes real flight hardware is covered in. No rivet rows.
+    g, t = covers([(320, [0, 320]), (192, [0, 192, 384])])
+    hatch = np.zeros((N, N))
+    for x0, y0, w, h in ((52, 60, 96, 72), (400, 372, 64, 92)):
+        d = box_edge(x0, y0, w, h, 10)
+        hatch = np.maximum(hatch, np.exp(-(d / 1.3) ** 2))
+        for cx in (x0 + 9, x0 + w - 9):
+            for cy in (y0 + 9, y0 + h - 9):
+                hatch = np.maximum(hatch, 0.8 * np.clip(2.6 - np.hypot(X - cx, Y - cy), 0, 1))
+    ink = np.zeros((N, N))
+    for x0, y0, lines in ((160, 112, (34, 26)), (24, 352, (40, 40, 22)), (336, 36, (30, 18)), (228, 470, (44, 30))):
+        for k, w in enumerate(lines):
+            ink = np.maximum(ink, note(x0, y0 - k * 7, w))
+    red = note(212, 340, 10, 12)
     dirt = np.clip(0.5 + 0.35 * broad + 0.25 * streak, 0, 1)
-    write('hull', 0.95 + 0.018 * t - 0.27 * g - 0.05 * rv - 0.07 * dirt + 0.006 * fine,
-          -1.5 * g + 0.5 * rv + 0.10 * broad + 0.03 * t, 1.0, 0.72 + 0.10 * t * 0.5 + 0.22 * dirt + 0.2 * g)
+    tint = 0.965 + 0.012 * t - 0.30 * g - 0.20 * hatch - 0.035 * dirt + 0.004 * fine
+    tint = np.repeat(tint[..., None], 3, -1) * (1 - 0.62 * ink[..., None])
+    tint *= 1 - red[..., None] * np.array([0.22, 0.78, 0.82])
+    write('hull', tint, -1.5 * g - 0.7 * hatch + 0.05 * broad + 0.02 * t, 1.0, 0.86 + 0.03 * t + 0.12 * dirt + 0.1 * g)
 
-    # Bare and dark metal: larger sheets, brushed grain, scuffs.
-    g, t, rv = plates([(256, [0, 256]), (256, [0, 128, 256])], 1.0)
+    # Painted structure and bare metal: plain sheets with an occasional joint, faint brushing, worn spots.
+    g, t = covers([(512, [0, 320])])
     brushed = noise(0.5, 8, 256, (0.05, 1))
-    scuff = np.clip(noise(1.0, 6, 120) - 1.1, 0, 1)
-    write('metal', 0.88 + 0.03 * t - 0.26 * g - 0.04 * rv + 0.02 * brushed + 0.14 * scuff - 0.05 * np.clip(broad, 0, 2),
-          -1.6 * g + 0.7 * rv + 0.05 * brushed + 0.05 * broad, 1.0, 0.75 + 0.05 * brushed + 0.12 * np.clip(broad, -1, 1.5) - 0.2 * scuff)
+    scuff = np.clip(noise(1.0, 6, 120) - 1.5, 0, 1)
+    write('metal', 0.93 + 0.015 * t - 0.22 * g + 0.012 * brushed + 0.07 * scuff - 0.03 * np.clip(broad, 0, 2),
+          -1.4 * g + 0.04 * brushed + 0.04 * broad, 1.0, 0.82 + 0.05 * brushed + 0.10 * np.clip(broad, -1, 1.5) - 0.15 * scuff)
+
+    # Quilted thermal blanket: white cloth stitched in squares, puffed between the seams.
+    q = N / 6
+    ex, ey = np.minimum(X % q, q - X % q), np.minimum(Y % q, q - Y % q)
+    puff = 1 - np.exp(-np.minimum(ex, ey) / 6)
+    stitch = np.where(np.minimum(ex, ey) < 1.5, ((X + Y) % 7 < 4) * 1.0, 0)
+    wrinkle = noise(1.4, 5, 90)
+    write('quilt', 0.80 + 0.17 * puff - 0.10 * stitch + 0.012 * wrinkle + 0.01 * fine, 4.5 * puff + 0.45 * wrinkle + 0.04 * fine, 0.8, None)
 
     # Soil, sandbags, sinter-concrete, ice, cloth: grain at several sizes.
     lumps = noise(1.3, 3, 200)
