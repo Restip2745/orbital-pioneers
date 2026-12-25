@@ -36,8 +36,10 @@ export interface PrologueSet {
   readonly scene: THREE.Scene
   /** Pose the set `t` seconds into shot `shot` and say where the camera is. */
   update(shot: string, t: number, dt: number, look: Look): View
-  /** Pictures the set takes of itself before it is drawn (mirrored light). */
-  before?(renderer: THREE.WebGLRenderer): void
+  /** Pictures the set takes of itself before it is drawn (mirrored light), and what hangs on the camera. */
+  before?(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void
+  /** The graphics driver has forgotten everything drawn so far: take those pictures again. */
+  renew?(): void
   /** Things that stay round the camera (stars). */
   readonly sky?: THREE.Object3D
 }
