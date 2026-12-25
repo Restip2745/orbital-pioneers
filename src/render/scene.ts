@@ -13,7 +13,7 @@ import { annexName } from '../sim/hinterland'
 import { ARK_ENTRY_ENGINE_SHARE } from '../sim/landing'
 import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
-  MeshGround, atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
+  CAP_PX, MeshGround, type PlanetTextures, atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
 import { ConstructionSite, buildLinks, buildPiles, setRoadGround, siteLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
@@ -177,7 +177,7 @@ export class SceneView {
   /** Holes the planet mesh cuts where base-site patches lie (centre xyz, radius w; planet frame). */
   private holes = { value: Array.from({ length: MAX_SITE_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) }
   /** The planet's map, for the ground materials; one material per site (they differ in origin). */
-  private groundMaps?: { color: THREE.CanvasTexture; bump: THREE.CanvasTexture; sea?: THREE.CanvasTexture }
+  private groundMaps?: PlanetTextures
   private meshGround!: MeshGround
   /** Ground round recon landers, by region, where there is no base. */
   private reconSites = new Map<number, BaseVisual>()
@@ -323,16 +323,16 @@ export class SceneView {
     onProgress?.(0.75, '生成地表材質…')
     await Promise.all([loadModels(), tick()])
     const geo = buildPlanetGeometry(this.heights, g.planet.radiusKm)
-    const { color, bump, sea } = await buildPlanetTextures(g.terrain, this.heights, undefined, undefined, sliceMs)
+    const { color, bump, sea, caps } = await buildPlanetTextures(g.terrain, this.heights, undefined, undefined, sliceMs, CAP_PX)
     onProgress?.(0.92, '組裝場景…')
     await tick()
     const planetMat = new THREE.MeshStandardMaterial({
       map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0,
     })
-    this.surface = addSurfaceDetail(planetMat, g.planet, buildGroundTextures(this.renderer, g.planet, this.quality === 'high' ? 1024 : 512), sea, { holes: this.holes })
+    this.surface = addSurfaceDetail(planetMat, g.planet, buildGroundTextures(this.renderer, g.planet, this.quality === 'high' ? 1024 : 512), sea, { holes: this.holes, caps })
     setAnchor(this.surface, new THREE.Vector3(1, 0, 0), g.planet)
     this.meshGround = new MeshGround(geo)
-    this.groundMaps = { color, bump, sea }
+    this.groundMaps = { color, bump, sea, caps }
     this.sky.uniforms.uColor.value.setRGB(...g.planet.palette.atmosphere)
     this.planetMesh = new THREE.Mesh(geo, planetMat)
     this.planetMesh.receiveShadow = true
@@ -1505,11 +1505,11 @@ export class SceneView {
     const g = this.game
     if (!this.groundMaps || g.tile(col, row).liquid) return
     v.group.updateMatrix()
-    const { color, bump, sea } = this.groundMaps
+    const { color, bump, sea, caps } = this.groundMaps
     const mat = new THREE.MeshStandardMaterial({ map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0 })
     // The ground has its own haze in its shader.
     mat.fog = false
-    addSurfaceDetail(mat, g.planet, null, sea, { shared: this.surface, patch: v.group.position.clone() })
+    addSurfaceDetail(mat, g.planet, null, sea, { shared: this.surface, patch: v.group.position.clone(), caps })
     // Regions narrow toward the poles: neighbours must not overlap.
     const { lat } = Terrain.center(col, row)
     const room = TILE_DEG * DEG * Math.cos(lat) * g.planet.radiusKm * 1000 * 0.46

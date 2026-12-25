@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { PlanetArchetype } from '../data/types'
 import { terrainKind } from '../sim/localTerrain'
 import type { GroundTextures } from './groundTextures'
+import { CAP_BLEND, CAP_REACH } from './planetMesh'
 
 /**
  * The planet's ground, added to its MeshStandardMaterial.
@@ -59,6 +60,8 @@ export interface SurfaceOptions {
   patch?: THREE.Vector3
   /** The planet mesh: cut round holes where site patches lie (uHoles: centre xyz, radius w; object space). */
   holes?: { value: THREE.Vector4[] }
+  /** The poles' own maps (planetMesh.ts), used there instead of the main one. */
+  caps?: THREE.Texture
 }
 
 type Kind = ReturnType<typeof terrainKind>
@@ -217,7 +220,7 @@ const VERTEX_OCTAVES = 6
 export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: PlanetArchetype, textures: GroundTextures | null, seaMap?: THREE.Texture, opts: SurfaceOptions = {}): SurfaceUniforms {
   const kind = terrainKind(planet)
   const look = LOOKS[kind]
-  const uniforms: SurfaceUniforms & { uSeaMap?: { value: THREE.Texture }; uHoles?: { value: THREE.Vector4[] }; uOrigin?: { value: THREE.Vector3 } } = opts.shared ? { ...opts.shared } : blankUniforms()
+  const uniforms: SurfaceUniforms & { uSeaMap?: { value: THREE.Texture }; uHoles?: { value: THREE.Vector4[] }; uOrigin?: { value: THREE.Vector3 }; uCaps?: { value: THREE.Texture } } = opts.shared ? { ...opts.shared } : blankUniforms()
   if (textures) {
     uniforms.uSoil.value = textures.soil
     uniforms.uRock.value = textures.rock
@@ -227,10 +230,12 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
   if (opts.patch) uniforms.uOrigin = { value: opts.patch }
   if (opts.holes) uniforms.uHoles = opts.holes
   const holes = !!opts.holes
+  const caps = !!opts.caps
+  if (opts.caps) uniforms.uCaps = { value: opts.caps }
   // Methane-sea worlds: a liquid mask (red channel) makes the seas smooth and glossy, with no rocks or craters.
   const sea = !!seaMap
   if (seaMap) uniforms.uSeaMap = { value: seaMap }
-  mat.customProgramCacheKey = () => `surface:${kind}:${planet.radiusKm}:${patch ? 'patch' : 'planet'}:${holes ? 'holes' : ''}:${sea ? 'sea' : ''}`
+  mat.customProgramCacheKey = () => `surface:${kind}:${planet.radiusKm}:${patch ? 'patch' : 'planet'}:${holes ? 'holes' : ''}:${sea ? 'sea' : ''}:${caps ? 'caps' : ''}`
   const NO = OCTAVES.length, NC = CRATERS.length, ice = kind === 'iceShell'
   const latticeUniforms = `uniform vec3 uCell[${NO + NC}];
         uniform vec3 uFrac[${NO + NC}];
@@ -277,6 +282,18 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
         ${holes ? `uniform vec4 uHoles[${MAX_SITE_HOLES}];` : ''}
         ${sea ? 'uniform sampler2D uSeaMap;' : ''}
         ${ice ? `uniform vec2 uCrack[${CRACKS.length}];` : ''}
+        ${caps ? `uniform sampler2D uCaps;
+        // Place on the polar maps (north on the left half), and how far they have taken over from the main map.
+        vec3 capAt(vec3 p) {
+          vec3 n = normalize(p);
+          vec2 q = clamp(n.xz * ${f(0.5 / CAP_REACH)} + 0.5, 0.0, 1.0);
+          return vec3((q.x + (n.y > 0.0 ? 0.0 : 1.0)) * 0.5, q.y, 1.0 - smoothstep(${f(CAP_BLEND[0])}, ${f(CAP_BLEND[1])}, length(n.xz)));
+        }
+        vec2 capSlope(vec3 at, float scale) {
+          vec2 dx = dFdx(at.xy), dy = dFdy(at.xy);
+          float h = texture2D(uCaps, at.xy).a;
+          return vec2(texture2D(uCaps, at.xy + dx).a - h, texture2D(uCaps, at.xy + dy).a - h) * scale;
+        }` : ''}
         float gSea;
         float gPuddle = 0.0;
         float gPx;                       // metres a pixel
@@ -338,6 +355,7 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         ${holes ? `for (int i = 0; i < ${MAX_SITE_HOLES}; i++) { vec4 hl = uHoles[i]; if (hl.w > 0.0 && distance(vObjPos, hl.xyz) < hl.w) discard; }` : ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
+        ${caps ? 'vec3 cap = capAt(vObjPos); diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * texture2D(uCaps, cap.xy).rgb, cap.z);' : ''}
         diffuseColor.rgb *= vTint;
         gSea = ${sea ? 'texture2D(uSeaMap, vMapUv).r' : '0.0'};
         vec3 rdx = dFdx(vRel), rdy = dFdy(vRel);
@@ -430,7 +448,8 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
       .replace('#include <normal_fragment_maps>', `
         // The 8-bit height map only serves the view from high up; close to, its steps would show.
         float mapBump = smoothstep(60.0, 500.0, gPx);
-        if (mapBump > 0.0) normal = perturbNormalArb(-vViewPosition, normal, dHdxy_fwd() * mapBump, faceDirection);
+        ${caps ? 'vec2 fall = mix(dHdxy_fwd(), capSlope(cap, bumpScale), cap.z);' : 'vec2 fall = dHdxy_fwd();'}
+        if (mapBump > 0.0) normal = perturbNormalArb(-vViewPosition, normal, fall * mapBump, faceDirection);
         {
           vec3 nO = normalize(vObjPos);
           vec3 g = gGrad - nO * dot(gGrad, nO);
