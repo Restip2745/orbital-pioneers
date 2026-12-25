@@ -196,6 +196,10 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     remove(id, cause)
   }
   g.onEvent = (kind, data) => {
+    if (kind === 'waveHit') {
+      const { dead } = data as { dead: number }
+      if (dead) rep.deaths['巨浪打上甲板'] = (rep.deaths['巨浪打上甲板'] ?? 0) + dead
+    }
     if (kind === 'milestone') {
       const id = (data as { id: string }).id
       rep.milestones[id] ??= Math.floor(g.sol)

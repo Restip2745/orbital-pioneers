@@ -77,10 +77,10 @@ const lives = (n: number) => (n < 0.15 ? '幾乎不會有人罹難' : n < 1 ? '�
 function seaCheck(g: Game, b: BaseState): string {
   const hs = crisisPeakHs(g, b)
   if (hs === undefined) return ''
-  const w = bigWave(hs)
+  const usual = bigWave(hs), w = bigWave(hs, true)
   const at = (safe: boolean) => lives(waveToll(g, b, w.over, safe).deaths)
-  return check(w.over <= 0 || !!b.shelter, '最大單一浪', `約 ${f0(w.m)} m，${w.over > 0 ? `高過甲板底 ${f1(w.over)} m` : '從甲板下通過'}`,
-    `高峰時海浪平均約 ${f0(hs)} m，幾千道浪裡最大的一道約兩倍高。${w.over > 0 ? `每次高峰打上甲板一次：照常運作時${at(false)}，停工避難時${at(true)}。加固設施、先送人離開也會減少死傷。` : '這裡的浪多半打不到甲板，但仍可能出現更高的一道。'}`)
+  return check(w.over <= 0 || !!b.shelter, '最大單一浪', `${f0(usual.m)}–${f0(w.m)} m，${w.over > 0 ? `最糟高過甲板底 ${f1(w.over)} m` : '從甲板下通過'}`,
+    `高峰時海浪平均約 ${f0(hs)} m，幾千道浪裡最大的一道約兩倍高，偶爾更高。${w.over > 0 ? `最糟的一道打上甲板時，照常運作${at(false)}，停工避難${at(true)}。加固設施、先送人離開也會減少死傷。` : '這裡的浪打不到甲板。'}`)
 }
 
 /** At sea: the span the AGI warns of, or why there is none. */

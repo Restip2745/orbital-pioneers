@@ -376,7 +376,7 @@ function ambientScene(g: Game, v: SceneView): AmbientScene | null {
 /** What the world sounds like: game events → sound effects. */
 const WORLD_SOUND: Record<string, SfxId> = {
   launch: 'launch', landed: 'landing', built: 'built', facility: 'built', baseFounded: 'founded', surveyed: 'survey',
-  find: 'find', levelUp: 'levelUp', module: 'module', unloaded: 'unload', annexDone: 'good',
+  waveHit: 'storm', find: 'find', levelUp: 'levelUp', module: 'module', unloaded: 'unload', annexDone: 'good',
 }
 
 /** Play the music of the stage the colony has reached. */
@@ -935,6 +935,7 @@ function runGame(g: Game, v: SceneView, arrival = false): void {
       else h.queueMilestone(m)
       return
     }
+    if (kind === 'waveHit') { const w = data as { base: { id: number }; m: number }; v.waveHit(w.base.id, w.m) }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }

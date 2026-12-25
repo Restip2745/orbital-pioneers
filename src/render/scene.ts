@@ -80,6 +80,7 @@ const SHIP_KM = 0.36 // ship model ≈ 1.1 units → ≈ 400 m
 const BUILDING_KM = 0.06 // one module ≈ 60 m
 /** Seawater thrown into the air. */
 const SPRAY = 0xdfeaf0
+const NO_PLUME = new THREE.Vector2()
 /** Radius of the real-relief ground round each site, metres: out to the horizon (less where regions are narrow). */
 const SITE_PATCH_M = 30000
 /** A site's ground is built once the camera is this close, km, a few milliseconds a frame. */
@@ -686,6 +687,7 @@ export class SceneView {
     this.syncReconSites()
     this.syncPatches()
     this.syncSea(rot)
+    this.syncBreakers(realDt)
     this.syncTraffic(realDt, rot)
     this.syncMissions(s.missions, gameDt, realDt)
     if (this.cine) this.stepCine(realDt)
@@ -1655,6 +1657,47 @@ export class SceneView {
         v.group.add(v.rocks.group)
       }
       if (v.rocks) v.rocks.group.visible = km < ROCKS_FROM_KM
+    }
+  }
+
+  private breakers: LandingDust[] = []
+
+  /** A wave of `m` metres comes over an outpost's deck: water thrown up along the edge it runs against. */
+  waveHit(baseId: number, m: number): void {
+    const v = this.bases.get(baseId), s = this.surface, b = this.game.state.bases.find(x => x.id === baseId)
+    if (!v || !b || !s?.waves || !this.waves?.aimed || this.breakers.length > 2) return
+    const spray = new LandingDust({ color: new THREE.Color(SPRAY), pressureKPa: this.game.state.climate.pressureKPa, gravity: this.game.planet.gravity, water: true })
+    const grp = spray.group, normal = v.group.position.clone().normalize()
+    grp.position.copy(v.group.position)
+    grp.quaternion.setFromUnitVectors(Y_AXIS, normal)
+    grp.scale.setScalar(this.km(0.001))
+    this.planetGroup.add(grp)
+    const deg = weatherAt(this.game, b.col, b.row).windDeg * DEG
+    const wind = s.uEast.value.clone().multiplyScalar(Math.sin(deg)).addScaledVector(s.uNorth.value, Math.cos(deg)).applyQuaternion(grp.quaternion.clone().invert())
+    const run = new THREE.Vector2(wind.x, wind.z).normalize()
+    // Out to the farthest deck on the side the wave comes from.
+    let out = 0, side = 0
+    const p = new THREE.Vector3(), back = v.group.quaternion.clone(), to = grp.quaternion.clone().invert()
+    for (const x of v.buildings.values()) {
+      p.set(x.x, 0, x.z).applyQuaternion(back).applyQuaternion(to).multiplyScalar(BUILDING_KM * 1000)
+      out = Math.max(out, -(p.x * run.x + p.z * run.y))
+      side = Math.max(side, Math.abs(p.x * run.y - p.z * run.x))
+    }
+    out += 35
+    spray.breaker(new THREE.Vector3(-run.x * out, 6, -run.y * out), run, Math.min(240, 2 * side + 60), 1.6 * m)
+    this.breakers.push(spray)
+  }
+
+  private syncBreakers(dt: number): void {
+    if (!this.breakers.length) return
+    const px = this.km(0.001) * ((this.canvas.clientHeight || 800) / (2 * Math.tan((this.camera.fov * DEG) / 2)))
+    for (const x of [...this.breakers]) {
+      const up = this.planetGroup.localToWorld(x.group.position.clone()).normalize()
+      x.update(dt, 0, NO_PLUME, px, THREE.MathUtils.clamp((up.dot(SUN_DIR) + 0.05) / 0.25, 0, 1))
+      if (x.active) continue
+      this.planetGroup.remove(x.group)
+      x.dispose()
+      this.breakers.splice(this.breakers.indexOf(x), 1)
     }
   }
 

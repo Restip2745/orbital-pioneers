@@ -89,9 +89,10 @@ export function seaHs(g: Game, col: number, row: number): number {
   return Math.min(HS_STORM, hs)
 }
 
-/** The biggest single wave to expect in a sea of this significant height, m, and how far its crest comes over the underside of the decks (below 0: it passes under). */
-export function bigWave(hs: number): { m: number; over: number } {
-  return { m: hs * BIG, over: hs * BIG * CREST - AIR_GAP_M }
+/** The biggest single wave to expect in a sea of this significant height, m, and how far its crest comes over the underside of the decks (below 0: it passes under). `worst`: the biggest there could be. */
+export function bigWave(hs: number, worst = false): { m: number; over: number } {
+  const m = hs * (worst ? BIG_MAX : BIG)
+  return { m, over: m * CREST - AIR_GAP_M }
 }
 
 /** The highest sea the coming (or present) crisis brings to an outpost, m; undefined when none is in sight. */
@@ -149,7 +150,7 @@ export function inWaveWindow(g: Game): boolean {
 /** The span in sols from now, in words. */
 export function windowWords(g: Game, w: WaveWindow): string {
   const at = (t: number) => Math.max(0, (t - g.state.t) / g.solSeconds).toFixed(1)
-  return w.from <= g.state.t ? `現在起 ${at(w.to)} sol 內` : `${at(w.from)} 到 ${at(w.to)} sol 後`
+  return w.from - g.state.t < 0.05 * g.solSeconds ? `現在起 ${at(w.to)} sol 內` : `${at(w.from)} 到 ${at(w.to)} sol 後`
 }
 
 /** Tell the ark and every outpost with people once per crest. Written messages get through even where the storm has cut the AGI's link. */
@@ -159,8 +160,8 @@ function warnOfWaves(g: Game): void {
   c.warned = w.k
   const list = g.state.bases.filter(b => b.adults > 0)
   if (!list.length) return
-  const worst = list.map(b => ({ b, big: bigWave(crisisPeakHs(g, b)!) })).sort((x, y) => y.big.over - x.big.over)[0]
-  const open = list.filter(b => !b.shelter && bigWave(crisisPeakHs(g, b)!).over > 0)
+  const worst = list.map(b => ({ b, big: bigWave(crisisPeakHs(g, b)!, true) })).sort((x, y) => y.big.over - x.big.over)[0]
+  const open = list.filter(b => !b.shelter && bigWave(crisisPeakHs(g, b)!, true).over > 0)
   const when = windowWords(g, w)
   g.log('warn', `${AGI_NAME}預警：${when}可能出現極端巨浪，「${worst.b.name}」一帶最高約 ${Math.round(worst.big.m)} 公尺。`, {
     to: ['ship', ...list.map(b => `b:${b.id}`)], who: WHO.agi,
@@ -202,7 +203,7 @@ export function waveHits(g: Game, b: BaseState, m: number): void {
     to: `b:${b.id}`, who: WHO.eng, say: `${Math.round(m)} 公尺的浪打上甲板了！${names.length ? `${names[0]}受損。` : '設施都還撐著。'}`,
   })
   if (dead) { g.lose(b, dead, '巨浪打上甲板'); g.interrupted = true }
-  g.onEvent('waveHit', { base: b, m })
+  g.onEvent('waveHit', { base: b, m, dead })
 }
 
 /** The biggest single wave out of a storm's thousands: twice the significant height, give or take. */
