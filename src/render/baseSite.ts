@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { cloneModel } from './assets'
+import { seaBridge } from './seaPlatform'
 
 /**
  * Ground-base dressing that is not a building itself: the roads, pipelines and
@@ -76,8 +77,8 @@ export function siteLinks(slots: SiteSlot[]): [SiteSlot, SiteSlot][] {
   return out
 }
 
-/** Roads always (graded first); pipes once both ends work; a walkway tube between two pressurised buildings. */
-export function buildLinks(slots: SiteSlot[]): THREE.Group {
+/** Roads always (graded first); pipes once both ends work; a walkway tube between two pressurised buildings. Over the sea (`afloat`) the road is a bridge from deck to deck. */
+export function buildLinks(slots: SiteSlot[], afloat = false): THREE.Group {
   const g = new THREE.Group()
   const X = new THREE.Vector3(1, 0, 0)
   for (const [a, b] of siteLinks(slots)) {
@@ -95,15 +96,19 @@ export function buildLinks(slots: SiteSlot[]): THREE.Group {
       m.quaternion.copy(tilt)
       g.add(m)
     }
+    if (afloat) {
+      const from = Math.min(len / 2, a.def === 'arkhull' ? 1.2 : 0.3), to = Math.min(len / 2, b.def === 'arkhull' ? 1.2 : 0.3)
+      lay(seaBridge(len - from - to), mid((from + (len - from - to) / 2) / len), 0.002)
+    }
     // Road: compacted regolith with lighter shoulders, centre to centre (to the airlock for the ark).
     const roadK = (len - (b.def === 'arkhull' ? reach(b) - 0.08 : 0)) / len
     const roadMid = mid(roadK / 2)
-    const road = new THREE.Mesh(unitBox, roadMat)
+    const road = new THREE.Mesh(unitBox, afloat ? trestleMat : roadMat)
     road.scale.set(len3 * roadK, 0.006, 0.18)
     lay(road, roadMid, 0.003)
     const side = new THREE.Vector3(-uz, 0, ux)
     for (const sd of [-1, 1]) {
-      const edge = new THREE.Mesh(unitBox, roadEdgeMat)
+      const edge = new THREE.Mesh(unitBox, afloat ? collarMat : roadEdgeMat)
       edge.scale.set(len3 * roadK, 0.004, 0.03)
       lay(edge, roadMid.clone().addScaledVector(side, sd * 0.105), 0.002)
     }
@@ -217,7 +222,8 @@ export class ConstructionSite {
   /** Offset into the work cycle, game seconds, so sites don't move in step. */
   private readonly t0 = Math.random() * 3600
 
-  constructor(private readonly obj: THREE.Object3D) {
+  /** `afloat`: on a deck over the sea, so the crane stands on it and nothing drives round it. */
+  constructor(private readonly obj: THREE.Object3D, afloat = false) {
     // Height of the structure (above ground) from the model's own bounds.
     const box = new THREE.Box3()
     obj.updateMatrixWorld(true)
@@ -269,11 +275,11 @@ export class ConstructionSite {
       jib.position.y = 0.9
       crane.add(jib)
       crane.scale.setScalar(k)
-      crane.position.set(0.56, 0, 0.56)
+      crane.position.set(0.56, 0, 0.56).multiplyScalar(afloat ? 0.8 : 1)
       this.add(crane)
       this.jib = jib
     }
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < (afloat ? 0 : 2); i++) {
       const r = cloneModel('Rover')
       if (!r) break
       r.scale.setScalar(ROVER_SCALE)

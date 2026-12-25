@@ -6,9 +6,11 @@ import { canAnnex } from '../src/sim/hinterland'
 import { arkLandingCheck } from '../src/sim/landing'
 import { buildRoute, routeBetween, tileKm } from '../src/sim/network'
 import { milestonesFor, optionalMilestone } from '../src/sim/saga'
-import { MOOR_KM, currentAt, deckOf, driftPath, holdKw, moored, movePlan, startMove, stopMove } from '../src/sim/ocean'
+import { AIR_GAP_M, MOOR_KM, currentAt, deckOf, driftPath, holdKw, moored, movePlan, seaHs, startMove, stopMove } from '../src/sim/ocean'
 import { Terrain, TILE_COLS, TILE_ROWS } from '../src/sim/terrain'
 import { PLANETS } from '../src/data/registry'
+import * as THREE from 'three'
+import { SeaWaves, waveUniforms } from '../src/render/sea'
 import type { BaseState } from '../src/sim/state'
 
 const OCEAN = 'global-ocean'
@@ -229,5 +231,30 @@ describe('ocean world', () => {
       for (const o of def.options(g, ev, b)) if (!o.blocked) expect(o.resolve()).not.toContain('undefined')
     }
     expect(eventDef('discovery')!.weight(g, b)).toBe(0)
+  })
+})
+
+describe('the sea in view', () => {
+  it('stays under the decks in the highest sea there is, and rises with a storm', () => {
+    const g = world()
+    const b = find(g, t => t.waveM! < 3)
+    const calm = seaHs(g, b.col, b.row)
+    const c = Terrain.center(b.col, b.row)
+    g.state.storms.push({ lat: c.lat, lon: c.lon, radius: 0.12, startT: 0, endT: 1e12 })
+    expect(seaHs(g, b.col, b.row)).toBeGreaterThan(calm * 1.8)
+    const u = waveUniforms(), w = new SeaWaves(u, new THREE.Vector3(1, 0, 0), 6e6, 5.5)
+    w.aim(70, new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0))
+    w.update(0, 13, true)
+    let top = 0, sq = 0, n = 0
+    for (let t = 0; t < 40; t++) {
+      w.update(7.3, 13, true)
+      for (let i = 0; i < 900; i++) {
+        const y = w.at(new THREE.Vector3(1, (i % 30) * 23 / 6e6, Math.floor(i / 30) * 29 / 6e6))
+        top = Math.max(top, y); sq += y * y; n++
+      }
+    }
+    expect(4 * Math.sqrt(sq / n)).toBeGreaterThan(11)
+    expect(4 * Math.sqrt(sq / n)).toBeLessThan(15)
+    expect(top).toBeLessThan(AIR_GAP_M)
   })
 })

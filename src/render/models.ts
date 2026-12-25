@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { cloneModel } from './assets'
+import { DECK_BOX } from './seaPlatform'
 import type { PlanetArchetype } from '../data/types'
 
 /**
@@ -623,15 +624,14 @@ function buildMethaneBuilding(def: string): THREE.Group | null {
   return null
 }
 
-/** Facilities only a global ocean has. Plain first versions: each can be told apart from above. */
+/** Facilities only a global ocean has. The top of the deck is y = 0; what holds it up is in seaPlatform.ts. */
 function buildOceanBuilding(def: string): THREE.Group | null {
-  const g = new THREE.Group()
+  const out = new THREE.Group(), g = new THREE.Group()
+  // The parts below are laid out over a deck whose top is here.
+  g.position.y = -0.1175
+  out.add(g)
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m }
-  /** A deck on four slim spar floats. */
-  const raft = (w: number, d: number) => {
-    for (const x of [-1, 1]) for (const z of [-1, 1]) add(new THREE.CylinderGeometry(0.07, 0.07, 0.1, 10), floatMat, x * w * 0.4, 0.03, z * d * 0.4)
-    add(new THREE.BoxGeometry(w, 0.035, d), grey, 0, 0.1, 0)
-  }
+  const raft = (w: number, d: number) => { add(new THREE.BoxGeometry(w, DECK_BOX, d), grey, 0, 0.1175 - DECK_BOX / 2, 0) }
   switch (def) {
     case 'deck': {
       raft(0.95, 0.95)
@@ -640,17 +640,54 @@ function buildOceanBuilding(def: string): THREE.Group | null {
       for (const x of [-0.46, 0.46]) add(new THREE.BoxGeometry(0.012, 0.012, 0.95), white, x, 0.17, 0)
       for (const [x, z] of [[-0.23, -0.23], [0.23, -0.23], [-0.23, 0.23], [0.23, 0.23]]) add(new THREE.BoxGeometry(0.36, 0.006, 0.36), footMat, x, 0.121, z)
       for (const x of [-0.45, 0.45]) add(new THREE.SphereGeometry(0.02, 6, 4), lightMat, x, 0.2, 0.45)
-      return g
+      return out
     }
     case 'subhab': {
-      // Only the way in shows: a float with a hatch, and the hull a shade below the surface.
-      add(new THREE.CylinderGeometry(0.22, 0.26, 0.1, 16), floatMat, 0, 0.05, 0)
-      add(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 14), white, 0, 0.2, 0)
-      add(new THREE.SphereGeometry(0.12, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), white, 0, 0.31, 0)
-      const hull = add(new THREE.CapsuleGeometry(0.17, 0.6, 4, 14), white, 0, -0.14, 0)
-      hull.rotation.z = Math.PI / 2
-      add(new THREE.SphereGeometry(0.02, 6, 4), lightMat, 0, 0.45, 0)
-      return g
+      // Only the way in shows: a shaft from the deck down through the waves to the hull below.
+      raft(0.5, 0.5)
+      add(new THREE.CylinderGeometry(0.15, 0.16, 0.14, 16), white, 0, 0.19, 0)
+      add(new THREE.SphereGeometry(0.15, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), white, 0, 0.26, 0)
+      add(new THREE.BoxGeometry(0.09, 0.1, 0.03), floatMat, 0, 0.17, 0.155)
+      add(new THREE.SphereGeometry(0.02, 6, 4), lightMat, 0, 0.42, 0)
+      return out
+    }
+    case 'mine': {
+      // A drilling rig: the derrick over the hole in the deck, the riser down to the vents, a crane and crew quarters.
+      raft(1.04, 1.04)
+      const y0 = 0.1175, h = 0.78
+      for (const x of [-1, 1]) for (const z of [-1, 1]) {
+        const leg = add(new THREE.CylinderGeometry(0.008, 0.012, h, 6), white, x * 0.08, y0 + h / 2, z * 0.08)
+        leg.rotation.set(-z * 0.115, 0, x * 0.115)
+      }
+      for (let i = 0; i < 6; i++) {
+        const y = y0 + 0.06 + i * 0.125, r = 0.125 - (y - y0) * 0.118
+        for (const s of [-1, 1]) {
+          add(new THREE.BoxGeometry(r * 2, 0.008, 0.008), white, 0, y, s * r)
+          add(new THREE.BoxGeometry(0.008, 0.008, r * 2), white, s * r, y, 0)
+          if (i < 5) {
+            add(new THREE.BoxGeometry(0.006, 0.16, 0.006), white, 0, y + 0.062, s * r * 0.95).rotation.z = (i % 2 ? 1 : -1) * 0.95
+            add(new THREE.BoxGeometry(0.006, 0.16, 0.006), white, s * r * 0.95, y + 0.062, 0).rotation.x = (i % 2 ? 1 : -1) * 0.95
+          }
+        }
+      }
+      add(new THREE.BoxGeometry(0.12, 0.05, 0.12), floatMat, 0, y0 + h, 0)
+      add(new THREE.SphereGeometry(0.014, 6, 4), redLight, 0, y0 + h + 0.05, 0)
+      add(new THREE.CylinderGeometry(0.018, 0.018, 1.3, 8), grey, 0, y0 - 0.35, 0)
+      add(new THREE.BoxGeometry(0.3, 0.2, 0.34), white, -0.32, y0 + 0.1, -0.28)
+      add(new THREE.BoxGeometry(0.24, 0.07, 0.26), white, -0.32, y0 + 0.235, -0.28)
+      for (const x of [0.2, 0.38]) add(new THREE.CapsuleGeometry(0.07, 0.24, 4, 12), white, x, y0 + 0.09, -0.3).rotation.x = Math.PI / 2
+      add(new THREE.BoxGeometry(0.26, 0.09, 0.2), rustMat, -0.32, y0 + 0.045, 0.3)
+      add(new THREE.CylinderGeometry(0.03, 0.035, 0.24, 10), floatMat, 0.36, y0 + 0.12, 0.34)
+      add(new THREE.BoxGeometry(0.42, 0.018, 0.022), floatMat, 0.2, y0 + 0.33, 0.24).rotation.set(0, 0.5, -0.35)
+      return out
+    }
+    case 'seapad': {
+      // A plain landing deck, there until the outpost builds its own: a painted circle, lamps and a net round the edge.
+      add(new THREE.CylinderGeometry(0.62, 0.6, DECK_BOX, 8).rotateY(Math.PI / 8), grey, 0, 0.1175 - DECK_BOX / 2, 0)
+      add(new THREE.CylinderGeometry(0.66, 0.6, 0.012, 8, 1, true).rotateY(Math.PI / 8), footMat, 0, 0.1, 0)
+      add(new THREE.RingGeometry(0.36, 0.39, 40).rotateX(-Math.PI / 2), white, 0, 0.12, 0)
+      for (let i = 0; i < 8; i++) add(new THREE.SphereGeometry(0.012, 6, 4), lightMat, Math.cos(i * Math.PI / 4) * 0.55, 0.125, Math.sin(i * Math.PI / 4) * 0.55)
+      return out
     }
     case 'otec': {
       // Two heat-exchanger drums either side of the cold-water pipe, a turbine house between them.
@@ -662,7 +699,7 @@ function buildOceanBuilding(def: string): THREE.Group | null {
         add(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 8), grey, x / 2, 0.36, 0).rotation.z = Math.PI / 2
       }
       add(new THREE.BoxGeometry(0.24, 0.14, 0.16), grey, 0, 0.19, 0.25)
-      return g
+      return out
     }
     case 'ironworks': {
       // Settling tanks, rust red, and the reduction furnace beside them.
@@ -673,7 +710,7 @@ function buildOceanBuilding(def: string): THREE.Group | null {
       }
       add(new THREE.CylinderGeometry(0.09, 0.12, 0.34, 12), grey, 0.22, 0.29, 0.22)
       add(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 8), white, 0.22, 0.55, 0.22)
-      return g
+      return out
     }
     case 'magworks': {
       // A long cell house with its row of electrolysis cells, and a brine tank.
@@ -682,30 +719,24 @@ function buildOceanBuilding(def: string): THREE.Group | null {
       for (let i = 0; i < 5; i++) add(new THREE.BoxGeometry(0.1, 0.06, 0.24), grey, -0.32 + i * 0.16, 0.35, -0.18)
       add(new THREE.CylinderGeometry(0.17, 0.17, 0.24, 18), white, -0.22, 0.24, 0.22)
       add(new THREE.BoxGeometry(0.3, 0.12, 0.2), floatMat, 0.2, 0.18, 0.22)
-      return g
+      return out
     }
     case 'algae': {
       // Racks of clear tubes full of green water.
       raft(0.85, 0.75)
       for (let i = 0; i < 6; i++) for (const y of [0.18, 0.28, 0.38]) add(new THREE.CylinderGeometry(0.032, 0.032, 0.6, 8), algaeMat, -0.3 + i * 0.12, y, 0).rotation.x = Math.PI / 2
       for (const z of [-0.31, 0.31]) add(new THREE.BoxGeometry(0.74, 0.34, 0.03), white, 0, 0.29, z)
-      return g
+      return out
     }
   }
   return null
 }
 
-/** An ordinary facility on its own piece of deck. */
-function onRaft(b: THREE.Group): THREE.Group {
+/** An ordinary facility on its own piece of deck; a small one if it floats by itself. */
+function onDeck(b: THREE.Group, w = 1.04): THREE.Group {
   const g = new THREE.Group()
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.05, 1.04), grey))
-  g.children[0].position.y = 0.045
-  for (const x of [-0.44, 0.44]) for (const z of [-0.44, 0.44]) {
-    const f = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.08, 10), floatMat)
-    f.position.set(x, 0.02, z)
-    g.add(f)
-  }
-  b.position.y += 0.07
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(w, DECK_BOX, w), grey))
+  g.children[0].position.y = -DECK_BOX / 2
   g.add(b)
   return g
 }
@@ -778,9 +809,7 @@ export function buildBuilding(def: string): THREE.Group {
   if (worldStyle === 'ocean') {
     const own = buildOceanBuilding(def)
     if (own) return own
-    // The mining rig is the same kind of anchored platform as on the methane sea.
-    if (def === 'mine') return worldModel('T', 'floater') ?? buildMethaneBuilding('floater')!
-    return onRaft(buildBuildingBase(def))
+    return onDeck(buildBuildingBase(def), def === 'wind' || def === 'commtower' ? 0.6 : 1.04)
   }
   return buildBuildingBase(def)
 }

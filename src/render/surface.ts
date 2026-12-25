@@ -1,3 +1,4 @@
+import { BEND_GLSL, TALL_WAVES, WAVE_M, waveUniforms, type WaveUniforms } from './sea'
 import * as THREE from 'three'
 import type { PlanetArchetype } from '../data/types'
 import { terrainKind } from '../sim/localTerrain'
@@ -45,6 +46,8 @@ export interface SurfaceUniforms {
   uSoil: { value: THREE.Texture | null }
   uRock: { value: THREE.Texture | null }
   uSand: { value: THREE.Texture | null }
+  /** Ocean worlds: the moving sea (sea.ts). */
+  waves?: WaveUniforms
 }
 
 /** Most base-site terrain patches the planet surface cuts holes for. */
@@ -60,6 +63,8 @@ export interface SurfaceOptions {
   patch?: THREE.Vector3
   /** The planet mesh: cut round holes where site patches lie (uHoles: centre xyz, radius w; object space). */
   holes?: { value: THREE.Vector4[] }
+  /** The disc of moving water round a site (sea.ts), whose centre this is: vertices are relative to it. */
+  sea?: THREE.Vector3
   /** The poles' own maps (planetMesh.ts), used there instead of the main one. */
   caps?: THREE.Texture
 }
@@ -183,6 +188,16 @@ export function setAnchor(u: SurfaceUniforms, p: THREE.Vector3, planet: PlanetAr
 const f = (v: number) => v.toFixed(4)
 const v3 = (c: readonly number[]) => `vec3(${c.map(f).join(', ')})`
 
+const WAVES = `uniform vec4 uWaveA[${WAVE_M.length}];
+        uniform vec2 uWaveB[${WAVE_M.length}];
+        uniform vec2 uSeaState;
+        ${BEND_GLSL}
+        // Phase of wave i at a place (metres from the anchor).
+        float phaseAt(int i, vec3 at) {
+          vec4 w = uWaveA[i];
+          return w.w * dot(w.xyz, at) + uWaveB[i].y + bendOf(w.w * dot(uWaveA[(i + 4) % ${WAVE_M.length}].xyz, at), float(i));
+        }`
+
 const NOISE = /* glsl */ `
         // pcg3d integer hash: stable for lattice coordinates in the hundreds of thousands.
         vec3 hash3(vec3 p) {
@@ -233,7 +248,9 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
     uniforms.uSand.value = textures.sand
   }
   const patch = !!opts.patch
-  if (opts.patch) uniforms.uOrigin = { value: opts.patch }
+  const disc = !!opts.sea, ocean = kind === 'ocean'
+  if (ocean) uniforms.waves ??= waveUniforms()
+  if (opts.patch ?? opts.sea) uniforms.uOrigin = { value: (opts.patch ?? opts.sea)! }
   if (opts.holes) uniforms.uHoles = opts.holes
   const holes = !!opts.holes
   const caps = !!opts.caps
@@ -241,7 +258,7 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
   // Methane-sea worlds: a liquid mask (red channel) makes the seas smooth and glossy, with no rocks or craters.
   const sea = !!seaMap
   if (seaMap) uniforms.uSeaMap = { value: seaMap }
-  mat.customProgramCacheKey = () => `surface:${kind}:${planet.radiusKm}:${patch ? 'patch' : 'planet'}:${holes ? 'holes' : ''}:${sea ? 'sea' : ''}:${caps ? 'caps' : ''}`
+  mat.customProgramCacheKey = () => `surface:${kind}:${planet.radiusKm}:${patch ? 'patch' : disc ? 'disc' : 'planet'}:${holes ? 'holes' : ''}:${sea ? 'sea' : ''}:${caps ? 'caps' : ''}`
   const NO = OCTAVES.length, NC = CRATERS.length, ice = kind === 'iceShell'
   const latticeUniforms = `uniform vec3 uCell[${NO + NC}];
         uniform vec3 uFrac[${NO + NC}];
@@ -253,7 +270,8 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
         { vec4 n; vGrad = vec3(0.0);
         ${OCTAVES.slice(0, VERTEX_OCTAVES).map((L, o) => `n = octave(vRel, ${o}, ${f(L)}); ${o < 3 ? 'vNa' : 'vNb'}[${o % 3}] = n.x; vGrad += n.yzw * ${f(slopeOf(o))} * ${carried(L, 'aGeo.w')};`).join('\n        ')} }`
   mat.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, uniforms)
+    const { waves, ...plain } = uniforms
+    Object.assign(shader.uniforms, plain, waves)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         varying vec3 vObjPos;
@@ -261,10 +279,23 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
         uniform vec3 uAnchor;
         ${latticeUniforms}
         ${patch ? 'uniform vec3 uOrigin;\nattribute float aTint;\nattribute vec4 aGeo;\nvarying float vTint;\nvarying vec4 vGeo;\nvarying vec3 vNa;\nvarying vec3 vNb;\nvarying vec3 vGrad;' : ''}
+        ${disc ? `uniform vec3 uOrigin;\nattribute vec2 aSea;\n${WAVES}` : ''}
         ${patch ? NOISE : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${patch
     ? 'vObjPos = position + uOrigin;\nvRel = (position + (uOrigin - uAnchor)) * RADIUS_M;\nvTint = aTint;\nvGeo = aGeo;' + vertexOctaves
+    : disc ? `vObjPos = position + uOrigin;
+        vRel = (position + (uOrigin - uAnchor)) * RADIUS_M;
+        {
+          vec3 up = normalize(uOrigin), move = vec3(0.0);
+          for (int i = 0; i < ${TALL_WAVES}; i++) {
+            float th = phaseAt(i, vRel);
+            // A wave the grid is too coarse for is left out here; it still shades the water.
+            float a = uWaveB[i].x * aSea.y * smoothstep(2.5, 5.0, 6.2832 / (uWaveA[i].w * aSea.x));
+            move += up * a * cos(th) - uWaveA[i].xyz * a * 0.8 * sin(th);
+          }
+          transformed += move / RADIUS_M;
+        }`
     : 'vObjPos = position;\nvRel = (position - uAnchor) * RADIUS_M;'}`)
       .replace('void main() {', `const float RADIUS_M = ${(planet.radiusKm * 1000).toFixed(1)};\nvoid main() {`)
     shader.fragmentShader = shader.fragmentShader
@@ -287,6 +318,7 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
         ${patch ? 'varying float vTint;\nvarying vec4 vGeo;\nvarying vec3 vNa;\nvarying vec3 vNb;\nvarying vec3 vGrad;' : 'const float vTint = 1.0;\nconst vec4 vGeo = vec4(0.0, 0.0, 0.0, 1e6);'}
         ${holes ? `uniform vec4 uHoles[${MAX_SITE_HOLES}];` : ''}
         ${sea ? 'uniform sampler2D uSeaMap;' : ''}
+        ${ocean ? `${WAVES}\nfloat gFoam = 0.0;\nfloat gChop = 0.0;` : ''}
         ${ice ? `uniform vec2 uCrack[${CRACKS.length}];` : ''}
         ${caps ? `uniform sampler2D uCaps;
         // Place on the polar maps (north on the left half), and how far they have taken over from the main map.
@@ -363,7 +395,7 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${caps ? 'vec3 cap = capAt(vObjPos); diffuseColor.rgb = mix(diffuseColor.rgb, diffuse * texture2D(uCaps, cap.xy).rgb, cap.z);' : ''}
         diffuseColor.rgb *= vTint;
-        gSea = ${sea ? 'texture2D(uSeaMap, vMapUv).r' : '0.0'};
+        gSea = ${disc ? '1.0' : sea ? 'texture2D(uSeaMap, vMapUv).r' : '0.0'};
         vec3 rdx = dFdx(vRel), rdy = dFdy(vRel);
         gPx = max(length(rdx), length(rdy));
         if (gSea < 0.5) {
@@ -438,9 +470,34 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
             gGrad *= 1.0 - 0.85 * gPuddle;
           }
         } else {
-          // Liquid. On a methane sea a few centimetre-high wavelets at most (light wind, low gravity); an ocean has real waves.
+          ${ocean ? `
+          // The sea: slopes of every wave wide enough on screen to see; the rest only roughen the water.
+          float h = 0.0;
+          for (int i = 0; i < ${WAVE_M.length}; i++) {
+            float k = uWaveA[i].w, see = 1.0 - smoothstep(0.12, 0.4, gPx * k / 6.2832), ka = k * uWaveB[i].x;
+            gChop += ka * ka * 0.5 * (1.0 - see);
+            if (see <= 0.0) continue;
+            float th = phaseAt(i, vRel);
+            gGrad -= uWaveA[i].xyz * ka * sin(th) * see;
+            h += uWaveB[i].x * cos(th) * see * step(float(i), ${f(TALL_WAVES - 0.5)});
+          }
+          float crest = h / max(0.4, uSeaState.x * 0.5);
+          diffuseColor.rgb += vec3(0.004, 0.030, 0.034) * smoothstep(-0.4, 1.2, crest) * (1.0 - smoothstep(12.0, 60.0, gPx)) * min(1.0, uSeaState.x * 0.25);
+          // Crests break into white water, and streaks of it trail down the wind.
+          if (uSeaState.y > 0.0) {
+            vec3 wind = uWaveA[1].xyz, across = cross(normalize(vObjPos), wind);
+            vec3 q = vec3(dot(vRel, wind) / 13.0, dot(vRel, across) / 5.5, 0.5), q2 = q * 4.3 + 7.0;
+            float n1 = noised(floor(q), fract(q)).x, n2 = noised(floor(q2), fract(q2)).x;
+            float torn = n1 + 0.7 * n2 * (1.0 - smoothstep(1.0, 6.0, gPx));
+            float fine = 1.0 - smoothstep(6.0, 25.0, gPx);
+            float cap = smoothstep(1.35 - 0.6 * uSeaState.y, 2.0 - 0.6 * uSeaState.y, crest + 1.6 * torn);
+            float streak = smoothstep(0.16, 0.5, torn) * 0.35 * uSeaState.y;
+            gFoam = clamp(mix(0.05 * uSeaState.y, max(cap, streak) * min(1.0, 0.25 + 2.0 * uSeaState.y), fine), 0.0, 0.9);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.68, 0.71), gFoam);
+          }` : `
+          // Liquid. On a methane sea a few centimetre-high wavelets at most (light wind, low gravity).
           vec4 a = octave(vRel, ${NO - 1}, ${f(OCTAVES[NO - 1])}), b = octave(vRel, ${NO - 2}, ${f(OCTAVES[NO - 2])});
-          gGrad = (a.yzw + b.yzw) * ${kind === 'ocean' ? '0.07' : '0.012'} * (1.0 - smoothstep(10.0, 30.0, gPx));
+          gGrad = (a.yzw + b.yzw) * 0.012 * (1.0 - smoothstep(10.0, 30.0, gPx));`}
         }`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         // Dusty regolith barely glints: damp the grazing-angle Fresnel sheen that otherwise
@@ -449,7 +506,7 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
         material.specularColor *= mix(0.35, 1.0, gloss);
         material.specularF90 = mix(0.25, 1.0, gloss);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.12, gSea);
+        roughnessFactor = mix(roughnessFactor, ${ocean ? 'mix(min(0.45, sqrt(0.0144 + 0.6 * gChop)), 0.9, gFoam)' : '0.12'}, gSea);
         roughnessFactor = mix(roughnessFactor - 0.25 * uWet, 0.3, gPuddle);`)
       .replace('#include <normal_fragment_maps>', `
         // The 8-bit height map only serves the view from high up; close to, its steps would show.
@@ -463,6 +520,13 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
           normal = normalize(normal - normalMatrix * g);
         }`)
       .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        ${ocean ? `if (gSea > 0.5) {
+          // The sky mirrored in the water, more of it the flatter one looks: this is what shows the shape of the waves.
+          float se = dot(normalize(vObjPos), uSunObj), nv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+          vec3 sky = uHazeColor * (0.45 + 0.65 * smoothstep(-0.05, 0.6, se)) * smoothstep(-0.18, 0.12, se);
+          float F = 0.02 + 0.98 * pow(1.0 - max(nv, 1.4 * sqrt(gChop)), 5.0);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, sky, min(0.75, F) * (1.0 - gFoam) * (1.0 - smoothstep(8.0e4, 2.5e5, length(vViewPosition) * RADIUS_M)));
+        }` : ''}
         if (uHazeDensity > 0.0) {
           float dist = length(vViewPosition) * RADIUS_M;
           float haze = 1.0 - exp(-dist * uHazeDensity);

@@ -16,7 +16,7 @@ import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
 import { Terrain } from '../sim/terrain'
-import { MOOR_KM, currentAt, deckOf, driftPath, holdKw, moored, movePlan, seaPos, startMove, stopMove, warmth } from '../sim/ocean'
+import { AIR_GAP_M, seaHs, MOOR_KM, currentAt, deckOf, driftPath, holdKw, moored, movePlan, seaPos, startMove, stopMove, warmth } from '../sim/ocean'
 import { SITE_CLASS, fmtSlope, type SitePlan } from '../sim/localTerrain'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
 import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
@@ -3235,6 +3235,7 @@ function seaCard(g: Game, b: BaseState): string {
     ${grid([
       st('depth', '最淺水深', `${f1(t.shallowKm ?? 0)} km`, { cls: fixed ? 'good' : '', tip: fixed ? '錨抓住了海底，停電也不會漂走，但不能搬遷' : '太深，錨抓不到底' }),
       st('power', '海流', `${f2(c.ms)} m/s`, { sub: `往${compass(c.deg)}`, cls: c.eddy || c.storm ? 'warn' : '', tip: c.eddy ? '大渦旋正經過，水流比平常快' : c.storm ? '風暴推著水和平台走' : '平常的海流' }),
+      st('water', '現在浪高', `${f1(seaHs(g, b.col, b.row))} m`, { sub: `甲板離水 ${AIR_GAP_M} m`, cls: seaHs(g, b.col, b.row) > 5 ? 'warn' : '', tip: '隨風和風暴變化，單獨一道大浪可以到兩倍高。甲板架在立柱上，浪從底下穿過去' }),
       st('target', '定位用電', fixed ? '不用電' : `${f0(r?.want ?? 0)} kW`, { sub: fixed ? undefined : r && r.got < r.want * 0.98 ? `只供到 ${f0(r.got)} kW` : '供電足夠', cls: r && r.got < r.want * 0.98 ? 'bad' : '', tip: fixed ? '已經下錨，不需要推進器' : '推進器頂住海流要用的電。電力先供維生，再供定位，最後給工廠。不夠時電池能撐約 10 小時，之後哨站會漂走' }),
       st('house', '甲板位置', `${deck.used} / ${deck.slots}`, { sub: deck.coming ? `施工中 ${deck.coming} 個` : deck.used >= deck.slots ? '滿了' : `空位 ${deck.slots - deck.used} 個`, cls: deck.used >= deck.slots ? 'warn' : '', tip: DECK_TIP }),
     ])}

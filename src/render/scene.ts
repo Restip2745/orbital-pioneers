@@ -15,6 +15,8 @@ import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
   CAP_PX, MeshGround, type PlanetTextures, atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
+import { SeaDisc, SeaWaves } from './sea'
+import { SEA_DECK, landerFloats, seaLegs } from './seaPlatform'
 import { ConstructionSite, buildLinks, buildPiles, setRoadGround, siteLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
 import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
@@ -38,7 +40,7 @@ import { icon } from '../ui/icons'
 import { mapLook, onTheme } from '../ui/theme'
 import { heatColor } from '../ui/heat'
 import { along, convoyPos } from '../sim/network'
-import { MOOR_KM, driftPath } from '../sim/ocean'
+import { MOOR_KM, driftPath, seaHs } from '../sim/ocean'
 import { surfaceTemp, tempSpan, weatherAt, type Weather } from '../sim/weather'
 import { CloudShell, DustDevils, Lightning, Precipitation, airLook, clearAir, easeAir, weatherStep, type Site } from './weatherView'
 
@@ -84,6 +86,11 @@ const RECON_FLAT_M = 420
 /** Loose rocks are drawn within this distance, km. */
 const ROCKS_FROM_KM = 5
 const LANDER_KM = 0.021 // lander ≈ 25 m tall
+/** How far out a lander's floats lie at sea, metres. */
+const LANDER_FLOAT_R = 9
+/** What a floodlight mast stands on at sea. */
+const mastPile = new THREE.CylinderGeometry(0.014, 0.02, SEA_DECK + 0.3, 8)
+const mastPileMat = new THREE.MeshStandardMaterial({ color: 0x8d9297, metalness: 0.5, roughness: 0.6 })
 const PROBE_KM = 0.003
 /** Steepest a landed craft leans with the ground, radians. */
 const MAX_LANDER_TILT = 0.2
@@ -131,6 +138,8 @@ interface MissionVisual {
   sizeKm: number
   /** Recon: the team out on the ground, and the terrain face it stands on. */
   team?: FieldTeam
+  /** Inflated floats, on open water. */
+  floats?: THREE.Group
   ground?: { point: THREE.Vector3; normal: THREE.Vector3 }
   /** Night lamps on the lander (recon on the surface). */
   lamps?: THREE.Group
@@ -673,6 +682,7 @@ export class SceneView {
     this.syncAnnexes()
     this.syncReconSites()
     this.syncPatches()
+    this.syncSea(rot)
     this.syncTraffic(realDt, rot)
     this.syncMissions(s.missions, gameDt, realDt)
     if (this.cine) this.stepCine(realDt)
@@ -865,7 +875,7 @@ export class SceneView {
       if (!b) return null
       // Aim a little above the ground, at the middle of the buildings (higher up the standing ark).
       const p = this.tileWorld(b.col, b.row)
-      return { point: p.add(p.clone().normalize().multiplyScalar(this.km(b.ark ? 0.12 : 0.02))), quat: null, planetFrame: true, sizeKm: this.baseSpanKm(f.key) }
+      return { point: p.add(p.clone().normalize().multiplyScalar(this.km((b.ark ? 0.12 : 0.02) + this.deckUp * BUILDING_KM))), quat: null, planetFrame: true, sizeKm: this.baseSpanKm(f.key) }
     }
     return null
   }
@@ -1275,10 +1285,10 @@ export class SceneView {
       if (!v) v = this.createBaseVisual(b)
       g.layoutBase(b)
       this.rotorPace = weatherAt(g, b.col, b.row).turbine
-      this.syncBuildingSet(v, b.buildings.filter(x => x.annex === undefined))
+      this.syncBuildingSet(v, [...b.buildings.filter(x => x.annex === undefined), ...this.spareDeck(b)])
       // Floodlight masts, and how dark it is there.
       let ring = v.ark ? 1 : 0
-      for (const bv of v.buildings.values()) ring = Math.max(ring, Math.round(Math.max(Math.abs(bv.x), Math.abs(bv.z)) / 1.25))
+      for (const [uid, bv] of v.buildings) if (uid >= 0) ring = Math.max(ring, Math.round(Math.max(Math.abs(bv.x), Math.abs(bv.z)) / 1.25))
       if (v.mastRing !== ring) this.buildMasts(v, ring)
       const up = this.planetGroup.localToWorld(v.group.position.clone()).normalize()
       const night = nightLevel(up.dot(SUN_DIR))
@@ -1318,7 +1328,13 @@ export class SceneView {
     const g = new THREE.Group()
     for (const [x, z] of mastSpots(ring)) {
       const m = buildMast(glowTexture())
-      m.position.set(x, v.patch?.ground(x, z) ?? 0, z)
+      m.position.set(x, v.patch?.ground(x, z) ?? this.deckUp, z)
+      if (this.deckUp) {
+        // Over the sea each stands on a pile of its own.
+        const pile = new THREE.Mesh(mastPile, mastPileMat)
+        pile.position.y = -(SEA_DECK + 0.3) / 2
+        m.add(pile)
+      }
       // Lamps face the middle of the base.
       m.rotation.y = Math.atan2(-x, -z)
       castsShadow(m)
@@ -1337,12 +1353,37 @@ export class SceneView {
     this.baseLights.forEach((l, i) => {
       const m = masts[i]
       if (!lit || !m) { l.intensity = 0; return }
-      l.position.copy(lit.v.group.localToWorld(new THREE.Vector3(m.position.x, MAST_H, m.position.z)))
+      l.position.copy(lit.v.group.localToWorld(new THREE.Vector3(m.position.x, m.position.y + MAST_H, m.position.z)))
       // Corner masts throw light across the base; the middle one covers the core.
       const reach = i === 0 ? Math.max(0.16, lit.span * 0.55) : Math.max(0.2, lit.span * 0.85)
       l.distance = this.km(reach)
       l.intensity = (i === 0 ? 1.25 : 1.0) * lit.night
     })
+  }
+
+  /** How far the decks of an ocean world stand over the mean sea, building units; 0 where there is ground. */
+  private get deckUp(): number {
+    return this.game.terrain.ocean ? SEA_DECK : 0
+  }
+
+  /** On an ocean world landers need a deck to come down on: a bare one beside the outpost until it has its own. */
+  private spareDeck(b: BaseState): BuildingState[] {
+    if (!this.deckUp || b.buildings.some(x => x.def === 'pad' && x.done && x.annex === undefined)) return []
+    let ring = b.ark ? 2 : 0
+    for (const x of b.buildings) if (x.annex === undefined) ring = Math.max(ring, Math.round(Math.abs(x.z ?? 0) / 1.25))
+    return [{ uid: -1 - ring, def: 'seapad', done: true, progress: 1, x: 0, z: -(ring + 1) * 1.25 } as BuildingState]
+  }
+
+  /** Where landers come down at an outpost on the sea: its landing deck. */
+  private seaPad(col: number, row: number): THREE.Vector3 | null {
+    if (!this.deckUp) return null
+    const b = this.game.state.bases.find(x => x.col === col && x.row === row), v = b && this.bases.get(b.id)
+    if (!b || !v || v.at !== `${col},${row}`) return null
+    const pad = [...b.buildings.filter(x => x.def === 'pad' && x.done && x.annex === undefined), ...this.spareDeck(b)][0]
+    const bv = pad && v.buildings.get(pad.uid)
+    if (!bv) return null
+    v.group.updateMatrix()
+    return new THREE.Vector3(bv.x, bv.y + (pad.def === 'pad' ? 0.03 : 0), bv.z).applyMatrix4(v.group.matrix)
   }
 
   /** Building models of one cluster (a base, or a hinterland region), the roads and pipes between them, and working sites while under construction. */
@@ -1358,7 +1399,7 @@ export class SceneView {
         // Flat and graded ground: a pad cut to the level of the middle. Steep: piles up to the highest corner.
         const nat = (dx: number, dz: number) => v.patch?.natural(ox + dx, oz + dz) ?? 0
         const corners = [[-0.42, -0.42], [0.42, -0.42], [0.42, 0.42], [-0.42, 0.42]]
-        const oy = cls >= 2 ? Math.max(...corners.map(([dx, dz]) => nat(dx, dz))) + 0.02 : nat(0, 0)
+        const oy = cls >= 2 ? Math.max(...corners.map(([dx, dz]) => nat(dx, dz))) + 0.02 : nat(0, 0) + this.deckUp
         obj.position.set(ox, oy, oz)
         v.group.add(obj)
         bv = { obj, def: x.def, x: ox, z: oz, y: oy, cls }
@@ -1369,11 +1410,18 @@ export class SceneView {
           v.group.add(piles)
           bv.piles = piles
         }
+        if (this.deckUp) {
+          const legs = seaLegs(x.def)
+          legs.position.set(ox, oy, oz)
+          castsShadow(legs)
+          v.group.add(legs)
+          bv.piles = legs
+        }
         v.buildings.set(x.uid, bv)
       }
       if (!x.done) {
         // A working site: the structure rises from the ground with the progress, under a crane.
-        if (!bv.site) bv.site = new ConstructionSite(bv.obj)
+        if (!bv.site) bv.site = new ConstructionSite(bv.obj, this.deckUp > 0)
         bv.site.update(x.progress, this.game.state.t)
       } else if (bv.site) {
         bv.site.dispose()
@@ -1415,7 +1463,7 @@ export class SceneView {
         v.rocks?.place()
         if (v.masts) v.masts.children.forEach(m => { m.position.y = v.patch!.ground(m.position.x, m.position.z) })
       }
-      v.links = buildLinks(slots)
+      v.links = buildLinks(slots, this.deckUp > 0)
       castsShadow(v.links)
       v.group.add(v.links)
       v.linksKey = linksKey
@@ -1513,6 +1561,7 @@ export class SceneView {
       night: p => nightLevel(p.clone().normalize().dot(sun)),
       aids: this.aids,
       wet: (col, row) => { const p = weatherAt(g, col, row).kind.precip; return !!p && p !== 'dust' },
+      deck: this.deckUp,
       low: this.quality === 'low',
       glow: glowTexture(),
     }, realDt, (b, a) => {
@@ -1524,7 +1573,7 @@ export class SceneView {
   /** Real relief round a site. It is built, and the planet mesh cut open for it, once the camera comes near (syncPatches). */
   private addPatch(v: BaseVisual, col: number, row: number, flatM = 0): void {
     const g = this.game
-    if (!this.groundMaps || g.tile(col, row).liquid) return
+    if (!this.groundMaps || g.tile(col, row).liquid || this.deckUp) return
     v.group.updateMatrix()
     const { color, bump, sea, caps } = this.groundMaps
     const mat = new THREE.MeshStandardMaterial({ map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0 })
@@ -1605,6 +1654,85 @@ export class SceneView {
     }
   }
 
+  private waves?: SeaWaves
+  private seaDisc?: SeaDisc
+  private seaHole = -1
+  /** The region the disc of moving water lies round, `col,row`. */
+  private seaAt = ''
+
+  /** The moving sea: its waves follow the weather where the camera is, and round the site in view the water itself moves. */
+  private syncSea(rot: number): void {
+    const s = this.surface
+    if (!s?.waves || !this.groundMaps) return
+    const g = this.game
+    const eye = this.camera.position.clone().applyAxisAngle(Y_AXIS, -rot)
+    const altKm = (eye.length() - 1) * g.planet.radiusKm
+    this.waves ??= new SeaWaves(s.waves, s.uAnchor.value, g.planet.radiusKm * 1000, g.planet.gravity)
+    // The nearest place where something floats.
+    let site: { col: number; row: number } | undefined, best = altKm < 60 ? this.km(60) : 0
+    const places = best > 0 ? [...g.state.bases.flatMap(b => [b, ...(b.annexes ?? [])]), ...g.state.missions.filter(m => m.phase !== 'scheduled')] : []
+    for (const p of places) {
+      const d = this.tileSurface(p.col, p.row).distanceTo(eye)
+      if (d < best) { best = d; site = { col: p.col, row: p.row } }
+    }
+    const at = site ? `${site.col},${site.row}` : ''
+    const fresh = at !== this.seaAt
+    if (fresh) {
+      this.seaAt = at
+      this.dropSeaDisc()
+      if (site) {
+        const c = this.tileSurface(site.col, site.row)
+        // Measure from the site itself: closest there, the numbers are finest.
+        setAnchor(s, c, g.planet)
+        this.waves.aim(weatherAt(g, site.col, site.row).windDeg, s.uEast.value, s.uNorth.value)
+        const hole = this.holes.value.findIndex(h => h.w === 0)
+        if (hole >= 0) {
+          const { color, bump, sea } = this.groundMaps
+          const mat = new THREE.MeshStandardMaterial({ map: color, bumpMap: bump, bumpScale: 2.2, roughness: 0.95, metalness: 0 })
+          mat.fog = false
+          addSurfaceDetail(mat, g.planet, null, sea, { shared: s, sea: c.clone() })
+          this.seaDisc = new SeaDisc(c.clone(), this.meshGround, g.planet.radiusKm * 1000, mat, this.quality === 'high')
+          this.planetGroup.add(this.seaDisc.mesh)
+          this.holes.value[hole].set(c.x, c.y, c.z, this.seaDisc.radius * 0.985)
+          this.seaHole = hole
+        }
+      }
+    }
+    if (!this.waves.aimed) this.waves.aim(80, s.uEast.value, s.uNorth.value)
+    // Away from any site the open sea has its usual swell.
+    this.waves.update(this.wxDt, site ? seaHs(g, site.col, site.row) : 2.5, fresh)
+  }
+
+  private dropSeaDisc(): void {
+    if (this.seaHole >= 0) this.holes.value[this.seaHole].set(0, 0, 0, 0)
+    this.seaHole = -1
+    if (!this.seaDisc) return
+    this.planetGroup.remove(this.seaDisc.mesh)
+    this.seaDisc.dispose()
+    this.seaDisc = undefined
+  }
+
+  /** A lander down on open water stands on inflated floats and rides the swell. */
+  private floatLander(m: Mission, v: MissionVisual, k: number): void {
+    if (!this.deckUp || m.kind === 'probe') return
+    const wet = !this.seaPad(m.col, m.row)
+    const out = wet && (m.phase === 'surface' || (m.phase === 'descent' && k > 0.93))
+    if (out && !v.floats) {
+      v.floats = landerFloats(LANDER_FLOAT_R)
+      v.floats.scale.setScalar(0.001 / v.sizeKm)
+      castsShadow(v.floats)
+      v.obj.add(v.floats)
+    }
+    if (v.floats) v.floats.visible = out
+    if (!wet || m.phase !== 'surface' || !this.waves || !this.seaDisc) return
+    const at = v.obj.position.clone(), up = at.clone().normalize(), arm = 12
+    const side = new THREE.Vector3().crossVectors(up, Y_AXIS).normalize(), fwd = new THREE.Vector3().crossVectors(side, up)
+    const h = (d: THREE.Vector3, metres: number) => this.waves!.at(at.clone().addScaledVector(d, this.km(metres / 1000)))
+    const [e, w, n, s] = [h(side, arm), h(side, -arm), h(fwd, arm), h(fwd, -arm)]
+    v.obj.quaternion.setFromUnitVectors(Y_AXIS, up.clone().addScaledVector(side, (w - e) / (2 * arm)).addScaledVector(fwd, (s - n) / (2 * arm)).normalize())
+    v.obj.position.addScaledVector(up, this.km(((e + w + n + s) / 4 + 1) / 1000))
+  }
+
   /** The planet map's colour (linear) under a planet-frame point. */
   private mapColor(p: THREE.Vector3): THREE.Color {
     const out = new THREE.Color(0.5, 0.4, 0.3)
@@ -1649,6 +1777,8 @@ export class SceneView {
    * tens of metres higher or lower than at the centre.
    */
   private landingSpot(col: number, row: number, probe = false): { point: THREE.Vector3; normal: THREE.Vector3 } {
+    const deck = probe ? null : this.seaPad(col, row)
+    if (deck) return { point: deck, normal: deck.clone().normalize() }
     const site = this.tileSurface(col, row)
     const up = site.clone().normalize()
     const side = new THREE.Vector3().crossVectors(up, new THREE.Vector3(0, 1, 0)).normalize()
@@ -1767,6 +1897,7 @@ export class SceneView {
       // Upright in flight, square to the ground once its feet are on it.
       const down = m.phase === 'surface' ? 1 : m.phase === 'descent' || m.phase === 'hop' ? THREE.MathUtils.smoothstep(easeInOut(k), 0.97, 1) : 0
       v.obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize().lerp(spot.normal, down).normalize())
+      this.floatLander(m, v, k)
       v.flame.visible = burning
       if (burning) v.flame.scale.set(1, 0.8 + Math.random() * 0.5, 1)
       if (m.kind !== 'probe') this.syncLandingDust(m, v, burning, k, realDt)
@@ -1874,6 +2005,8 @@ export class SceneView {
     v.lamps.visible = night > 0.02
     v.lamps.children.forEach(c => { ((c as THREE.Sprite).material as THREE.SpriteMaterial).opacity = night * (c.userData.k ?? 1) })
     if (night > 0.02 && !hidden && (!this.nearestNightTeam || camDist < this.nearestNightTeam.dist)) this.nearestNightTeam = { dist: camDist, v, night }
+    // At sea there is nowhere to walk: the team works from its lander.
+    if (this.deckUp) return
     if (!v.team) {
       v.team = new FieldTeam()
       castsShadow(v.team.group)

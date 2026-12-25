@@ -12,7 +12,7 @@ import { weatherAt } from './weather'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from './policy'
 import { REGIMES, buyPower, goodsDemand, refuseReform, regimeLean, regimeOf, setRegime, type RegimeId } from './regime'
 import { movePull, moverCount } from './moving'
-import { betterSpot, floats, moored, movePlan, seaPos, startMove } from './ocean'
+import { betterSpot, floats, moored, movePlan, seaHs, seaPos, startMove } from './ocean'
 import { recall, remember, scheduleFollowup, shiftTrust, trustOf } from './saga'
 
 /**
@@ -1214,11 +1214,11 @@ EVENTS.push(
     create: (g, b) => {
       const x = victim(g, onDeck(g, b))
       const p = pickFor(g, b, FIXERS)
-      const m = Math.round((g.tile(b.col, b.row).waveM ?? 2) * (g.stormOver(b.col, b.row) ? 4.4 : 2.3) + 3)
+      const m = Math.round(seaHs(g, b.col, b.row) * 2 + 3)
       return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, m } } : null
     },
     title: () => '瘋狗浪',
-    text: (g, ev, b) => `幾個方向的湧浪疊在一起，一道約 ${ev.vars.m} 公尺高的浪毫無預警地掃過「${b.name}」的甲板。${g.buildingDef(String(ev.vars.def)).name}的外殼被打凹，固定栓斷了一半。${who(g, ev)}問：要怎麼處理？`,
+    text: (g, ev, b) => `幾個方向的湧浪疊在一起，一道約 ${ev.vars.m} 公尺高的浪毫無預警地撞上「${b.name}」，浪頭沿著立柱竄上甲板。${g.buildingDef(String(ev.vars.def)).name}的外殼被打凹，固定栓斷了一半。${who(g, ev)}問：要怎麼處理？`,
     options: (g, ev, b) => {
       const x = b.buildings.find(y => y.uid === ev.vars.uid)
       const name = g.buildingDef(String(ev.vars.def)).name

@@ -31,6 +31,8 @@ import { ROUTE, routesOf, tileKm } from './network'
 import { findAt } from './recon'
 import { CITY } from './saga'
 import { localGain } from './research'
+import { liveCrisis } from './crisis'
+import { weatherAt, weatherDef } from './weather'
 import { TILE_COLS, TILE_ROWS, Terrain, type TileTruth } from './terrain'
 import { clearAnnexes } from './oceanAnnex'
 import type { Annex, BaseState } from './state'
@@ -603,4 +605,31 @@ export function betterSpot(g: Game, b: BaseState, reach = 3): { col: number; row
     if (gain > (best?.gain ?? 0.12)) best = { col, row, gain }
   }
   return best
+}
+
+/** Underside of an outpost's decks over still water, m: clear of the crest of any wave but the rarest (see render/seaPlatform.ts). */
+export const AIR_GAP_M = 18
+/** Highest sea the crisis or a storm raises, m (significant wave height). */
+const HS_MAX = 13
+
+/** How high the sea runs at a region now, m (significant wave height: the mean of the highest third). Follows the wind; storms and the crisis raise it, and swell runs far out ahead of a storm. */
+export function seaHs(g: Game, col: number, row: number): number {
+  const usual = g.tile(col, row).waveM ?? 0
+  const crisis = liveCrisis(g)
+  // A cyclone builds much the same sea wherever it stands; what was running already comes on top.
+  const storm = 4 + 1.6 * usual
+  if (crisis?.def.globalStorm) return Math.min(HS_MAX, storm + 1.6 * crisis.severity)
+  if (g.stormOver(col, row)) return Math.min(HS_MAX, storm)
+  const [lo, hi] = weatherDef(g).windMs
+  const wind = Math.max(0, Math.min(1, (weatherAt(g, col, row).windMs - lo) / (hi - lo)))
+  let hs = usual * (0.7 + 0.7 * wind)
+  const { lat, lon } = Terrain.center(col, row)
+  const p = dirFromLatLon(lat, lon)
+  for (const s of g.state.storms) {
+    const q = dirFromLatLon(s.lat, s.lon)
+    const off = Math.acos(Math.max(-1, Math.min(1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]))) - s.radius
+    // Swell runs out ahead of the storm and dies down over a few hundred kilometres.
+    if (off > 0) hs = Math.max(hs, hs + (0.7 * storm - hs) * Math.exp(-off / 0.12))
+  }
+  return Math.min(HS_MAX, hs)
 }
