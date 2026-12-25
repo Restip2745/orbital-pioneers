@@ -99,11 +99,11 @@ export const NERIN: PlanetArchetype = {
       mine: {
         name: '熱泉採礦平台', maxDepthKm: 3, deck: 0, wear: 1.8,
         description: '用遙控採掘機挖海底熱泉堆出來的硫化礦，富含銅、鋅和鐵。只能設在水深 3 km 以內、有熱泉的地方。產量取決於熱泉的礦質，深海高壓讓它常故障。',
-        cost: { metals: 8, polymers: 3, parts: 5 }, labor: 35, power: -80, staff: 3, produces: { metals: 0.32 },
+        cost: { metals: 8, polymers: 3, parts: 5 }, labor: 35, power: -80, staff: 3, produces: { metals: 0.36 },
       },
       chem: {
         deck: 2, description: '從海水和空氣取出二氧化碳，和電解來的氫合成聚合物。甲板、浮筒和溫室都靠它，產量不受地點影響，但很耗電。',
-        power: -110, produces: { polymers: 0.08 }, consumes: { water: 0.2 },
+        power: -110, produces: { polymers: 0.1 }, consumes: { water: 0.2 },
       },
       fab: { deck: 2 },
       pad: { name: '降落甲板', deck: 2, cost: { metals: 3, polymers: 3 }, description: '會主動補償搖晃的降落甲板。消除登陸風險，並可為登陸艇加注海上生產的燃料。' },
