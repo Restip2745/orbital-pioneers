@@ -8,7 +8,7 @@ import type { SceneView } from '../src/render/scene'
 describe('guide text on every planet', () => {
   for (const id of Object.keys(PLANETS)) {
     it(id, () => {
-      const g = new Game({ seed: 'INTRO', missionId: 'balanced', arrivalIncDeg: 50, planetId: id })
+      const g = new Game({ seed: 'INTRO', missionId: 'hibernation', arrivalIncDeg: 50, planetId: id })
       const text = g.loc(STEPS.map(s => s.body(g, {} as SceneView)).join('\n'))
       const has = (b: string) => g.tier.buildings.some(x => x.id === b)
       for (const [other, p] of Object.entries(PLANETS)) if (other !== id) expect(text).not.toContain(p.name)
