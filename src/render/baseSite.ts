@@ -27,6 +27,11 @@ export interface SiteSlot {
 
 const roadMat = new THREE.MeshStandardMaterial({ color: 0x5c534c, roughness: 1 })
 const roadEdgeMat = new THREE.MeshStandardMaterial({ color: 0x7a6e64, roughness: 1 })
+/** Roads are packed from the local ground: grey on a moon, brownish elsewhere. */
+export function setRoadGround(lunar: boolean): void {
+  roadMat.color.setHex(lunar ? 0x565656 : 0x5c534c)
+  roadEdgeMat.color.setHex(lunar ? 0x777674 : 0x7a6e64)
+}
 const pipeMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.4 })
 const pipeHotMat = new THREE.MeshStandardMaterial({ color: 0xc99a3c, metalness: 0.9, roughness: 0.3 })
 const tubeMat = new THREE.MeshStandardMaterial({ color: 0xe6e3dc, metalness: 0.1, roughness: 0.6 })

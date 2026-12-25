@@ -124,6 +124,33 @@ export interface BaseRates {
   shielding: number
   /** Power life support needs (kW): people and robots, before any industry. */
   lifePower?: number
+  /**
+   * Worlds whose night lasts many sols: how the outpost gets through it. There
+   * `net` and `powerMean` describe a whole turn and its daylight, not this hour.
+   */
+  night?: NightRates
+}
+
+/** Day and night at an outpost on a slowly turning world (sim/longnight.ts). */
+export interface NightRates {
+  /** The sun is on the panels now, and sols until that changes. */
+  up: boolean
+  left: number
+  /** Length of a day and of a night here, sols. */
+  daySols: number
+  nightSols: number
+  /** Power through a whole night: plants that don't need the sun, plus full energy stores spread over it, kW. */
+  gen: number
+  /** The same for the coming (or present) night as things stand: stores may not be full in time, kW. */
+  ready: number
+  /** What the stores contribute to it, kW. */
+  stored: number
+  /** Going into the stores now (negative: coming out), kW. */
+  flow: number
+  /** Full energy stores, MWh. */
+  cap: number
+  /** Stock changes right now, per sol (`net` is the average over a turn). */
+  now: Stock
 }
 
 /** A permanent change at an outpost, from an event's answer. */
@@ -150,6 +177,11 @@ export interface BaseState {
   stock: Stock
   /** Share of sunlight lost to dust or frost on the solar panels (see sim/weather.ts). */
   soil?: number
+  /** Energy held in the fuel-cell stores, MWh (sim/longnight.ts). */
+  charge?: number
+  /** Everyone in one hab to save power, until this time (the long-night decision), and when that was last asked. */
+  huddle?: number
+  nightAsked?: number
   /** Bad weather already noted in the log (condition id). */
   wxSaid?: string
   adults: number

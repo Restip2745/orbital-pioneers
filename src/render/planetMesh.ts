@@ -191,7 +191,7 @@ export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, 
       const hE = grid[j * (W + 1) + Math.min(W, i + 1)]
       const hS = grid[Math.min(H, j + 1) * (W + 1) + i]
       const slope = Math.min(1, (Math.abs(hE - h) + Math.abs(hS - h)) * 0.9)
-      c = mix(c, [c[0] * 0.55, c[1] * 0.5, c[2] * 0.48], terrain.iceShell ? slope * 0.4 : slope)
+      c = mix(c, [c[0] * 0.55, c[1] * 0.5, c[2] * 0.48], terrain.iceShell ? slope * 0.4 : terrain.lunar ? 0 : slope)
       // Albedo variation from a fine noise field.
       const [x, y, z] = dirFromLatLon(lat, lon)
       const var1 = terrain.iceShell ? 0.93 + 0.4 * (terrain.albedo(x, y, z) - 0.95) : terrain.albedo(x, y, z)
@@ -237,6 +237,10 @@ export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, 
           const sheet: [number, number, number] = mix([120, 140, 165], ice, Math.min(1, -sun * 2))
           c = mix(c, [sheet[0] * crev, sheet[1] * crev, sheet[2] * crev], Math.min(1, gl * 1.15))
         } else if (sun < 0.1 && h < 0) c = mix(c, ice, 0.2 * Math.min(1, -h / relief + 0.2))
+      } else if (terrain.lunar) {
+        // Dark basalt plains, a shade bluer than the highlands (titanium); fresh rock on steep walls is paler.
+        c = mix(c, [c[0] * 0.95, c[1] * 0.98, c[2] * 1.04], terrain.mareAt(x, y, z))
+        c = mix(c, [c[0] * 1.12, c[1] * 1.11, c[2] * 1.09], slope * 0.5)
       } else if (terrain.isCap(lat, x, y, z)) {
         const edge = Math.min(1, (Math.abs(lat) * 57.3 - terrain.planet.terrain.polarCapLat + 6) / 6)
         c = mix(c, ice, 0.55 + 0.45 * Math.max(0, edge))

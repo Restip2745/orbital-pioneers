@@ -1,6 +1,7 @@
 import type { PlanetArchetype } from '../data/types'
 import { Noise3, Rng, hashSeed } from './rng'
 import { DEG, dirFromLatLon } from './geo'
+import { LunarField } from './lunarTerrain'
 
 /** Tile grid: 5° cells, 72 × 36. Row 0 is the north. */
 export const TILE_COLS = 72
@@ -53,6 +54,12 @@ export interface TileTruth {
   wind?: number
   /** Tidally locked worlds: inside the twilight band where people can live. */
   habitable?: boolean
+  /** Moon-like worlds: share of the time the region's highest ground is in sunlight. */
+  lit?: number
+  /** Moon-like worlds: cold trap 0–1, hollows the sun never reaches. */
+  trap?: number
+  /** Moon-like worlds: dark basalt plain 0–1. */
+  mare?: number
 }
 
 /** Day side, twilight band or night side of a tidally locked world. */
@@ -77,6 +84,7 @@ export class Terrain {
   private n: Noise3
   private n2: Noise3
   private craters: Crater[] = []
+  private moon?: LunarField
   readonly tiles: TileTruth[] = []
   /** Dichotomy axis: one hemisphere is lowland, like Mars. */
   private dich: [number, number, number]
@@ -90,7 +98,8 @@ export class Terrain {
     const rng = new Rng(this.seed ^ 0x51ed270b)
     const dl = rng.range(-0.6, 0.6), dlo = rng.range(0, Math.PI * 2)
     this.dich = dirFromLatLon(dl, dlo)
-    for (let i = 0; i < planet.terrain.craters; i++) {
+    if (this.lunar) this.moon = new LunarField(planet, this.n, this.n2, rng)
+    else for (let i = 0; i < planet.terrain.craters; i++) {
       const lat = Math.asin(rng.range(-1, 1))
       const lon = rng.range(0, Math.PI * 2)
       const [x, y, z] = dirFromLatLon(lat, lon)
@@ -110,8 +119,20 @@ export class Terrain {
     return this.planet.style === 'methaneSea'
   }
 
+  /** Airless and battered: maria, highlands, polar cold traps, a sun that takes weeks to go round. */
+  get lunar(): boolean {
+    return this.planet.style === 'lunar'
+  }
+
   get tidal(): boolean {
     return !!this.planet.tidalLock
+  }
+
+  // ── Moon-like worlds ────────────────────────────────────────────────────
+
+  /** Dark basalt plain, 0–1. */
+  mareAt(x: number, y: number, z: number): number {
+    return this.moon?.mareAt(x, y, z) ?? 0
   }
 
   // ── Tidally locked worlds ───────────────────────────────────────────────
@@ -269,6 +290,7 @@ export class Terrain {
 
   /** Normalised height in roughly [-1, 1] for a unit direction. */
   height(x: number, y: number, z: number): number {
+    if (this.moon) return this.moon.height(x, y, z)
     if (this.iceShell) return this.iceHeight(x, y, z)
     if (this.methaneSea) return Math.max(this.seaH, this.methaneFloor(x, y, z))
     const t = this.planet.terrain
@@ -295,6 +317,7 @@ export class Terrain {
 
   /** Albedo variation for the colour map: broad dark plains plus fine mottling, ~[0.7, 1.2]. */
   albedo(x: number, y: number, z: number): number {
+    if (this.moon) return this.moon.albedo(x, y, z)
     const broad = this.n.fbm(x * 2.2 - 17, y * 2.2 + 31, z * 2.2, 4)
     const fine = this.n2.fbm(x * 24, y * 24, z * 24, 3)
     return 0.95 + 0.38 * broad + 0.12 * fine
@@ -318,6 +341,8 @@ export class Terrain {
         : tl.nightK + (tl.terminatorK - tl.nightK) * Math.exp(sun * 4)
       return k + (globalK - this.planet.temperatureK) - 1.2 * elevKm
     }
+    // No air to share the heat: each latitude keeps what the sun gives it there.
+    if (this.lunar) return globalK - 142 * (1 - Math.pow(Math.max(0, Math.cos(lat)), 0.7))
     // A thick atmosphere evens out the climate: a few kelvin from equator to pole.
     if (this.methaneSea) return globalK + 1.5 - 4 * Math.sin(lat) ** 2 - 0.8 * elevKm
     return globalK + 22 - 60 * Math.sin(lat) ** 2 - 1.5 * elevKm
@@ -343,6 +368,7 @@ export class Terrain {
     if (this.iceShell) return this.buildIceTiles()
     if (this.methaneSea) return this.buildMethaneTiles()
     if (this.tidal) return this.buildTidalTiles()
+    if (this.lunar) return this.buildLunarTiles()
     const p = this.planet
     const capLat = p.terrain.polarCapLat
     for (let row = 0; row < TILE_ROWS; row++) {
@@ -567,6 +593,87 @@ export class Terrain {
     }
   }
 
+  /**
+   * Moon-like worlds. Two rules shape the map:
+   * - the ground is dry rock except where the sun never reaches. Near the poles
+   *   it only grazes the horizon, so crater floors stay dark for good and have
+   *   collected ice (with frozen carbon and nitrogen in it) for billions of years;
+   * - by the same token a high ridge there looks over the horizon and stays in
+   *   the sun long after the plain below has gone dark. A height h sees the sun
+   *   √(2h/R) further round.
+   */
+  private buildLunarTiles(): void {
+    const p = this.planet, moon = this.moon!
+    const elev: number[] = [], peak: number[] = []
+    const samples: { low: number; mare: number }[] = []
+    for (let row = 0; row < TILE_ROWS; row++) {
+      for (let col = 0; col < TILE_COLS; col++) {
+        const { lat, lon } = Terrain.center(col, row)
+        const hs: number[] = []
+        let mare = 0
+        for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+          const [x, y, z] = dirFromLatLon(lat + a * TILE_DEG * DEG * 0.22, lon + b * TILE_DEG * DEG * 0.22)
+          hs.push(this.elevationKm(x, y, z))
+          mare += moon.mareAt(x, y, z) / 25
+        }
+        const mean = hs.reduce((q, h) => q + h, 0) / hs.length
+        elev.push(mean)
+        peak.push(Math.max(...hs))
+        samples.push({ low: hs.filter(h => h < mean - 0.35).length / hs.length, mare })
+      }
+    }
+    for (let row = 0; row < TILE_ROWS; row++) {
+      for (let col = 0; col < TILE_COLS; col++) {
+        const i = Terrain.index(col, row)
+        const { lat, lon } = Terrain.center(col, row)
+        const { low, mare } = samples[i]
+        // The country round about, some 200 km out, sets the horizon.
+        let ring = 0
+        for (let k = 0; k < 8; k++) {
+          const a = k * Math.PI / 4, d = 200 / p.radiusKm
+          const [x, y, z] = offset(lat, lon, Math.cos(a) * d, Math.sin(a) * d)
+          ring += this.elevationKm(x, y, z) / 8
+        }
+        const above = Math.max(0, peak[i] - ring)
+        const dip = Math.sqrt(2 * above / p.radiusKm)
+        // Share of a turn with sin φ·sin δ + cos φ·cos δ·cos H above the dipped horizon.
+        const dec = (p.sunLatDeg ?? 0) * DEG
+        const cosH = (-dip - Math.sin(lat) * Math.sin(dec)) / Math.max(1e-6, Math.cos(lat) * Math.cos(dec))
+        // Other peaks still cross the sun now and then: the best real ridges manage 80–90 %.
+        const lit = Math.min(0.86, Math.acos(Math.max(-1, Math.min(1, cosH))) / Math.PI)
+
+        const stepRad = 20 / p.radiusKm
+        const [cx, cy, cz] = dirFromLatLon(lat, lon)
+        const h0 = this.elevationKm(cx, cy, cz)
+        let maxD = 0
+        for (const [n, e] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const [x, y, z] = offset(lat, lon, n * stepRad, e * stepRad)
+          maxD = Math.max(maxD, Math.abs(this.elevationKm(x, y, z) - h0))
+        }
+        const rough = Math.abs(this.n2.noise(cx * 9, cy * 9, cz * 9))
+        const slopeDeg = (Math.atan(maxD / 20) / DEG * 1.6 + rough * 9) * (1 - 0.6 * mare) + 0.6
+
+        const absLat = Math.abs(lat / DEG)
+        const iceNoise = 0.5 + 0.5 * this.n.noise(cx * 9 + 100, cy * 9, cz * 9)
+        // Shadowed for good: rare at 70°, every hollow at 85°; a region that is mostly sunlit ridge has few of them.
+        const trap = clamp01(smoothstep(67, 84, absLat) * (0.3 + 1.6 * low) * (0.55 + 0.9 * iceNoise) * (1 - 0.85 * smoothstep(0.58, 0.78, lit)))
+        const ice = clamp01(0.01 + 0.95 * trap)
+        const iceDepthM = 1 + 14 * (1 - trap) * (0.6 + 0.8 * iceNoise)
+        const carbon = clamp01(0.85 * trap * (0.7 + 0.6 * (1 - iceNoise)))
+        const metalNoise = this.n2.fbm(cx * 3 + 50, cy * 3, cz * 3, 3)
+        const metal = clamp01(0.24 + 0.42 * mare + 0.7 * metalNoise + 0.12 * moon.rimAt(cx, cy, cz))
+        // Every grain is a splinter: nothing here has ever been rounded by wind or water.
+        const toxicity = clamp01(0.42 + 0.12 * mare + 0.6 * this.n.fbm(cx * 2.5 - 30, cy * 2.5, cz * 2.5, 3))
+        const bearing = clamp01(0.7 + 0.12 * mare + 0.8 * this.n2.fbm(cx * 3.3, cy * 3.3 - 20, cz * 3.3, 3) - 0.1 * trap)
+        this.tiles.push({
+          elevationKm: elev[i], slopeDeg, ice, iceDepthM, metal, toxicity, bearing,
+          radiation: p.surfaceRadiation, temperatureK: this.localTemperature(lat, elev[i], p.temperatureK), polarCap: false,
+          carbon, lit, trap, mare,
+        })
+      }
+    }
+  }
+
   private craterProximity(x: number, y: number, z: number): number {
     let best = 0
     for (const c of this.craters) {
@@ -577,6 +684,16 @@ export class Terrain {
     }
     return best
   }
+}
+
+/** The direction a small step (radians north and east) away from a place: safe right up to the poles. */
+function offset(lat: number, lon: number, north: number, east: number): [number, number, number] {
+  const c = dirFromLatLon(lat, lon)
+  const n = dirFromLatLon(lat + Math.PI / 2, lon)
+  const e = dirFromLatLon(0, lon + Math.PI / 2)
+  const v = [0, 1, 2].map(i => c[i] + n[i] * north + e[i] * east)
+  const l = Math.hypot(v[0], v[1], v[2])
+  return [v[0] / l, v[1] / l, v[2] / l]
 }
 
 function clamp01(v: number): number {

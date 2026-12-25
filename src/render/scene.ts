@@ -6,7 +6,7 @@ import { FIND_INFO, surveyOrder } from '../sim/recon'
 import { yardProgress } from '../sim/shipyard'
 import { MODULE_MAP } from '../data/modules'
 import { Terrain, TILE_COLS, TILE_DEG, TILE_ROWS } from '../sim/terrain'
-import { circularSpeed, inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint, type Orbit } from '../sim/orbit'
+import { circularSpeed, inertialToFixed, orbitPosition, orbitPositionAtU, planetRotation, subSatellitePoint, sunFixed, type Orbit } from '../sim/orbit'
 import { DEG, dirFromLatLon, latLonFromDir, type Vec3 } from '../sim/geo'
 import type { BaseState, BuildingState, Mission } from '../sim/state'
 import { annexName } from '../sim/hinterland'
@@ -15,7 +15,7 @@ import {
   OVERLAY_H, OVERLAY_W, buildAtmosphere, buildOverlay, buildPlanetGeometry, buildPlanetTextures,
   MeshGround, atmosphereIntensity, heightAt, sampleHeights, surfaceRadius,
 } from './planetMesh'
-import { ConstructionSite, buildLinks, buildPiles, siteLinks, type SiteSlot } from './baseSite'
+import { ConstructionSite, buildLinks, buildPiles, setRoadGround, siteLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
 import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
 import { ARRIVAL, HOME_VIEW, arrivalLag, arrivalPose, type ArrivalPose } from './arrival'
@@ -37,10 +37,10 @@ import { icon } from '../ui/icons'
 import { mapLook, onTheme } from '../ui/theme'
 import { heatColor } from '../ui/heat'
 import { along, convoyPos } from '../sim/network'
-import { SUN_FIXED, surfaceTemp, tempSpan, weatherAt, type Weather } from '../sim/weather'
+import { surfaceTemp, tempSpan, weatherAt, type Weather } from '../sim/weather'
 import { CloudShell, DustDevils, Lightning, Precipitation, airLook, clearAir, easeAir, weatherStep, type Site } from './weatherView'
 
-export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow' | 'sun' | 'wind' | 'weather'
+export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow' | 'sun' | 'wind' | 'weather' | 'light'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
   /** A unit: 'sat:<facility>', 'm:<mission id>', 'c:<convoy id>' or 'b:<base id>'. */
   | { kind: 'unit'; key: string }
@@ -54,14 +54,12 @@ const SAT_ORBITS: Record<string, { altKm: number; incDeg: number; raanDeg: numbe
 }
 const SAT_KM = 0.03
 
-/** Where the sun stands in the inertial frame on a world that turns. */
-const SUN_BASE = new THREE.Vector3(...SUN_FIXED).normalize()
 /**
  * Sun direction in the inertial frame, this frame. Fixed on a world that
  * turns; on a tidally locked world it goes round with the planet (one orbit
  * of the star per turn), so it stays put over the ground.
  */
-const SUN_DIR = SUN_BASE.clone()
+const SUN_DIR = new THREE.Vector3(1, 0, 0)
 const Y_AXIS = new THREE.Vector3(0, 1, 0)
 /**
  * True sizes, km per model unit. Everything is drawn at real scale (the world
@@ -269,7 +267,8 @@ export class SceneView {
     this.quality = quality
     setSurfaceDetail(quality !== 'low')
     setWorldStyle(game.planet.style)
-    SUN_DIR.copy(SUN_BASE)
+    setRoadGround(game.terrain.lunar)
+    SUN_DIR.set(...sunFixed(game.planet)).normalize()
     installPlanetShadow()
     installDepthPrecision(5000)
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', logarithmicDepthBuffer: true, powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
@@ -1887,7 +1886,9 @@ export class SceneView {
     // With the sun near the horizon the picture is exposed for the dim light, as an eye or a camera would be.
     const se0 = up.dot(SUN_DIR)
     const dusk = THREE.MathUtils.smoothstep(se0, -0.12, 0.04) * (1 - THREE.MathUtils.smoothstep(se0, 0.12, 0.42))
-    this.renderer.toneMappingExposure = 1.05 * (1 + (g.terrain.tidal ? 1.5 : 0.55) * dusk * (1 - THREE.MathUtils.smoothstep(altKm, 20, 150)))
+    // Grey regolith is as dark as asphalt: close to it the exposure is set for the ground, as the Apollo cameras' was.
+    const low1 = 1 - THREE.MathUtils.smoothstep(altKm, 20, 150)
+    this.renderer.toneMappingExposure = 1.05 * (1 + ((g.terrain.tidal ? 1.5 : 0.55) * dusk + (g.terrain.lunar ? (0.3 + 0.6 * this.mareUnder(lat, lon - rot)) * THREE.MathUtils.smoothstep(se0, 0, 0.2) : 0)) * low1)
     ;((this.sunSprite.children[0] as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 1 - 0.94 * Math.min(1, veil * 1.15)
     this.sky.mesh.visible = low > 0.001
     this.sky.mesh.position.copy(c)
@@ -2034,6 +2035,14 @@ export class SceneView {
       // Only drawn once a figure would be a couple of pixels tall.
       v.team.group.visible = !hidden && this.pixels(this.km(FIGURE_HEIGHT_M / 1000), dist) > 2
     }
+  }
+
+  private mareSpot = { key: '', v: 0 }
+  /** How far onto a dark basalt plain the camera is (moon-like worlds), measured again every tenth of a degree. */
+  private mareUnder(lat: number, lon: number): number {
+    const key = `${(lat / DEG).toFixed(1)},${(lon / DEG).toFixed(1)}`
+    if (this.mareSpot.key !== key) this.mareSpot = { key, v: this.game.terrain.mareAt(...dirFromLatLon(lat, lon)) }
+    return this.mareSpot.v
   }
 
   /** Floodlights over the nearest recon team that is working in the dark. */
@@ -2450,6 +2459,11 @@ export class SceneView {
             const sun = v.sun ?? 0
             c = v.habitable ? ramp(0.5 + sun * 1.9, [60, 150, 170], [150, 235, 140])
               : sun > 0 ? ramp(sun, [200, 110, 50], [255, 220, 120]) : ramp(-sun, [40, 60, 120], [10, 15, 45])
+          }
+          else if (this.mapMode === 'light') {
+            // Half the time in the sun is ordinary; what matters is how far a ridge gets beyond that, and where it is dark for good.
+            const lit = v.lit ?? 0.5
+            c = lit < 0.5 ? ramp(lit * 2, [8, 10, 40], [90, 100, 130]) : ramp((lit - 0.5) / 0.36, [90, 100, 130], [255, 226, 130])
           }
           else if (this.mapMode === 'wind') c = ramp(v.wind ?? 0, [25, 35, 45], [200, 245, 255])
           else if (this.mapMode === 'weather') {

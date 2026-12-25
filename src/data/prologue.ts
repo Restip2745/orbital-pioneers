@@ -43,6 +43,12 @@ export const VOYAGES: Record<string, VoyageText> = {
     inclination: 45,
     advice: '在這裡改變軌道和升空都很貴。我建議 45°，先看清楚中低緯度，替方舟找個降落的地方。',
   },
+  'moon-like': {
+    years: 55,
+    survey: '一顆沒有空氣的岩石小星球，很像地球的月亮。金屬和陽光都不缺，起降也省力；水只藏在極區的陰影裡，一夜長達兩個星期。',
+    inclination: 85,
+    advice: '水在兩極，曬得到太陽最久的山脊也在兩極。我建議 85°，每一圈都從極區上空飛過。',
+  },
 }
 
 const FALLBACK: VoyageText = {

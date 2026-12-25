@@ -7,6 +7,8 @@ import type { Game } from '../sim/game'
 import type { Person } from '../sim/roster'
 import { DEG } from '../sim/geo'
 import { circularSpeed } from '../sim/orbit'
+import { turnSols } from '../sim/longnight'
+import { tempSpan } from '../sim/weather'
 import { icon } from './icons'
 import { talkingFace } from './faces'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
@@ -52,6 +54,9 @@ export function briefingPages(g: Game): BriefingPage[] {
   const methane = g.terrain.methaneSea
   const tidal = p.tidalLock
   const well = p.liftoff
+  const moon = g.terrain.lunar
+  const turn = turnSols(g)
+  const [cold, hot] = tempSpan(g).map(k => Math.round(k - 273.15))
   const [shellMin, shellMax] = p.terrain.shellKm ?? [5, 30]
   const airCell = p.pressureKPa < 0.001 ? '幾乎是真空' : `${p.pressureKPa} kPa · ${airName[air[0]] ?? air[0]} ${Math.round(air[1] * 100)}%`
 
@@ -88,12 +93,12 @@ export function briefingPages(g: Game): BriefingPage[] {
         <div class="bf-grid">
           ${cell('planet', '半徑', `${n0(p.radiusKm)} km`)}
           ${cell('mass', '表面重力', `${g0.toFixed(2)} g`)}
-          ${tidal ? cell('clock', '公轉一圈（sol）', `${p.dayHours.toFixed(1)} 小時，恆星不動`) : cell('clock', '一天（sol）', `${p.dayHours.toFixed(1)} 小時`)}
-          ${tidal ? cell('temp', '氣溫', `日面 ${Math.round(tidal.substellarK - 273.15)} °C · 夜面 ${Math.round(tidal.nightK - 273.15)} °C`) : cell('temp', '平均氣溫', `${tempC} °C`)}
+          ${tidal ? cell('clock', '公轉一圈（sol）', `${p.dayHours.toFixed(1)} 小時，恆星不動`) : moon ? cell('clock', '太陽繞一圈', `${Math.round(turn)} sol（各約 ${Math.round(turn / 2)} sol 日夜）`) : cell('clock', '一天（sol）', `${p.dayHours.toFixed(1)} 小時`)}
+          ${tidal ? cell('temp', '氣溫', `日面 ${Math.round(tidal.substellarK - 273.15)} °C · 夜面 ${Math.round(tidal.nightK - 273.15)} °C`) : moon ? cell('temp', '地表溫度', `白天最高約 ${hot} °C · 夜裡最低約 ${cold} °C`) : cell('temp', '平均氣溫', `${tempC} °C`)}
           ${cell('oxygen', '大氣', airCell)}
           ${cell('radiation', '地表輻射', `${p.surfaceRadiation} mSv/日`, p.surfaceRadiation > 0.1 ? 'warn' : undefined)}
           ${cell('sun', '日照', `地球的 ${Math.round(p.insolation * 100)}%`)}
-          ${well ? cell('ice', '水', `地下處處有水，極區（緯度 ${p.terrain.polarCapLat}° 以上）有冰冠`) : tidal ? cell('ice', '水冰', '夜面整片冰川，日面幾乎沒有') : ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : methane ? cell('fuel', '液體', '極區有甲烷海，赤道有沙丘') : cell('ice', '水冰', iceHint)}
+          ${well ? cell('ice', '水', `地下處處有水，極區（緯度 ${p.terrain.polarCapLat}° 以上）有冰冠`) : tidal ? cell('ice', '水冰', '夜面整片冰川，日面幾乎沒有') : ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : methane ? cell('fuel', '液體', '極區有甲烷海，赤道有沙丘') : moon ? cell('ice', '水冰', '只在極區照不到太陽的坑底') : cell('ice', '水冰', iceHint)}
         </div>
         <h3>目前的了解程度</h3>
         ${meter('軌道測繪', scanned, `${Math.round(scanned * 100)}%`)}
@@ -105,6 +110,8 @@ export function briefingPages(g: Game): BriefingPage[] {
           ? `它潮汐鎖定在紅矮星旁，一面永遠白天、一面永遠黑夜。日面恆星永不落下，地表約 ${Math.round(tidal.substellarK - 273.15)} °C，還有閃焰直射；夜面永遠照不到光，冰封在 ${Math.round(tidal.nightK - 273.15)} °C 的冰川下。只有中間寬約 ${tidal.bandDeg * 2}° 的晨昏帶住得了人：靠日面那側有陽光、缺水，靠夜面那側有冰、沒有陽光。夜面的冷空氣不停越過晨昏線吹向日面，風勢一強就成了暴風，會擋住登陸和車隊、吹斷輸電線。`
           : methane
           ? `濃厚的大氣擋掉了幾乎所有輻射，地面上不用加壓衣，只要保暖服和氧氣面罩。但橘色霧霾吃掉了大半陽光，太陽能派不上用場；−179 °C 的冷空氣會一直帶走居住艙的熱，保溫很耗電。極區常下甲烷暴雨，河流會漲水、車隊會受阻。`
+          : moon
+          ? `沒有大氣也沒有磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍，出門要防太陽風暴。好處是重力只有 ${g0.toFixed(2)} g，起降省燃料；陽光毫無遮擋，每一鏟土都含有金屬和氧。難處有兩個：太陽一下山就是兩週，太陽能板完全沒有電；水、碳和氮只凍在極區的坑底，那裡從來沒有曬過太陽。`
           : ice
           ? `沒有大氣也沒有磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍。冰殼薄的地方會從裂縫噴出冰羽，落下的冰晶會蓋住太陽能板、擋住車隊；伴月的潮汐也會引發冰震。`
           : `沒有全球磁場，地表輻射約是地球平均的 ${n0(p.surfaceRadiation / 0.0066)} 倍；稀薄的大氣仍會颳起區域性沙塵暴。`}</div>`,
@@ -128,6 +135,10 @@ export function briefingPages(g: Game): BriefingPage[] {
             : methane
             ? `<li>${icon('target')}<span><b>找候選區域</b><small>這裡燃料遍地，缺的是電和金屬。打開「河流」和「金屬」地圖：逕流大的河谷能蓋甲烷水力站，撞擊坑附近有隕鐵；靠海的區域之後還能蓋浮動平台。</small></span></li>
           <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚沙層厚度、地基和氰化物毒性。甲烷海上不能降落。</small></span></li>`
+            : moon
+            ? `<li>${icon('target')}<span><b>找候選區域</b><small>打開「日照」和「水冰」地圖：極區的高脊幾乎整天曬得到太陽，旁邊的坑底有冰，兩樣靠在一起的地方最好。低緯度的暗色平原金屬最多，可以留給第二座哨站。</small></span></li>
+          <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚地基和冰層深度。</small></span></li>
+          <li>${icon('power')}<span><b>先為長夜準備</b><small>前哨自己的電源只夠第一批人過夜。人多起來之前，先蓋反應爐，或太陽能板配再生燃料電池站。</small></span></li>`
             : ice
             ? `<li>${icon('target')}<span><b>找候選區域</b><small>這裡到處都是水，缺的是電、金屬和碳。打開「冰殼」和「金屬」地圖：冰殼薄的暖區能用溫差發電，混沌地形和撞擊坑有金屬。</small></span></li>
           <li>${icon('probe')}<span><b>確認地面</b><small>投放探測器或派偵查隊，查清楚冰殼厚度、碳含量與地基。</small></span></li>`

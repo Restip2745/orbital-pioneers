@@ -11,14 +11,13 @@
 import { WEATHER, type AirState, type PlanetWeather, type WeatherKind } from '../data/weather'
 import { liveCrisis } from './crisis'
 import type { Game } from './game'
-import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
-import { inertialToFixed } from './orbit'
+import { hasLongNight, sunPhase } from './longnight'
+import { DEG, angularDistance, dirFromLatLon } from './geo'
+import { inertialToFixed, sunFixed } from './orbit'
 import { Noise3, hashSeed } from './rng'
 import type { BaseState } from './state'
 import { TILE_COLS, TILE_ROWS, Terrain } from './terrain'
 
-/** Where the star is in the sky's own frame (the scene lights the planet from here). */
-export const SUN_FIXED: Vec3 = [1, 0.12, 0.35]
 /** A landing pad's beacons and wind walls let landers fly in this much worse weather. */
 export const PAD_MARGIN = 0.3
 /** Panels never get dirtier than this. */
@@ -113,9 +112,10 @@ export function seasonName(g: Game, lat: number, t = g.state.t): string {
 /** Sine of the sun's height over a place. */
 export function sunHeight(g: Game, lat: number, lon: number, t: number): number {
   if (g.planet.tidalLock) return g.terrain.sunAtLatLon(lat, lon)
-  const s = inertialToFixed(g.planet, SUN_FIXED, t)
+  const sun = sunFixed(g.planet)
+  const s = inertialToFixed(g.planet, sun, t)
   const d = dirFromLatLon(lat, lon)
-  return (s[0] * d[0] + s[1] * d[1] + s[2] * d[2]) / Math.hypot(...SUN_FIXED)
+  return (s[0] * d[0] + s[1] * d[1] + s[2] * d[2]) / Math.hypot(...sun)
 }
 
 /**
@@ -149,10 +149,12 @@ function ordinary(g: Game, col: number, row: number, t: number, blur?: { w: numb
   const season = year * Math.sin(lat)
   const sun = sunHeight(g, lat, lon, t)
   const anomaly = d.airK * c + d.seasonK * season
-  const swing = d.dayK * Math.max(-1, Math.min(1, sun * 1.6))
-  const tempK = tile.temperatureK + g.state.climate.temperatureK - g.planet.temperatureK + anomaly + swing
+  const mean = tile.temperatureK + g.state.climate.temperatureK - g.planet.temperatureK + anomaly
+  const swing = Math.max(Math.min(0, (d.floorK ?? 0) - mean), d.dayK * Math.max(-1, Math.min(1, sun * 1.6)))
+  const tempK = mean + swing
   const a: AirState = {
     w, v, c, season: year * Math.sign(lat) * Math.min(1, Math.abs(lat) / (40 * DEG)), peri: year, absLat: Math.abs(lat) / DEG, sun,
+    up: hasLongNight(g) ? sunPhase(g, { col, row }, t).up : sun > 0,
     star: g.planet.airless || g.planet.tidalLock ? starAt(g, t) : 0,
     dawn: !g.planet.tidalLock && sun > -0.35 && sun < 0.22 && sunHeight(g, lat, lon, t + HOUR) > sun,
     tempK, tide: 0.5 + 0.5 * Math.cos((2 * Math.PI * sols) / TIDE_SOLS), tile, band: g.terrain.bandSin,
@@ -345,7 +347,7 @@ const hasPanels = (g: Game, b: BaseState) => b.buildings.some(x => x.done && g.b
 export const soiling = (b: BaseState): number => b.soil ?? 0
 
 /** What covers the panels on this world. */
-export const soilName = (g: Game): string => (g.planet.airless ? '冰晶' : '灰塵')
+export const soilName = (g: Game): string => (g.terrain.lunar ? '岩塵' : g.planet.airless ? '冰晶' : '灰塵')
 
 /** Send people and robots out to wipe the panels. Returns '' or why not. */
 export function cleanPanels(g: Game, b: BaseState): string {

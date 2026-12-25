@@ -123,6 +123,12 @@ const LOOKS: Record<Kind, Look> = {
     soil: [1.3, 1.24, 1.2], rock: [0.95, 0.88, 0.9], sand: [1.85, 1.75, 1.66], patchy: [0.82, 0.76, 0.8],
     rockAt: 0.36, sandShare: 0.36, strata: 0.35,
   },
+  // Grey dust over everything, craters at every size and nothing else; bare rock only on the steepest walls.
+  lunar: {
+    rough: [0.05, 0.08], tone: 0.45, craters: [0.3, 0.34, 0.36, 0.34], stretch: 1,
+    soil: [1.04, 1.03, 1.02], rock: [1.18, 1.17, 1.16], sand: [1.1, 1.09, 1.07], patchy: [0.84, 0.83, 0.84],
+    rockAt: 0.5, sandShare: 0.4, strata: 0,
+  },
 }
 
 function blankUniforms(): SurfaceUniforms {
@@ -393,7 +399,7 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
             rockC *= 1.0 + ${f(look.strata)} * (bed - 0.45) * vis;
           }` : ''}
           vec3 groundC = soilC * mix3.x + rockC * mix3.y + ${v3(look.sand)} * mix3.z;
-          ${ice || kind === 'methaneSea' ? '' : 'groundC = mix(groundC, vec3(1.02), smoothstep(0.24, 0.46, diffuseColor.b)); // caps and glaciers keep their own white'}
+          ${ice || kind === 'methaneSea' || kind === 'lunar' ? '' : 'groundC = mix(groundC, vec3(1.02), smoothstep(0.24, 0.46, diffuseColor.b)); // caps and glaciers keep their own white'}
           diffuseColor.rgb *= groundC;
           diffuseColor.rgb *= max(0.25, 1.0 + tone + 0.30 * bright) * (1.0 + 1.5 * g3.z) * mix(1.0, g3.w, 0.75);
           diffuseColor.rgb *= 1.0 - 0.22 * max(0.0, low);            // less of the sky reaches a hollow

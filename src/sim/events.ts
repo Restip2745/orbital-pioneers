@@ -1,4 +1,5 @@
 import type { Game } from './game'
+import { nightSpare } from './longnight'
 import { FUEL_RUN_MIN_GAIN } from './game'
 import type { BaseState, BuildingState, GameEvent, TransportPayload } from './state'
 import type { Person } from './roster'
@@ -273,7 +274,7 @@ export const EVENTS: EventDef[] = [
       const p = g.pickOne(g.peopleAt(b.id).filter(x => /地質|工程/.test(x.role))) ?? g.pickOne(g.peopleAt(b.id))
       if (!p) return null
       // There's no ice lens worth the name where the whole ground (or the bedrock) is ice.
-      const ice = !g.terrain.iceShell && !g.terrain.methaneSea && g.roll(0.5)
+      const ice = !g.terrain.iceShell && !g.terrain.methaneSea && (g.tile(b.col, b.row).trap ?? 1) > 0.15 && g.roll(0.5)
       return { people: [p.id], vars: { ice: ice ? 1 : 0 } }
     },
     title: (_g, ev) => (ev.vars.ice ? '發現淺層冰透鏡' : '發現高品位礦脈'),
@@ -512,6 +513,82 @@ EVENTS.push({
     ]
   },
 })
+
+// ── Moon-like worlds ──────────────────────────────────────────────────────
+
+/** Sols before sunset an outpost that isn't ready for the night asks what to do. */
+const NIGHT_ASK = 4
+/** Huddled up: life support's share of its usual power, and what is left of the work done. */
+export const HUDDLE = { power: 0.5, labor: 0.45 }
+
+const nightShort = (b: BaseState) => Math.max(0, -nightSpare(b))
+
+EVENTS.push({
+  id: 'long_night',
+  art: 'storm',
+  followOnly: true,
+  weight: () => 0,
+  create: () => null,
+  title: (_g, ev) => ev.vars.dark ? '夜裡的電撐不到天亮' : '太陽要下山了，電不夠過夜',
+  text: (g, ev, b) => ev.vars.dark
+    ? `「${b.name}」正在長夜裡，還要 ${ev.vars.left} sol 才會天亮。${who(g, ev)}回報：剩下的電源和儲存的電只供得起 ${ev.vars.have} kW，維生要 ${ev.vars.need} kW。再不想辦法，艙裡的溫度會一路往下掉。`
+    : `再過 ${ev.vars.left} sol，「${b.name}」就要進入 ${ev.vars.sols} sol 的長夜。${who(g, ev)}把帳算了一遍：太陽能板停下來之後，剩下的電源和儲存的電只供得起 ${ev.vars.have} kW，維生要 ${ev.vars.need} kW。照這樣過夜，天亮前就會有人凍死。`,
+  options: (g, ev, b) => {
+    const core: TransportPayload = { ...payload({ metals: 5, parts: 4 }), items: { reactorCore: 1 } }
+    const cores = g.state.ship.items.reactorCore ?? 0
+    const kw = g.personKwAt(b)
+    const n = Math.min(b.adults - 1, g.tier.lander.passengers, Math.ceil(nightShort(b) / kw))
+    const left = b.rates.night?.left ?? 1, dark = b.rates.night?.nightSols ?? 14
+    return [
+      {
+        label: '從方舟送一座反應爐下來', detail: '登陸艇送下反應爐芯和建材，接到就開工。100 kW，日夜都有電。', trust: 3,
+        blocked: cores < 1 ? '方舟已經沒有反應爐芯。' : g.transportCheck(b.id, core),
+        resolve: () => {
+          if (!g.transport(b.id, core).ok) return '登陸艇派不出去，只能靠現有的電想辦法。'
+          g.planBuilding(b.id, 'reactor')
+          return `反應爐芯已經上了登陸艇。${nm(g, ev)}帶人先把基座整好，等它一落地就裝。`
+        },
+      },
+      {
+        label: '集中過夜，能省則省', trust: -1,
+        detail: `所有人搬進同一座艙，關掉其他艙室的暖氣和照明，維生用電降到${Math.round(HUDDLE.power * 100)}%。到日出為止，建造人力剩不到一半。`,
+        resolve: () => {
+          b.huddle = g.state.t + (b.rates.night?.up === false ? left : left + dark) * g.solSeconds
+          return `「${b.name}」的人把床墊拖進中央艙，輪流值夜。暖氣只留一間，大家靠講故事打發這一夜。`
+        },
+      },
+      {
+        label: `送 ${Math.max(0, n)} 人回方舟休眠`, detail: '搭登陸艇離開，剩下的電夠留守的人用。',
+        blocked: g.state.ship.landed ? '方舟已經降落，沒有軌道上的休眠艙可回。' : n < 1 ? '沒有人可以送走。' : g.landersFree() < 1 ? '沒有可用的登陸艇。' : '',
+        resolve: () => { const r = g.sendToStasis(b.id, n); return r.ok ? `${n} 個人搭最後一班登陸艇上去休眠，答應天亮了再回來。` : `登陸艇派不出去：${r.msg ?? ''}` },
+      },
+      {
+        label: '照常運作，自己想辦法', detail: '什麼都不改。沒有及時補上電源的話，會有人死。', trust: -4,
+        resolve: () => `${nm(g, ev)}沉默了一會，說會想辦法多接一點電。`,
+      },
+    ]
+  },
+})
+
+/** An outpost that can't make it through the coming night brings it up while there is still time; again if something fails in the dark. */
+export function startNightWarning(g: Game, b: BaseState): boolean {
+  const s = g.state, n = b.rates.night
+  if (!n || (n.up ? n.left > NIGHT_ASK : n.left < 0.5) || g.basePopulation(b) === 0 || nightShort(b) < 0.5 || (b.huddle ?? 0) > s.t) return false
+  if ((b.nightAsked ?? -Infinity) > s.t - (n.up ? 10 : 5) * g.solSeconds || s.events?.some(e => e.baseId === b.id)) return false
+  // Already on its way: a power plant nearly up, or a core coming down.
+  if (b.buildings.some(x => !x.done && ((g.buildingDef(x.def).power ?? 0) > 0 || g.buildingDef(x.def).storage))) return false
+  b.nightAsked = s.t
+  const p = pickFor(g, b, FIXERS)
+  const ev: GameEvent = {
+    id: s.nextId++, defId: 'long_night', baseId: b.id, t: s.t, people: p ? [p.id] : [],
+    vars: { dark: n.up ? 0 : 1, n0: p?.name ?? '', left: n.left.toFixed(1), sols: n.nightSols.toFixed(0), have: Math.round(Math.min(n.gen, n.ready)), need: Math.round(b.rates.lifePower ?? 0) },
+  }
+  ;(s.events ??= []).push(ev)
+  g.log('warn', `「${b.name}」：電不夠撐過長夜。`)
+  g.interrupted = true
+  g.onEvent('outpostEvent', ev)
+  return true
+}
 
 // ── Tidally locked worlds ─────────────────────────────────────────────────
 

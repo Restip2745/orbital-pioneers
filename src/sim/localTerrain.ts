@@ -17,7 +17,9 @@ import type { TileTruth } from './terrain'
  *   - tidally locked (Lowen e): rugged, wind-carved ridges (yardangs) a few
  *     hundred metres high;
  *   - super-Earth (Graven f, 1.65 g): rock can't hold up steep relief and
- *     weather wears it down: low rolling hills and stream valleys.
+ *     weather wears it down: low rolling hills and stream valleys;
+ *   - airless moon (Miren g): craters on craters, their edges softened by
+ *     aeons of micrometeorites; smooth rolling highlands, nearly flat maria.
  *
  * Heights are metres relative to the landing point; x and z are metres in the
  * base's own frame (the renderer's +X / +Z). The landing point itself (where
@@ -69,10 +71,10 @@ function likesHigh(def: BuildingDef): boolean {
   return def.id === 'commtower' || def.scalesWith === 'wind'
 }
 
-type Kind = 'rocky' | 'superEarth' | 'iceShell' | 'methaneSea' | 'tidalLock'
+type Kind = 'rocky' | 'superEarth' | 'iceShell' | 'methaneSea' | 'tidalLock' | 'lunar'
 
 export function terrainKind(p: PlanetArchetype): Kind {
-  if (p.style === 'iceShell' || p.style === 'methaneSea' || p.style === 'tidalLock') return p.style
+  if (p.style && p.style !== 'rocky') return p.style
   return p.gravity > 12 ? 'superEarth' : 'rocky'
 }
 
@@ -105,11 +107,13 @@ export class LocalTerrain {
       const a = rng.range(0, Math.PI * 2), r = rng.range(minR, maxR)
       return [Math.cos(a) * r, Math.sin(a) * r]
     }
-    const craterCount = { rocky: 16, superEarth: 2, iceShell: 3, methaneSea: 2, tidalLock: 9 }[this.kind]
+    const craterCount = { rocky: 16, superEarth: 2, iceShell: 3, methaneSea: 2, tidalLock: 9, lunar: 30 }[this.kind]
     for (let i = 0; i < craterCount; i++) {
       // Power-law sizes: many small, a few big.
-      const d = 70 + 1300 * Math.pow(rng.next(), 2.6) * (this.kind === 'rocky' ? 1 : 0.6)
-      const fresh = rng.range(0.35, 1) * (this.kind === 'superEarth' ? 0.3 : 1)
+      const d = 70 + 1300 * Math.pow(rng.next(), 2.6) * (this.kind === 'rocky' ? 1 : this.kind === 'lunar' ? 0.75 : 0.6)
+      // On an airless moon most are old and worn to shallow dimples; one in five is still a sharp bowl.
+      const fresh = this.kind === 'lunar' ? (rng.next() < 0.2 ? rng.range(0.7, 1) : rng.range(0.15, 0.5))
+        : rng.range(0.35, 1) * (this.kind === 'superEarth' ? 0.3 : 1)
       const [x, z] = awayFromCentre(d * 0.5 + LANDING_M + 40, 2600)
       this.craters.push({ x, z, d, depth: 0.2 * d * fresh })
     }
@@ -135,7 +139,7 @@ export class LocalTerrain {
       this.scarp = { nx: Math.cos(a), nz: Math.sin(a), off: rng.range(350, 1200), h: rng.range(30, 90) * k }
     }
     this.h0 = this.raw(0, 0)
-    const farCount = { rocky: 9, superEarth: 0, iceShell: 2, methaneSea: 0, tidalLock: 4 }[this.kind]
+    const farCount = { rocky: 9, superEarth: 0, iceShell: 2, methaneSea: 0, tidalLock: 4, lunar: 14 }[this.kind]
     // Their own random stream, so the near ground (and what is built on it) never depends on them.
     const far = new Rng(seed ^ 0x51f0a7b3)
     for (let i = 0; i < farCount; i++) {
@@ -153,7 +157,9 @@ export class LocalTerrain {
    *   - Talis: more long ridges and low swells, nothing tall (ice creeps flat);
    *   - Seran: rounded water-ice mountains standing out of the dunes;
    *   - Lowen: sharp wind-cut ranges;
-   *   - Graven: broad worn ranges, half the height, cut by valleys (1.65 g).
+   *   - Graven: broad worn ranges, half the height, cut by valleys (1.65 g);
+   *   - Miren: big smooth, rounded massifs (as around Apollo 17's valley) and
+   *     crater rims; out on a mare only low wrinkle ridges.
    */
   farM(x: number, z: number): number {
     const r = Math.hypot(x, z)
@@ -197,6 +203,15 @@ export class LocalTerrain {
         h = (ridge - 0.3) * 1150 * smooth(-0.25, 0.25, this.fbm(x, z, 16000, 2, 51))
         break
       }
+      case 'lunar': {
+        const mare = this.tile.mare ?? 0
+        const m = this.fbm(x, z, 12000, 3, 51)
+        // Rounded tops: nothing here ever carved an edge, only softened it.
+        h = (1700 * Math.pow(smooth(0.02, 0.42, m), 1.3) + 260 * m) * (1 - 0.9 * mare)
+        const wrinkle = Math.pow(1 - Math.min(1, Math.abs(this.fbm(x, z, 9000, 2, 57)) * 3), 8)
+        h += 120 * wrinkle * mare
+        break
+      }
     }
     for (const c of this.farCraters) {
       const q = Math.hypot(x - c.x, z - c.z) / (c.d / 2) * (1 + 0.35 * this.fbm(x, z, c.d * 0.45, 2, 71))
@@ -233,6 +248,11 @@ export class LocalTerrain {
         // Stream valleys: where a slow noise crosses zero, a soft V cut into the hills.
         const v = Math.abs(this.fbm(x, z, 2200, 3, 21))
         h -= 55 * k * (1 - smooth(0, 0.09, v)) * fine
+        break
+      }
+      case 'lunar': {
+        const high = 1 - (this.tile.mare ?? 0)
+        h = this.fbm(x, z, 2800, fine > 0 ? 3 : 2) * (45 + 150 * high) * k + this.fbm(x, z, 420, 2, 11) * 9 * fine
         break
       }
       case 'iceShell': {

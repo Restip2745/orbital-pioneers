@@ -11,11 +11,13 @@ import type { BaseState } from './state'
 import type { Person } from './roster'
 import { REFORM } from './regime'
 
-export type FeatureId = 'requests' | 'lift' | 'policy' | 'sharing' | 'network'
+export type FeatureId = 'requests' | 'lift' | 'policy' | 'sharing' | 'network' | 'night'
 type Stored = Exclude<FeatureId, 'lift'>
 
 /** People on the ground before standing policies are worth setting. */
 const POLICY_PEOPLE = 12
+/** Sols before the first sunset that someone explains the long night. */
+const NIGHT_NOTICE = 7
 /** One introduction at a time: the next waits this long. */
 const GAP_SOLS = 1
 
@@ -34,6 +36,8 @@ interface Feature {
 /** In the order they are introduced when several are due. */
 export const FEATURES: Feature[] = [
   { id: 'requests', due: g => g.state.bases.length > 0 && !g.state.ship.landed, base: newest, crew: '通訊' },
+  // The first long night is drawing in on an outpost (worlds that turn slowly).
+  { id: 'night', due: g => !!benighted(g), base: benighted, crew: '工程|系統|領航' },
   {
     id: 'policy', base: biggest, crew: '大副|船長',
     due: g => g.state.bases.length > 0 && (g.groundPopulation() >= POLICY_PEOPLE || !!g.state.crisis || !!g.state.crisisLog?.length || Object.keys(g.state.policies ?? {}).length > 0),
@@ -41,6 +45,11 @@ export const FEATURES: Feature[] = [
   { id: 'sharing', due: g => !!sharer(g), base: sharer },
   { id: 'network', due: g => g.state.bases.length > 1, base: newest },
 ]
+
+/** An outpost with a long night close ahead, or already in it. */
+function benighted(g: Game): BaseState | undefined {
+  return g.state.bases.find(b => b.rates.night && (!b.rates.night.up || b.rates.night.left < NIGHT_NOTICE))
+}
 
 /** An outpost whose people have begun to think about how things are shared out. */
 function sharer(g: Game): BaseState | undefined {

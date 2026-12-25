@@ -4,6 +4,7 @@ import { policy, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
 import { defaultShares, leftOf, moveShare, release } from '../sim/budget'
 import { budgetPanel, budgetView, regimeCard } from './economy'
 import { introBody, introView } from './intro'
+import { nightOk, turnSols } from '../sim/longnight'
 import { introducer, unlocked, type FeatureId } from '../sim/unlock'
 import { crisisCard, crisisRow, crisisSols, crisisView, policyPanel, unprepared } from './crisis'
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
@@ -2189,6 +2190,14 @@ export class Hud {
           st('polymers', '有機物', val(v.carbon, pct), { sub: err(v.carbon, pct(e * 0.3)), tip: '沙丘的有機砂與霧霾落下的托林，決定化工廠產量' }),
           st('ice', '裸露冰岩', val(v.ice, pct), { sub: err(v.ice, pct(e * 0.35)), tip: '水冰基岩露在地表的程度，決定冰岩採掘機產量' }),
           st('depth', '砂層厚度', v.iceDepthM === undefined ? unk : f1(v.iceDepthM) + ' m', { tip: '冰岩上覆蓋的有機砂，越薄越好採，需地面確認' }),
+        ] : v.lit !== undefined ? [
+          st('sun', '日照比例', pct(v.lit), {
+            cls: v.lit >= 0.6 ? 'good' : v.lit < 0.35 ? 'warn' : '', sub: `每圈黑夜 ${f1((1 - v.lit) * turnSols(g))} sol`,
+            tip: `太陽 ${f0(turnSols(g))} sol 才繞一圈。多數地方一半時間是黑夜；極區的高脊幾乎整天曬得到，坑底可能永遠照不到`,
+          }),
+          st('ice', '水冰訊號', val(v.ice, pct), { sub: err(v.ice, pct(e * 0.35)), tip: '中子能譜儀量到的水冰含量。冰只留在極區永遠照不到太陽的冷阱裡' }),
+          st('depth', '冰層深度', v.iceDepthM === undefined ? unk : f1(v.iceDepthM) + ' m', { tip: '越淺越容易開採，需地面確認' }),
+          st('polymers', '碳含量', val(v.carbon, pct), { sub: err(v.carbon, pct(e * 0.3)), tip: '和水冰一起凍在冷阱裡的碳、氮化合物，決定聚合物廠的產量' }),
         ] : [
           st('ice', '水冰訊號', val(v.ice, pct), { sub: err(v.ice, pct(e * 0.35)), tip: '中子能譜儀量到的地下水冰含量' }),
           st('depth', '冰層深度', v.iceDepthM === undefined ? unk : f1(v.iceDepthM) + ' m', { tip: '越淺越容易開採，需地面確認' }),
@@ -2389,7 +2398,7 @@ export class Hud {
     const days = (k: keyof Stock) => (r.net[k] < 0 ? `${f0(b.stock[k] / -r.net[k])} sol` : '')
     return `<div class="snap">${grid([
       st('house', '居住', `${pop} / ${r.housing}`, { cls: crowd > 0.2 ? 'bad' : crowd > 0 ? 'warn' : '', tip: crowd > 0 ? `超出 ${pct(crowd)}，效率下降、衝突增加` : '居住容量內' }),
-      st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)}`, { cls: r.powerGen >= r.powerUse ? '' : 'bad' }),
+      st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)}`, { cls: enoughPower(b) ? '' : 'bad' }),
       st('labor', '建造人力', f1(r.labor), { sub: '工/sol' }),
       st('dose', '平均劑量', `${f0(b.dose)} mSv`, { cls: b.dose > 500 ? 'bad' : b.dose > 250 ? 'warn' : '' }),
       ...STOCK_KEYS.map(k => st(STOCK_ICON[k], STOCK_NAMES[k], t(b.stock[k]), { cls: r.net[k] < 0 ? 'warn' : '', sub: days(k) })),
@@ -2402,9 +2411,10 @@ export class Hud {
     const pop = g.basePopulation(b)
     const kids = b.children.reduce((a, c) => a + c.count, 0)
     const gest = b.gestating.reduce((a, c) => a + c.count, 0)
-    const powerOk = r.powerGen >= r.powerUse
+    const powerOk = enoughPower(b)
     const warnings: string[] = []
-    if (!powerOk) warnings.push('電力不足：工業降載，生命維持也可能失效。')
+    if (r.night && !nightOk(b)) warnings.push(`過夜的電不夠：維生要 ${f0(r.lifePower ?? 0)} kW，夜裡只有 ${f0(Math.min(r.night.gen, r.night.ready))} kW。`)
+    else if (!powerOk) warnings.push('電力不足：工業降載，生命維持也可能失效。')
     if (pop > g.crowdLimit(b)) warnings.push(`嚴重超收（上限 ${g.crowdLimit(b)} 人），超出的人沒有維生空間，會有人死亡。`)
     else if (pop > r.housing) warnings.push(`居住艙超收 ${pop - r.housing} 人：效率下降、衝突變多，應該加蓋居住艙。`)
     if (pop > r.shielding && pop > 0 && g.tile(b.col, b.row).radiation > 0.05) warnings.push(`${pop - Math.min(pop, r.shielding)} 人沒有覆土屏蔽。`)
@@ -2462,11 +2472,12 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       ${b.stasis ? `<div class="autorow ${b.wakePaused ? '' : 'on'}" data-tip="喚醒程序|每半 sol 依空床位、氧氣、水、食物與電力的餘裕喚醒最多 8 人。暫停時休眠者留在艙裡（休眠艙仍要耗電），等基地自給後再繼續。">
         <span>${icon('stasis')}<span class="one">喚醒程序：<b>${b.wakePaused ? '暫停中' : '進行中'}</b><small>休眠艙還有 ${f0(b.stasis)} 人</small></span></span>
         <button data-action="wakepause">${b.wakePaused ? '繼續喚醒' : '暫停喚醒'}</button></div>` : ''}
+      ${nightCard(g, b)}
       <h3>電力與人力</h3>
       ${grid([
-        st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true, tip: '會隨天氣起伏。平常的壞天氣，電池會補上一半的缺口；大型風暴與面板髒汙不算在內' }),
+        st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true, tip: r.night ? '這一刻的發電與全力運轉的用電。夜裡只供應維生，工廠用剩下的電' : '會隨天氣起伏。平常的壞天氣，電池會補上一半的缺口；大型風暴與面板髒汙不算在內' }),
         ...(r.powerLink ? [st('power', '輸電線', `${r.powerLink > 0 ? '收到' : '送出'} ${f0(Math.abs(r.powerLink))} kW`, { tip: '沿車隊路線架設的輸電線：電力有餘的哨站自動送電給不足的一方（已算進發電）' })] : []),
-        st('sun', '太陽能係數', pct(r.solarFactor), { tip: '隨緯度、晝夜、天氣、沙塵暴與面板髒汙變化' }),
+        st('sun', '太陽能係數', pct(r.solarFactor), { tip: r.night ? '太陽出來時的係數。這裡沒有空氣擋光，只隨太陽風暴與面板上的岩塵變化' : '隨緯度、晝夜、天氣、沙塵暴與面板髒汙變化' }),
         st('staff', '設施人手', pct(r.staffRatio)),
         st('labor', '建造人力', f1(r.labor), { sub: '工/sol' }),
         st('kit', '施工隊', `${g.buildCrews(b)} 隊`, { tip: '每約 4 人份的人力組成一隊，可同時施工的項目數（最多 6）。人越多、機器人越多，越能並行建設。' }),
@@ -2526,6 +2537,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const fx = [
       d.power ? `<span class="${d.power > 0 ? 'good' : ''}">${d.power > 0 ? '+' : '−'}${Math.abs(d.power)} kW</span>` : '',
       d.solarPeakKw ? `<span class="good">峰值 ${d.solarPeakKw} kW</span>` : '',
+      d.storage ? `<span class="good">儲電 ${d.storage.mwh} MWh</span>` : '',
       d.housing ? `<span class="good">居住 ${d.housing}</span>` : '',
       d.makesGoods ? `<span class="good">+${d.makesGoods} 生活物資</span>` : '',
       d.shielding ? `<span class="good">屏蔽 ${d.shielding}</span>` : '',
@@ -2792,6 +2804,10 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         ['flow', '河流', '雷達與紅外線推估的甲烷河逕流：越亮越多，能蓋甲烷水力站。深藍是甲烷海。'],
         ['carbon', '有機物', '沙丘與托林的有機物含量：越亮越多，決定化工廠產量。'],
         ['ice', '冰岩', '裸露的水冰基岩：越亮越多。沙丘區的冰埋在砂下。'],
+      ] as [MapMode, string, string][] : this.game.terrain.lunar ? [
+        ['light', '日照', '一圈裡曬得到太陽的時間比例：灰色是一半，越黃越久（極區高脊），越黑越少（坑底）。'],
+        ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。只有極區照不到太陽的坑底有冰。'],
+        ['carbon', '碳', '和水冰一起凍在冷阱裡的碳、氮化合物：越亮越多，決定聚合物廠產量。'],
       ] as [MapMode, string, string][] : [
         ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。未經地面確認的數值有誤差。'],
       ] as [MapMode, string, string][]),
@@ -3044,10 +3060,35 @@ function toForm(p: TransportPayload): Record<string, number> {
   return f
 }
 
+/** Enough power? Where nights last for weeks: life support through the night, and everything by day. */
+function enoughPower(b: BaseState): boolean {
+  const r = b.rates
+  return r.night ? nightOk(b) && (!r.night.up || r.powerGen + 0.5 >= (r.lifePower ?? 0)) : r.powerGen >= r.powerUse
+}
+
+/** Where the outpost stands in its day or night, and whether it has the power to reach the next sunrise. */
+function nightCard(g: Game, b: BaseState): string {
+  const n = b.rates.night
+  if (!n || !unlocked(g, 'night')) return ''
+  const need = b.rates.lifePower ?? 0, have = Math.min(n.gen, n.ready), ok = nightOk(b)
+  const span = n.up ? n.daySols : n.nightSols
+  const gone = Math.max(0, Math.min(1, 1 - n.left / Math.max(0.1, span)))
+  const charge = b.charge ?? 0
+  return `<h3>晝夜</h3><div class="card daynight ${n.up ? '' : 'dark'}">
+      <div class="dn" data-tip="晝夜|這裡一圈有 ${f1(n.daySols)} sol 白天、${f1(n.nightSols)} sol 黑夜">${icon(n.up ? 'sun' : 'clock')}<b>${n.up ? '白天' : '黑夜'}</b>
+        <div class="bar"><i style="width:${(gone * 100).toFixed(0)}%"></i></div><span>${n.up ? '日落' : '日出'}還有 <b class="num">${f1(n.left)}</b> sol</span></div>
+      ${grid([
+        st('power', '夜裡的電 / 維生用電', `${f0(have)} / ${f0(need)} kW`, { cls: ok ? 'good' : 'bad', wide: true, tip: '反應爐和前哨電源的出力，加上儲電平均分到整夜。夜裡優先供應維生，剩下的才給工廠' }),
+        ...(n.cap > 0 ? [st('kit', '儲電', `${f1(charge)} / ${f1(n.cap)} MWh`, { cls: n.up || charge > 0.1 * n.cap ? '' : 'warn', wide: true, sub: Math.abs(n.flow) < 0.5 ? undefined : n.flow > 0 ? `充電 ${f0(n.flow)} kW` : `放電 ${f0(-n.flow)} kW`, tip: '再生燃料電池存的電。白天用多餘的電充，夜裡放電' })] : []),
+      ])}
+      <div class="hint">下面的庫存增減是一整圈晝夜的平均：白天多一些，夜裡少一些。</div></div>`
+}
+
 function buildingEffects(d: import('../data/types').BuildingDef): string {
   return [
     d.power ? `${d.power > 0 ? '發電' : '耗電'} ${Math.abs(d.power)} kW` : '',
     d.solarPeakKw ? `太陽能峰值 ${d.solarPeakKw} kW` : '',
+    d.storage ? `儲電 ${d.storage.mwh} MWh，最多放電 ${d.storage.kw} kW` : '',
     d.housing ? `居住 ${d.housing} 人` : '',
     d.shielding ? `屏蔽 ${d.shielding} 人` : '',
     d.staff ? `需要人手 ${d.staff}` : '',
