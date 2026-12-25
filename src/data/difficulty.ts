@@ -6,7 +6,10 @@
 export type Grade = 1 | 2 | 3 | 4
 
 export interface Difficulty {
-  /** Overall, for the default ark. Judged as a whole, not the mean of the four below. */
+  /**
+   * Overall, for the default ark, played the way the world asks for (the note says how). Judged as a
+   * whole, not the mean of the four below. 4 is kept for harsher worlds to come (Venus-like, global ocean).
+   */
   level: Grade
   /** How hard it is to keep the lights on (sun, nights, heating). */
   power: Grade

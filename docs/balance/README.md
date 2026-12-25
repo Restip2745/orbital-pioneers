@@ -296,6 +296,7 @@ The destination pickers show a rating per world: `difficulty` in each planet fil
 
 - 米倫 g **1**: the most people and the earliest self-sufficient outpost. Its late game (second ark) has not been measured.
 - 阿登 b, 塔利斯 c, 瑟蘭 d **2**: ten seeds can't tell them apart; what is hard differs, which the four factors show.
-- 洛溫 e **3**: as easy to start as the others, but the second ark came least often there in the older runs above (3/10, later 0/6), and it needs convoy routes and power lines, which the auto-player never builds.
-- 葛瑞文 f **4**: playing it like any other world kills every colony. Landing the ark at once works 10 times out of 10 (`land-early`, above), so the rating is about having to know that; the note beside it says so.
+- 洛溫 e **3**: as easy to start as the others, but the second ark came least often there in the older runs above (3/10, later 0/6), and it needs convoy routes and power lines, which the auto-player never builds, so those runs make its late game look somewhat worse than it is. The rating rests on that extra work, not on the runs alone.
+- 葛瑞文 f **2**: the row above is the wrong way to play it (staying in orbit). With `land-early`, 10 seeds × 900 sols: no colony lost, nearly everyone awake by about sol 100 (three bases then, the landed ark included), median 1,005 people on the ground at the end, first self-sufficient outpost 10/10 · median sol 118; deaths 1–17 in nine runs and 578 in one (BAL007). Jeff's own play agrees. Not 1, because everything hangs on one decision that can't be undone; the note beside the rating leads with it.
+- **4** is kept for harsher worlds to come (Venus-like, global ocean); none of the six has it.
 - The factors are read off the planet's rules; only 往返軌道 follows a number, the last column (checked in `tests/difficulty.test.ts`).
