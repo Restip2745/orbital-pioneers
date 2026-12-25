@@ -811,7 +811,8 @@ function worldModel(prefix: 'I' | 'T', def: string): THREE.Group | null {
   return g
 }
 
-export function buildBuilding(def: string): THREE.Group {
+/** `deck` false: an ocean world's facility without the piece of deck it stands on (for a stage that has its own). */
+export function buildBuilding(def: string, deck = true): THREE.Group {
   if (worldStyle === 'methaneSea') {
     const own = worldModel('T', def) ?? buildMethaneBuilding(def)
     if (own) return own
@@ -822,6 +823,10 @@ export function buildBuilding(def: string): THREE.Group {
     if (ON_STILTS.has(def)) return onStilts(buildBuildingBase(def))
   }
   if (worldStyle === 'ocean') {
+    if (!deck) {
+      const g = new THREE.Group(), top = cloneModel(`O_${def}`)
+      return top ? g.add(top) : buildBuildingBase(def)
+    }
     const own = oceanModel(def) ?? buildOceanBuilding(def)
     if (own) return own
     return onDeck(buildBuildingBase(def), def === 'wind' || def === 'commtower' ? 0.6 : 1.04)

@@ -4,6 +4,8 @@ import { Rng } from '../sim/rng'
 import { cloneModel, modelClip } from './assets'
 import { LandingDust } from './landingDust'
 import { buildBuilding, buildFlame, buildLander, buildProbe } from './models'
+import { SEA_DECK, seaLegs } from './seaPlatform'
+import { SeaPlane } from './seaPlane'
 
 /**
  * The event dialog's picture strip, acted out by the game's own 3D models.
@@ -115,8 +117,16 @@ function fbm(x: number, z: number, oct = 5): number {
   return s
 }
 
+/** The stage stands on a deck at sea (set by the World in use). */
+let afloat = false
+/** The deck on an ocean world, metres: half its width, its far and near edges, and the still water below it. */
+const PLATE = { x: 52, far: -46, near: 44, sea: -20 }
+/** Where something from the sky comes down: on land behind the stage, at sea well clear of the platform. */
+const strike = (x: number, z: number): THREE.Vector3 => afloat ? new THREE.Vector3(x * 2.6, PLATE.sea, z * 4.5) : new THREE.Vector3(x, groundHeight(x, z), z)
+
 /** Ground height (m) of the diorama. Flat-ish where the actors stand, rising to hills behind. */
 function groundHeight(x: number, z: number): number {
+  if (afloat) return 0
   const near = Math.hypot(x / 70, (z + 10) / 45)
   const rise = THREE.MathUtils.smoothstep(near, 0.6, 3.5)
   const roll = (fbm(x * 0.035, z * 0.035) - 0.5) * 3
@@ -164,7 +174,7 @@ void main() {
   #include <colorspace_fragment>
 }`
 
-interface WorldLook {
+export interface WorldLook {
   horizon: THREE.Color
   zenith: THREE.Color
   sun: THREE.Color
@@ -172,7 +182,7 @@ interface WorldLook {
   ambient: number
 }
 
-function lookFor(w: StageWorld): WorldLook {
+export function lookFor(w: StageWorld): WorldLook {
   const a = new THREE.Color(...w.palette.atmosphere)
   const sun = new THREE.Color(...(w.palette.sunColor ?? [1, 0.93, 0.82]))
   if (w.airless) {
@@ -186,7 +196,25 @@ function lookFor(w: StageWorld): WorldLook {
   }
   const horizon = a.clone().lerp(new THREE.Color(1, 0.96, 0.9), 0.25).multiplyScalar(0.55 + 0.25 * Math.min(1, air))
   const zenith = a.clone().multiplyScalar(0.22 + 0.1 * air).lerp(new THREE.Color(0.08, 0.1, 0.16), 0.35)
-  return { horizon, zenith, sun, fog: 0.0025 + 0.004 * air, ambient: 0.65 + 0.3 * Math.min(1, air) }
+  return { horizon, zenith, sun, fog: w.style === 'ocean' ? 0.0021 : 0.0025 + 0.004 * air, ambient: 0.65 + 0.3 * Math.min(1, air) }
+}
+
+export function skyDome(look: WorldLook, sunDir: THREE.Vector3, disc: number, stars: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: SKY_VERT,
+    fragmentShader: SKY_FRAG,
+    uniforms: {
+      uHorizon: { value: look.horizon },
+      uZenith: { value: look.zenith },
+      uSunDir: { value: sunDir.clone() },
+      uSunColor: { value: look.sun },
+      uDisc: { value: disc },
+      uStars: { value: stars },
+      uFlare: { value: 0 },
+    },
+    side: THREE.BackSide,
+    depthWrite: false,
+  })
 }
 
 /** Where the sun is: fairly low, to the left and in front, so the actors are side-lit and their shadows fall back and right. */
@@ -199,6 +227,8 @@ class World {
   readonly hemi: THREE.HemisphereLight
   readonly look: WorldLook
   readonly groundColor: THREE.Color
+  /** The water under the platform, on an ocean world. */
+  readonly sea: SeaPlane | null = null
 
   constructor(readonly w: StageWorld, shadows: number) {
     const look = this.look = lookFor(w)
@@ -210,7 +240,39 @@ class World {
     const stain = new THREE.Color(pal.stain ?? pal.low)
     if (ice) low.lerp(new THREE.Color(pal.mid), 0.35)
     this.groundColor = mid.clone()
+    afloat = w.style === 'ocean'
+    if (afloat) {
+      // What an engine blows about here is spray.
+      this.groundColor = new THREE.Color(0xdfeaf0)
+      this.sea = new SeaPlane({ ...look, sunDir: SUN_DIR, fog: 0.0009, gravity: w.gravity }, 3, shadows > 0)
+      this.sea.mesh.position.y = PLATE.sea
+      this.group.add(this.sea.mesh, platform())
+    } else this.land(w, low, mid, high, stain, ice)
 
+    // Sky dome.
+    this.sky = skyDome(look, SUN_DIR, w.hazy ? 0 : 1, w.airless ? 1 : 0)
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), this.sky)
+    dome.renderOrder = -1
+    this.group.add(dome)
+
+    this.sun = new THREE.DirectionalLight(look.sun, w.airless ? 3.4 : w.hazy ? 1.2 : 2.7)
+    this.sun.position.copy(SUN_DIR).multiplyScalar(120)
+    this.sun.castShadow = shadows > 0
+    if (shadows > 0) {
+      this.sun.shadow.mapSize.set(shadows, shadows)
+      const sc = this.sun.shadow.camera
+      sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 20; sc.far = 260
+      this.sun.shadow.bias = -0.0004
+      this.sun.shadow.normalBias = 0.04
+    }
+    this.group.add(this.sun, this.sun.target)
+    this.hemi = new THREE.HemisphereLight(look.horizon.clone().lerp(new THREE.Color(1, 1, 1), 0.3), mid, look.ambient)
+    this.group.add(this.hemi)
+  }
+
+  /** Solid ground: relief, stones and what lies between them. */
+  private land(w: StageWorld, low: THREE.Color, mid: THREE.Color, high: THREE.Color, stain: THREE.Color, ice: boolean): void {
+    const pal = w.palette
     // Ground: a 900 m square, dense near the middle.
     const geo = new THREE.PlaneGeometry(900, 900, 200, 200).rotateX(-Math.PI / 2)
     const pos = geo.attributes.position as THREE.BufferAttribute
@@ -270,44 +332,11 @@ class World {
     rocks.castShadow = true
     rocks.receiveShadow = true
     this.group.add(rocks)
-
-    // Sky dome.
-    this.sky = new THREE.ShaderMaterial({
-      vertexShader: SKY_VERT,
-      fragmentShader: SKY_FRAG,
-      uniforms: {
-        uHorizon: { value: look.horizon },
-        uZenith: { value: look.zenith },
-        uSunDir: { value: SUN_DIR.clone() },
-        uSunColor: { value: look.sun },
-        uDisc: { value: w.hazy ? 0 : 1 },
-        uStars: { value: w.airless ? 1 : 0 },
-        uFlare: { value: 0 },
-      },
-      side: THREE.BackSide,
-      depthWrite: false,
-    })
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), this.sky)
-    dome.renderOrder = -1
-    this.group.add(dome)
-
-    this.sun = new THREE.DirectionalLight(look.sun, w.airless ? 3.4 : w.hazy ? 1.2 : 2.7)
-    this.sun.position.copy(SUN_DIR).multiplyScalar(120)
-    this.sun.castShadow = shadows > 0
-    if (shadows > 0) {
-      this.sun.shadow.mapSize.set(shadows, shadows)
-      const sc = this.sun.shadow.camera
-      sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 20; sc.far = 260
-      this.sun.shadow.bias = -0.0004
-      this.sun.shadow.normalBias = 0.04
-    }
-    this.group.add(this.sun, this.sun.target)
-    this.hemi = new THREE.HemisphereLight(look.horizon.clone().lerp(new THREE.Color(1, 1, 1), 0.3), mid, look.ambient)
-    this.group.add(this.hemi)
   }
 
   dispose(): void {
     this.group.traverse(o => {
+      if (o.userData.shared) return
       const mesh = o as THREE.Mesh
       if (mesh.isMesh) {
         mesh.geometry.dispose()
@@ -315,6 +344,78 @@ class World {
       }
     })
   }
+}
+
+/** The deck the scene plays on, railed all round, and the neighbours it is one of. */
+function platform(): THREE.Group {
+  const g = new THREE.Group()
+  const w = PLATE.x * 2, d = PLATE.near - PLATE.far, mz = (PLATE.near + PLATE.far) / 2
+  // Plates about 6 m wide with dark seams, slightly unlike each other, and a yellow lane near the edge.
+  const c = document.createElement('canvas')
+  c.width = c.height = 1024
+  const x = c.getContext('2d')!, rng = new Rng(23)
+  const n = 16, s = c.width / n
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const v = 142 + rng.range(-8, 8)
+    x.fillStyle = `rgb(${v * 0.93},${v * 1.04},${v * 1.02})`
+    x.fillRect(i * s, j * s, s, s)
+    x.fillStyle = 'rgba(20,24,26,0.55)'
+    x.fillRect(i * s, j * s, s, 2)
+    x.fillRect(i * s, j * s, 2, s)
+  }
+  // Wet and worn patches.
+  for (let i = 0; i < 60; i++) {
+    const cx = rng.range(0, 1024), cy = rng.range(0, 1024), r = rng.range(20, 110)
+    const q = x.createRadialGradient(cx, cy, 0, cx, cy, r)
+    q.addColorStop(0, i % 3 ? 'rgba(20,30,34,0.22)' : 'rgba(150,120,90,0.14)')
+    q.addColorStop(1, 'rgba(20,30,34,0)')
+    x.fillStyle = q
+    x.fillRect(cx - r, cy - r, r * 2, r * 2)
+  }
+  x.strokeStyle = 'rgba(214,166,36,0.8)'
+  x.lineWidth = 5
+  x.strokeRect(34, 34, 956, 956)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 8
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.62, metalness: 0.15 }))
+  top.position.z = mz
+  const side = new THREE.Mesh(new THREE.BoxGeometry(w, 4, d), new THREE.MeshStandardMaterial({ color: 0xc9ccca, roughness: 0.6, metalness: 0.2 }))
+  side.position.set(0, -2.02, mz)
+  top.receiveShadow = side.receiveShadow = true
+  g.add(top, side)
+  // Railing: posts every 2 m and two bars.
+  const yellow = new THREE.MeshStandardMaterial({ color: 0xd8a62a, roughness: 0.55, metalness: 0.2 })
+  const spots: [number, number][] = []
+  for (let u = -PLATE.x; u <= PLATE.x; u += 2) spots.push([u, PLATE.far + 0.4])
+  for (let v = PLATE.far + 2; v <= PLATE.near; v += 2) spots.push([-PLATE.x + 0.4, v], [PLATE.x - 0.4, v])
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 1.15, 0.07).translate(0, 0.57, 0), yellow, spots.length)
+  const m = new THREE.Matrix4()
+  spots.forEach(([px, pz], i) => posts.setMatrixAt(i, m.makeTranslation(px, 0, pz)))
+  posts.castShadow = true
+  g.add(posts)
+  for (const y of [0.6, 1.15]) {
+    const bar = (bw: number, bd: number, bx: number, bz: number) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.07, bd), yellow)
+      b.position.set(bx, y, bz)
+      g.add(b)
+    }
+    bar(w, 0.07, 0, PLATE.far + 0.4)
+    bar(0.07, d, -PLATE.x + 0.4, mz)
+    bar(0.07, d, PLATE.x - 0.4, mz)
+  }
+  // Other platforms of the outpost further out, on their columns; model and materials belong to the map.
+  for (const [def, px, pz, turn] of [['mine', -95, -165, 0.4], ['wind', 38, -150, 0.1], ['otec', 120, -190, -0.5], ['deck', 10, -230, 0.2]] as const) {
+    const o = new THREE.Group()
+    o.add(buildBuilding(def), seaLegs(def))
+    // Drawn at a scale that puts its deck level with this one.
+    o.scale.setScalar(-PLATE.sea / SEA_DECK)
+    o.position.set(px, 0, pz)
+    o.rotation.y = turn
+    o.traverse(q => { q.userData.shared = true })
+    g.add(o)
+  }
+  return g
 }
 
 // ── The kit scenes are built from ───────────────────────────────────────────
@@ -341,7 +442,7 @@ class Kit {
   }
 
   building(def: string, x: number, z: number, rotY = 0, scale = BUILDING_M): THREE.Group {
-    return this.place(buildBuilding(def), x, z, scale, rotY)
+    return this.place(buildBuilding(def, !afloat), x, z, scale, rotY)
   }
   model(name: string, x: number, z: number, scale = 1, rotY = 0): THREE.Object3D {
     const m = cloneModel(name) ?? new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xdddddd }))
@@ -390,13 +491,14 @@ class Kit {
     const light = new THREE.PointLight(0xffa860, 0, 40, 1.6)
     light.position.set(0, -0.2, 0)
     body.add(light)
-    const dust = this.dust(this.world.groundColor)
+    // Little lies about on a steel deck to be blown off it.
+    const dust = this.dust(this.world.groundColor, afloat ? 0.3 : 1)
     return new Lander(body, flame, light, dust, groundHeight(x, z))
   }
 
   dust(color: THREE.ColorRepresentation, pressureScale = 1): LandingDust {
     const w = this.world.w
-    const d = new LandingDust({ color, pressureKPa: w.airless ? 0 : w.pressureKPa * pressureScale, gravity: w.gravity })
+    const d = new LandingDust({ color, pressureKPa: w.airless ? 0 : w.pressureKPa * pressureScale, gravity: w.gravity, water: afloat })
     this.group.add(d.group)
     this.dusts.push(d)
     return d
@@ -574,6 +676,8 @@ function walk(o: THREE.Object3D, base: number, t: number, moving: boolean, gait 
 }
 
 // ── Scenes ──────────────────────────────────────────────────────────────────
+
+const ZERO = new THREE.Vector2()
 
 const SCENES: Record<string, SceneFn> = {
   // A lander shuttles down, waits, and lifts off again (transport, uplift and anything that flies).
@@ -771,6 +875,7 @@ const SCENES: Record<string, SceneFn> = {
     const fog = k.stage.scene.fog as THREE.FogExp2
     const baseFog = fog.density
     const sun0 = k.world.sun.intensity
+    const sea0 = 3
     const grit = k.particles(160, k.world.groundColor.clone().lerp(new THREE.Color(1, 1, 1), 0.15), false)
     const beacon = k.glow(0xff4a3a, 2.5, 13, groundHeight(6, -20) + 21, -18, 0)
     const bl = k.light(0xff4a3a, 13, groundHeight(6, -20) + 21, -18, 30)
@@ -782,6 +887,8 @@ const SCENES: Record<string, SceneFn> = {
         const u = ease(clamp01(t / 4))
         fog.density = baseFog + u * (!k.air ? 0.01 : k.world.w.hazy || k.world.w.pressureKPa > 20 ? 0.012 : 0.03)
         k.world.sun.intensity = sun0 * (1 - 0.7 * u)
+        // At sea the waves get up with the wind.
+        k.world.sea?.set(sea0 + 7 * u)
         carry += dt * 70 * (0.3 + u)
         for (; carry >= 1; carry--) {
           const z = k.rng.range(-40, 16)
@@ -792,6 +899,7 @@ const SCENES: Record<string, SceneFn> = {
         ;(beacon.material as THREE.SpriteMaterial).opacity = on ? 1 : 0
         bl.intensity = on ? 160 : 0
       },
+      dispose() { k.world.sea?.set(sea0) },
     }
   },
 
@@ -801,10 +909,13 @@ const SCENES: Record<string, SceneFn> = {
     const probe = k.place(buildProbe(), 0, 0, 4)
     const trail = k.glow(0xffd2a0, 1, 0, 0, 0, 0)
     const tail = k.particles(50, 0xffb070, true)
-    const flash = k.glow(0xfff0d0, 1, 14, groundHeight(14, -40) + 2, -40, 0)
-    const fl = k.light(0xffc080, 14, groundHeight(14, -40) + 4, -40, 120)
+    const to = strike(14, -40), far = afloat ? 4 : 1
+    const flash = k.glow(0xfff0d0, 1, to.x, to.y + 2, to.z, 0)
+    const fl = k.light(0xffc080, to.x, to.y + 4, to.z, 120)
     const dust = k.dust(k.world.groundColor)
-    const from = new THREE.Vector3(80, 62, -100), to = new THREE.Vector3(14, groundHeight(14, -40), -40)
+    dust.group.scale.setScalar(far)
+    dust.group.position.set(to.x, to.y, to.z)
+    const from = to.clone().add(new THREE.Vector3(66, 62, -60).multiplyScalar(far))
     const dir = to.clone().sub(from).normalize()
     probe.quaternion.setFromUnitVectors(Y_UP, dir.clone().negate())
     const P = 9
@@ -817,16 +928,16 @@ const SCENES: Record<string, SceneFn> = {
         probe.visible = c < 2.6
         probe.position.lerpVectors(from, to, u * u)
         trail.position.copy(probe.position).addScaledVector(dir, -2)
-        trail.scale.setScalar(6)
-        if (c < 2.6) for (let i = 0; i < 2; i++) tail.emit(probe.position.clone().addScaledVector(dir, -k.rng.range(1, 5)), new THREE.Vector3(), 2.2, 0.5, -2, 0.7)
+        trail.scale.setScalar(6 * far)
+        if (c < 2.6) for (let i = 0; i < 2; i++) tail.emit(probe.position.clone().addScaledVector(dir, -k.rng.range(1, 5) * far), new THREE.Vector3(), 2.2 * far, 0.5, -2 * far, 0.7)
         tail.update(dt)
         ;(trail.material as THREE.SpriteMaterial).opacity = c < 2.6 ? 0.9 : 0
         const f = c > 2.6 ? Math.max(0, 1 - (c - 2.6) / 1.2) : 0
-        flash.scale.setScalar(6 + 30 * f)
+        flash.scale.setScalar((6 + 30 * f) * far)
         ;(flash.material as THREE.SpriteMaterial).opacity = f
         fl.intensity = f * 6000
         if (c >= 2.6 && c - dt < 2.6) dust.kick(2.5)
-        dust.update(dt, 0, new THREE.Vector2(to.x, to.z), k.pxPerMetre(), 1)
+        dust.update(dt, 0, ZERO, k.pxPerMetre() * far, 1)
       },
     }
   },
@@ -908,12 +1019,23 @@ const SCENES: Record<string, SceneFn> = {
     }
     g.position.set(1, groundHeight(1, -7), -7)
     k.group.add(g)
+    if (afloat) {
+      // Brought up from the sea floor: it lies in the open skip it was hauled in.
+      const steel = new THREE.MeshStandardMaterial({ color: 0xd87a2a, roughness: 0.6, metalness: 0.25 })
+      for (const [w, h, d, x, y, z] of [[6.4, 0.16, 3.6, 1, 0.1, -7.4], [6.4, 0.5, 0.12, 1, 0.3, -5.6], [6.4, 0.9, 0.12, 1, 0.5, -9.2], [0.12, 0.7, 3.6, -2.2, 0.4, -7.4], [0.12, 0.7, 3.6, 4.2, 0.4, -7.4]]) {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), steel)
+        b.position.set(x, y, z)
+        b.castShadow = b.receiveShadow = true
+        k.group.add(b)
+      }
+      g.position.y = 0.2
+      g.scale.setScalar(0.85)
+    }
     // The split boulder the vein shows in.
-    const rockMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(k.world.w.palette.low).lerp(new THREE.Color(k.world.w.palette.mid), 0.3), roughness: 0.95, flatShading: true })
+    const rockMat = new THREE.MeshStandardMaterial({ color: afloat ? new THREE.Color(0x4a3a32) : new THREE.Color(k.world.w.palette.low).lerp(new THREE.Color(k.world.w.palette.mid), 0.3), roughness: 0.95, flatShading: true })
     for (const [x, sx] of [[-1.6, 1.8], [3.4, 2.2]] as const) {
       const r = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), rockMat)
-      r.scale.set(sx, 1.3, 1.6)
-      r.position.set(x, groundHeight(x, -8) + 0.4, -8)
+      if (afloat) { r.scale.set(sx * 0.6, 0.75, 0.9); r.position.set(x < 0 ? -0.9 : 3, 0.55, -7.8) } else { r.scale.set(sx, 1.3, 1.6); r.position.set(x, groundHeight(x, -8) + 0.4, -8) }
       r.castShadow = r.receiveShadow = true
       k.group.add(r)
     }
@@ -1060,16 +1182,18 @@ const SCENES: Record<string, SceneFn> = {
   // A meteorite falls beyond the outpost; the fresh crater glows and smokes.
   impact: k => {
     k.building('outpost', -10, -18, 0.3)
-    const to = new THREE.Vector3(18, groundHeight(18, -48), -48)
-    const from = new THREE.Vector3(-80, 160, -160)
+    const to = strike(18, -48), far = afloat ? 4 : 1
+    const from = to.clone().add(new THREE.Vector3(-98, 160, -112).multiplyScalar(far * 0.8 + 0.2))
     const dir = to.clone().sub(from).normalize()
-    const head = k.glow(0xffe0b0, 5, 0, 0, 0, 0)
+    const head = k.glow(0xffe0b0, 5 * far, 0, 0, 0, 0)
     const tail = k.particles(60, 0xffa050, true)
     const flash = k.glow(0xfff0d0, 1, to.x, to.y + 3, to.z, 0)
     const fl = k.light(0xff9a50, to.x, to.y + 4, to.z, 160)
     const crater = k.glow(0xff6a20, 9, to.x, to.y + 0.8, to.z, 0)
-    const smoke = k.particles(30, 0x3a3430, false)
+    const smoke = k.particles(30, afloat ? 0xe4edf2 : 0x3a3430, false)
     const dust = k.dust(k.world.groundColor, 2)
+    dust.group.scale.setScalar(far)
+    dust.group.position.copy(to)
     const P = 10
     let sm = 0
     return {
@@ -1081,18 +1205,18 @@ const SCENES: Record<string, SceneFn> = {
         const flying = c < 2.2
         head.position.lerpVectors(from, to, u)
         ;(head.material as THREE.SpriteMaterial).opacity = flying ? 1 : 0
-        if (flying) for (let i = 0; i < 3; i++) tail.emit(head.position.clone().addScaledVector(dir, -k.rng.range(0, 4)), new THREE.Vector3(k.rng.range(-1, 1), k.rng.range(-1, 1), k.rng.range(-1, 1)), 3.5, 0.6, -3, 0.8)
+        if (flying) for (let i = 0; i < 3; i++) tail.emit(head.position.clone().addScaledVector(dir, -k.rng.range(0, 4) * far), new THREE.Vector3(k.rng.range(-1, 1), k.rng.range(-1, 1), k.rng.range(-1, 1)), 3.5 * far, 0.6, -3 * far, 0.8)
         tail.update(dt)
         const f = c > 2.2 ? Math.max(0, 1 - (c - 2.2) / 1.4) : 0
-        flash.scale.setScalar(10 + 70 * f)
+        flash.scale.setScalar((10 + 70 * f) * far)
         ;(flash.material as THREE.SpriteMaterial).opacity = f
         fl.intensity = c > 2.2 ? 9000 * f + 1500 * Math.max(0, 1 - (c - 2.2) / 7) : 0
-        ;(crater.material as THREE.SpriteMaterial).opacity = c > 2.2 ? Math.max(0, 1 - (c - 2.2) / 7) : 0
+        ;(crater.material as THREE.SpriteMaterial).opacity = c > 2.2 && !afloat ? Math.max(0, 1 - (c - 2.2) / 7) : 0
         if (c >= 2.2 && c - dt < 2.2) dust.kick(3)
-        dust.update(dt, 0, new THREE.Vector2(to.x, to.z), k.pxPerMetre(), 1)
+        dust.update(dt, 0, ZERO, k.pxPerMetre() * far, 1)
         if (c > 2.4) {
           sm += dt * 4
-          for (; sm >= 1; sm--) smoke.emit(new THREE.Vector3(to.x + k.rng.range(-3, 3), to.y + 2, to.z), new THREE.Vector3(k.air ? 1.5 : 0, k.air ? 5 : 9, 0), 5, 5, k.air ? 4 : 1.5, 0.55)
+          for (; sm >= 1; sm--) smoke.emit(new THREE.Vector3(to.x + k.rng.range(-3, 3) * far, to.y + 2, to.z), new THREE.Vector3(k.air ? 1.5 : 0, k.air ? 5 : 9, 0).multiplyScalar(far), 5 * far, 5, (k.air ? 4 : 1.5) * far, 0.55)
         }
         smoke.update(dt)
       },
@@ -1248,6 +1372,7 @@ export class EventStage {
 
   private step(t: number, dt: number): void {
     this.t = t
+    this.world!.sea?.update(dt)
     this.built!.update(t, dt)
     for (const m of mixers) m.update(dt)
     // A slow drift across the scene.
