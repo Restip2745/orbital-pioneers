@@ -38,7 +38,7 @@ export function confirmLanding(g: Game, col: number, row: number, onYes: () => v
     <p class="lead">${esc(g.tier.ship.name)}會降落在 ${esc(g.tileName(col, row))}，用掉 ${Math.ceil(c.prop).toLocaleString()} t 液氫。這是單程：之後再也回不到軌道。</p>
     ${c.warn.map(w => `<p class="warn">${esc(w)}</p>`).join('')}
     <p class="hint">失去：軌道測繪、過境通訊（改靠中繼衛星與地面中繼塔）、登陸艇任務、在軌道製造衛星與模組、方舟補給請求。<br>得到：一座由你直接指揮的大城：反應爐電力、300 人的住所與屏蔽、地面的零件與精密電子產線。</p>
-    ${agiNote(forecastArkLanding(g, c))}
+    ${g.loc(agiNote(forecastArkLanding(g, c)))}
     <div class="foot"><button id="lno">取消</button><button class="primary" id="lyes">讓方舟降落</button></div>
   </div>`
   document.body.appendChild(el)

@@ -7,6 +7,7 @@ import { arkLandingCheck, landArk } from './landing'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import { transferToYard, moveYardCrew, yardNeed, yardProgress, segments as arkSegments, YARD_FULL_CREW } from './shipyard'
 import { buildRoute, keepTarget, launchPioneers, OVERLAND, pioneerPlan, routesOf, tileKm } from './network'
+import { answerNext, trialSites } from './nextgen'
 import { levelOf } from './hinterland'
 import { MOOR_KM } from './ocean'
 import { crisisCargo, evacuees, harden, hardenCost, readiness, type CrisisRecord } from './crisis'
@@ -254,6 +255,11 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     // Introductions are read at once, as the dialogs do; the next one waits for that.
     g.state.featureNews = undefined
     if (g.state.budget) g.state.budget.news = undefined
+    if (g.state.next?.ask) {
+      const n = g.state.next
+      answerNext(g, { offer: 'go', flaw: 'again', checker: 'crew', site: String(trialSites(g)[0]?.id), scope: 'both' }[n.ask!])
+      n.news = undefined
+    }
     // Decisions first.
     for (const ev of [...(g.state.events ?? [])]) {
       resolveEvent(g, ev.id, firstOpen(ev.id))

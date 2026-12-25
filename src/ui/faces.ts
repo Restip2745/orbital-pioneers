@@ -7,7 +7,7 @@ import { partsCharacter, renderPartsPortrait, type PartsCharacter, type Sex } fr
 import { ART_BY_STEM, deptForRole } from '../portrait-bitmap/pool'
 import { hashSeed } from '../sim/rng'
 import type { Person } from '../sim/roster'
-import { AGI_FACE } from '../data/agi'
+import { AGI_FACE, NEXT_FACE } from '../data/agi'
 import { agiEmblem, agiIcon } from './agi'
 
 type Who = Pick<Person, 'name' | 'role' | 'kind'> & Partial<Pick<Person, 'id' | 'art' | 'face'>>
@@ -66,6 +66,7 @@ function paint(cls: string, c: PartsCharacter): void {
 export function face(p: Who | undefined, cls = ''): string {
   if (!p) return ''
   if (p.face === AGI_FACE) return `<span class="pf agi${cls ? ' ' + cls : ''}" aria-hidden="true">${agiIcon()}</span>`
+  if (p.face === NEXT_FACE) return `<span class="pf agi${cls ? ' ' + cls : ''}" aria-hidden="true">${agiIcon(true)}</span>`
   const c = characterOf(p)
   const k = `pf-${hashSeed(`${keyOf(p)}#${p.role}`).toString(36)}`
   paint(k, c)
@@ -74,5 +75,6 @@ export function face(p: Who | undefined, cls = ''): string {
 
 /** Full animated portrait (blinks, talks) for a dialog. */
 export function talkingFace(p: Who): string {
+  if (p.face === NEXT_FACE) return agiEmblem(true, p.name)
   return p.face === AGI_FACE ? agiEmblem() : renderPartsPortrait(characterOf(p), { title: p.name })
 }

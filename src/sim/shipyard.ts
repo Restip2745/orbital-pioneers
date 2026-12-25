@@ -19,6 +19,8 @@ import { emptyStock, type BaseState, type Stock, type YardState } from './state'
 import { keepTarget } from './network'
 import { projectRate } from './budget'
 import { shiftTrust, trustOf } from './saga'
+import { RAW_SOLS, agiGen, type ArkAgi } from './nextgen'
+import type { StudyId } from '../data/studies'
 
 export const YARD_MIN_CREW = 4
 /** Crew for full assembly speed. */
@@ -241,7 +243,22 @@ export function departPool(g: Game): { crew: number; colonists: number; embryos:
   }
 }
 
-export interface DepartChoice { crew: number; colonists: number; embryos: number; robots: number }
+export interface DepartChoice {
+  crew: number; colonists: number; embryos: number; robots: number
+  /** A finished research direction the next generation takes along. */
+  study?: StudyId
+}
+
+/** Finished directions that hold on any world: only a next generation that was finished can carry one. */
+export function studiesToTake(g: Game): StudyId[] {
+  return g.state.next?.stage === 'done' ? (g.state.study?.done ?? []).filter(id => id !== 'local') : []
+}
+
+/** The AGI of the ark that leaves: the next generation, still short of experience if its trial was never finished. */
+export function departAgi(g: Game, c: DepartChoice): ArkAgi {
+  const study = studiesToTake(g).find(id => id === c.study)
+  return { gen: agiGen(g) + 1, ...(g.state.next?.stage === 'done' ? {} : { rawUntil: RAW_SOLS }), ...(study ? { study } : {}) }
+}
 
 /**
  * The second ark leaves with the people chosen. They come from the yard, the

@@ -6,7 +6,8 @@ import { BANK_MAX, PICK_SOLS, choices, chooseStudy, ranked, researchRate, stepSt
 import { forecastReach } from '../src/sim/weather'
 import { wearMul } from '../src/sim/crisis'
 import { liftoffFuel } from '../src/sim/liftoff'
-import { studyDialog, studySection } from '../src/ui/study'
+import { studyDialog, studyRow, studySection, studyWaits } from '../src/ui/study'
+import { policyPanel } from '../src/ui/crisis'
 import { icon } from '../src/ui/icons'
 
 const stock = { metals: 50, water: 50, food: 20, oxygen: 20 }
@@ -149,6 +150,26 @@ describe('research directions', () => {
     stepStudy(g, 260, true)
     expect(b.trust).toBeGreaterThan(trust)
     expect(g.state.log.some(l => l.text.includes('海洋裡有生命'))).toBe(true)
+  })
+
+  it('sits with the policies once there is something to decide, and 狀態 keeps one line', () => {
+    const early = world()
+    expect(policyPanel(early)).not.toContain('研究')
+    expect(studyRow(early)).toContain('環境研究')
+    const { g } = open()
+    expect(policyPanel(g)).toContain('data-action="studypick"')
+    expect(studyWaits(g)).toBe(true)
+    expect(studyRow(g)).toContain('等你決定')
+    const id = choices(g)[0]
+    chooseStudy(g, id)
+    expect(studyWaits(g)).toBe(false)
+    expect(studyRow(g)).toContain(studyDef(g, id).name)
+    expect(studyRow(g)).toContain('data-arg="policy"')
+    expect(studyRow(g)).not.toContain('studypick')
+    // Policies nobody has introduced yet stay out of the tab.
+    expect(policyPanel(g)).not.toContain('長期方針')
+    g.state.features = ['policy']
+    expect(policyPanel(g)).toContain('長期方針')
   })
 
   it('tells how long it will take from what is coming in', () => {

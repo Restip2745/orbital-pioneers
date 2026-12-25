@@ -277,10 +277,9 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
           prev = { text: '', why: '', transport: 'build', waitingFor: [], waitingIds: [], urgent: false }
           out.push(prev)
         }
-        if (!prev.waitingIds!.includes(a.build)) {
-          prev.waitingFor!.push(def.name)
-          prev.waitingIds!.push(a.build)
-        }
+        // Asked for twice, needed twice: the delivery carries the materials for both. Named once.
+        if (!prev.waitingIds!.includes(a.build)) prev.waitingFor!.push(def.name)
+        prev.waitingIds!.push(a.build)
         prev.urgent ||= a.urgent
         const core = prev.waitingIds!.some(id => {
           const d = g.buildingDef(id)
