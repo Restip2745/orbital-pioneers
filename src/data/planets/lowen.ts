@@ -25,6 +25,10 @@ export const LOWEN: PlanetArchetype = {
   id: 'tidally-locked',
   name: '洛溫 e',
   tagline: '潮汐鎖定在紅矮星旁。一面永晝、一面永夜，只有晨昏帶住得了人，暴風從夜面不停吹來。',
+  difficulty: {
+    level: 3, power: 3, supplies: 3, lift: 2, hazards: 4,
+    note: '站穩不難，壯大很難：陽光和水分在晨昏帶兩側，得用車隊路線和輸電線把哨站連起來。適合已經會經營多座哨站的玩家。',
+  },
   description: '潮汐鎖定在一顆冷紅矮星旁的岩質行星，一面永遠向著恆星，一面永遠背著。日面乾熱、受閃焰直射，夜面封在冰川底下，只有兩者之間的晨昏帶溫度適中。夜面的冷空氣不斷越過晨昏線吹向日面。',
   style: 'tidalLock',
   radiusKm: 4400,

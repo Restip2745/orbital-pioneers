@@ -278,3 +278,24 @@ Before = `feat/v1-playable`, after = with everyday weather. Runs of 1500 sols on
 - Talis, Seran and Graven were run before the final tuning only: no wipe-outs, and milestones within a few seeds of the old ones.
 - Average multipliers over a year are 0.97–1.05 on every world, but losses on a bad day were not made good on a fine one, and one dull afternoon restarted the 30-sol self-sufficiency count. Outposts now have batteries for half of an ordinary dip (`BATTERY_SHARE`), and that milestone judges power by an average day.
 - Six seeds can't tell 0/6 from 2/6 on Lowen; expect its second ark to come somewhat later than before.
+
+## 2026-12-25: difficulty ratings of the six worlds
+
+The destination pickers show a rating per world: `difficulty` in each planet file (words in `src/data/difficulty.ts`). They are judgements, made from the runs below and from what the auto-player can't do; change the numbers in the planet file when the balance moves.
+
+`npm run balance -- 10 900 <out> fuel-first <planet>` on `feat/v1-playable` at 4bc4d4a (after PR 66, before the research directions of PR 68), default ark:
+
+| | lost its ground population | deaths per run | people on the ground at the end, median | first self-sufficient outpost | ark tanks ran dry | empty round trips in the full tanks |
+|---|---|---|---|---|---|---|
+| 米倫 g | 0/10 | 13 | 458 | 10/10 · 145 | 2/10 | 194 |
+| 瑟蘭 d | 0/10 | 13 | 323 | 10/10 · 209 | 0/10 | 260 |
+| 塔利斯 c | 0/10 | 5 | 306 | 9/10 · 213 | 3/10 | 96 |
+| 阿登 b | 1/10 | 10 | 231 | 10/10 · 242 | 5/10 | 70 |
+| 洛溫 e | 0/10 | 6 | 243 | 10/10 · 163 | 4/10 | 71 |
+| 葛瑞文 f | 10/10 | 8 | 0 | 9/10 · 366 | 7/10 | 6 |
+
+- 米倫 g **1**: the most people and the earliest self-sufficient outpost. Its late game (second ark) has not been measured.
+- 阿登 b, 塔利斯 c, 瑟蘭 d **2**: ten seeds can't tell them apart; what is hard differs, which the four factors show.
+- 洛溫 e **3**: as easy to start as the others, but the second ark came least often there in the older runs above (3/10, later 0/6), and it needs convoy routes and power lines, which the auto-player never builds.
+- 葛瑞文 f **4**: playing it like any other world kills every colony. Landing the ark at once works 10 times out of 10 (`land-early`, above), so the rating is about having to know that; the note beside it says so.
+- The factors are read off the planet's rules; only 往返軌道 follows a number, the last column (checked in `tests/difficulty.test.ts`).

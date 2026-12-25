@@ -28,6 +28,10 @@ export const GRAVEN: PlanetArchetype = {
   id: 'super-earth',
   name: '葛瑞文 f',
   tagline: '高重力超級地球。空氣濃、水不缺，但升空極貴：方舟最好早點降落，從地面慢慢擴張。',
+  difficulty: {
+    level: 4, power: 1, supplies: 1, lift: 4, hazards: 3,
+    note: '地面上什麼都不缺，但登陸艇的燃料只夠來回幾趟，照其他星球的打法很快就會斷糧。適合願意早早讓方舟降落、從地面慢慢擴張的玩家。',
+  },
   description: '半徑是地球 1.4 倍、表面重力 1.65 g 的溫和超級地球。濃厚的氮氣大氣是地球的三倍氣壓，沒有氧氣；強磁場和厚大氣擋掉了輻射。地下處處有水，極區有冰冠，炎熱的地函讓地震頻繁、地熱很淺。',
   radiusKm: 8900,
   gravity: 16.2,
