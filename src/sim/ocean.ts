@@ -583,7 +583,7 @@ export function seaScore(v: { heat?: number; curMs?: number; shallowKm?: number;
   const moor = (v.shallowKm ?? 9) <= MOOR_KM ? 1 : 0
   const ore = moor * Math.min(1, (v.metal ?? 0) * 1.4)
   const waves = Math.max(0, Math.min(1, 1 - ((v.waveM ?? 2) - 1.5) / 4))
-  return 0.36 * (v.heat ?? 0) + 0.2 * Math.max(calm, moor) + 0.14 * moor + 0.2 * ore + 0.1 * waves
+  return 0.3 * (v.heat ?? 0) + 0.16 * Math.max(calm, moor) + 0.1 * moor + 0.34 * ore + 0.1 * waves
 }
 
 /** A clearly better free region within a few weeks' tow, for an outpost that floats. */
