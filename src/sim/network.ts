@@ -19,7 +19,7 @@ const fail = (msg: string): Result => ({ ok: false, msg })
 
 // ── Site specialities ─────────────────────────────────────────────────────
 
-export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general' | 'vent' | 'stain' | 'coast' | 'river' | 'dunes' | 'dawn' | 'dusk' | 'windgap'
+export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general' | 'vent' | 'stain' | 'coast' | 'river' | 'dunes' | 'dawn' | 'dusk' | 'windgap' | 'ridge' | 'coldtrap' | 'mare'
 
 export interface Specialty {
   id: SpecialtyId
@@ -94,6 +94,22 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
     desc: '夜面的冷空氣從這裡的山口灌向日面，風從不停：風力機 ×1.35。暴風來時也最猛。',
     bonus: { wind: 1.35 },
   },
+  // Moon-like worlds.
+  ridge: {
+    id: 'ridge', name: '永晝脊', icon: 'sun',
+    desc: '極區的高脊，太陽貼著地平線繞圈，大半時間都照得到：太陽能 ×1.15、溫室 ×1.1，夜也最短。適合當網路的電廠。',
+    bonus: { solar: 1.15, greenhouse: 1.1 },
+  },
+  coldtrap: {
+    id: 'coldtrap', name: '冷阱', icon: 'ice',
+    desc: '終年不見陽光的坑底，幾十億年來凍住了水、碳和氮：採冰 ×1.4、化工廠 ×1.3、燃料廠 ×1.2。適合當網路的水源地。',
+    bonus: { icemine: 1.4, chem: 1.3, sabatier: 1.2 },
+  },
+  mare: {
+    id: 'mare', name: '玄武岩平原', icon: 'metals',
+    desc: '遠古熔岩鋪成的暗色平原，平坦、堅硬，鐵和鈦都多：礦場 ×1.35、質量投射器 ×1.2。底下可能有熔岩管，但沒有水。',
+    bonus: { mine: 1.35, massdriver: 1.2 },
+  },
   general: {
     id: 'general', name: '綜合', icon: 'house',
     desc: '沒有特別突出的資源，各種設施都能蓋，但沒有加成。',
@@ -102,7 +118,19 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
 }
 
 /** What a site is good at, from its ground truth (or the orbital estimate). */
-export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg' | 'shellKm' | 'carbon' | 'shore' | 'flow' | 'dunes' | 'sun' | 'wind' | 'habitable'>, lat: number): Specialty {
+export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg' | 'shellKm' | 'carbon' | 'shore' | 'flow' | 'dunes' | 'sun' | 'wind' | 'habitable' | 'lit' | 'trap' | 'mare'>, lat: number): Specialty {
+  if (t.lit !== undefined) {
+    // Moon-like world: light and ice at the poles, metal on the plains.
+    const cands: [SpecialtyId, number][] = [
+      ['ridge', t.lit / 0.78],
+      ['coldtrap', t.ice * Math.min(1, 8 / Math.max(1, t.iceDepthM)) / 0.42],
+      ['mare', (t.mare ?? 0) / 0.6],
+      ['mining', t.metal / 0.6],
+      ['highland', t.elevationKm / 2.2],
+    ]
+    cands.sort((a, b) => b[1] - a[1])
+    return cands[0][1] >= 1 ? SPECIALTIES[cands[0][0]] : SPECIALTIES.general
+  }
   if (t.sun !== undefined) {
     // Tidally locked world: which side of the terminator a site leans to matters most.
     const iceScore = t.ice * Math.min(1, 8 / Math.max(1, t.iceDepthM ?? 20))
@@ -165,7 +193,7 @@ export function baseSpecialty(g: Game, b: BaseState): Specialty {
 export function tileSpecialty(g: Game, col: number, row: number): { sp: Specialty; sure: boolean } | undefined {
   const v = g.tileView(col, row)
   if (v.metal === undefined || v.ice === undefined || v.elevationKm === undefined || v.slopeDeg === undefined) return undefined
-  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg, shellKm: v.shellKm, carbon: v.carbon, shore: v.shore, flow: v.flow, dunes: v.dunes, sun: v.sun, wind: v.wind, habitable: v.habitable }, v.lat), sure: v.surveyed }
+  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg, shellKm: v.shellKm, carbon: v.carbon, shore: v.shore, flow: v.flow, dunes: v.dunes, sun: v.sun, wind: v.wind, habitable: v.habitable, lit: v.lit, trap: v.trap, mare: v.mare }, v.lat), sure: v.surveyed }
 }
 
 /** Output multiplier a base's speciality gives a building. */

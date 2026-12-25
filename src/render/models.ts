@@ -10,6 +10,8 @@ import type { PlanetArchetype } from '../data/types'
 const hull = new THREE.MeshStandardMaterial({ color: 0xb8bec6, metalness: 0.75, roughness: 0.38 })
 const hullDark = new THREE.MeshStandardMaterial({ color: 0x4a5058, metalness: 0.6, roughness: 0.5 })
 const gold = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 0.9, roughness: 0.3 })
+/** Orange-banded insulation on oxygen tanks. */
+const warmTank = new THREE.MeshStandardMaterial({ color: 0xc98a4a, roughness: 0.55, metalness: 0.25 })
 const radiatorMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d4, metalness: 0.1, roughness: 0.7, side: THREE.DoubleSide })
 const panelMat = new THREE.MeshStandardMaterial({ color: 0x1b2a52, metalness: 0.5, roughness: 0.3, side: THREE.DoubleSide, emissive: 0x050a18 })
 const lightMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff })
@@ -385,6 +387,39 @@ export function buildLander(): THREE.Group {
 let worldStyle: NonNullable<PlanetArchetype['style']> = 'rocky'
 export function setWorldStyle(style: PlanetArchetype['style']): void {
   worldStyle = style ?? 'rocky'
+  regolith.color.setHex(worldStyle === 'lunar' ? 0x85827e : 0x8a5a40)
+}
+
+const greyed = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>()
+
+/** Soil heaped on and dug up around the buildings is painted rust red in the model files; on a grey moon it is grey. */
+function greySoil(root: THREE.Object3D): THREE.Object3D {
+  root.traverse(o => {
+    const m = o as THREE.Mesh
+    const col = m.isMesh && !Array.isArray(m.material) && m.material.name.startsWith('grain') ? m.geometry.getAttribute('color') : null
+    if (!col) return
+    let geo = greyed.get(m.geometry)
+    if (!geo) {
+      geo = new THREE.BufferGeometry()
+      geo.index = m.geometry.index
+      for (const [name, a] of Object.entries(m.geometry.attributes)) geo.setAttribute(name, a)
+      const out = new Float32Array(col.count * 3)
+      for (let i = 0; i < col.count; i++) {
+        const r = col.getX(i), g = col.getY(i), b = col.getZ(i)
+        // Only the reddish parts: concrete and rubber are grey already.
+        const red = r > b * 1.7 ? 1 : 0, l = (0.3 * r + 0.5 * g + 0.2 * b) * 1.7
+        out[i * 3] = red ? l : r
+        out[i * 3 + 1] = red ? l * 0.96 : g
+        out[i * 3 + 2] = red ? l * 0.91 : b
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(out, 3))
+      geo.boundingBox = m.geometry.boundingBox
+      geo.boundingSphere = m.geometry.boundingSphere
+      greyed.set(m.geometry, geo)
+    }
+    m.geometry = geo
+  })
+  return root
 }
 
 const footMat = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.7, metalness: 0.4 })
@@ -659,7 +694,7 @@ function buildBuildingBase(def: string): THREE.Group {
   const model = cloneModel(`B_${def}`) ?? (def === 'workshop' ? cloneModel('B_lab') : null)
   if (model) {
     const g = new THREE.Group()
-    g.add(model)
+    g.add(worldStyle === 'lunar' ? greySoil(model) : model)
     if (def === 'workshop') addContainers(g)
     if (def === 'wind') addRotor(g, 'B_wind_rotor', 0, 0.86, 0.12, 0.6)
     if (def === 'geothermal') addPlume(g, -0.05, 0.5, 0.2)
@@ -726,6 +761,43 @@ function buildBuildingProcedural(def: string): THREE.Group {
         const fin = add(new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.5, 0.35), radiatorMat), Math.cos(a) * 0.38, 0.3, Math.sin(a) * 0.38)
         fin.rotation.y = -a
       }
+      break
+    }
+    case 'fuelcell': {
+      // Regenerative fuel cells: spherical hydrogen and oxygen tanks and a water tank on a skid, the cell stacks, and a radiator.
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.04, 0.62), hullDark), 0, 0.02)
+      const tank = (x: number, z: number, r: number, m: THREE.Material) => {
+        add(new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), m), x, 0.07 + r, z)
+        const band = add(new THREE.Mesh(new THREE.TorusGeometry(r * 1.01, 0.006, 6, 28), grey), x, 0.07 + r, z)
+        band.rotation.x = Math.PI / 2
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4 + 0.125) * Math.PI * 2
+          add(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.07 + r, 6), grey), x + Math.cos(a) * r * 0.92, (0.07 + r) / 2 + 0.02, z + Math.sin(a) * r * 0.92)
+        }
+        add(new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.05, 8), hullDark), x, 0.09 + 2 * r, z)
+      }
+      tank(-0.27, -0.13, 0.135, white)
+      tank(0.03, -0.13, 0.135, white)
+      tank(0.28, -0.16, 0.095, warmTank)
+      // Water comes and goes between the tanks and the cells.
+      const water = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.26, 6, 14), grey), -0.22, 0.1, 0.17)
+      water.rotation.z = Math.PI / 2
+      for (let i = 0; i < 3; i++) {
+        const x = 0.06 + i * 0.13
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.17, 0.2), white), x, 0.125, 0.16)
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.02, 0.006), warmLight), x, 0.17, 0.263)
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.06, 0.006), hullDark), x, 0.09, 0.262)
+      }
+      const pipe = (x0: number, z0: number, x1: number, z1: number, y: number) => {
+        const len = Math.hypot(x1 - x0, z1 - z0)
+        const p = add(new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, len, 6), grey), (x0 + x1) / 2, y, (z0 + z1) / 2)
+        p.rotation.set(Math.PI / 2, 0, 0)
+        p.rotation.order = 'YXZ'
+        p.rotation.y = Math.atan2(x1 - x0, z1 - z0)
+      }
+      pipe(-0.27, 0.02, 0.32, 0.02, 0.06)
+      for (const x of [-0.27, 0.03, 0.28]) pipe(x, -0.05, x, 0.08, 0.06)
+      for (const x of [-0.27, 0, 0.27]) add(new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.2, 0.012), white), x, 0.18, -0.34)
       break
     }
     case 'rectenna': {

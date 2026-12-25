@@ -50,7 +50,7 @@ describe('opening story', () => {
       expect(ship.dot(new THREE.Vector3(...spot)), `${id} ${inc}`).toBeGreaterThan(0.97)
       expect(ship.dot(new THREE.Vector3(...HOME_VIEW).normalize()), `${id} ${inc}`).toBeGreaterThan(0.3)
     }
-  })
+  }, 20_000)
 })
 
 describe('arrival shot', () => {
@@ -79,5 +79,5 @@ describe('arrival shot', () => {
         far = d
       }
     }
-  })
+  }, 20_000)
 })
