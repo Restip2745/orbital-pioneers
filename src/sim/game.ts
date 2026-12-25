@@ -9,7 +9,7 @@ import { LocalTerrain, planSite, type SitePlan } from './localTerrain'
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
 import { makePerson, type Person } from './roster'
-import { maybeStartEvent, startReform, proposeBuilding, startFollowup, startOceanEvent, startFuelWarning } from './events'
+import { maybeStartEvent, startMoveout, startReform, proposeBuilding, startFollowup, startOceanEvent, startFuelWarning } from './events'
 import { createYard, stepYard } from './shipyard'
 import { stepLiftoff } from './liftoff'
 import { WEAR_PER_SOL, crisisLifePower, crisisLoss, crisisOvercast, crisisPower, crisisSolar, crisisStorms, runsInShelter, sheltering, stepCrisis, wearMul } from './crisis'
@@ -17,6 +17,7 @@ import { AVERAGE, clearsIn, climateAt, flightHold, soiling, stepWeather, weather
 import { policyFx } from './policy'
 import { charge, stepBudget, takeOn } from './budget'
 import { reformDue, stepRegimes } from './regime'
+import { moveDue, stepMoving } from './moving'
 import { adoptFeatures, stepUnlocks } from './unlock'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
@@ -1976,7 +1977,7 @@ export class Game {
       // Out of contact the base keeps working, but its reports and questions wait for the next pass.
       if (!inContact(this, b)) continue
       b.nextAutoT = s.t + this.solSeconds * 0.5
-      if (reformDue(this, b) && startReform(this, b)) { /* they have a proposal to make */ } else if (!startFollowup(this, b)) maybeStartEvent(this, b, b.lastReportT === undefined ? 1 : (s.t - b.lastReportT) / (this.solSeconds * 0.5))
+      if (reformDue(this, b) && startReform(this, b)) { /* they have a proposal to make */ } else if (moveDue(this, b) && startMoveout(this, b)) { /* some want to live elsewhere */ } else if (!startFollowup(this, b)) maybeStartEvent(this, b, b.lastReportT === undefined ? 1 : (s.t - b.lastReportT) / (this.solSeconds * 0.5))
       b.lastReportT = s.t
       if (!this.isAuto(b)) continue
       const advice = baseAdvice(this, b)
@@ -2200,6 +2201,7 @@ export class Game {
     stepNetwork(this, dtSols)
     stepAnnexes(this)
     stepRegimes(this, dtSols)
+    stepMoving(this, dtSols)
     // Self-sufficient means living without the ark: no life support shipped
     // down, every outpost's air, water and food stores safe for a good while
     // (a dip that the stores ride out doesn't count), and life support powered.
