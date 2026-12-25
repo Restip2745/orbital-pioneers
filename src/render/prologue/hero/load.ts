@@ -20,13 +20,58 @@ export const LOOK: Record<string, [number, number, number, number, number, 'pain
   cloth: [0.41, 0.41, 0.395, 0, 0.46, 'weave', 0.7], glove: [0.055, 0.058, 0.066, 0, 0.42, 'weave', 0.8], accent: [0.62, 0.17, 0.035, 0, 0.4, 'weave', 0.5], red: [0.42, 0.03, 0.022, 0, 0.3, 'paint', 0.4],
 }
 
-async function glb(name: string): Promise<THREE.Group> {
-  const r = await fetch(`${BASE}${name}.glb.gz`)
-  if (!r.ok) throw new Error(`${name}: ${r.status}`)
-  return (await new GLTFLoader().parseAsync(await gunzip(await r.arrayBuffer()), '')).scene
+/** Seconds without a single byte before a download counts as stuck. */
+const STUCK = 9
+
+/** A few files at a time: phones choke on the lot at once. */
+let busy = 0
+const queue: (() => void)[] = []
+async function turn<T>(job: () => Promise<T>): Promise<T> {
+  if (busy >= 3) await new Promise<void>(go => queue.push(go))
+  else busy++
+  try { return await job() } finally { const next = queue.shift(); if (next) next(); else busy-- }
 }
+
+/** Fetch a file, giving up when nothing arrives any more (some in-app browsers never answer), with one more try. */
+export async function download(url: string, stuck = STUCK, tries = 2): Promise<ArrayBuffer> {
+  const stop = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const wait = <T>(p: Promise<T>): Promise<T> => new Promise((ok, no) => {
+    timer = setTimeout(() => { no(new Error(`${url}: no answer`)); stop.abort() }, stuck * 1000)
+    p.then(ok, no)
+  }).finally(() => clearTimeout(timer)) as Promise<T>
+  try {
+    const r = await wait(fetch(url, { signal: stop.signal }))
+    if (!r.ok) { tries = 1; throw new Error(`${url}: ${r.status}`) }
+    if (!r.body) return await wait(r.arrayBuffer())
+    const reader = r.body.getReader(), parts: Uint8Array[] = []
+    let size = 0
+    for (;;) {
+      const { done, value } = await wait(reader.read())
+      if (done) break
+      parts.push(value)
+      size += value.length
+    }
+    const all = new Uint8Array(size)
+    let at = 0
+    for (const p of parts) { all.set(p, at); at += p.length }
+    return all.buffer
+  } catch (e) {
+    if (tries > 1) return download(url, stuck, tries - 1)
+    throw e
+  }
+}
+
+const glb = (name: string): Promise<THREE.Group> => turn(async () => {
+  const data = await gunzip(await download(`${BASE}${name}.glb.gz`))
+  return (await new GLTFLoader().parseAsync(data, '')).scene
+})
 function texture(file: string, o: { srgb?: boolean; tile?: number; channel?: number } = {}): Promise<THREE.Texture> {
-  return new THREE.TextureLoader().loadAsync(BASE + file).then(t => {
+  const image = () => new Promise<THREE.Texture>((ok, no) => {
+    setTimeout(() => no(new Error(`${file}: no answer`)), STUCK * 2000)
+    new THREE.TextureLoader().loadAsync(BASE + file).then(ok, no)
+  })
+  return turn(image).then(t => {
     t.flipY = false
     if (o.srgb) t.colorSpace = THREE.SRGBColorSpace
     if (o.tile) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(o.tile) }
@@ -71,6 +116,7 @@ export class HeroKit {
         ...(['c', 'n', 'ao'] as const).map(n => texture(`suit_${n}.webp`, { srgb: n === 'c' }).then(t => { k.cloth[n] = t })),
         ...(['robotModel', 'hull', 'bridge'] as const).map(n => glb(n === 'robotModel' ? 'robot' : n).then(g => { k[n] = g }).catch(() => {})),
       ])
+      people.catch(() => {}) // reported below, once the room's own files are through
       const [deck, lit, dark, paint, tread, weave, wear, decal] = await Promise.all([
         glb('deck'), texture('deck-lit.webp', { channel: 1 }), texture('deck-dark.webp', { channel: 1 }),
         texture('paint_n.webp', { tile: 2 }), texture('tread_n.webp', { tile: 3.4 }), texture('weave_n.webp', { tile: 4 }), texture('wear.webp', { tile: 0.8 }), texture('decal.webp', { srgb: true }),
@@ -170,6 +216,28 @@ export class HeroKit {
     })
     return { model, face }
   }
+}
+
+/** Cut a figure's head, neck and collar off into meshes of their own, to be hidden when the picture is seen through its eyes. */
+export function splitHead(o: THREE.Object3D): THREE.Object3D[] {
+  const skins: THREE.SkinnedMesh[] = [], heads: THREE.Object3D[] = []
+  o.traverse(c => { if ((c as THREE.SkinnedMesh).isSkinnedMesh) skins.push(c as THREE.SkinnedMesh) })
+  for (const s of skins) {
+    const g = s.geometry, J = g.attributes.skinIndex, W = g.attributes.skinWeight, P = g.attributes.position, I = g.index
+    if (!I) continue
+    const top = s.skeleton.bones.map(b => /^(Head|Neck|Eye_[LR])$/.test(b.name))
+    const above = (i: number) => { let k = 0; for (let j = 1; j < 4; j++) if (W.getComponent(i, j) > W.getComponent(i, k)) k = j; return top[J.getComponent(i, k)] || P.getY(i) > 1.47 }
+    const parts: [number[], number[]] = [[], []]
+    for (let i = 0; i < I.count; i += 3) { const t = [I.getX(i), I.getX(i + 1), I.getX(i + 2)]; parts[t.some(above) ? 1 : 0].push(...t) }
+    if (!parts[1].length) continue
+    const cut = (idx: number[]) => { const n = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) n.setAttribute(k, a); n.setIndex(idx); return n }
+    const head = s.clone()
+    head.geometry = cut(parts[1])
+    s.geometry = cut(parts[0])
+    s.parent!.add(head)
+    heads.push(head)
+  }
+  return heads
 }
 
 /** Freeze a posed figure into plain meshes, one per material, for copies that never move. */

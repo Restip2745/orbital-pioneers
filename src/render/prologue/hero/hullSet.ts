@@ -150,6 +150,8 @@ export class HullSet implements PrologueSet {
     this.beads.instanceColor!.needsUpdate = true
   }
 
+  renew(): void { this.probed = false }
+
   before(r: THREE.WebGLRenderer): void {
     if (this.probed) return
     this.probed = true

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { surfaceMaterial } from '../surfaces'
 import { Builder, bakeFigure, Figure, Puffs, ROOT, clamp01, lerp, mixV, smooth, v3, type Look, type PrologueSet, type View } from './common'
+import { Gaze, Helmet, waking } from './helmet'
 
 /**
  * A stasis deck inside the ark, in metres: an aisle between two walls of upright pods. Dark and
@@ -28,6 +29,8 @@ export class CryoSet implements PrologueSet {
   private hemi = new THREE.HemisphereLight(0x9fb4d0, 0x1a1c22, 0.05)
   private podGlow: THREE.InstancedMesh
   private statusMesh: THREE.InstancedMesh
+  private helmet = new Helmet()
+  private gaze = new Gaze()
   private lids: { m: THREE.Group; i: number }[] = []
   private vapour = new Puffs(90, 0xd6e6f5)
   private captain = new Figure('Astronaut', 0, 0, 0)
@@ -42,7 +45,7 @@ export class CryoSet implements PrologueSet {
 
   constructor(low: boolean) {
     this.low = low
-    this.scene.add(this.root)
+    this.scene.add(this.root, this.helmet.group)
     this.root.position.copy(ROOT)
     this.scene.background = new THREE.Color(0x020305)
     this.scene.fog = new THREE.FogExp2(0x05080d, 0.03)
@@ -219,16 +222,21 @@ export class CryoSet implements PrologueSet {
       this.robot.group.rotation.y = -0.95
       this.robot.act('Scan')
     }
-    if (shot === 'talk' || shot === 'crew') {
+    this.helmet.group.visible = shot === 'wake'
+    this.helmet.cut()
+    this.gaze.cut()
+    if (shot === 'talk' || shot === 'crew' || shot === 'wake') {
       this.captain.group.position.set(-0.45, 0.03, z + 0.1)
       this.captain.group.rotation.y = 1.0
-      this.captain.act(shot === 'talk' ? 'Idle' : 'Talk')
+      this.captain.act(shot === 'crew' ? 'Talk' : 'Idle')
       this.robot.group.position.set(0.75, 0.03, z - 0.1)
       this.robot.group.rotation.y = -1.0
-      this.robot.act(shot === 'talk' ? 'Idle' : 'Scan')
+      this.robot.act(shot === 'crew' ? 'Scan' : 'Idle')
     }
-    if (shot === 'talk') this.crew.forEach(c => (c.group.visible = false))
+    if (shot === 'talk' || shot === 'wake') this.crew.forEach(c => (c.group.visible = false))
   }
+
+  before(_r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void { this.helmet.fit(camera) }
 
   update(shot: string, t: number, dt: number, _look: Look): View {
     if (shot !== this.shot) this.enter(shot)
@@ -296,6 +304,17 @@ export class CryoSet implements PrologueSet {
         this.robot.act(t > 4 ? 'Scan' : 'Idle')
         this.room(z)
         view = { pos: v3(0.65 - t * 0.03, 1.6, z + 3.1), look: v3(0.12, 1.4, z), fov: 33 }
+        break
+      }
+      case 'wake': {
+        // Through the commander's visor; the story is the same, only the pod is left out.
+        this.power(1, BAYS)
+        this.setPods(1, i => (i === OPENED[0] ? 1 : 0))
+        this.lids[0].m.position.y = -2.3
+        this.captain.act(t > 6 && t < 9 ? 'Talk' : 'Idle')
+        this.room(z)
+        this.helmet.set(waking(t), dt)
+        view = this.gaze.view(v3(0.12, lerp(1.45, 1.62, smooth(8, 10, t)), z + 2.3), t < 5.5 ? v3(0.5, 1.2, z) : t < 10 ? v3(-0.35, 1.55, z + 0.1) : v3(0, 1.4, z - 6), dt, 52)
         break
       }
       default: {

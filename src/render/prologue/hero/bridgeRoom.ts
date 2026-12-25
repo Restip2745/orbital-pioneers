@@ -105,6 +105,8 @@ export class BridgeRoom {
     shadeUnder(this.actors.map(x => x.a))
   }
 
+  renew(): void { this.stale = true }
+
   before(r: THREE.WebGLRenderer, scene: THREE.Scene, root: THREE.Vector3, hide: THREE.Object3D[]): void {
     if (!this.stale) return
     this.stale = false

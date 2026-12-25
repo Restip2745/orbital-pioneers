@@ -601,7 +601,8 @@ function showPrologue(inGame = false, prevSpeed = ctl.speedIndex): void {
       building = buildView(g, undefined, 6)
       return g
     },
-    ready: async () => { await building },
+    // Should building it have failed, once more with everything else out of the way.
+    ready: async () => { await building?.catch(() => { building = buildView(nextGame!, undefined, 6); return building }) },
     warm: () => {
       // Its first picture compiles every shader: draw one while nothing is on screen.
       if (warm || !building) return

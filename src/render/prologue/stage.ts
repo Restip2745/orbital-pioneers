@@ -48,6 +48,10 @@ export class PrologueStage {
   /** The player may turn the view. */
   free = false
   onFrame: (t: number, dt: number) => void = () => {}
+  /** The graphics driver took the picture away (a phone short of memory) and has not given it back. */
+  lost = false
+  /** It stayed away for a few seconds. */
+  onLost: () => void = () => {}
 
   constructor(readonly low: boolean) {
     this.canvas.className = 'pl-canvas'
@@ -69,10 +73,20 @@ export class PrologueStage {
       this.composer.addPass(new OutputPass())
     }
     this.installDrag()
+    let timer = 0
+    this.canvas.addEventListener('webglcontextlost', () => {
+      this.lost = true
+      timer = window.setTimeout(() => { if (this.canvas.isConnected) this.onLost() }, 3000)
+    })
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.lost = false
+      clearTimeout(timer)
+      this.set?.renew?.()
+    })
   }
 
   /** Cut to a shot (its clock starts at zero). */
-  show(set: PrologueSet, shot: string): void {
+  show(set: PrologueSet | null, shot: string): void {
     this.set = set
     this.shot = shot
     this.t = 0
@@ -116,12 +130,12 @@ export class PrologueStage {
 
   /** Advance by `dt` seconds and draw. */
   step(dt: number, draw = true): void {
+    // The story goes on even when there is nothing to draw it with.
     const s = this.set
-    if (!s) return
     this.t += dt
     this.onFrame(this.t, dt)
     // The director may have cut to another set just now.
-    if (this.set !== s) return
+    if (!s || this.set !== s || this.lost) return
     const k = 1 - Math.exp(-dt * 7)
     this.look.yaw += (this.goal.yaw - this.look.yaw) * k
     this.look.pitch += (this.goal.pitch - this.look.pitch) * k
@@ -150,7 +164,7 @@ export class PrologueStage {
     c.updateProjectionMatrix()
     if (s.sky) s.sky.position.copy(c.position)
     if (!draw) return
-    s.before?.(this.renderer)
+    s.before?.(this.renderer, c)
     if (this.composer) {
       this.pass!.scene = s.scene
       this.composer.render(dt)
