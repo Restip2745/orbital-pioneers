@@ -562,6 +562,11 @@ export class SceneView {
     this.planetGroup.updateMatrixWorld()
     this.carryCamera(rot)
     this.aids = this.aidStrength(rot)
+    const bare = this.ridingAlong && !this.cine && !this.arrival && this.aids < 0.5
+    if (bare !== this.bareOverlay) {
+      this.bareOverlay = bare
+      this.overlayDirty = true
+    }
 
     // Ship.
     const shipT = s.t - (this.arrival ? arrivalLag(this.arrival.t) : 0)
@@ -643,7 +648,7 @@ export class SceneView {
     du.uCount.value = list.length
     du.uTime.value = performance.now() / 1000
     du.uSun.value.copy(SUN_DIR)
-    du.uMapDim.value = this.mapMode === 'terrain' ? 1 : 0.45
+    du.uMapDim.value = this.bareOverlay || this.mapMode === 'terrain' ? 1 : 0.45
     this.dust.visible = list.length > 0
 
     this.syncBases(realDt)
@@ -685,8 +690,10 @@ export class SceneView {
     // Fade the map overlay when close to the ground so the terrain reads.
     const camAlt = this.camera.position.length() - 1
     // Right down at a site it goes altogether: it floats above the ground, and its fog drew dark streaks in the sky.
-    ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25)) * this.aids
-    this.overlay.mesh.visible = this.aids > 0
+    // Beside something in orbit it stays, drawn without its lines and colours: its fog is what hides land not scanned yet.
+    const overlayAids = this.ridingAlong && !this.cine && !this.arrival ? 1 : this.aids
+    ;(this.overlay.mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(1, Math.max(0.3, (camAlt - 0.03) / 0.25)) * overlayAids
+    this.overlay.mesh.visible = overlayAids > 0
     if (!this.oblique && !this.cine && !this.arrival) this.controls.update()
     // Unit views: "up" is away from the planet, so the horizon doesn't roll as the unit goes round.
     if (this.arrival) {
@@ -704,6 +711,8 @@ export class SceneView {
 
   /** How much of the map's aids shows: 1 from afar, 0 close to the ground. */
   private aids = 1
+  /** Close to the ark or a satellite: the map overlay is only the fog over unscanned land. */
+  private bareOverlay = false
 
   /**
    * Turn the camera with the planet before anything is measured from it, when
@@ -726,6 +735,11 @@ export class SceneView {
     return this.camera.position.distanceTo(this.controls.target)
   }
 
+  /** The camera rides along with the ark or something else in orbit. */
+  private get ridingAlong(): boolean {
+    return this.focus.kind === 'ship' || (this.focus.kind === 'unit' && !this.oblique)
+  }
+
   private aidStrength(rot: number): number {
     if (this.arrival) return this.arrival.pose.aids
     if (this.cine) return this.cine.t < CINE.cut ? 1 : 0
@@ -736,6 +750,12 @@ export class SceneView {
       const [sizeKm, px] = f.key.startsWith('b:') ? [this.baseSpanKm(f.key), ICON_BELOW_PX * 4] : [LANDER_KM * 1.2, ICON_BELOW_PX]
       const size = this.pixels(this.km(sizeKm), c.distanceTo(this.controls.target))
       return 1 - THREE.MathUtils.smoothstep(size / px, 0.5, 1)
+    }
+    if (this.ridingAlong) {
+      // The ark, a satellite or the shipyard: the same sizes at which their own icons go.
+      const sizeKm = f.kind === 'ship' ? SHIP_KM * 1.1 : SAT_KM * 3
+      const size = this.pixels(this.km(sizeKm), c.distanceTo(this.controls.target))
+      return 1 - THREE.MathUtils.smoothstep(size / (ICON_BELOW_PX * 2), 0.5, 1)
     }
     if (f.kind !== 'tile') return 1
     const { lat, lon } = latLonFromDir(c.x, c.y, c.z)
@@ -2475,6 +2495,11 @@ export class SceneView {
     const cw = OVERLAY_W / TILE_COLS, ch = OVERLAY_H / TILE_ROWS
     ctx.clearRect(0, 0, OVERLAY_W, OVERLAY_H)
     this.recommended = topSites(g, 5)
+    if (this.bareOverlay) {
+      this.drawFog(ctx)
+      this.overlay.texture.needsUpdate = true
+      return
+    }
     for (let row = 0; row < TILE_ROWS; row++) {
       for (let col = 0; col < TILE_COLS; col++) {
         const i = row * TILE_COLS + col
@@ -2603,7 +2628,7 @@ export class SceneView {
    */
   private drawFog(ctx: CanvasRenderingContext2D): void {
     const s = this.game.state
-    const terrainView = this.mapMode === 'terrain'
+    const terrainView = this.bareOverlay || this.mapMode === 'terrain'
     // The fog only changes when the scan does (or the view switches between terrain and data layers):
     // keep the finished layer and redraw it from cache otherwise.
     let sig = terrainView ? 1 : 0

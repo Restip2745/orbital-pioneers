@@ -30,6 +30,7 @@ sys.path.insert(0, HERE)
 from common import *  # noqa: E402,F403
 import crew as C  # noqa: E402
 from crew import M, disc, limb, slabby  # noqa: E402
+from livery import plan, stencil  # noqa: E402
 
 DECK = 1.42
 WHEEL_R = 0.64
@@ -39,6 +40,8 @@ AXLES = (-2.55, 0.55, 2.35)
 def make_materials():
     C.make_materials()
     M['ore'] = mat('Regolith', srgb(0x6b4f3e), rough=0.95)
+    M['ink'] = mat('Seam', srgb(0x1d1f22), metal=0.1, rough=0.7)
+    M['quilt'] = mat('Quilt', srgb(0xe2dfd7), rough=0.9)
 
 
 def hauler():
@@ -70,16 +73,21 @@ def hauler():
             link(box('Latch', (0.03, 0.10, 0.12), (sx * 1.25, -1.45 + k * 0.43, 1.12)), S)
     for y in (-3.0, -1.7, -0.2, 1.4, 3.4):
         link(box('Cross', (1.0, 0.14, 0.18), (0, y, 1.10)), J)
-    link(box('Deck', (2.35, 4.75, 0.07), (0, 1.15, DECK - 0.035)), M['body'], bevel=0.01)
+    link(box('Deck', (2.35, 4.75, 0.07), (0, 1.15, DECK - 0.035)), J, bevel=0.01)
     link(box('DeckEdge', (2.41, 4.81, 0.05), (0, 1.15, DECK - 0.06)), M['stripe'])
-    # Driverless front: a sloped sensor cab with a dark glass band, bumper, lamps.
-    slabby('Cab', (2.10, 1.15, 1.10), (0, -3.10, 1.72), M['body'], 0.09, top=(0.86, 0.70))
-    slabby('Glass', (1.72, 0.08, 0.34), (0, -3.585, 1.92), M['screen'], 0.02, rot=(-0.16, 0, 0), seg=1)
-    link(box('CabStripe', (2.12, 1.02, 0.09), (0, -3.10, 1.36)), M['stripe'], bevel=0.01)
+    # Driverless front: a white cover over the electronics, wrapped by a dark sensor band, on a quilted base.
+    slabby('CabBase', (2.02, 1.10, 0.30), (0, -3.10, 1.30), M['quilt'], 0.05, seg=1)
+    slabby('Cab', (2.14, 1.22, 0.42), (0, -3.10, 1.62), M['body'], 0.07)
+    slabby('Glass', (2.06, 1.16, 0.36), (0, -3.08, 1.97), M['screen'], 0.03, top=(0.94, 0.86), seg=1)
+    slabby('CabTop', (2.02, 1.12, 0.26), (0, -3.05, 2.23), M['body'], 0.08, top=(0.90, 0.82))
+    link(box('CabStripe', (2.16, 1.24, 0.08), (0, -3.10, 1.50)), M['stripe'], bevel=0.02)
+    for sx in (-1, 1):
+        with placed(matrix=facing((sx * 1.072, -3.10, 1.68), (sx, 0, 0))):
+            stencil('07', 0.20, M['ink'])
     slabby('Bumper', (2.45, 0.22, 0.34), (0, -3.80, 0.98), J, 0.04, seg=1)
     for sx in (-1, 1):
-        link(box('LampRim', (0.46, 0.08, 0.24), (sx * 0.80, -3.74, 1.42)), J, bevel=0.02)
-        link(box('Lamp', (0.38, 0.05, 0.16), (sx * 0.80, -3.78, 1.42)), M['lamp'], bevel=0.01)
+        link(box('LampRim', (0.46, 0.08, 0.24), (sx * 0.78, -3.72, 1.68)), J, bevel=0.02)
+        link(box('Lamp', (0.38, 0.05, 0.16), (sx * 0.78, -3.76, 1.68)), M['lamp'], bevel=0.01)
         link(box('RoofLamp', (0.26, 0.07, 0.10), (sx * 0.42, -3.40, 2.36)), M['lamp'])
         link(box('Tail', (0.24, 0.05, 0.10), (sx * 0.95, 3.60, 1.16)), M['beacon'])
         limb('Whip', (sx * 0.80, -2.75, 2.2), (sx * 0.86, -2.62, 3.55), [(0.022, 0), (0.008, 1)], J, 5)
@@ -105,6 +113,9 @@ def load_tank():
         o = lathe('Girth', [(r, -0.05), (r + 0.03, -0.03), (r + 0.03, 0.03), (r, 0.05)], 28, cap_top=False, cap_bottom=False)
         o.matrix_basis = Matrix.Translation((0, 1.15 + y, z)) @ Matrix.Rotation(math.pi / 2, 4, 'X')
         link(o, M['blue'] if abs(y) < 1 else M['steel'])
+    for sx in (-1, 1):
+        with placed(matrix=facing((sx * r, 1.15, z), (sx, 0, 0))):
+            stencil('FLUID', 0.42, M['ink'], at=(0, -0.012, 0))
     for y in (-1.35, 1.35):
         link(box('Saddle', (1.75, 0.22, 0.55), (0, 1.15 + y, DECK + 0.24)), M['joint'], bevel=0.02)
     link(box('Walk', (0.46, 3.3, 0.05), (0, 1.15, z + r + 0.05)), M['joint'])
@@ -130,7 +141,7 @@ def tub_wall(a, b, c, d, m):
 
 
 def load_hopper():
-    Y = M['yellow']
+    Y = M['shell']
     z0, z1 = DECK + 0.10, DECK + 1.32
     b = [(-0.78, -0.75, z0), (0.78, -0.75, z0), (0.78, 3.05, z0), (-0.78, 3.05, z0)]
     t = [(-1.30, -1.18, z1), (1.30, -1.18, z1), (1.30, 3.52, z1), (-1.30, 3.52, z1)]
@@ -139,13 +150,15 @@ def load_hopper():
         tub_wall(b[i], b[j], t[j], t[i], Y)
     link(box('Floor', (1.56, 3.80, 0.08), (0, 1.15, z0)), M['joint'])
     for sx in (-1, 1):
-        link(box('Lip', (0.12, 4.86, 0.12), (sx * 1.33, 1.17, z1)), M['joint'], bevel=0.02)
-        for k in range(5):
+        link(box('Lip', (0.12, 4.86, 0.12), (sx * 1.33, 1.17, z1)), M['yellow'], bevel=0.02)
+        for k in (0, 1, 3, 4):
             y = -0.55 + k * 0.86
             limb('Rib', (sx * 0.86, y, z0 + 0.02), (sx * 1.38, y, z1 - 0.05), [(0.055, 0), (0.055, 1)], Y, 4)
         limb('Ram', (sx * 0.62, -0.95, DECK), (sx * 0.72, -1.16, z1 - 0.25), [(0.08, 0), (0.08, 0.55), (0.05, 0.56), (0.05, 1)], M['steel'], 8)
+        with placed(matrix=facing((sx * 1.115, 1.17, (z0 + z1) / 2), (sx, 0, -0.42))):
+            stencil('ORE', 0.44, M['ink'], at=(0, -0.02, 0))
     for y in (-1.21, 3.55):
-        link(box('LipEnd', (2.78, 0.12, 0.12), (0, y, z1)), M['joint'], bevel=0.02)
+        link(box('LipEnd', (2.78, 0.12, 0.12), (0, y, z1)), M['yellow'], bevel=0.02)
 
 
 def load_ore():
@@ -171,20 +184,25 @@ def load_ore():
         link(o, M['ore'], smooth_angle=20)
 
 
-def pod(x, y, z, sx, sy, sz, m):
-    slabby('Pod', (sx, sy, sz), (x, y, z + sz / 2), m, 0.05, seg=1)
-    n = max(2, round(sy / 0.38))
+def pod(x, y, z, sx, sy, sz, m, text=None):
+    """Sealed cargo case: body and lid either side of a dark belt, corner guards, latches, a stencilled name."""
+    J = M['joint']
+    slabby('Pod', (sx, sy, sz * 0.60), (x, y, z + sz * 0.30), m, 0.05, seg=1)
+    slabby('PodLid', (sx, sy, sz * 0.30), (x, y, z + sz * 0.85), m, 0.06, seg=1, top=(0.95, 0.95))
+    link(box('PodBelt', (sx * 0.96, sy * 0.96, sz * 0.12), (x, y, z + sz * 0.65)), J)
     for s in (-1, 1):
-        for k in range(n):
-            link(box('PodRib', (0.05, 0.10, sz * 0.72), (x + s * sx / 2, y - sy / 2 + sy * (k + 0.5) / n, z + sz / 2)), m)
         for w in (-1, 1):
-            link(box('Corner', (0.14, 0.14, sz + 0.02), (x + s * (sx / 2 - 0.05), y + w * (sy / 2 - 0.05), z + sz / 2)), M['joint'])
+            link(box('Guard', (0.20, 0.20, 0.20), (x + s * (sx / 2 - 0.09), y + w * (sy / 2 - 0.09), z + 0.11)), J, bevel=0.02)
+            link(box('Latch', (0.05, 0.16, sz * 0.22), (x + s * sx / 2, y + w * sy * 0.27, z + sz * 0.64)), M['steel'])
+        if text:
+            with placed(matrix=facing((x + s * sx / 2, y, z + sz * 0.33), (s, 0, 0))):
+                stencil(text, sz * 0.18, M['ink'], at=(0, -0.004, 0))
 
 
 def load_pods():
-    pod(0, -0.15, DECK, 2.05, 1.75, 1.25, M['shell'])
-    pod(0, 1.65, DECK, 2.05, 1.60, 1.25, M['stripe'])
-    pod(-0.52, 3.02, DECK, 0.95, 0.90, 0.85, M['foil'])
+    pod(0, -0.15, DECK, 2.05, 1.75, 1.25, M['shell'], 'CARGO')
+    pod(0, 1.65, DECK, 2.05, 1.60, 1.25, M['stripe'], 'PARTS')
+    pod(-0.52, 3.02, DECK, 0.95, 0.90, 0.85, M['blue'])
     pod(0.52, 3.02, DECK, 0.95, 0.90, 0.70, M['shell'])
     for y in (-0.6, 0.3, 1.25, 2.05):
         link(box('Strap', (2.18, 0.06, 0.03), (0, y, DECK + 1.27)), M['yellow'])
@@ -197,7 +215,11 @@ ROTORS = [(sx * 2.7, y, 2.42 + t) for sx in (-1, 1) for y in (-2.1, 2.1) for t i
 
 def drone():
     J, S = M['joint'], M['steel']
-    slabby('Body', (1.50, 4.30, 0.85), (0, 0, 1.95), M['body'], 0.16, top=(0.72, 0.86))
+    slabby('Body', (1.50, 4.30, 0.62), (0, 0, 2.06), M['body'], 0.16, top=(0.72, 0.86))
+    slabby('Belly', (1.36, 3.90, 0.30), (0, 0, 1.68), M['quilt'], 0.06, seg=1)
+    for sx in (-1, 1):
+        with placed(matrix=facing((sx * 0.655, -0.35, 2.06), (sx, 0, 0.34))):
+            stencil('LIFT', 0.24, M['ink'], at=(0, -0.012, 0))
     slabby('Nose', (0.95, 0.40, 0.42), (0, -2.20, 1.86), M['screen'], 0.08, seg=1)
     link(box('BodyStripe', (1.53, 0.42, 0.62), (0, 1.35, 1.92)), M['stripe'], bevel=0.06)
     limb('RTG', (0, 2.05, 2.05), (0, 2.90, 2.25), [(0.30, 0), (0.32, 0.1), (0.32, 0.9), (0.22, 1)], J, 14)
@@ -211,7 +233,7 @@ def drone():
             limb('SkidLeg', (sx * 0.95, y, 0.08), (sx * 0.45, y, 1.65), [(0.05, 0), (0.05, 1)], S, 6)
         link(box('Lamp', (0.20, 0.06, 0.12), (sx * 0.45, -2.22, 2.12)), M['lamp'])
     # Slung cargo pod.
-    pod(0, 0, 0.42, 1.25, 2.50, 0.98, M['shell'])
+    pod(0, 0, 0.42, 1.25, 2.50, 0.98, M['stripe'], 'CARGO')
     link(sphere('Beacon', 0.09, (0, 0.6, 2.42), 10, 6), M['beacon'])
     limb('Whip', (0.3, 1.0, 2.35), (0.35, 1.1, 3.3), [(0.02, 0), (0.008, 1)], J, 5)
 

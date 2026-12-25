@@ -37,7 +37,7 @@ def make_materials():
     M['suit'] = mat('SuitCloth', srgb(0xdcdad4), metal=0.0, rough=0.9)
     M['shell'] = mat('White', srgb(0xeceae5), metal=0.0, rough=0.45)
     M['suitDark'] = mat('SuitDark', srgb(0x4a4d53), metal=0.2, rough=0.6)
-    M['joint'] = mat('Dark', srgb(0x2b2e33), metal=0.6, rough=0.45)
+    M['joint'] = mat('Dark', srgb(0x3a3d41), metal=0.15, rough=0.6)
     M['steel'] = mat('Steel', srgb(0xa8adb2), metal=0.9, rough=0.35)
     M['stripe'] = mat('Stripe', srgb(0xe07020), metal=0.0, rough=0.5)
     # The figures' own surfaces: painted shells and suit cloth are plain (no texture: no plating, no grit), woven covers have a fine grain.
@@ -54,7 +54,7 @@ def make_materials():
     M['screen'] = mat('FaceScreen', srgb(0x0b1114), metal=0.2, rough=0.12)
     M['face'] = mat('FaceGlow', srgb(0x301a08), rough=0.4, emit=srgb(0xffb02e), emit_strength=5.0)
     M['lamp'] = mat('Lamp', srgb(0x302818), rough=0.4, emit=srgb(0xfff0c8), emit_strength=6.0)
-    M['body'] = mat('RoverBody', srgb(0xcfd2d4), metal=0.3, rough=0.5)
+    M['body'] = mat('RoverBody', srgb(0xe4e1da), metal=0.0, rough=0.6)
     M['wheel'] = mat('Wheel', srgb(0x55585c), metal=0.8, rough=0.55)
     M['panel'] = mat('Panel', srgb(0x1b2a52), metal=0.5, rough=0.3)
     M['eye'] = mat('Eye', srgb(0x0a1a20), rough=0.3, emit=srgb(0x7fe3ff), emit_strength=5.0)

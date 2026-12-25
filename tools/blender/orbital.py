@@ -35,6 +35,7 @@ import ark  # noqa: E402
 from ark import M, T, tcyl, tlathe, tbox, tstrut, polar, fit, tring, plates, rcs, handrail, F0, FY, _capsule_profile  # noqa: E402
 import kit  # noqa: E402
 from kit import window, door, louvre, dish_antenna, shutter, valve  # noqa: E402
+from livery import stencil  # noqa: E402
 
 ALONG_X = (0, math.pi / 2, 0)   # Blender rotation that lays a Z-axis primitive along three.js X
 UPRIGHT = (0, 0, 0)             # Blender Z is three.js Y
@@ -104,7 +105,7 @@ def wing(prefix, x0, x1, width, z=0.0, y=0.0, cells=3, axis_x=True):
         if k:
             for s in (-1, 1):
                 link(tcyl(f'{prefix}Hinge', 0.0065, 0.022, (x0 + step * k, y - 0.004, z + s * width * 0.33), 8), M['steel'])
-        link(tbox(f'{prefix}Wire{k}', (abs(step), 0.003, 0.005), (cx, y - 0.0065, z + width * 0.22)), M['decal'])
+        link(tbox(f'{prefix}Wire{k}', (abs(step), 0.003, 0.005), (cx, y - 0.0065, z + width * 0.22)), M['orange'])
     d = math.copysign(1, span)
     link(tstrut(f'{prefix}Yoke', (x0 - 0.06 * d, y, z), (x0 - 0.02 * d, y, z), 0.008), M['truss'])
     for s in (-1, 1):
@@ -129,13 +130,13 @@ def bus(prefix, sx, sy, sz, loc=(0, 0, 0)):
             link(tbox(f'{prefix}Tape', (0.003, sy * 0.9, 0.006), (x + s * (sx / 2 + 0.001), y, z + u * sz * 0.22)), M['aerogel'])
         for k in range(3):
             q = (-0.33 + 0.33 * k) * sz
-            link(tbox(f'{prefix}Unit{s}{k}', (0.016, sy * (0.22, 0.3, 0.18)[k], sz * 0.2), (x + s * (sx / 2 + 0.008), y - sy * (0.22, 0.1, 0.26)[k], z + q)), (M['hull'], M['hullDark'], M['tank'])[(k + (s > 0)) % 3], bevel=0.003)
+            link(tbox(f'{prefix}Unit{s}{k}', (0.016, sy * (0.22, 0.3, 0.18)[k], sz * 0.2), (x + s * (sx / 2 + 0.008), y - sy * (0.22, 0.1, 0.26)[k], z + q)), (M['hull'], M['hullDark'], M['white'])[(k + (s > 0)) % 3], bevel=0.003)
     # Top deck: propellant bottles, a cable loom, sun sensor.
     for s in (-1, 1):
         o = tlathe(f'{prefix}Bottle{s}', _capsule_profile(sx * 0.07, sz * 0.5, 4), 14, loc=(x + s * sx * 0.32, y + sy / 2 + 0.006 + sx * 0.06, z + sz * 0.12))
-        link(o, M['tank'])
+        link(o, M['white'])
         link(tbox(f'{prefix}Strap{s}', (sx * 0.16, sx * 0.15, 0.006), (x + s * sx * 0.32, y + sy / 2 + sx * 0.06, z + sz * 0.12)), M['steel'])
-    sweep(f'{prefix}Loom', [T(x - sx * 0.1, y + sy / 2 + 0.010, z - sz * 0.42), T(x - sx * 0.1, y + sy / 2 + 0.010, z), T(x + sx * 0.12, y + sy / 2 + 0.010, z + sz * 0.1), T(x + sx * 0.12, y + sy / 2 + 0.010, z + sz * 0.4)], 0.0045, M['decal'], 6)
+    sweep(f'{prefix}Loom', [T(x - sx * 0.1, y + sy / 2 + 0.010, z - sz * 0.42), T(x - sx * 0.1, y + sy / 2 + 0.010, z), T(x + sx * 0.12, y + sy / 2 + 0.010, z + sz * 0.1), T(x + sx * 0.12, y + sy / 2 + 0.010, z + sz * 0.4)], 0.0045, M['orange'], 6)
 
 
 def thrusters(prefix, sx, sy, sz, loc=(0, 0, 0)):
@@ -427,37 +428,39 @@ def sat_shipyard():
                 for q in range(4):
                     zz = z - 0.42 + q * 0.28
                     link(tstrut('YPost', (s * (w + u), -w, zz), (s * (w + u), -w + 0.11, zz), 0.005, 4), M['yellow'])
-            link(tbox('YLocker', (0.10, 0.12, 0.16), (s * (w + 0.12), -w + 0.066, z + 0.2)), (M['tank'], M['decal'], M['blue'], M['hull'], M['foil'])[k], bevel=0.01)
+            link(tbox('YLocker', (0.10, 0.12, 0.16), (s * (w + 0.12), -w + 0.066, z + 0.2)), (M['white'], M['orange'], M['blue'], M['hull'], M['foil'])[k], bevel=0.01)
         for q, m in ((0.045, M['blue']), (0.075, M['pipe']), (0.105, M['aerogel'])):
             link(tstrut('YLine', (s * (w - q), w + 0.035, -L / 2), (s * (w - q), w + 0.035, L / 2), 0.012, 8), m)
     # Module racks waiting outside: spare tanks and plate stock.
     for k in range(3):
-        link(tlathe('YSpare', _capsule_profile(0.10, 0.62, 5), 20, loc=(-w - 0.24, 0.32 - k * 0.24, -0.6)), M['tank'] if k != 1 else M['foil'])
+        link(tlathe('YSpare', _capsule_profile(0.10, 0.62, 5), 20, loc=(-w - 0.24, 0.32 - k * 0.24, -0.6)), M['white'] if k != 1 else M['foil'])
         for q in (-0.78, -0.42):
             link(tbox('YRack', (0.28, 0.02, 0.03), (-w - 0.16, 0.21 - k * 0.24, q)), M['truss'])
     for k in range(6):
         link(tbox('YPlate', (0.014, 0.44, 0.66), (-w - 0.10 - k * 0.028, 0, 0.75)), M['hull'] if k % 2 else M['steel'], bevel=0.002)
     for q in (0.5, 1.0):
-        link(tbox('YPlateRack', (0.26, 0.03, 0.03), (-w - 0.13, -0.235, q)), M['decal'])
+        link(tbox('YPlateRack', (0.26, 0.03, 0.03), (-w - 0.13, -0.235, q)), M['orange'])
     # Two pressurised work pods outside the cradle, joined by a tunnel to a node.
     link(tcyl('YNodeHab', 0.26, 0.78, (1.15, 0, 0), 32), M['hull'], bevel=0.02)
     with placed(matrix=Matrix.Translation(T(1.15, 0, 0))):
-        plates('YNodeP', 0.262, -0.36, 0.36, 10, 2, t=0.012, gap=0.018, sub=3)
+        plates('YNodeP', 0.262, -0.36, 0.36, 8, 1, t=0.012, gap=0.018, sub=4)
         for s in (-1, 1):
             tring('YNodeRing', 0.262, s * 0.375, 0.03, 0.022, 32, M['hullDark'])
     for s in (-1, 1):
         z = s * 1.6
         with placed(matrix=Matrix.Translation(T(1.15, 0, z))):
             link(tcyl(f'YPod{s}', 0.33, 1.6, (0, 0, 0), 36), M['hull'], bevel=0.02)
-            plates(f'YPodP{s}', 0.333, -0.78, 0.78, 14, 4, t=0.013, gap=0.018, sub=3, skip=tuple((k, i) for k in range(4) for i in (0, 13)))
-            for k in range(5):
-                tring(f'YPodBand{s}{k}', 0.336, -0.78 + k * 0.39, 0.022, 0.024, 36, M['hullDark'])
+            plates(f'YPodP{s}', 0.333, -0.78, 0.78, 10, 2, t=0.013, gap=0.018, sub=4, skip=tuple((k, i) for k in range(2) for i in (0, 9)))
+            for k in range(3):
+                tring(f'YPodBand{s}{k}', 0.336, -0.78 + k * 0.78, 0.030, 0.020, 36, M['orange'] if k == 1 else M['hullDark'])
+            with placed(matrix=facing(T(0.24, 0.258, 0.4), T(0.7, 0.72, 0), T(-0.72, 0.7, 0))):
+                stencil('YARD', 0.11, at=(0, -0.004, 0))
             e = 1 if s > 0 else -1
             cap = [(0.33, 0.80), (0.30, 0.90), (0.20, 0.98), (0.10, 1.01), (0.0, 1.02)]
             c = tlathe(f'YPodCap{s}', cap, 36, cap_bottom=False)
             if s < 0:
                 c.rotation_euler = (-math.pi / 2, 0, 0)
-            link(c, M['hull'], smooth_angle=50)
+            link(c, M['quilt'], smooth_angle=50)
             link(tcyl('YPodHatch', 0.085, 0.05, (0, 0, e * 1.02), 20), M['hullDark'], bevel=0.008)
             for k in range(4):
                 with fit((0.334, 0.0, -0.585 + k * 0.39), (1, 0, 0), 2.6):
@@ -494,7 +497,7 @@ def sat_shipyard():
     # Two robot arms riding the top longerons.
     for s in (-1, 1):
         x, z = s * 0.7, s * 1.2
-        link(tbox(f'YArmBase{s}', (0.14, 0.07, 0.22), (x, 0.765, z)), M['decal'], bevel=0.012)
+        link(tbox(f'YArmBase{s}', (0.14, 0.07, 0.22), (x, 0.765, z)), M['orange'], bevel=0.012)
         link(ycyl(f'YArmTurn{s}', 0.055, 0.06, (x, 0.82, z), 18), M['hullDark'], bevel=0.008)
         p = [(x, 0.85, z), (x * 0.7, 1.25, z + 0.25), (x * 0.2, 0.9, z + 0.6), (x * 0.2, 0.76, z + 0.62)]
         for i, r in enumerate((0.032, 0.027, 0.018)):
@@ -503,7 +506,7 @@ def sat_shipyard():
             for t in (0.2, 0.8):
                 q = a.lerp(b, t)
                 d = (b - a).normalized() * 0.012
-                link(tstrut('YArmBand', q - d, q + d, r * 1.2, 14), M['decal'] if t < 0.5 else M['hullDark'])
+                link(tstrut('YArmBand', q - d, q + d, r * 1.2, 14), M['orange'] if t < 0.5 else M['hullDark'])
             link(sphere(f'YArmJ{s}{i}', r * 1.6, T(*b), 14, 8), M['hullDark'])
         for u in (-1, 1):
             link(tstrut('YGrip', p[3], (x * 0.2 + u * 0.03, 0.69, z + 0.62), 0.008, 6), M['steel'])
@@ -552,9 +555,9 @@ def yard_hull():
     for i in range(4):
         a = i / 4 * math.tau + math.pi / 4
         x, y = 0.3 * math.cos(a), 0.3 * math.sin(a)
-        link(tlathe(f'HTank{i}', _capsule_profile(0.17, 1.80, 6), 28, loc=(x, y, 2.2)), M['tank'] if i != 2 else M['foil'])
+        link(tlathe(f'HTank{i}', _capsule_profile(0.17, 1.80, 6), 28, loc=(x, y, 2.2)), M['quilt'] if i != 2 else M['foil'])
         for k in range(4):
-            tring(f'HTankBand{i}{k}', 0.17, 1.55 + k * 0.4333, 0.022, 0.008, 28, M['decal'] if k == 1 else M['seam'], loc=(x, y, 0))
+            tring(f'HTankBand{i}{k}', 0.17, 1.55 + k * 0.4333, 0.022, 0.008, 28, M['orange'] if k == 1 else M['hullDark'], loc=(x, y, 0))
         for z in (1.29, 3.11):
             link(tcyl('HBoss', 0.045, 0.04, (x, y, z), 14), M['steel'], bevel=0.005)
         for z in (1.5, 2.9):
@@ -568,10 +571,10 @@ def yard_hull():
         for z in (3.3, 3.6):
             link(tstrut('HRadArm', (s * 0.12, 0, z), (s * 0.46, 0, z), 0.018, 8), M['truss'])
     # Habitat drum inside its water wall (some armour still to be fitted), and the command section.
-    link(tcyl('HHab', 0.425, 0.9, (0, 0, 4.25), 40), M['aerogel'], bevel=0.02)
-    plates('HHabP', 0.428, 3.83, 4.67, 16, 3, t=0.016, gap=0.02, sub=2, skip=((0, 3), (0, 4), (2, 9), (2, 10), (1, 10), (2, 2), (1, 0), (1, 4), (1, 8), (1, 12)))
+    link(tcyl('HHab', 0.425, 0.9, (0, 0, 4.25), 40), M['quilt'], bevel=0.02)
+    plates('HHabP', 0.428, 3.83, 4.67, 12, 2, t=0.016, gap=0.02, sub=3, skip=((0, 2), (0, 5), (1, 7), (1, 8)) + tuple((k, i) for k in range(2) for i in (0, 3, 6, 9)))
     for i in range(4):
-        a = (i * 4 + 0.5) / 16 * math.tau
+        a = (i * 3 + 0.5) / 12 * math.tau
         with fit(polar(0.434, a, 4.25), (math.cos(a), math.sin(a), 0), 2.2):
             window(F0, FY, 0.05, 0.06, M['window'] if i % 2 else M['warm'])
     link(tlathe('HCommand', [(0.29, 4.7), (0.29, 5.0), (0.2, 5.25), (0.1, 5.35), (0.0, 5.36)], 36, cap_bottom=True), M['hull'], smooth_angle=40)
@@ -600,7 +603,7 @@ def probe():
         for i in range(12):
             a = i / 12 * math.tau
             link(tbox('PBolt', (0.003, 0.005, 0.005), (0.0885 * math.cos(a), y, 0.0885 * math.sin(a))), M['steel'])
-    link(ylathe('PBand', [(0.0865, 0.44), (0.0865, 0.47)], 32, cap_top=False, cap_bottom=False), M['decal'])
+    link(ylathe('PBand', [(0.0865, 0.44), (0.0865, 0.47)], 32, cap_top=False, cap_bottom=False), M['orange'])
     # Sampling ports, a sensor window and an access panel around the instrument body.
     for i in range(6):
         a = i / 6 * math.tau + 0.2
@@ -610,14 +613,14 @@ def probe():
         link(n, M['black'] if i % 2 else M['steel'], bevel=0.0015)
         o = tbox('PPanel', (0.005, 0.045, 0.042), (0, 0, 0))
         o.matrix_basis = Matrix.Translation(T(*(d * 0.0845 + Vector((0, 0.495 if i % 2 else 0.565, 0))))) @ Matrix.Rotation(-a, 4, 'Z')
-        link(o, M['tank'] if i % 2 else M['hullDark'], bevel=0.0015)
+        link(o, M['white'] if i % 2 else M['hullDark'], bevel=0.0015)
     link(ylathe('PBand2', [(0.088, 0.62), (0.088, 0.66)], 32, cap_top=False, cap_bottom=False), M['seam'])
     link(ylathe('PAft', [(0.085, 0.66), (0.1, 0.7), (0.13, 0.77), (0.16, 0.84), (0.16, 0.9), (0.1, 0.92), (0.0, 0.93)], 36), M['foil'], smooth_angle=40)
     for y in (0.842, 0.898):
         link(ylathe('PAftHoop', [(0.16, y - 0.005), (0.166, y - 0.005), (0.166, y + 0.005), (0.16, y + 0.005)], 36, cap_top=False, cap_bottom=False), M['hullDark'])
     for i in range(4):
         a = i / 4 * math.tau
-        for (sx, sy, sz, y, q, m) in ((0.12, 0.17, 0.010, 0.655, 0.155, M['hull']), (0.03, 0.22, 0.016, 0.66, 0.105, M['hullDark']), (0.012, 0.17, 0.014, 0.655, 0.218, M['decal'])):
+        for (sx, sy, sz, y, q, m) in ((0.12, 0.17, 0.010, 0.655, 0.155, M['hull']), (0.03, 0.22, 0.016, 0.66, 0.105, M['hullDark']), (0.012, 0.17, 0.014, 0.655, 0.218, M['orange'])):
             fin = tbox(f'PFin{i}', (sx, sy, sz), (math.cos(a) * q, y, math.sin(a) * q))
             fin.rotation_euler = (0, 0, -a)
             link(fin, m, bevel=0.003)
