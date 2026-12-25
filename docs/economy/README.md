@@ -25,8 +25,9 @@ The auto-player held back fuel by refusing requests; the budget now flies what f
 
 | Feature | Opens when | Introduced by |
 | --- | --- | --- |
-| 請求 tab | first outpost, ark in orbit | communications officer |
+| 請求 tab | first outpost, ark in orbit | the ark's AGI 守夜 |
+| 晝夜 card and what to do about the night (worlds with long nights) | an outpost's sunset is under 7 sols away, or it is already night there | the ark's AGI 守夜 |
 | 方針 tab | 12 people on the ground, or a crisis in sight | first officer |
-| 運力分配 (the 請求 tab becomes 運力) | second outpost, or 40 people on the ground | supply officer |
+| 運力分配 (the 請求 tab becomes 運力) | second outpost, or 40 people on the ground | the ark's AGI 守夜 |
 | 分配方式 card | an outpost with 12 adults, 20 sols old | that outpost's manager |
 | 網路 tab | second outpost | the new outpost's manager |

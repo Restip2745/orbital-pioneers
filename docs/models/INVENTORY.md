@@ -18,6 +18,8 @@
 | 登陸艇 | `models.ts` `buildLander()` | 已換成 `lander.glb.gz`（舊的圓台＋圓錐留作讀取失敗時的備援） | 下降時近看約 25 m，也以 0.09 倍停靠在方舟上 | **已完成** |
 | 引擎火焰 | `models.ts` `buildFlame()` | 加法混色圓錐 | 下降時 | 低，之後改用 shader 比較好 |
 | 探測器 | `models.ts` `buildProbe()` | 已用 `orbital.glb.gz` 的 `Probe` 製作：穿透式探測器（鎢鼻錐、儀器段、留在地表的後段與天線） | 約 3 m | **已完成** |
+| 生活工坊 | `models.ts` `buildBuildingBase()` | 借用研究站 `B_lab`，外面加幾個貨櫃 | 基地視角 | 低，可做專屬模型 |
+| 再生燃料電池站（米倫 g） | `models.ts` `buildBuildingProcedural()` 的 `fuelcell` | 程式拼的基本形狀 | 基地視角 | 低，可做專屬模型 |
 | 地面建築（24 種：前哨、居住艙、覆土屏蔽、太陽能、反應爐、整流天線、冰礦、大氣處理、溫室、Sabatier、礦場、化工、製造廠、登陸墊、中繼塔、人工子宮、溫室氣體工廠、深層鑽井、物流站、研究站、機器人廠、無塵室、重型發射場、質量投射器） | `models.ts` `buildBuilding()` | 已換成 `buildings.glb.gz` 的 `B_<id>`（原本的基本形狀留作備援） | 基地視角，每格約 1 × 1 單位 | **已完成** |
 | 施工鷹架 | `baseSite.ts` `ConstructionSite` | 已用 `buildings.glb.gz` 的 `Scaffold` 製作，依建築高度縮放 | 施工中 | **已完成** |
 | 行星 | `planetMesh.ts`、`scene.ts` | 程序化地形高度＋貼圖、大氣、沙塵層 | 全畫面 | 不換，本來就是程序生成 |
@@ -31,9 +33,9 @@
 ## 登陸艇（已接進遊戲）
 
 - 腳本：`tools/blender/lander.py`（Blender 5.3 無頭執行，完全可重現）
-- 輸出：`src/models/lander.glb.gz`（約 28,000 個三角形、350 KB）
-- 預覽：`docs/models/lander_hero.jpg`、`lander_rear.jpg`
-- 規格和 `buildLander()` 相同：腳底 y = 0、向上 +Y、高約 1 單位、窗戶朝 +Z，所以之後可以直接替換。
+- 輸出：`src/models/lander.glb.gz`（約 26,000 個三角形、330 KB）
+- 預覽：`lander_hero.jpg`、`lander_rear.jpg`；遊戲內截圖 `lander_ingame.jpg`
+- 規格和 `buildLander()` 相同：腳底 y = 0、向上 +Y、高約 1 單位、窗戶朝 +Z，新版可以直接替換。
 
 重新產生：
 
@@ -77,7 +79,7 @@
 ## 地面建築套件、連通道路與工地
 
 - 腳本：`tools/blender/buildings.py`
-- 輸出：`src/models/buildings.glb.gz`（約 2.3 MB）：24 個 `B_<id>` 建築，佔地在 ±0.5 內（1 單位約 60 m），地面在 y = 0；另有工地用的塔吊 `CraneMast` 和可旋轉的 `CraneJib`。
+- 輸出：`src/models/buildings.glb.gz`（約 2.6 MB）：24 個 `B_<id>` 建築，佔地在 ±0.5 內（1 單位約 60 m），地面在 y = 0；另有工地用的塔吊 `CraneMast` 和可旋轉的 `CraneJib`。
 - 連通（`src/render/baseSite.ts` `buildLinks()`）：每棟建築連到最靠近基地中心的鄰居，形成樹狀路網，不會有重複的路。開工就先鋪路，兩端都蓋好後再接上架高的管線（水和燃料，以及金色熱迴路）；兩端都是加壓建築時，再加一條有燈的白色加壓走道。
 - 工地（`ConstructionSite`）：前 10% 進度只有地基和角樁，之後建築本體依進度由下往上長出來（用裁切平面切在目前高度），外面搭著鷹架；塔吊會轉動，兩台工程車繞著工地跑。完工後工地設施自動撤掉。
 - 預覽：`buildings_sheet.jpg`、`buildings_closeup.jpg`；遊戲內截圖 `buildings_ingame.jpg`。
