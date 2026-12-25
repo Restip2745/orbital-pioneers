@@ -10,6 +10,7 @@ import type { Game } from './game'
 import type { BaseState } from './state'
 import type { Person } from './roster'
 import { REFORM } from './regime'
+import { AGI } from '../data/agi'
 
 export type FeatureId = 'requests' | 'lift' | 'policy' | 'sharing' | 'network' | 'night'
 type Stored = Exclude<FeatureId, 'lift'>
@@ -29,13 +30,13 @@ interface Feature {
   due(g: Game): boolean
   /** The outpost it is about; its manager speaks when nobody aboard fits. */
   base(g: Game): BaseState | undefined
-  /** Who aboard the ark introduces it (a role pattern). Missing = the outpost's manager. */
+  /** Who aboard the ark introduces it (a role pattern, or the AGI for lists and figures). Missing = the outpost's manager. */
   crew?: string
 }
 
 /** In the order they are introduced when several are due. */
 export const FEATURES: Feature[] = [
-  { id: 'requests', due: g => g.state.bases.length > 0 && !g.state.ship.landed, base: newest, crew: '通訊' },
+  { id: 'requests', due: g => g.state.bases.length > 0 && !g.state.ship.landed, base: newest, crew: AGI.role },
   // The first long night is drawing in on an outpost (worlds that turn slowly).
   { id: 'night', due: g => !!benighted(g), base: benighted, crew: '工程|系統|領航' },
   {
@@ -83,7 +84,8 @@ export function stepUnlocks(g: Game): void {
 export function introducer(g: Game, id: FeatureId): { who?: Person; base?: BaseState } {
   const f = FEATURES.find(x => x.id === id)
   const base = f ? f.base(g) : biggest(g)
-  const role = f ? f.crew : '補給|大副|船長'
+  const role = f ? f.crew : AGI.role
+  if (role === AGI.role) return { who: AGI, base }
   const crew = g.state.ship.landed ? [] : g.peopleAt('ship')
   // The first role in the pattern that is aboard.
   const who = role?.split('|').map(r => crew.find(p => p.role.includes(r))).find(Boolean)

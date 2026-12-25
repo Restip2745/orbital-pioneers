@@ -1079,3 +1079,26 @@ body.cine-on #hud, body.cine-on #toasts, body.cine-on #tip { opacity: 0; pointer
 @media (min-width: 821px) and (max-width: 1150px) and (min-height: 501px) {
   #hud:not(.lo) #wxpill:has(.heat) { left: 372px; transform: none; }
 }
+
+/* The ark's AGI (ui/agi.ts): a light pattern in the accent colour of the look, never a face. */
+.agi-mark { color: var(--accent); }
+.agi-bg { fill: #0d0b14; }
+.agi-halo { fill: none; stroke: currentColor; stroke-width: 0.8; opacity: 0.28; } .agi-halo.in { opacity: 0.16; }
+.agi-ring { fill: none; stroke: currentColor; stroke-width: 1.6; opacity: 0.75; }
+.agi-bars path { stroke: currentColor; stroke-width: 2.4; opacity: 0.85; transform-origin: 0 0; }
+.agi-line { fill: none; stroke: currentColor; stroke-width: 2.4; }
+.agi-sun { fill: currentColor; opacity: 0.9; animation: agi-breathe 4.5s ease-in-out infinite; }
+.agi-mark.talk .agi-bars path { animation: agi-talk 0.46s ease-in-out var(--d) infinite alternate; }
+@keyframes agi-talk { from { transform: scale(0.97); opacity: 0.45; } to { transform: scale(1.14); opacity: 1; } }
+@keyframes agi-breathe { 50% { opacity: 0.55; } }
+.agi-ic { width: 16px; height: 16px; flex: none; color: var(--accent); vertical-align: -3px; }
+.pf.agi { display: inline-grid; place-items: center; background: #0d0b14; } .pf.agi .agi-ic { width: 80%; height: 80%; }
+#tutorial .tut-head { align-items: center; }
+.agi-note { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 6px; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: rgba(0, 0, 0, 0.22); line-height: 1.55; }
+.agi-note > .agi-ic { width: 26px; height: 26px; margin-top: 1px; }
+.agi-note > div { flex: 1; min-width: 0; }
+.agi-note p { margin: 2px 0; font-size: var(--fs-body); }
+.agi-note small { color: var(--muted); font-size: var(--fs-sm); }
+.agi-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: var(--fs-sm); } .agi-h b { color: var(--accent); }
+.sure.high { color: var(--good); } .sure.mid { color: var(--warn); } .sure.low { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .agi-sun, .agi-mark.talk .agi-bars path { animation: none; } }
