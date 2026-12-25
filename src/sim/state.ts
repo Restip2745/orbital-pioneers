@@ -150,6 +150,8 @@ export interface BaseState {
   stock: Stock
   /** Share of sunlight lost to dust or frost on the solar panels (see sim/weather.ts). */
   soil?: number
+  /** The storm this outpost was last warned of. */
+  stormWarned?: number
   /** Bad weather already noted in the log (condition id). */
   wxSaid?: string
   /** What has cut its robots off from the ark's AGI, while a relay satellite or the landed ark would otherwise keep them linked (sim/comms.ts). */
@@ -453,6 +455,8 @@ export interface StormObs {
   vLon: number
   /** When it was last seen. */
   t: number
+  /** How fast it was growing between the last two sightings, rad/s. */
+  grow?: number
   global?: boolean
 }
 

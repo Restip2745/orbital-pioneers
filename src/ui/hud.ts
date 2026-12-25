@@ -10,7 +10,7 @@ import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
 import { ROLE_INFO, FIND_INFO, reconRole, reconPreview, findAt } from '../sim/recon'
 import type { Game, UnitReport } from '../sim/game'
-import { FUEL_RUN_MIN_GAIN, ITEMS, RESEARCH, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
+import { FUEL_RUN_MIN_GAIN, ITEMS, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
 import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
@@ -1061,7 +1061,7 @@ export class Hud {
         buttons = gotIt
       } else {
         const p = g.predictStorm(o, g.state.t)
-        const ahead = g.hasWeatherSat ? 3 : 5
+        const ahead = g.hasWeatherSat ? g.stormLead : 5
         const tg = g.stormTargets(o, ahead)
         const now = { bases: g.state.bases.filter(b => g.tileInStorm(b.col, b.row, p)) }
         const speed = Math.hypot(o.vLat, o.vLon) * g.planet.radiusKm
@@ -1094,11 +1094,12 @@ export class Hud {
         desc = '偵查隊已經不在地面上了。'
         buttons = gotIt
       } else {
-        const o = g.knownStormAt(m.col, m.row, g.hasWeatherSat ? 3 : 1)
+        const coming = g.stormComing(m.col, m.row)
+        const o = coming?.storm
         const left = (m.phaseEnd - g.state.t) / g.solSeconds
         const sup = m.supplyUntil ? (m.supplyUntil - g.state.t) / g.solSeconds : 0
         const ppl = g.peopleAt(`m${m.id}`)
-        desc = `${g.hasWeatherSat ? '氣象衛星' : esc(g.tier.ship.name)}預報${g.state.crisis?.phase === 'warn' && !o ? `「${crisisDef(g)?.name}」` : '沙塵暴'}將在 ${g.state.crisis?.phase === 'warn' && !o ? 2 : g.hasWeatherSat ? 3 : 1} sol 內抵達偵查隊所在的 ${g.tileName(m.col, m.row)}。
+        desc = `${g.hasWeatherSat ? '氣象衛星' : esc(g.tier.ship.name)}預報${g.state.crisis?.phase === 'warn' && !o ? `「${crisisDef(g)?.name}」` : '沙塵暴'}將在 ${g.state.crisis?.phase === 'warn' && !o ? 2 : Math.ceil(coming?.sols ?? 1)} sol 內抵達偵查隊所在的 ${g.tileName(m.col, m.row)}。
           沙塵暴中登陸艇無法起飛，隊員只能靠避難補給撐到它離開。${o && !o.global ? `這場沙塵暴半徑約 ${f0(o.radius * g.planet.radiusKm)} km。` : ''}`
         body = `${ppl.length ? `<div class="chips">${ppl.map(p => chip(p)).join('')}</div>` : ''}
           ${grid([
@@ -1273,7 +1274,7 @@ export class Hud {
     }
     if (['recon', 'outpost', 'transport', 'request', 'build'].includes(d.kind)) {
       const now = g.knownStormAt(d.col, d.row)
-      const soon = now ? undefined : g.knownStormAt(d.col, d.row, g.hasWeatherSat ? 3 : 1)
+      const soon = now ? undefined : g.stormComing(d.col, d.row)
       if (now || soon) body = `<div class="card warnlist">${icon('risk')}${now ? '這裡目前被沙塵暴籠罩，登陸艇會在軌道上等到能見度恢復才降落。' : '預報沙塵暴即將抵達這裡，降落或停留期間可能被困。'}</div>` + body
     }
     if (['probe', 'recon', 'outpost', 'transport', 'request', 'build', 'uplift', 'airlift'].includes(d.kind)) body += launchWeather(g, d.col, d.row)
@@ -1554,7 +1555,7 @@ export class Hud {
     const s = g.state
     const obs = s.stormObs ?? []
     const sat = g.hasWeatherSat
-    const src = sat ? '氣象衛星即時追蹤，風暴預警 3 sol' : `${esc(g.tier.ship.name)}經過時更新，風暴預警 1 sol`
+    const src = sat ? `氣象衛星即時追蹤，風暴預警 ${g.stormLead} sol` : `${esc(g.tier.ship.name)}經過時更新，風暴預警 ${g.stormLead} sol`
     const rows = obs.map(o => {
       const p = g.predictStorm(o, s.t)
       const age = (s.t - o.t) / g.solSeconds
@@ -1647,7 +1648,7 @@ export class Hud {
       ${this.weatherSection()}
       <h3>環境研究 <span class="num muted">${f1(g.state.research)} 點</span></h3>
       <div class="hint">偵查隊與地面人員會持續累積研究點數。</div>
-      ${RESEARCH.map(r => `<div class="card compact" data-tip="${esc(r.name)}|${esc(r.effect)}"><div class="title"><b>${r.name}</b><span class="badge ${g.state.unlocked.includes(r.id) ? 'good' : ''}">${g.state.unlocked.includes(r.id) ? '已解鎖' : r.at + ' 點'}</span></div></div>`).join('')}
+      ${g.researchList().map(r => `<div class="card compact" data-tip="${esc(r.name)}|${esc(r.effect)}"><div class="title"><b>${r.name}</b><span class="badge ${g.state.unlocked.includes(r.id) ? 'good' : ''}">${g.state.unlocked.includes(r.id) ? '已解鎖' : r.at + ' 點'}</span></div></div>`).join('')}
     `
   }
 
@@ -2054,7 +2055,7 @@ export class Hud {
       const linked = s.bases.length
       const cutOff = s.bases.filter(b => agiCut(g, b))
       const say = id === 'relay' ? `中繼鏈路正常，${linked > cutOff.length ? `${linked - cutOff.length} 座哨站在線，` : ''}地面機器人隨時都有${AGI_NAME}協助。${cutOff.length ? `${cutOff.map(b => `「${b.name}」`).join('、')}因為天災暫時斷網，機器人先用本地模型工作。` : ''}`
-        : id === 'weathersat' ? `全球雲圖更新中，${obs ? `目前追蹤 ${obs} 場沙塵暴` : '目前沒有看到沙塵暴'}，沙塵暴可提前 3 sol 預警，各地天氣能預報 6 sol。`
+        : id === 'weathersat' ? `全球雲圖更新中，${obs ? `目前追蹤 ${obs} 場沙塵暴` : '目前沒有看到沙塵暴'}，沙塵暴可提前 ${g.stormLead} sol 預警，各地天氣能預報 6 sol。`
         : id === 'powersat' ? `微波輸電運作中，總功率 ${f0(def.beamedPowerKw ?? 0)} kW，分給有整流天線的哨站。`
         : `${def.name}運作正常。`
       return `${head(def.name, '運作中的軌道設施')}<div class="panel-body">

@@ -2501,7 +2501,7 @@ export class SceneView {
     }
     if (g.terrain.tidal) this.drawTwilightBand(ctx)
     // Dust storms (as observed) and where they are forecast to be.
-    const ahead = g.hasWeatherSat ? 3 : 1
+    const ahead = g.stormLead
     const ell = (lat: number, lon: number, r: number) => {
       const cx = (lon / (Math.PI * 2)) * OVERLAY_W
       const cy = ((Math.PI / 2 - lat) / Math.PI) * OVERLAY_H

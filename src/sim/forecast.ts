@@ -80,7 +80,7 @@ export function forecastRecon(g: Game, col: number, row: number, robots: number,
   if (robots + roles.length < 1) return null
   const pv = reconPreview(g, col, row, robots, roles, stay)
   const risk = g.landingRisk(col, row) * pv.traits.landingMul
-  const storm = g.knownStormAt(col, row, g.hasWeatherSat ? 3 : 1)
+  const storm = g.stormComing(col, row)
   return {
     text: `平安著陸的機會約 ${safe(risk)}，${stay} sol 內大概能查完 ${pv.tiles} 個區域。${storm ? '但風暴正在接近，我建議等它過去。' : ''}`,
     sure: storm ? 'low' : known(g, col, row) ? 'high' : 'mid',
