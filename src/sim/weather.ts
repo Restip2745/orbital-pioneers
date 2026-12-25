@@ -344,6 +344,9 @@ const hasPanels = (g: Game, b: BaseState) => b.buildings.some(x => x.done && g.b
 /** Share of sunlight lost to dust or frost on an outpost's panels. */
 export const soiling = (b: BaseState): number => b.soil ?? 0
 
+/** Do panels gather dust or frost on this world? */
+export const panelsSoil = (g: Game): boolean => !!field(g).def.soils
+
 /** What covers the panels on this world. */
 export const soilName = (g: Game): string => (g.planet.airless ? '冰晶' : '灰塵')
 
@@ -360,11 +363,13 @@ export function cleanPanels(g: Game, b: BaseState): string {
 
 /** Once a step: panels gather dust, notable weather goes into the log. */
 export function stepWeather(g: Game, dtSols: number): void {
-  const soils = field(g).def.soils
+  const soils = panelsSoil(g)
+  const shield = g.state.unlocked.includes('dustShield') ? 0.2 : 1
   for (const b of g.state.bases) {
     const wx = weatherAt(g, b.col, b.row)
     if (soils && hasPanels(g, b)) {
-      b.soil = Math.max(0, Math.min(MAX_SOIL, soiling(b) + (wx.kind.soil ?? 0) * wx.k * dtSols))
+      const gain = wx.kind.soil ?? 0
+      b.soil = Math.max(0, Math.min(MAX_SOIL, soiling(b) + gain * (gain > 0 ? shield : 1) * wx.k * dtSols))
       if (b.soil > AUTO_CLEAN && g.isAuto(b) && !wx.storm) cleanPanels(g, b)
     }
     // Storms announce themselves; bad days are worth a line, once each.

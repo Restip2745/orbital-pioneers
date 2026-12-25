@@ -74,7 +74,7 @@ export const GRAVEN: PlanetArchetype = {
   // Landing early is the plan here: the pods come down braced and running, and people are woken as the ground can take them.
   arkPodsLand: true,
   rename: [
-    ['全球性沙塵暴', '全球性風暴季'], ['沙塵暴中太陽能輸出由 20% 提高到 40%', '雷暴中太陽能輸出由 30% 提高到 50%'],
+    ['全球性沙塵暴', '全球性風暴季'],
     ['沙塵暴', '雷暴'], ['沙塵散了', '雷雨停了'], ['沙塵', '暴雨'],
     ['過氯酸鹽', '硫化物'], ['風化層燒結', '玄武岩燒結'], ['風化層', '土壤'],
     ['甲烷液氧', '艇用液氫'], ['Sabatier 燃料廠', '電解製氫廠'], ['Sabatier', '電解製氫廠'],
