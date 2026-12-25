@@ -9,6 +9,7 @@ import arkUrl from '../models/ark.glb.gz?url'
 import buildingsUrl from '../models/buildings.glb.gz?url'
 import orbitalUrl from '../models/orbital.glb.gz?url'
 import worldsUrl from '../models/worlds.glb.gz?url'
+import oceanUrl from '../models/ocean.glb.gz?url'
 import vehiclesUrl from '../models/vehicles.glb.gz?url'
 
 /**
@@ -21,7 +22,7 @@ const templates = new Map<string, THREE.Object3D>()
 /** Animation clips, named `<Model>_<Action>` in Blender (e.g. Astronaut_Walk). */
 const clips = new Map<string, THREE.AnimationClip>()
 
-const FILES = [crewUrl, landerUrl, arkUrl, buildingsUrl, orbitalUrl, worldsUrl, vehiclesUrl]
+const FILES = [crewUrl, landerUrl, arkUrl, buildingsUrl, orbitalUrl, worldsUrl, oceanUrl, vehiclesUrl]
 
 let loading: Promise<void> | null = null
 

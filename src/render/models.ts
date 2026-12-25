@@ -391,15 +391,16 @@ export function setWorldStyle(style: PlanetArchetype['style']): void {
   regolith.color.setHex(worldStyle === 'lunar' ? 0x85827e : 0x8a5a40)
 }
 
-const greyed = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>()
+const greyed = { lunar: new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>(), ocean: new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>() }
 
-/** Soil heaped on and dug up around the buildings is painted rust red in the model files; on a grey moon it is grey. */
+/** Soil heaped on and dug up around the buildings is painted rust red in the model files; on a grey moon it is grey, and on decks at sea there is none: not even red dust on the concrete. */
 function greySoil(root: THREE.Object3D): THREE.Object3D {
+  const sea = worldStyle === 'ocean', done = greyed[sea ? 'ocean' : 'lunar'], limit = sea ? 1.08 : 1.7
   root.traverse(o => {
     const m = o as THREE.Mesh
     const col = m.isMesh && !Array.isArray(m.material) && m.material.name.startsWith('grain') ? m.geometry.getAttribute('color') : null
     if (!col) return
-    let geo = greyed.get(m.geometry)
+    let geo = done.get(m.geometry)
     if (!geo) {
       geo = new THREE.BufferGeometry()
       geo.index = m.geometry.index
@@ -408,7 +409,7 @@ function greySoil(root: THREE.Object3D): THREE.Object3D {
       for (let i = 0; i < col.count; i++) {
         const r = col.getX(i), g = col.getY(i), b = col.getZ(i)
         // Only the reddish parts: concrete and rubber are grey already.
-        const red = r > b * 1.7 ? 1 : 0, l = (0.3 * r + 0.5 * g + 0.2 * b) * 1.7
+        const red = r > b * limit ? 1 : 0, l = (0.3 * r + 0.5 * g + 0.2 * b) * 1.7
         out[i * 3] = red ? l : r
         out[i * 3 + 1] = red ? l * 0.96 : g
         out[i * 3 + 2] = red ? l * 0.91 : b
@@ -416,7 +417,7 @@ function greySoil(root: THREE.Object3D): THREE.Object3D {
       geo.setAttribute('color', new THREE.BufferAttribute(out, 3))
       geo.boundingBox = m.geometry.boundingBox
       geo.boundingSphere = m.geometry.boundingSphere
-      greyed.set(m.geometry, geo)
+      done.set(m.geometry, geo)
     }
     m.geometry = geo
   })
@@ -733,11 +734,25 @@ function buildOceanBuilding(def: string): THREE.Group | null {
 }
 
 /** An ordinary facility on its own piece of deck; a small one if it floats by itself. */
-function onDeck(b: THREE.Group, w = 1.04): THREE.Group {
+function onDeck(b: THREE.Object3D, w = 1.04): THREE.Group {
   const g = new THREE.Group()
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(w, DECK_BOX, w), grey))
-  g.children[0].position.y = -DECK_BOX / 2
+  const raft = cloneModel(w > 0.8 ? 'O_raft' : 'O_raftS')
+  if (raft) g.add(raft)
+  else {
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(w, DECK_BOX, w), grey))
+    g.children[0].position.y = -DECK_BOX / 2
+  }
   g.add(b)
+  return g
+}
+
+/** An ocean facility from the Blender kit (tools/blender/ocean.py) on its deck, or null. */
+function oceanModel(def: string): THREE.Group | null {
+  const model = cloneModel(`O_${def}`)
+  if (!model) return null
+  if (def !== 'seapad') return onDeck(model, def === 'subhab' ? 0.6 : 1.04)
+  const g = new THREE.Group()
+  g.add(model)
   return g
 }
 
@@ -807,7 +822,7 @@ export function buildBuilding(def: string): THREE.Group {
     if (ON_STILTS.has(def)) return onStilts(buildBuildingBase(def))
   }
   if (worldStyle === 'ocean') {
-    const own = buildOceanBuilding(def)
+    const own = oceanModel(def) ?? buildOceanBuilding(def)
     if (own) return own
     return onDeck(buildBuildingBase(def), def === 'wind' || def === 'commtower' ? 0.6 : 1.04)
   }
