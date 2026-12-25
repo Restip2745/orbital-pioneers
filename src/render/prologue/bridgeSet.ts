@@ -201,6 +201,8 @@ export class BridgeSet implements PrologueSet {
     this.fine?.refresh()
   }
 
+  renew(): void { this.fine?.renew() }
+
   before(r: THREE.WebGLRenderer): void { this.fine?.before(r, this.scene, ROOT, [this.holo]) }
 
   setInclination(deg: number): void { this.inc = deg }

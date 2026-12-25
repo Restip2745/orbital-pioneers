@@ -154,6 +154,8 @@ export class Prologue {
       this.space.ark.setModules(this.blueprint().modules, false)
       this.worlds = new WorldsSet(this.planets, mapLook().orbit, low)
       this.stage.onFrame = this.onFrame
+      // Without a picture there is no point in waiting for the film: go on to the next decision.
+      this.stage.onLost = () => { if (this.film) this.endFilm() }
     } catch (e) {
       // No picture to tell the story with (WebGL refused): the plain form still works.
       console.warn('prologue:', e)
@@ -296,6 +298,7 @@ export class Prologue {
     // Suits marked by department for the captain and the watch; the robot as its portrait has it.
     const band = (x: Speaker) => characterOf(x).deptColor
     this.cast = castOf([cap.kind === 'robot' ? '' : band(cap), ...[0, 1, 2].map(i => (watch[i] ? band(watch[i]) : ''))], characterOf(bot).look)
+    this.worlds.dispose()
     this.hero = HeroKit.load()
     const Y = text.years
     const asleep = [g.state.ship.stasis ? `${n0(g.state.ship.stasis)} 名休眠者` : '', g.state.ship.embryos ? `${n0(g.state.ship.embryos)} 個胚胎` : ''].filter(Boolean).join('和')
@@ -330,7 +333,7 @@ export class Prologue {
     ])
     if (this.closed) return
     clear()
-    await this.cut(() => { this.stage.show(this.bridge!, 'orbit'); this.stage.free = true }, () => this.needSet('bridge'))
+    await this.cut(() => { this.stage.show(this.bridge ?? null, 'orbit'); this.stage.free = true }, () => this.needSet('bridge'))
     if (this.closed) return
     this.setOrbit(g)
     this.showOrbit()
@@ -388,7 +391,7 @@ export class Prologue {
 
   /** Run shots one after another; resolves after the last one, or when skipped. */
   private play(shots: Shot[], unskippable = false): Promise<void> {
-    if (this.skipNext && !unskippable) {
+    if ((this.skipNext || this.stage.lost) && !unskippable) {
       this.skipNext = false
       this.q('[data-pl="skip"]').hidden = true
       return Promise.resolve()
@@ -418,8 +421,12 @@ export class Prologue {
       if (!same) this.stage.show(this.setOf(s.set, s.shot), s.shot)
       s.enter?.()
     }
-    if (same) go()
-    else await this.cut(go, () => this.needSet(s.set, s.shot))
+    try {
+      if (same) go()
+      else await this.cut(go, () => this.needSet(s.set, s.shot))
+    } catch (e) {
+      console.warn('prologue shot:', s.shot, e)
+    }
     f.cutting = false
   }
 
@@ -433,11 +440,25 @@ export class Prologue {
     f.done()
   }
 
-  private setOf(id: SetId, shot: string) { return shot === 'robot' && this.hull ? this.hull : id === 'space' ? this.space : id === 'cryo' ? this.cryo! : this.bridge! }
+  private setOf(id: SetId, shot: string) { return shot === 'robot' && this.hull ? this.hull : id === 'space' ? this.space : id === 'cryo' ? this.cryo ?? null : this.bridge ?? null }
+
+  /**
+   * The fine models, or null when they are missing or take too long: the story then goes on, to its
+   * end, with the ordinary ones.
+   */
+  private async models(): Promise<HeroKit | null> {
+    let timer = 0
+    const late = new Promise<null>(r => { timer = window.setTimeout(() => { console.warn('prologue models are late: going on without'); r(null) }, 10000) })
+    const kit = await Promise.race([this.hero!, late])
+    clearTimeout(timer)
+    if (!kit) this.hero = Promise.resolve(null)
+    return kit
+  }
 
   /** Build what a shot needs, while the picture is black. */
   private async needSet(id: SetId, shot = ''): Promise<void> {
-    const kit = await this.hero
+    if (id === 'space' && shot !== 'robot' && shot !== 'stage') return
+    const kit = shot === 'stage' ? null : await this.models()
     if (id === 'cryo' && !this.cryo) {
       this.cryo = kit ? new DeckSet(kit, this.cast, this.host.low) : new CryoSet(this.host.low)
       this.cryo.onCue = c => this.host.sound(c === 'pod' ? 'unload' : 'module')
@@ -469,10 +490,10 @@ export class Prologue {
     if (need) {
       // Nothing to see: leave the whole machine to the work.
       this.stage.stop()
-      await need()
+      await need().catch(e => console.warn('prologue set:', e))
     }
     if (this.closed) return
-    change()
+    try { change() } catch (e) { console.warn('prologue:', e) }
     if (this.game) this.host.warm()
     this.stage.start()
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))

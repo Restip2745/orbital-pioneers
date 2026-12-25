@@ -316,6 +316,8 @@ export class DeckSet implements PrologueSet {
     return this.gaze.view(eye, at, dt, fov, roll + 0.05 * (1 - smooth(2.5, 6, t)))
   }
 
+  renew(): void { this.probed = '' }
+
   before(r: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
     this.helmet.fit(camera)
     if (this.probeKey === this.probed) return
