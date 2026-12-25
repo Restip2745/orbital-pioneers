@@ -18,6 +18,10 @@ export const NERIN: PlanetArchetype = {
   name: '奈琳 h',
   tagline: '整顆星球都是海，沒有一塊陸地。哨站浮在海上，停電就會漂走，金屬要從海水和海底熱泉來。',
   description: '全球海洋行星，很像三十億年前的地球：濃厚的氮氣大氣、2% 二氧化碳，沒有氧氣，也沒有臭氧層擋紫外線。海深 4 到 5 公里，海水溫暖、溶滿了鐵，海底有火山脊、海山和熱泉。大衛星拉出強勁的潮汐。',
+  difficulty: {
+    level: 4, power: 3, supplies: 4, lift: 2, hazards: 4,
+    note: '沒有陸地可以退：甲板、金屬和定位用電都要自己掙，缺一樣就停擺。第一座哨站選有熱泉的淺海山，站穩再往外擴。適合想挑戰的老手。',
+  },
   style: 'ocean',
   radiusKm: 4800,
   gravity: 5.5,
