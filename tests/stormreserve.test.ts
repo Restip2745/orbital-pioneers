@@ -66,6 +66,14 @@ describe('stores for a long storm', () => {
     expect(list.some(a => a.why.includes('沙塵暴最長約 60 sol') || a.why.includes('長沙塵暴中'))).toBe(true)
     expect(list.some(a => a.transport === 'people')).toBe(false)
   })
+
+  it('names a building once in a delivery, but ships materials for each one asked for', () => {
+    const { g, b } = outpost(40)
+    Object.assign(b.stock, { metals: 0, polymers: 0, parts: 0 })
+    const a = baseAdvice(g, b).find(x => x.waitingIds)!
+    expect(new Set(a.waitingFor).size).toBe(a.waitingFor!.length)
+    expect(a.waitingIds!.length).toBeGreaterThan(a.waitingFor!.length)
+  })
 })
 
 function pair(o: { g: Game; b: Game['state']['bases'][number] }): [Game, typeof o.b] { return [o.g, o.b] }
