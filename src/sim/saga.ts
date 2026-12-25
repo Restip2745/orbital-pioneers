@@ -12,6 +12,7 @@
  *  - decisions are remembered: the people involved bring them up later, and
  *    some events come back as follow-ups.
  */
+import { studied } from './research'
 import type { Game } from './game'
 import type { BaseState, GameState } from './state'
 import { levelOf } from './hinterland'
@@ -188,7 +189,7 @@ function stepWear(g: Game, dtSols: number): void {
   const years = dtSols / yearSols(g)
   const rated = g.tier.ship.reactorKw
   const load = Math.max(0.2, Math.min(1, sh.powerUse / Math.max(1, rated)))
-  let wear = WEAR_PER_YEAR * (0.6 + 0.4 * load) * years
+  let wear = WEAR_PER_YEAR * (0.6 + 0.4 * load) * years * (studied(g, 'wear') ? 0.85 : 1)
   if (sh.maintain !== false && sh.crew >= 2) {
     const parts = MAINT_PARTS * dtSols
     if (sh.stock.parts >= parts) {

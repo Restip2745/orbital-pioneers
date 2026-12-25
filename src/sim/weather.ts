@@ -8,6 +8,7 @@
  * forecast is a look at the same field a few sols on, blurred by how far
  * ahead it is and whether there is a weather satellite.
  */
+import { studied } from './research'
 import { WEATHER, type AirState, type PlanetWeather, type WeatherKind } from '../data/weather'
 import { liveCrisis } from './crisis'
 import type { Game } from './game'
@@ -273,7 +274,7 @@ export function clearsIn(g: Game, col: number, row: number): number | undefined 
 // ── Forecast ──────────────────────────────────────────────────────────────
 
 /** How many sols ahead the colony can see the weather coming. */
-export const forecastReach = (g: Game): number => (g.hasWeatherSat ? 6 : 3)
+export const forecastReach = (g: Game): number => (g.hasWeatherSat ? 6 : 3) + (studied(g, 'weather') ? 3 : 0)
 
 /** The expected weather some sols from now. Without a satellite, and further ahead, it can be wrong. */
 export function forecastAt(g: Game, col: number, row: number, sols: number): Weather {
@@ -281,7 +282,7 @@ export function forecastAt(g: Game, col: number, row: number, sols: number): Wea
   const t = g.state.t + sols * g.solSeconds
   // The error belongs to the day being forecast and shrinks as that day comes closer.
   const day = Math.floor(t / g.solSeconds)
-  const err = (g.hasWeatherSat ? 0.025 : 0.09) * sols
+  const err = (g.hasWeatherSat ? 0.025 : 0.09) * (studied(g, 'weather') ? 0.5 : 1) * sols
   const blur = { w: err * f.n.noise(day * 0.71 + 0.3, col * 0.13, row * 0.17 + 5.5), v: err * f.n2.noise(day * 0.67 + 0.4, col * 0.13, row * 0.17 + 9.5) }
   const wx = ordinary(g, col, row, t, blur)
   // Observed storms carried forward; a crisis already here lasts to its end.

@@ -1101,7 +1101,7 @@ const SCENES: Record<string, SceneFn> = {
 }
 
 /** Dialog kinds with no scene of their own borrow one. */
-const ALIAS: Record<string, string> = { crowd: 'people', pioneer: 'recon', stormnew: 'storm', migrate: 'shuttle', airlift: 'shuttle', uplift: 'shuttle', transport: 'shuttle', rescue: 'shuttle' }
+const ALIAS: Record<string, string> = { crowd: 'people', study: 'discovery', pioneer: 'recon', stormnew: 'storm', migrate: 'shuttle', airlift: 'shuttle', uplift: 'shuttle', transport: 'shuttle', rescue: 'shuttle' }
 
 export function stageKind(kind: string): string {
   const k = ALIAS[kind] ?? kind

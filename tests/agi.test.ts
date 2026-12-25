@@ -40,12 +40,12 @@ describe('forecasts', () => {
     const g = world()
     const b = g.foundBase(20, 14, '甲', 4, 0, { food: 100, water: 100, oxygen: 1 })
     b.rates.net = { ...b.rates.net, food: -0.0024, water: -0.002, oxygen: -0.1 }
-    expect(firstToRunOut(b)).toEqual({ k: 'oxygen', sols: 10 })
-    expect(firstToRunOut(b, load({ stock: { oxygen: 1 } }))!.sols).toBeCloseTo(20)
-    expect(firstToRunOut(b, load({ colonists: 8 }))!.sols).toBeLessThan(10)
+    expect(firstToRunOut(g, b)).toEqual({ k: 'oxygen', sols: 10 })
+    expect(firstToRunOut(g, b, load({ stock: { oxygen: 1 } }))!.sols).toBeCloseTo(20)
+    expect(firstToRunOut(g, b, load({ colonists: 8 }))!.sols).toBeLessThan(10)
     expect(forecastStores(g, b)?.text).toContain('氧氣')
     b.rates.net = { ...b.rates.net, food: 1, water: 1, oxygen: 1 }
-    expect(firstToRunOut(b)).toBeNull()
+    expect(firstToRunOut(g, b)).toBeNull()
     expect(forecastStores(g, b)).toBeNull()
   })
 

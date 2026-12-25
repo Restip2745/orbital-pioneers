@@ -11,6 +11,7 @@
  * here (milestone 突破重力井). It also puts up a relay satellite if the colony
  * has none, so ground bases far apart can talk again.
  */
+import { localGain } from './research'
 import type { Game } from './game'
 import type { BaseState } from './state'
 
@@ -27,6 +28,9 @@ export interface LiftoffState {
   relay?: boolean
 }
 
+/** Hydrogen the first flight burns, t. */
+export const liftoffFuel = (g: Game): number => Math.round((g.planet.liftoff?.fuelT ?? 0) * localGain(g, 'liftoff'))
+
 /** The launch complex at this outpost, if it is finished and working. */
 function complex(g: Game, b: BaseState) {
   return b.buildings.find(x => x.done && !x.broken && (x.downUntil ?? 0) <= g.state.t && x.annex === undefined && g.buildingDef(x.def).launch)
@@ -39,7 +43,7 @@ export function liftoffNeeds(g: Game, b: BaseState): string[] {
   const out: string[] = []
   const pad = g.tier.buildings.find(d => d.launch)
   if (!complex(g, b)) out.push(`${pad?.name ?? '發射場'}完工並運轉`)
-  if (b.stock.methalox < lo.fuelT) out.push(`艇用液氫 ${Math.floor(b.stock.methalox)} / ${lo.fuelT} t`)
+  if (b.stock.methalox < liftoffFuel(g)) out.push(`艇用液氫 ${Math.floor(b.stock.methalox)} / ${liftoffFuel(g)} t`)
   if (b.stock.parts < LIFTOFF_PARTS) out.push(`零件 ${Math.floor(b.stock.parts)} / ${LIFTOFF_PARTS} t（太空艙）`)
   if ((b.items.electronics ?? 0) < LIFTOFF_ELECTRONICS) out.push(`精密電子 ${Math.floor(b.items.electronics ?? 0)} / ${LIFTOFF_ELECTRONICS}（航電）`)
   if (b.adults < lo.adults + 8) out.push(`至少 ${lo.adults + 8} 名成人（${lo.adults} 人升空）`)
@@ -59,7 +63,7 @@ export function stepLiftoff(g: Game): void {
   // Not into a thunderstorm.
   const b = s.bases.find(x => !liftoffNeeds(g, x).length && !x.rates.inStorm)
   if (!b) return
-  b.stock.methalox -= lo.fuelT
+  b.stock.methalox -= liftoffFuel(g)
   b.stock.parts -= LIFTOFF_PARTS
   b.items.electronics -= LIFTOFF_ELECTRONICS
   const relay = g.tier.orbital.find(o => o.robotEfficiency)
