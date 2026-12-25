@@ -82,28 +82,37 @@ export class LunarField {
 
   /** Flooded with dark basalt, 0–1. */
   mareAt(x: number, y: number, z: number): number {
-    let best = 0
+    // Height, colour and tile data ask about the same spot one after another.
+    const l = this.last
+    if (l.x !== x || l.y !== y || l.z !== z) this.last = { x, y, z, v: this.mare(x, y, z) }
+    return this.last.v
+  }
+
+  private last = { x: NaN, y: NaN, z: NaN, v: 0 }
+
+  private mare(x: number, y: number, z: number): number {
+    // Far from every basin the ragged edge can't reach: no need to work it out.
+    let edge = Infinity
+    for (const b of this.basins) edge = Math.min(edge, Math.acos(Math.max(-1, Math.min(1, x * b.x + y * b.y + z * b.z))) / b.r)
+    if (edge > 1.9) return 0
     const wob = 0.78 * this.n.fbm(x * 2.9 + 31, y * 2.9 - 7, z * 2.9 + 3, 6) + 0.14 * this.n2.fbm(x * 13, y * 13 + 9, z * 13, 3)
-    for (const b of this.basins) {
-      const a = Math.acos(Math.max(-1, Math.min(1, x * b.x + y * b.y + z * b.z))) / b.r
-      best = Math.max(best, 1 - smoothstep(0.78, 0.96, a + wob))
-    }
-    return best
+    return 1 - smoothstep(0.78, 0.96, edge + wob)
   }
 
   /** Normalised height, roughly −1 to 1. */
   height(x: number, y: number, z: number): number {
     const f = 1.7
-    const up = 0.28 + 0.62 * this.n.fbm(x * f + 11, y * f + 7, z * f + 3, 5) + 0.1 * this.n2.fbm(x * 14, y * 14, z * 14, 3)
     const mare = this.mareAt(x, y, z)
+    const up = mare >= 1 ? 0 : 0.28 + 0.62 * this.n.fbm(x * f + 11, y * f + 7, z * f + 3, 5) + 0.1 * this.n2.fbm(x * 14, y * 14, z * 14, 3)
     // Lava found its level: maria are nearly flat, with low wrinkle ridges.
-    const wrinkle = Math.pow(1 - Math.abs(this.n2.noise(x * 6 + 3, y * 6 - 5, z * 6)), 14)
-    let h = up * (1 - mare) + mare * (-0.42 + 0.05 * wrinkle + 0.03 * this.n.noise(x * 5, y * 5, z * 5))
+    const wrinkle = mare <= 0 ? 0 : Math.pow(1 - Math.abs(this.n2.noise(x * 6 + 3, y * 6 - 5, z * 6)), 14)
+    let h = up * (1 - mare) + (mare <= 0 ? 0 : mare * (-0.42 + 0.05 * wrinkle + 0.03 * this.n.noise(x * 5, y * 5, z * 5)))
     // Slumped, overlapped rims: no crater is a perfect circle.
-    const warp = 1 + 0.13 * this.n2.fbm(x * 19 + 4, y * 19, z * 19 - 8, 2)
+    let warp = 0
     for (const c of this.near(x, y, z)) {
       const dot = x * c.x + y * c.y + z * c.z
       if (dot < c.cosReach) continue
+      warp ||= 1 + 0.13 * this.n2.fbm(x * 19 + 4, y * 19, z * 19 - 8, 2)
       const q = Math.acos(Math.min(1, dot)) / c.r * warp
       const flat = Math.min(0.72, c.r * 14)
       // Flat floor (wider in big craters), terraced wall, raised rim thinning outward.

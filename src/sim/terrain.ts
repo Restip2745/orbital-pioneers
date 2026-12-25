@@ -611,10 +611,10 @@ export class Terrain {
         const { lat, lon } = Terrain.center(col, row)
         const hs: number[] = []
         let mare = 0
-        for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
-          const [x, y, z] = dirFromLatLon(lat + a * TILE_DEG * DEG * 0.22, lon + b * TILE_DEG * DEG * 0.22)
+        for (let a = -1.5; a < 2; a++) for (let b = -1.5; b < 2; b++) {
+          const [x, y, z] = dirFromLatLon(lat + a * TILE_DEG * DEG * 0.28, lon + b * TILE_DEG * DEG * 0.28)
           hs.push(this.elevationKm(x, y, z))
-          mare += moon.mareAt(x, y, z) / 25
+          mare += moon.mareAt(x, y, z) / 16
         }
         const mean = hs.reduce((q, h) => q + h, 0) / hs.length
         elev.push(mean)
