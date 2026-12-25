@@ -125,6 +125,8 @@ export class SpaceSet implements PrologueSet {
     this.stale = true
   }
 
+  renew(): void { this.stale = true }
+
   before(r: THREE.WebGLRenderer): void {
     if (!this.stale) return
     this.stale = false

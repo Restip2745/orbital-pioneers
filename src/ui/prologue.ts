@@ -155,6 +155,8 @@ export class Prologue {
       this.space.ark.setModules(this.blueprint().modules, false)
       this.worlds = new WorldsSet(this.planets, mapLook().orbit, low)
       this.stage.onFrame = this.onFrame
+      // Without a picture there is no point in waiting for the film: go on to the next decision.
+      this.stage.onLost = () => { if (this.film) this.endFilm() }
     } catch (e) {
       // No picture to tell the story with (WebGL refused): the plain form still works.
       console.warn('prologue:', e)
@@ -298,6 +300,7 @@ export class Prologue {
     // Suits marked by department for the captain and the watch; the robot as its portrait has it.
     const band = (x: Speaker) => characterOf(x).deptColor
     this.cast = castOf([cap.kind === 'robot' ? '' : band(cap), ...[0, 1, 2].map(i => (watch[i] ? band(watch[i]) : ''))], characterOf(bot).look)
+    this.worlds.dispose()
     this.hero = HeroKit.load()
     const Y = text.years
     const asleep = [g.state.ship.stasis ? `${n0(g.state.ship.stasis)} 名休眠者` : '', g.state.ship.embryos ? `${n0(g.state.ship.embryos)} 個胚胎` : ''].filter(Boolean).join('和')
@@ -319,6 +322,10 @@ export class Prologue {
       { set: 'cryo', shot: 'power', dur: 9.5, enter: () => { clear(); this.boot(g) }, frame: t => this.bootTick(t), lines: [{ at: 0.5, who: AGI, text: '目標接近。反應爐升載，依序重啟各系統。' }] },
       { set: 'cryo', shot: 'open', dur: 8, enter: clear, lines: [{ at: 0.4, who: AGI, text: `喚醒程序開始。第一位：${cap.role}${cap.name}。` }] },
       { set: 'cryo', shot: 'talk', dur: 8.5, lines: [{ at: 0.4, who: cap, text: '……我們到了嗎？' }, { at: 3.6, who: bot, text: `到了，航行 ${Y} 年。先扶著我，${cap.role}，慢慢站。` }] },
+      { set: 'cryo', shot: 'wake', dur: 14, lines: [
+        { at: 0.5, who: AGI, text: '第二位：總指揮。體溫回升，心跳正常。早安，可以睜開眼睛了。' },
+        { at: 6.2, who: cap, text: '總指揮，我們到了。慢慢來，先抓住它的手。' },
+      ] },
       { set: 'cryo', shot: 'crew', dur: 8, enter: () => this.roll(watch), lines: [{ at: 0.6, text: '第一批值勤人員陸續醒來，扶著艙門，重新習慣自己的腳。' }] },
       { set: 'space', shot: 'stage', dur: 11.5, enter: clear, frame: t => { if (t > 4.5) this.reveal(g.planet) }, lines: [
         { at: 0.5, text: '巡航級燒完了最後的燃料，在這裡和方舟分開。' },
@@ -333,7 +340,7 @@ export class Prologue {
     ])
     if (this.closed) return
     clear()
-    await this.cut(() => { this.stage.show(this.bridge!, 'orbit'); this.stage.free = true }, () => this.needSet('bridge'))
+    await this.cut(() => { this.stage.show(this.bridge ?? null, 'orbit'); this.stage.free = true }, () => this.needSet('bridge'))
     if (this.closed) return
     this.setOrbit(g)
     this.showOrbit()
@@ -391,7 +398,7 @@ export class Prologue {
 
   /** Run shots one after another; resolves after the last one, or when skipped. */
   private play(shots: Shot[], unskippable = false): Promise<void> {
-    if (this.skipNext && !unskippable) {
+    if ((this.skipNext || this.stage.lost) && !unskippable) {
       this.skipNext = false
       this.q('[data-pl="skip"]').hidden = true
       return Promise.resolve()
@@ -421,8 +428,12 @@ export class Prologue {
       if (!same) this.stage.show(this.setOf(s.set, s.shot), s.shot)
       s.enter?.()
     }
-    if (same) go()
-    else await this.cut(go, () => this.needSet(s.set, s.shot))
+    try {
+      if (same) go()
+      else await this.cut(go, () => this.needSet(s.set, s.shot))
+    } catch (e) {
+      console.warn('prologue shot:', s.shot, e)
+    }
     f.cutting = false
   }
 
@@ -436,11 +447,25 @@ export class Prologue {
     f.done()
   }
 
-  private setOf(id: SetId, shot: string) { return shot === 'robot' && this.hull ? this.hull : id === 'space' ? this.space : id === 'cryo' ? this.cryo! : this.bridge! }
+  private setOf(id: SetId, shot: string) { return shot === 'robot' && this.hull ? this.hull : id === 'space' ? this.space : id === 'cryo' ? this.cryo ?? null : this.bridge ?? null }
+
+  /**
+   * The fine models, or null when they are missing or take too long: the story then goes on, to its
+   * end, with the ordinary ones.
+   */
+  private async models(): Promise<HeroKit | null> {
+    let timer = 0
+    const late = new Promise<null>(r => { timer = window.setTimeout(() => { console.warn('prologue models are late: going on without'); r(null) }, 10000) })
+    const kit = await Promise.race([this.hero!, late])
+    clearTimeout(timer)
+    if (!kit) this.hero = Promise.resolve(null)
+    return kit
+  }
 
   /** Build what a shot needs, while the picture is black. */
   private async needSet(id: SetId, shot = ''): Promise<void> {
-    const kit = await this.hero
+    if (id === 'space' && shot !== 'robot' && shot !== 'stage') return
+    const kit = shot === 'stage' ? null : await this.models()
     if (id === 'cryo' && !this.cryo) {
       this.cryo = kit ? new DeckSet(kit, this.cast, this.host.low) : new CryoSet(this.host.low)
       this.cryo.onCue = c => this.host.sound(c === 'pod' ? 'unload' : 'module')
@@ -472,10 +497,10 @@ export class Prologue {
     if (need) {
       // Nothing to see: leave the whole machine to the work.
       this.stage.stop()
-      await need()
+      await need().catch(e => console.warn('prologue set:', e))
     }
     if (this.closed) return
-    change()
+    try { change() } catch (e) { console.warn('prologue:', e) }
     if (this.game) this.host.warm()
     this.stage.start()
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))

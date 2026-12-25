@@ -72,6 +72,20 @@ export class WorldsSet implements PrologueSet {
     }
   }
 
+  /** The choice is made: give the memory of all those worlds back. */
+  dispose(): void {
+    this.run++
+    this.scene.traverse(o => {
+      const m = o as THREE.Mesh
+      m.geometry?.dispose()
+      for (const mat of m.material ? [m.material].flat() : []) {
+        const u = (mat as THREE.ShaderMaterial).uniforms ?? {}
+        for (const v of [...Object.values(mat), ...Object.values(u).map(x => x.value)]) if (v instanceof THREE.Texture) v.dispose()
+        mat.dispose()
+      }
+    })
+  }
+
   update(_shot: string, t: number, dt: number, look: Look): View {
     this.clock += dt
     this.at += (this.want - this.at) * (1 - Math.exp(-dt * 3.2))

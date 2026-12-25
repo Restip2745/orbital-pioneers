@@ -189,6 +189,9 @@ export class Rig {
       const back = new V(k * 0.1, 0, -1).applyQuaternion(chest)
       ;({ u, f } = this.solve(sh, a.length(), b.length(), at, back.lerp(pole.normalize(), w)))
       fingers = fingers.lerp(m.reach.fingers, w).normalize()
+      // On the way there the wrist stays nearly straight: the hand turns no faster than the forearm lifts.
+      const off = f.angleTo(fingers), most = 0.3 + 2.9 * w ** 4
+      if (off > most) fingers = f.clone().lerp(fingers, most / off).normalize()
       palm = palm.clone().lerp(m.reach.palm, w).normalize()
     }
     let hinge = new V().crossVectors(u, f)
