@@ -1,9 +1,12 @@
-/** Research on screen: the ark panel's section, and the dialog where the player picks a direction. */
+/**
+ * Research on screen. The basics come by themselves and are listed under 狀態; once there is something to
+ * decide, research sits with the colony's other standing decisions in the 方針 tab and 狀態 keeps one line of it.
+ */
 import { AGI_NAME } from '../data/agi'
 import type { StudyId } from '../data/studies'
 import type { Game } from '../sim/game'
 import { PICK_SOLS, choices, researchRate, studyCase, studyDef, studyList, studySols } from '../sim/research'
-import { nextFeeding } from '../sim/nextgen'
+import { nextFeeding, nextProgress } from '../sim/nextgen'
 import { icon } from './icons'
 import { nextCard } from './nextgen'
 
@@ -36,6 +39,27 @@ export function studySection(g: Game): string {
   return `${head}${now}${nextCard(g)}${done}<div class="meta">基礎研究</div><div class="chips">${g.researchList().map(r => `<span class="chip good" data-tip="${esc(r.name)}|${esc(r.effect)}">${r.name}</span>`).join('')}</div>`
 }
 
+/** Has research moved to the 方針 tab yet? */
+export const studyInPolicy = (g: Game): boolean => !!g.state.study
+
+/** Is there a research decision waiting for the commander? */
+export const studyWaits = (g: Game): boolean => {
+  const st = g.state.study
+  return !!st && ((!st.cur && !!st.offer?.length) || !!g.state.next?.ask)
+}
+
+/** The 狀態 tab's line: what is being studied and how far it is, with the way to the rest. */
+export function studyRow(g: Game): string {
+  if (!studyInPolicy(g)) return studySection(g)
+  const st = g.state.study!, n = g.state.next
+  const d = st.cur ? studyDef(g, st.cur) : undefined
+  const [name, sub] = studyWaits(g) ? [n?.ask ? '下一代 AGI' : '新的研究方向', '等你決定']
+    : nextFeeding(g) ? ['研發下一代 AGI', `這個階段已完成 ${Math.floor(nextProgress(n!) * 100)}%`]
+      : d ? [d.name, `${Math.floor(st.pts[d.id] ?? 0)} / ${d.points} 點，${time(studySols(g, d.id))}`]
+        : ['沒有進行中的研究', '']
+  return `<h3>研究</h3><div class="autorow"><span>${icon((!studyWaits(g) && !nextFeeding(g) && d?.icon) || 'research')}<span class="one"><b>${name}</b>${sub ? `<small class="${studyWaits(g) ? 'warn' : ''}">${sub}</small>` : ''}</span></span><button data-action="lefttab" data-arg="policy">到方針查看</button></div>`
+}
+
 export function studyDialog(g: Game): { title: string; say: string; body: string; buttons: string } {
   const st = g.state.study
   const cur = st?.cur
@@ -52,7 +76,7 @@ export function studyDialog(g: Game): { title: string; say: string; body: string
       : first ? '指揮官，基礎研究都完成了。接下來的研究點數可以集中在一個方向，我依目前的狀況整理了幾個提案。'
         : '上一項研究完成了，接下來可以往這幾個方向走。',
     body: `<div class="evopts">${choices(g).map(card).join('')}</div>
-      <div class="hint">一次研究一項。多蓋地面研究站可以加快進度。${cur ? '' : `${PICK_SOLS} sol 內沒有決定的話，我會先從第一項開始。`}${first ? '之後在「方舟」面板的「狀態」分頁可以查看進度或換方向。' : ''}</div>`,
+      <div class="hint">一次研究一項。多蓋地面研究站可以加快進度。${cur ? '' : `${PICK_SOLS} sol 內沒有決定的話，我會先從第一項開始。`}${first ? '之後在「方舟」面板的「方針」分頁可以查看進度或換方向。' : ''}</div>`,
     buttons: `<button data-action="dlgclose">${cur ? '維持現在的方向' : '晚點再決定'}</button>`,
   }
 }

@@ -7,7 +7,9 @@ import { STOCK_NAMES, type Game } from '../sim/game'
 import type { BaseState } from '../sim/state'
 import { breakable, crisisCargo, crisisDef, evacuees, hardenCost, prepared, readiness, type Readiness } from '../sim/crisis'
 import { POLICIES, policy, policyWait } from '../sim/policy'
+import { unlocked } from '../sim/unlock'
 import { icon } from './icons'
+import { studyInPolicy, studySection } from './study'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -109,7 +111,7 @@ export function crisisCard(g: Game): string {
     <span class="gl"><small>${on ? '危機進行中' : '危機預警'} · ${n ? `${n} 座哨站還沒準備好` : '哨站都準備好了'}</small><b>${esc(def.name)}：${on ? `還有 ${crisisSols(g)} sol 結束` : `${crisisSols(g)} sol 後`}</b></span>${icon('next')}</button>`
 }
 
-/** The 方針 tab: the crisis cycle and the standing policies. */
+/** The 方針 tab: the crisis cycle, the research direction and the standing policies. */
 export function policyPanel(g: Game): string {
   const s = g.state
   const def = crisisDef(g)
@@ -119,7 +121,9 @@ export function policyPanel(g: Game): string {
       <div class="acts"><button class="act primary" data-action="crisis">${icon('shield')}<span><b>${s.crisis.phase === 'on' ? '查看各哨站狀況' : '準備各哨站'}</b><small>加固設施、補足存量、送人回休眠或停工避險</small></span></button></div>`
     : log.length ? `<h3>行星危機</h3><div class="hint">${esc(def.name)}會週期性出現，下一次約在 ${f0(((s.crisisNextT ?? s.t) - s.t) / g.solSeconds)} sol 後。</div>` : ''
   const past = log.length ? `<div class="card compact">${log.map((r, i) => `<div class="title"><span>第 ${i + 1} 次 · 第 ${Math.floor(r.start / g.solSeconds)} sol</span><span class="${r.deaths ? 'bad' : 'good'}">${r.deaths ? `罹難 ${r.deaths} 人` : '無人罹難'}</span></div>`).join('')}</div>` : ''
-  return `${crisis}${past}
+  const research = studyInPolicy(g) ? studySection(g) : ''
+  if (!unlocked(g, 'policy')) return `${crisis}${past}${research}`
+  return `${crisis}${past}${research}
     <h3>長期方針</h3>
     <div class="hint">對所有哨站生效，直到你再改。同一項改過後要等 15 sol 才能再改；事件中的某些選擇也會直接改變方針。</div>
     ${POLICIES.map(d => {

@@ -70,7 +70,7 @@ export function nextDialog(g: Game): View {
         <li><b>驗證：</b>研究點數 ${CHECK_POINTS.self}–${CHECK_POINTS.crew}，由你決定誰來檢查</li>
         <li><b>試行：</b>研究點數 ${TRIAL_POINTS}，在一座哨站至少 ${TRIAL_SOLS} sol</li></ul></div>
         <div class="hint">缺電或缺模組只會變慢，不會中斷。進行期間，研究點數會先投入這裡，也可以隨時改回研究方向。${g.planet.liftoff ? '' : '造第二艘方舟也需要精密電子模組，兩邊會互相競爭。'}</div>
-        ${list(opt('go', '同意，開始設計', '你隨時可以在「方舟」面板的「狀態」分頁查看進度。', true), opt('later', '先不要', `大約 ${OFFER_WAIT} sol 後我會再問一次，也可以從面板提早開始。`, false, 'clock'))}`,
+        ${list(opt('go', '同意，開始設計', '你隨時可以在「方舟」面板的「方針」分頁查看進度。', true), opt('later', '先不要', `大約 ${OFFER_WAIT} sol 後我會再問一次，也可以從面板提早開始。`, false, 'clock'))}`,
       buttons: '',
     }
     case 'flaw': return {

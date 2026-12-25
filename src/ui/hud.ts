@@ -35,7 +35,7 @@ import type { StudyId } from '../data/studies'
 import { chooseStudy, studyDef } from '../sim/research'
 import { nextDialog } from './nextgen'
 import { answerNext, toggleScope, type NextScope } from '../sim/nextgen'
-import { studyDialog, studySection } from './study'
+import { studyDialog, studyInPolicy, studyRow, studyWaits } from './study'
 import { playArkCine } from './arkCine'
 import { confirmLanding } from './landing'
 import { landArk } from '../sim/landing'
@@ -421,7 +421,7 @@ export class Hud {
       case 'help': this.ctl.openHelp(); break
       case 'music': this.ctl.toggleMusic(); break
       case 'tutorial': this.tutorial.open(); break
-      case 'lefttab': this.leftTab = arg as LeftTab; this.renderLeft(); if (!this.phone && !this.open.left) this.showDrawer('left'); break
+      case 'lefttab': this.leftTab = arg as LeftTab; this.renderLeft(); this.left.querySelector('.panel-body')?.scrollTo(0, 0); if (!this.phone && !this.open.left) this.showDrawer('left'); break
       case 'logtoggle':
         if (this.phone) { this.showDrawer(this.drawer === 'log' ? null : 'log'); break }
         this.logOpen = !this.logOpen
@@ -1632,7 +1632,7 @@ export class Hud {
     const lift = unlocked(g, 'lift')
     const tabs: [LeftTab, string][] = [['status', '狀態'], ['orbit', '軌道'], ['fab', '製造']]
     if (lift || unlocked(g, 'requests')) tabs.push(['requests', `${lift ? '運力' : '請求'}${nReq ? ` <span class="badge warn">${nReq}</span>` : ''}`])
-    if (unlocked(g, 'policy')) tabs.push(['policy', `方針${g.state.crisis ? ' <span class="badge warn">!</span>' : ''}`])
+    if (unlocked(g, 'policy') || studyInPolicy(g)) tabs.push(['policy', `方針${g.state.crisis || studyWaits(g) ? ' <span class="badge warn">!</span>' : ''}`])
     tabs.push(['saga', '主線'])
     if (!tabs.some(([k]) => k === this.leftTab)) this.leftTab = 'status'
     let body = ''
@@ -1664,7 +1664,7 @@ export class Hud {
         st('wrench', '船況', pct(cond), { sub: conditionWord(cond) }),
       ])}
       ${this.weatherSection()}
-      ${studySection(g)}`
+      ${studyRow(g)}`
     return `
       <h3>反應爐與推進</h3>
       ${grid([
@@ -1697,7 +1697,7 @@ export class Hud {
       ${grid((['metals', 'polymers', 'parts', 'water', 'food', 'oxygen'] as (keyof Stock)[]).map(k =>
         st(STOCK_ICON[k], STOCK_NAMES[k], t(sh.stock[k]), k === 'food' && crewFoodSols !== Infinity ? { sub: `船員 ${f0(crewFoodSols)} sol` } : {})))}
       ${this.weatherSection()}
-      ${studySection(g)}
+      ${studyRow(g)}
     `
   }
 
