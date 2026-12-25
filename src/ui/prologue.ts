@@ -94,6 +94,7 @@ export class Prologue {
   /** The fine models for the scenes inside, fetched while the ark is leaving; null when they are not there. */
   private hero: Promise<HeroKit | null> | null = null
   private cast!: Cast
+  private sea?: SeaSet
   private bridge?: BridgeSet
   private planets: (PlanetArchetype | null)[] = [...Object.values(PLANETS), null]
   private pick = 0
@@ -332,7 +333,7 @@ export class Prologue {
         { at: 5, who: cap, text: p ? `那就是 ${g.planet.name}。比望遠鏡裡大得多。` : `終於看清楚了。我們叫它 ${g.planet.name}。` },
       ] },
       // A world without land: the AGI shows what it has worked out so far.
-      ...(g.terrain.ocean ? [{ set: 'space' as const, shot: 'sea', dur: 11, enter: () => { clear(); this.stage.show(new SeaSet(g.planet, this.host.low), 'sea') }, lines: [
+      ...(g.terrain.ocean ? [{ set: 'space' as const, shot: 'sea', dur: 11, enter: () => { clear(); this.sea = new SeaSet(g.planet, this.host.low); this.stage.show(this.sea, 'sea') }, lines: [
         { at: 0.5, who: AGI, text: '還沒有人到過下面。這是我用光譜和雷達算出來的海面，不是照片。' },
         { at: 5.6, who: cap, text: '往哪個方向看都是水。那我們的家，就得浮在海上。' },
       ] }] : []),
@@ -340,7 +341,7 @@ export class Prologue {
     ])
     if (this.closed) return
     clear()
-    await this.cut(() => { this.stage.show(this.bridge ?? null, 'orbit'); this.stage.free = true }, () => this.needSet('bridge'))
+    await this.cut(() => { this.stage.show(this.bridge ?? null, 'orbit'); this.stage.free = true; this.sea?.dispose() }, () => this.needSet('bridge'))
     if (this.closed) return
     this.setOrbit(g)
     this.showOrbit()

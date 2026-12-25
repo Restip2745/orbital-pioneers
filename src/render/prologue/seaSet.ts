@@ -26,6 +26,14 @@ export class SeaSet implements PrologueSet {
     this.scene.add(this.sea.mesh)
   }
 
+  /** Shown once: give its memory back. */
+  dispose(): void {
+    for (const m of [this.sea.mesh, this.sky as THREE.Mesh]) {
+      m.geometry.dispose()
+      for (const x of [m.material].flat()) x.dispose()
+    }
+  }
+
   update(_shot: string, t: number, dt: number): View {
     this.sea.update(dt)
     this.sea.real = smooth(1.2, 5, t)
