@@ -323,7 +323,7 @@ def _shade(bm, col, tint):
         return True
     for f in bm.faces:
         c = f.calc_center_median()
-        if not CFG.get('keep') and closed(c + f.normal * reach * 0.006, f.normal) and all(closed(v.co.lerp(c, 0.08) + f.normal * reach * 0.006, f.normal) for v in f.verts):
+        if not CFG.get('keep') and closed(c + f.normal * reach * 0.006, f.normal) and all(closed(v.co.lerp(c, q) + f.normal * reach * 0.006, f.normal) for q in (0.08, 0.35, 0.65) for v in f.verts):
             buried.append(f)
             continue
         for lp in f.loops:
