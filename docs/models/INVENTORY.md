@@ -45,7 +45,7 @@
 ## 太空人、機器人與六輪車
 
 - 腳本：`tools/blender/crew.py`（造型）、`tools/blender/rig.py`（骨骼與動作）
-- 輸出：`src/models/crew.glb.gz`（約 540 KB）：`Astronaut` 約 12,900 三角形、`Robot` 約 12,600、`Rover` 約 15,800。單位是公尺，腳底 y = 0，面向 +Z。
+- 輸出：`src/models/crew.glb.gz`（約 730 KB）：`Astronaut` 約 19,200 三角形、`Robot` 約 19,700、`Rover` 約 15,800。單位是公尺，腳底 y = 0，面向 +Z。
 - **骨骼**：太空人和機器人共用同一套，節點名稱是 `<模型>_<骨頭>`：`Hips`、`Chest`、`Head`，以及左右（`_L`、`_R`）的 `UpperArm`、`Forearm`、`Hand`、`Thigh`、`Shin`、`Foot`。要讓人物拿東西，就掛在 `Astronaut_Hand_R` 這類節點下。
 - **動作**（原地播放，名稱 `<模型>_<動作>`，用 `modelClip(模型, 動作)` 取得）：
 
@@ -62,7 +62,8 @@
 | `Work` | | 3.6 秒循環 | 彎腰搬起、放下 |
 
 - 人物一定要用 `cloneModel()` 複製：骨骼矩陣在那裡改成相對於人物自己計算，否則行星尺度下單精度不夠，人物會抖動。
-- 預覽：`crew_closeup.jpg`、`crew_robot.jpg`、`crew_motions.jpg`；遊戲內截圖 `crew_ingame_site.jpg`、`crew_ingame_close.jpg`。
+- 預覽：`crew_closeup.jpg`、`crew_robot.jpg`、`crew_motions.jpg`；遊戲內截圖 `crew_ingame_close.jpg`。
+- 太空人與機器人是開場精細模型（`public/hero/suit.glb.gz`、`robot.glb.gz`）的簡化版，由 `tools/blender/hero_lite.py` 減面、擺成待機姿勢並換到 15 根骨頭：要改外觀先改開場模型，再重跑 `crew.py`。
 - 遊戲裡由 `src/render/fieldTeam.ts` 負責：健康隊員和運作中的機器人在調查中心附近走走停停，步伐和走過的距離一致，停下時跪地檢查、掃描或搬運；受傷隊員留在登陸艇旁，故障機器人倒在原地；沙塵暴、提前召回或停留期滿時全員回到登陸艇旁。動作跟著遊戲時鐘，暫停就停住。
 
 ## 方舟本體與模組套件
