@@ -152,6 +152,9 @@ export interface BaseState {
   soil?: number
   /** The storm this outpost was last warned of. */
   stormWarned?: number
+  /** When it is next worked out whether it could sit out a long storm, and when the AGI last said it couldn't. */
+  reserveCheckT?: number
+  reserveSaid?: number
   /** Bad weather already noted in the log (condition id). */
   wxSaid?: string
   /** What has cut its robots off from the ark's AGI, while a relay satellite or the landed ark would otherwise keep them linked (sim/comms.ts). */

@@ -13,6 +13,7 @@ import { maybeStartEvent, startMoveout, startReform, proposeBuilding, startFollo
 import { createYard, stepYard } from './shipyard'
 import { stepLiftoff } from './liftoff'
 import { WEAR_PER_SOL, crisisLifePower, crisisLoss, crisisOvercast, crisisPower, crisisSolar, crisisStorms, runsInShelter, sheltering, stepCrisis, wearMul } from './crisis'
+import { stepReserve } from './stormreserve'
 import { localGain, researchRate, stepStudy, studied } from './research'
 import { AVERAGE, clearsIn, climateAt, flightHold, panelsSoil, soiling, stepWeather, weatherAt } from './weather'
 import { policyFx } from './policy'
@@ -152,6 +153,8 @@ export class Game {
   stopOnDecisions = false
   /** Rates are being worked out as if the coming crisis were here (see crisis.ts). */
   crisisPreview = false
+  /** Set while working out how things would look under a storm (sim/stormreserve.ts). */
+  stormPreview = false
 
   constructor(opts: { seed: string; missionId: string; arrivalIncDeg: number; blueprint?: Blueprint; planetId?: string } | { load: GameState }) {
     if ('load' in opts) {
@@ -2203,6 +2206,7 @@ export class Game {
     this.stepStorms(dtSols)
     stepWeather(this, dtSols)
     stepLinks(this)
+    stepReserve(this)
     stepNetwork(this, dtSols)
     stepAnnexes(this)
     stepRegimes(this, dtSols)
@@ -2436,7 +2440,7 @@ export class Game {
 
   /** Is a region under a storm, or the whole world under the crisis's? */
   stormOver(col: number, row: number): boolean {
-    return crisisOvercast(this) || this.tileInStorm(col, row)
+    return this.stormPreview || crisisOvercast(this) || this.tileInStorm(col, row)
   }
 
   /** Share of the star's full light a panel gets here on an average day, storms and crisis included (everyday weather comes on top: see computeRates). */
@@ -2492,7 +2496,7 @@ export class Game {
     const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6)) * networkLaborMul(this, b) * trustLaborMul(this, b)
       * pol.labor * (b.lasting ?? []).reduce((a, x) => a * (x.labor ?? 1), 1) * (shelter ? 0.4 : 1)
     // Today's weather. Judging how an outpost would get through a crisis goes by an average day.
-    const wxAt = (site: { col: number; row: number }) => (this.crisisPreview ? AVERAGE : weatherAt(this, site.col, site.row))
+    const wxAt = (site: { col: number; row: number }) => (this.crisisPreview || this.stormPreview ? AVERAGE : weatherAt(this, site.col, site.row))
     const wx = wxAt(b)
     const labor = (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul * wx.work
 

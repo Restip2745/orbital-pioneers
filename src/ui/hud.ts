@@ -40,6 +40,7 @@ import { face, talkingFace } from './faces'
 import { AGI, AGI_NAME } from '../data/agi'
 import { agiIcon, agiNote } from './agi'
 import { forecastDelivery, forecastOutpost, forecastProbe, forecastRecon, forecastRescue, forecastStores, forecastStorm } from '../sim/forecast'
+import { forecastReserve } from '../sim/stormreserve'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, agiCut, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
 import {
@@ -2465,6 +2466,8 @@ export class Hud {
     for (const k of ['oxygen', 'food', 'water'] as (keyof Stock)[]) {
       if (r.net[k] < 0) warnings.push(`${STOCK_NAMES[k]}淨消耗中，約可撐 ${f0(b.stock[k] / -r.net[k])} sol。`)
     }
+    const reserve = forecastReserve(g, b)
+    if (reserve) warnings.push(reserve.text)
     if (r.staffRatio < 1) warnings.push(`人手不足，設施以 ${pct(r.staffRatio)} 運轉。`)
     const broken = b.buildings.filter(x => x.broken).length
     if (broken) warnings.push(`${broken} 座設施故障，需要零件修復。`)

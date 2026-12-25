@@ -6,6 +6,7 @@ import { TILE_COLS, TILE_ROWS } from './terrain'
 import { specialtyMul } from './network'
 import type { BaseState, Stock } from './state'
 import { readiness, underCrisis } from './crisis'
+import { stormReserve, underStorm } from './stormreserve'
 import { buyPower, goodsDemand, goodsMade, regimeOf } from './regime'
 
 export interface SiteFactor {
@@ -330,13 +331,32 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   // Pads serve landers from orbit: nothing to land once the ark is down.
   if (!has('pad') && !g.state.ship.landed) add({ text: '建造登陸墊', why: '消除登陸風險，並讓登陸艇能在地面加注回程燃料。', build: 'pad', essential: true })
   if (!has('sabatier') && !g.state.ship.landed) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧：登陸艇在地面加注回程燃料，每趟省下近 30 t 飛船燃料，盈餘還能送回飛船。', build: 'sabatier', essential: true })
+  // 5b. A long storm would outlast the stores: more power that works in a storm, then more to put by.
+  const res = stormReserve(g, b)
+  if (res && !res.power.ok && !powerQueued) {
+    underStorm(g, () => power(false, `長沙塵暴中，維生電力只有 ${Math.round(res.power.have)} kW，需要 ${Math.round(res.power.need)} kW。`))
+  }
+  const lack = res?.lack[0]
+  if (res && lack) {
+    const [, id, label] = more.find(([k]) => k === lack.k)!
+    const d = g.buildingDef(id)
+    const fill = r.net[lack.k] > 0 ? lack.short / r.net[lack.k] : Infinity
+    const why = `這裡的沙塵暴最長約 ${res.sols} sol，${label}只撐得過 ${Math.round(lack.lasts)} sol，還要多存 ${lack.short.toFixed(1)} t。`
+    const slow = fill > res.sols && !queued.some(q => q.id === id)
+    const had = out.length
+    if (slow) {
+      if (powerSpare + d.power >= 0) add({ text: `加蓋${d.name}`, why, build: id })
+      else if (!powerQueued) power(false, `${why}要加蓋${d.name}，得先有電。`)
+    }
+    if (out.length === had) out.push({ text: `多存一些${label}`, why: `${why}${fill < 400 ? `照現在的產量，約 ${Math.ceil(fill)} sol 存得夠。` : ''}存夠之前，先別接更多人下來。` })
+  }
   // 6. Beds for the people still asleep on the ark: more people means more hands.
   const room = r.housing - pop - g.incomingPeople(b.id)
   if (sh.stasis > 0 && plannedHousing - pop - g.incomingPeople(b.id) < 6) {
     add({ text: '加蓋居住艙', why: `居住容量快滿了，船上還有 ${sh.stasis} 人在休眠。`, build: 'habitat' })
   }
-  // Nobody new comes down to an outpost that can't see the crisis through.
-  if (sh.stasis > 0 && room >= 6 && !(ready && !ready.ok)) {
+  // Nobody new comes down to an outpost that can't see the crisis, or a long storm, through.
+  if (sh.stasis > 0 && room >= 6 && !(ready && !ready.ok) && !(res && !res.ok)) {
     // Only as many as the base can feed and give air to: otherwise grow life support first.
     const n = Math.min(room, g.tier.lander.passengers)
     const lacking = more.filter(([k]) => r.net[k] - n * g.personUse(k as 'food' | 'oxygen' | 'water') < 0)
