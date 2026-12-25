@@ -354,7 +354,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   const afloat = g.terrain.ocean
   const deck = afloat ? deckOf(g, b) : undefined
   if (deck && deck.slots + deck.coming - deck.used < 4) {
-    add({ text: `${has('deck') ? '加蓋' : '建造'}甲板模組`, why: `甲板用了 ${deck.used} / ${deck.slots} 個位置，下一座設施快沒有地方放了。`, build: 'deck', essential: true })
+    add({ text: `${has('deck') ? '加蓋' : '建造'}甲板模組`, why: `甲板用了 ${deck.used} / ${deck.slots} 個位置，用完就不能再蓋別的設施。加蓋一座會多 ${g.buildingDef('deck').deckSlots} 個位置。`, build: 'deck', essential: true })
   }
   if (afloat && r.sea && r.sea.got < r.sea.want * 0.98 && !powerQueued) power(true, `推進器要 ${Math.round(r.sea.want)} kW 才頂得住海流，現在只有 ${Math.round(r.sea.got)} kW，哨站會漂走。`)
   // 1. Life support running out: ship it down now.

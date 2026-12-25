@@ -185,6 +185,10 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 .card.build .bfx span { color: var(--muted); font-family: var(--mono); }
 .card.build .bfx span.good { color: var(--good); }
 .card.build .bfx span + span::before { content: '·'; margin-right: 6px; color: var(--muted); }
+.deckm { margin: 6px 0 10px; }
+.deckm .title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: var(--fs-sm); }
+.deckm .bar { height: 5px; }
+.deckm .hint { margin-top: 4px; }
 .hint { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
 .badge { display: inline-block; font-size: var(--fs-cap); padding: 1px 6px; border-radius: var(--r-pill); border: 1px solid var(--line-strong); color: var(--muted); }
 .badge.good { color: var(--good); border-color: var(--good); }

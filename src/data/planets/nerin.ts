@@ -74,7 +74,7 @@ export const NERIN: PlanetArchetype = {
     patch: {
       outpost: {
         name: '前哨浮台', deck: 0, deckSlots: 8,
-        description: '登陸套件在海面展開的浮台：充氣居住艙坐在細長的立柱浮筒上，長浪從底下通過，台面幾乎不動。附一具 45 kW 小型核分裂電源和定位推進器，可放 8 座設施。',
+        description: '登陸套件在海面展開的浮台：充氣居住艙坐在細長的立柱浮筒上，長浪從底下通過，台面幾乎不動。附一具 45 kW 小型核分裂電源和定位推進器，有 8 個甲板位置可以放設施。',
         power: 45,
       },
       arkhull: { deck: 0, deckSlots: 24 },
@@ -115,7 +115,7 @@ export const NERIN: PlanetArchetype = {
     add: [
       {
         id: 'deck', name: '甲板模組', category: 'logistics', deck: 0, deckSlots: 5, wear: 0.15,
-        description: '一塊新的浮筒與甲板，接在哨站旁，多出 5 個位置放設施。海上沒有現成的地，每一塊都要自己造。',
+        description: '一塊新的浮筒與甲板，接在哨站旁，多出 5 個甲板位置。海上沒有現成的地，設施都要站在甲板上，位置用完就不能再蓋。',
         cost: { metals: 3, polymers: 8 }, labor: 26, power: 0, staff: 0,
       },
       {

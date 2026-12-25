@@ -215,7 +215,7 @@ export function oceanBlock(g: Game, b: BaseState, d: BuildingDef, site: { col: n
   if (d.scalesWith === 'heat' && (t.heat ?? 0) < 0.05) return '這裡的海面太冷，沒有溫差可用'
   if (annexId === undefined) {
     const k = deckOf(g, b)
-    if (deckUse(d) > 0 && k.used + deckUse(d) > k.slots) return `甲板滿了（${k.used} / ${k.slots} 個位置，還要 ${deckUse(d)} 個），先加蓋甲板模組`
+    if (deckUse(d) > 0 && k.used + deckUse(d) > k.slots) return `甲板滿了（${k.used} / ${k.slots} 個位置），這座要 ${deckUse(d)} 個。先在「物流」類加蓋甲板模組`
   }
   return ''
 }

@@ -1240,7 +1240,7 @@ export class Hud {
       })
       if (def.requiresItem) cells.push(st(ITEMS[def.requiresItem]?.icon ?? 'core', ITEMS[def.requiresItem]?.name ?? def.requiresItem, '1', { cls: sf.items[def.requiresItem] ? 'bad' : 'good', sub: sf.items[def.requiresItem] ? '在方舟上' : '基地已有', tip: ITEMS[def.requiresItem]?.tip }))
       cells.push(st('labor', '工作量', `${f0(work)} 工`, { sub: `約 ${f1(work / Math.max(0.1, base.rates.labor))} sol`, tip: `目前建造人力 ${f1(base.rates.labor)} 工/sol` }))
-      if (g.terrain.ocean) { const k = deckOf(g, base); if (def.deckSlots) cells.push(st('house', '甲板', `+${def.deckSlots}`, { cls: 'good' })); else if ((def.deck ?? 1) > 0) cells.push(st('house', '佔用甲板', `${def.deck ?? 1}`, { sub: `剩 ${Math.max(0, k.slots - k.used)}` })) }
+      if (g.terrain.ocean) { const k = deckOf(g, base); const need = def.deck ?? 1, left = k.slots - k.used; if (def.deckSlots) cells.push(st('house', '甲板位置', `多 ${def.deckSlots} 個`, { cls: 'good', sub: `${k.slots} → ${k.slots + def.deckSlots}`, tip: DECK_TIP })); else cells.push(st('house', '佔甲板位置', need ? `${need} 個` : '不佔', { cls: need > left ? 'bad' : 'good', sub: need ? `空位 ${Math.max(0, left)} 個` : undefined, tip: DECK_TIP })) }
       else if (plan) cells.push(st('slope', '地基', `${SITE_CLASS[plan.cls].name} ${fmtSlope(plan.slopeDeg)}`, { cls: plan.cls >= 2 ? 'bad' : plan.cls === 1 ? '' : 'good', sub: groundSub(plan), tip: plan.note }))
       body = `<h3>所需材料</h3>${grid(cells)}
         <div class="hint">${buildingEffects(def)}</div>
@@ -2320,13 +2320,13 @@ export class Hud {
     return `<h3>把哨站搬到這裡</h3>${list.map(({ b, p }) => {
       const arm = this.moveArm === `${b.id}:${col},${row}`
       const notes = [
-        p.holdThere > 0 ? `到了之後定位約 ${f0(p.holdThere)} kW` : '這裡可以下錨，之後就不能再搬',
+        p.holdThere > 0 ? `到了之後，停在原地約要 ${f0(p.holdThere)} kW` : '這裡可以下錨，之後就不能再搬',
         p.cut.length ? `會離開${p.cut.map(x => `「${esc(x.name)}」`).join('、')}的航程，航線暫停` : '',
         p.lost.length ? `${p.lost.length} 片腹地會停機或移交給附近的哨站` : '',
       ].filter(Boolean)
       return `<div class="card"><div class="title"><b>${esc(b.name)}</b>
         <button data-action="seamove" data-arg="${b.id}:${col},${row}" class="${arm ? 'primary' : ''}" ${p.why ? 'disabled' : ''}>${arm ? '確定啟程' : '搬遷'}</button></div>
-        <div class="meta num">${f0(p.km)} km · 約 ${f0(p.sols)} sol · 路上 ${f0(p.kw)} kW</div>
+        <div class="meta num">${f0(p.km)} km · 約 ${f0(p.sols)} sol · 路上推進器用 ${f0(p.kw)} kW</div>
         ${p.why ? `<div class="meta warn">${esc(p.why)}</div>` : `<div class="desc">${notes.join('；')}。路上工廠停工，登陸艇也不能降落。</div>`}</div>`
     }).join('')}`
   }
@@ -2621,6 +2621,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const crews = g.buildCrews(b)
     return `
       ${worksStrip(baseWorks(g, b), `沒有施工中的設施 · ${crews} 支施工隊待命`)}
+      ${deckMeter(g, b)}
       <div class="cats">${cats.map(c => `<button data-action="buildcat" data-arg="${c.id}" class="${c.id === this.buildCat ? 'active' : ''}" data-tip="${c.name}|${c.open} 項已解鎖，${c.ready} 項材料齊全">${icon(c.icon)}<span>${c.name}</span><i>${c.open}</i></button>`).join('')}</div>
       ${avail.map(d => this.buildCard(b, d)).join('') || '<div class="hint">這一類還沒有解鎖的設施。</div>'}
       ${this.fold('locked', `尚未解鎖 ${locked.length} 項`, locked.length ? `${locked.map(d => `<div class="lockrow" data-tip="${esc(d.name)}|${esc(d.description)}"><b>${d.name}</b><small>${esc(lockReason(g, b, d))}</small></div>`).join('')}
@@ -2659,7 +2660,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       d.annex && annexId === undefined ? '<span>可蓋在腹地</span>' : '',
     ].filter(Boolean).join('')
     // Ground that needs work: a short badge by the name, the whole note in its tip.
-    const deck = g.terrain.ocean && annexId === undefined ? d.deckSlots ? `<span class="good">甲板 +${d.deckSlots}</span>` : (d.deck ?? 1) > 0 ? `<span>甲板 ${d.deck ?? 1}</span>` : '' : ''
+    const deck = g.terrain.ocean && annexId === undefined ? `<span class="${d.deckSlots ? 'good' : ''}" data-tip="甲板位置|${DECK_TIP}">${d.deckSlots ? `多 ${d.deckSlots} 個甲板位置` : (d.deck ?? 1) > 0 ? `佔 ${d.deck ?? 1} 個甲板位置` : '不佔甲板'}</span>` : ''
+    // Afloat, the figures above are for the best water: say what they come to here.
+    const here = g.terrain.ocean && annexId === undefined && d.scalesWith ? `<span>在這裡約 ${pct(g.groundFactor(d, b))} 產出</span>` : ''
     const slope = plan && plan.cls > 0 ? `<span class="badge ${plan.cls > 1 ? 'warn' : ''} slope" data-tip="${esc(plan.note.split(' · ')[0])}|${esc(plan.note)}">${esc(plan.note.split(' · ')[0])}</span>` : ''
     const btn = annexId === undefined
       ? `<button data-action="dlgbuild" data-arg="${d.id}" ${why && !why.includes('不足') && !why.includes('需要從方舟') ? 'disabled' : ''}>建造</button>`
@@ -2667,7 +2670,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     // What it does in one line; the description is in the tip and in the dialog, and stands in when there are no figures.
     // Short materials already show in amber, so only other obstacles are spelled out.
     return `<div class="card build"><div class="title"><b><span data-tip="${esc(d.name)}|${esc(d.description)}">${d.name}</span>${slope}</b>${btn}</div>
-      ${fx || deck ? `<div class="bfx">${fx}${deck}</div>` : `<div class="desc">${d.description}</div>`}
+      ${fx || deck ? `<div class="bfx">${fx}${here}${deck}</div>` : `<div class="desc">${d.description}</div>`}
       <div class="bcs">${costs.join('')}</div>
       ${why && !why.includes('不足') ? `<div class="meta warn">${esc(why)}</div>` : ''}</div>`
   }
@@ -3186,6 +3189,18 @@ function enoughPower(b: BaseState): boolean {
 /** Where the outpost stands in its day or night, and whether it has the power to reach the next sunrise. */
 const compass = (deg: number) => ['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(deg / 45) % 8]
 
+/** What a deck place is, wherever the number shows. */
+const DECK_TIP = '海上沒有地，設施要站在甲板上，每座佔幾個位置。位置用完就不能再蓋，要先加蓋甲板模組。用超過四分之三，暴風來時更容易故障'
+
+/** Ocean worlds: deck places in use, with the rule spelled out (a phone has no hover). */
+function deckMeter(g: Game, b: BaseState): string {
+  if (!g.terrain.ocean) return ''
+  const k = deckOf(g, b), left = k.slots - k.used, more = g.buildingDef('deck').deckSlots ?? 0
+  return `<div class="deckm"><div class="title"><b>甲板位置</b><span class="num ${left < 1 ? 'warn' : ''}">用了 ${k.used} / ${k.slots}，${left > 0 ? `還有 ${left} 個空位` : '滿了'}${k.coming ? `（施工中，再多 ${k.coming} 個）` : ''}</span></div>
+    <div class="bar"><i style="width:${Math.min(100, k.used / Math.max(1, k.slots) * 100)}%"></i></div>
+    <div class="hint">海上沒有地，設施要站在甲板上。${left < 1 ? '位置用完了，要先' : '位置用完就不能再蓋。'}加蓋「${g.buildingDef('deck').name}」${left < 1 ? '才能再蓋別的' : ''}，每座多 ${more} 個位置。</div></div>`
+}
+
 /** Ocean worlds: how the outpost keeps its place, where it would drift, how far a relocation has come, deck space. */
 function seaCard(g: Game, b: BaseState): string {
   if (!g.terrain.ocean) return ''
@@ -3201,9 +3216,10 @@ function seaCard(g: Game, b: BaseState): string {
     ${grid([
       st('depth', '最淺水深', `${f1(t.shallowKm ?? 0)} km`, { cls: fixed ? 'good' : '', tip: fixed ? '錨抓住了海底，停電也不會漂走，但不能搬遷' : '太深，錨抓不到底' }),
       st('power', '海流', `${f2(c.ms)} m/s`, { sub: `往${compass(c.deg)}`, cls: c.eddy || c.storm ? 'warn' : '', tip: c.eddy ? '大渦旋正經過，水流比平常快' : c.storm ? '風暴推著水和平台走' : '平常的海流' }),
-      st('target', '定位用電', fixed ? '0 kW' : `${f0(r?.got ?? 0)} / ${f0(r?.want ?? 0)} kW`, { cls: r && r.got < r.want * 0.98 ? 'bad' : '', tip: '電力先供維生，再供定位，最後給工廠。電不夠時電池能撐約 10 小時' }),
-      st('house', '甲板', `${deck.used} / ${deck.slots}`, { sub: deck.coming ? `施工中 +${deck.coming}` : undefined, cls: deck.used >= deck.slots ? 'warn' : '', tip: '每座設施都佔甲板位置，加蓋甲板模組可以增加。甲板太滿，風浪大時更容易故障' }),
+      st('target', '定位用電', fixed ? '不用電' : `${f0(r?.want ?? 0)} kW`, { sub: fixed ? undefined : r && r.got < r.want * 0.98 ? `只供到 ${f0(r.got)} kW` : '供電足夠', cls: r && r.got < r.want * 0.98 ? 'bad' : '', tip: fixed ? '已經下錨，不需要推進器' : '推進器頂住海流要用的電。電力先供維生，再供定位，最後給工廠。不夠時電池能撐約 10 小時，之後哨站會漂走' }),
+      st('house', '甲板位置', `${deck.used} / ${deck.slots}`, { sub: deck.coming ? `施工中 ${deck.coming} 個` : deck.used >= deck.slots ? '滿了' : `空位 ${deck.slots - deck.used} 個`, cls: deck.used >= deck.slots ? 'warn' : '', tip: DECK_TIP }),
     ])}
+    <div class="hint">設施要站在甲板上，甲板位置用完就不能再蓋，加蓋甲板模組可以增加。</div>
     ${fixed || m || b.sea?.adrift ? '' : `<div class="hint">想搬遷，就在地圖上點選目的地，再按「搬遷」。${next ? `如果停電，約 ${next.sol} sol 後會漂進 ${g.tileName(next.col, next.row)}。` : ''}</div>`}`
 }
 
