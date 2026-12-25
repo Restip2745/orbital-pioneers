@@ -7,14 +7,14 @@ from scipy.io import wavfile
 from kit import SR, loudness, master
 import recipes
 
-LOW = {'launch': 30, 'landing': 30, 'arkLanding': 28, 'thunder': 30, 'milestone': 32}
+LOW = {'launch': 30, 'landing': 30, 'arkLanding': 28, 'arkSplash': 24, 'thunder': 30, 'milestone': 32}
 
 
 def make(job):
     out, name, sid, take, wav = job
     fn, _, lufs = getattr(recipes, name)[sid]
     rng = np.random.default_rng(zlib.crc32(f'{name}/{sid}/{take}'.encode()))
-    x = master(fn(rng, take), lufs, LOW.get(sid, 60 if name != 'WORLD' else 40), timed=sid == 'arkLanding')
+    x = master(fn(rng, take), lufs, LOW.get(sid, 60 if name != 'WORLD' else 40), timed=sid in ('arkLanding', 'arkSplash'))
     f = Path(out) / f'{sid}-{take}'
     wavfile.write(f'{f}.wav', SR, np.round(np.clip(x, -1, 1) * 32767).astype(np.int16).T)
     # Short clicks need the bits (pre-echo); long rumbles don't.

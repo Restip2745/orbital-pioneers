@@ -8,6 +8,7 @@ Run headless (from the repo root), with Blender 5.3 or `pip install bpy==5.3.1`:
 Outputs:
     src/models/ocean.glb    root meshes:
                               O_raft, O_raftS  the deck every facility stands on, full size and small
+                              O_arkpetal       an eighth of the deck a landed ark unfolds round itself
                               O_<def>          what stands on it: deck (open, waiting for its plant), subhab,
                                                otec, ironworks, magworks, algae, mine (drilling rig)
                               O_seapad         plain landing deck, its own shape
@@ -97,6 +98,42 @@ def o_raft():
 
 def o_raft_small():
     raft(0.6, False)
+
+
+ARK_IN, ARK_OUT = 0.9, 1.9  # inner and outer reach of a petal: as in seaPlatform.ts
+
+
+def o_arkpetal():
+    # One eighth of the deck an ark unfolds round itself; it lies along +X and hinges at ARK_IN.
+    k = math.tan(math.pi / 8)
+    a, b = ARK_IN + 0.012, ARK_OUT
+    bm = bmesh.new()
+    q = [[bm.verts.new((x, s * (x * k - 0.01), z)) for x, s in ((a, -1), (b, -1), (b, 1), (a, 1))] for z in (-DECK + 0.006, -0.008)]
+    bm.faces.new(q[1])
+    bm.faces.new(list(reversed(q[0])))
+    for i in range(4):
+        bm.faces.new((q[0][i], q[0][(i + 1) % 4], q[1][(i + 1) % 4], q[1][i]))
+    link(mesh_obj('Core', bm), M['dark'], smooth_angle=20)
+    n = 4
+    for i in range(n):
+        x0, x1 = a + (b - a) * i / n, a + (b - a) * (i + 1) / n
+        c = 2 + i // 2
+        for j in range(c):
+            y = lambda x, t: (x * k - 0.012) * (2 * t - 1)
+            cover((x0, y(x0, j / c), -0.008), (x1, y(x1, j / c), -0.008), (x1, y(x1, (j + 1) / c), -0.008), (x0, y(x0, (j + 1) / c), -0.008),
+                  M['deck2'] if (i + j) % 2 else M['deck1'], t=0.008, edge=0.002, gap=0.002)
+    w = b * k
+    for z in (-0.015, -DECK):
+        blk('Chord', 0.016, 2 * w, 0.014, x=b - 0.008, z=z, m=M['white'], bevel=0.002)
+    for i in range(11):
+        blk('Rib', 0.012, 0.012, DECK - 0.028, b - 0.008, -w + 0.012 + (2 * w - 0.024) * i / 10, -DECK + 0.014, m=M['white'])
+    for s in (-1, 1):
+        rail([(b - 0.008, s * 0.23, 0), (b - 0.008, s * (w - 0.006), 0)], 0.03, r=0.0019)
+        light('EdgeLamp', b - 0.014, s * (w - 0.02), 0.042, M['cool'], 0.016)
+        hcyl('Hinge', 0.022, 0.16, x=a, y=s * 0.2, z=-0.03, axis='Y', sides=12, m=M['orange'])
+    blk('Lane', 0.012, 0.44, 0.002, x=b - 0.04, z=0.0005, m=M['yellow'])
+    blk('Walk', b - a - 0.08, 0.008, 0.002, x=(a + b) / 2, y=0.18, z=0.0005, m=M['white'])
+    blk('Walk', b - a - 0.08, 0.008, 0.002, x=(a + b) / 2, y=-0.18, z=0.0005, m=M['white'])
 
 
 def quarters(x, y, sx, sy, floors=2, rz=0.0):
@@ -475,11 +512,11 @@ def o_mine():
 
 
 MODELS = {
-    'O_raft': o_raft, 'O_raftS': o_raft_small, 'O_deck': o_deck, 'O_seapad': o_seapad, 'O_subhab': o_subhab,
+    'O_raft': o_raft, 'O_raftS': o_raft_small, 'O_arkpetal': o_arkpetal, 'O_deck': o_deck, 'O_seapad': o_seapad, 'O_subhab': o_subhab,
     'O_otec': o_otec, 'O_ironworks': o_ironworks, 'O_magworks': o_magworks, 'O_algae': o_algae, 'O_mine': o_mine,
 }
 # These hang over the water; the rest stand on the deck.
-OPEN = {'O_raft', 'O_raftS', 'O_seapad'}
+OPEN = {'O_raft', 'O_raftS', 'O_arkpetal', 'O_seapad'}
 
 
 def main():
@@ -495,7 +532,7 @@ def main():
     if not DO_RENDER:
         return
     # Contact sheet: every facility on a deck of its own.
-    tops = [k for k in objs if k not in ('O_raft', 'O_raftS')]
+    tops = [k for k in objs if k not in ('O_raft', 'O_raftS', 'O_arkpetal')]
     for i, k in enumerate(tops):
         at = ((i % 4) * 1.5, -(i // 4) * 1.7, 0.75)
         objs[k].location = at
@@ -503,7 +540,7 @@ def main():
             base = objs['O_raftS' if k == 'O_subhab' else 'O_raft'].copy()
             bpy.context.collection.objects.link(base)
             base.location = at
-    objs['O_raft'].location = objs['O_raftS'].location = (0, 60, 0)
+    objs['O_raft'].location = objs['O_raftS'].location = objs['O_arkpetal'].location = (0, 60, 0)
     setup_render()
     bpy.data.materials['PreviewGround'].node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (*srgb(0x2c4a5a), 1)
     camera((2.25, -7.4, 4.9), (2.25, -1.0, 0.75), lens=41)

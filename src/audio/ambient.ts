@@ -2,7 +2,7 @@
  * Plays the ambient beds (src/audio/ambientBeds.ts) on the effects' audio
  * context, gliding between them as the camera moves.
  */
-import { BEDS, ambientMix, renderBed, type AmbientScene, type BedId, type BedLevels } from './ambientBeds'
+import { BEDS, SILENT, ambientMix, renderBed, type AmbientScene, type BedId, type BedLevels } from './ambientBeds'
 import AmbientWorker from './ambient.worker?worker&inline'
 
 export { ambientMix, type AmbientScene } from './ambientBeds'
@@ -44,7 +44,7 @@ export class Ambience {
   private loading = new Set<BedId>()
   private voices = new Map<BedId, { src: AudioBufferSourceNode; gain: GainNode }>()
   private vol: number
-  private want: BedLevels = { ark: 0, wind: 0, storm: 0, base: 0, rain: 0 }
+  private want: BedLevels = { ...SILENT }
 
   /** `ctx` is the sound-effect context, once audio has been unlocked. */
   constructor(private ctx: () => AudioContext | null, volume: number) {
@@ -66,7 +66,7 @@ export class Ambience {
 
   /** Fade everything out (leaving a game for the menu). */
   silence(): void {
-    this.set({ ark: 0, wind: 0, storm: 0, base: 0, rain: 0 })
+    this.set({ ...SILENT })
   }
 
   private set(levels: BedLevels): void {

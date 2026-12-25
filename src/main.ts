@@ -26,6 +26,7 @@ import { Ambience, type AmbientScene } from './audio/ambient'
 import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality, MapMode } from './render/scene'
+import { seaHs } from './sim/ocean'
 import { weatherAt } from './sim/weather'
 import { stageShowing } from './render/eventStage'
 
@@ -366,6 +367,7 @@ function ambientScene(g: Game, v: SceneView): AmbientScene | null {
     s.storm = g.solarFactor(at).inStorm
     const wx = weatherAt(g, at.col, at.row)
     s.gust = wx.v
+    if (g.terrain.ocean) s.waves = seaHs(g, at.col, at.row)
     s.rain = wx.kind.precip === 'rain' ? wx.kind.rate! * wx.k : wx.kind.precip === 'methane' ? 0.5 * wx.kind.rate! * wx.k : 0
   }
   return s

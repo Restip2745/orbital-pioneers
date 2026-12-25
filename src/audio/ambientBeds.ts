@@ -4,7 +4,8 @@
  * hum and the air handlers. Down near the ground you hear the planet's thin
  * wind, louder and harsher inside a dust storm, and no wind at all on an
  * airless world. Close to an outpost its machinery joins in: generators,
- * fans and the slow cycle of a pump.
+ * fans and the slow cycle of a pump. Over an open sea there is water: slow
+ * wash round the columns, and in high waves the boom and hiss of breakers.
  *
  * Like the sound effects, the beds are made in code (src/audio/sfx.ts has the
  * synth kit's idea; this file has its own seamless-loop recipes). Each bed is
@@ -12,8 +13,9 @@
  * levels glide between places so nothing ever cuts.
  */
 
-export type BedId = 'ark' | 'wind' | 'storm' | 'base' | 'rain'
+export type BedId = 'ark' | 'wind' | 'storm' | 'base' | 'rain' | 'sea' | 'surf'
 export type BedLevels = Record<BedId, number>
+export const SILENT: BedLevels = { ark: 0, wind: 0, storm: 0, base: 0, rain: 0, sea: 0, surf: 0 }
 
 /** Where the camera is and what is around it: what the mix is decided from. */
 export interface AmbientScene {
@@ -28,6 +30,8 @@ export interface AmbientScene {
   /** How windy it is there, 0–1 (0.5 = an ordinary day), and how hard it is raining. */
   gust?: number
   rain?: number
+  /** Significant height of the waves there, m (0 = no open sea). */
+  waves?: number
   /** Buildings at the outpost in view (0 = no outpost). */
   buildings: number
 }
@@ -47,6 +51,9 @@ export function ambientMix(s: AmbientScene): BedLevels {
   const base = s.buildings > 0 && s.focus === 'ground'
     ? closeness(s.altKm, 2, 25) * clamp(0.45 + 0.12 * Math.log2(s.buildings))
     : 0
+  // Waves: heard from a little higher than rain. Under about 4 m they wash; from there on they break.
+  const waves = s.waves ?? 0, water = waves > 0 && s.focus === 'ground' ? closeness(s.altKm, 1.5, 30) : 0
+  const rough = clamp((waves - 3.5) / 6)
   return {
     ark,
     wind: s.storm ? wind * 0.35 : wind,
@@ -54,6 +61,8 @@ export function ambientMix(s: AmbientScene): BedLevels {
     base,
     // Drops are only heard close to the ground they fall on.
     rain: air > 0 && s.focus === 'ground' ? clamp(s.rain ?? 0) * closeness(s.altKm, 1.5, 20) : 0,
+    sea: water * clamp(0.45 + waves * 0.12) * (1 - 0.6 * rough),
+    surf: water * rough,
   }
 }
 
@@ -158,6 +167,41 @@ export const BEDS: Record<BedId, BedRecipe> = {
         if (rnd() > 1 - 120 / sr) { hit = 0.6 + 0.4 * rnd(); f = 1500 + 900 * (1 + rnd()) }
         hit *= 1 - 260 / sr
         o[i] = (0.3 * lp1(n) + 1.1 * lp2(n)) * (0.75 + 0.35 * g(t)) + 0.5 * drop(n * hit, f)
+      }
+    },
+  },
+  // A moderate sea round the columns: long swells of low rush, and the lighter wash that follows each.
+  sea: {
+    len: 18, gain: 0.26, render(o, sr, len) {
+      const rnd = noise(606), lo1 = lowpass(330, sr), lo2 = lowpass(330, sr), hi = lowpass(2800, sr), lap = svf(3, sr)
+      const g = gusts(len, 41), w = gusts(len, 43, 3)
+      let hp = 0
+      for (let i = 0; i < o.length; i++) {
+        const t = i / sr, n = rnd()
+        // One swell about every 6 s, its wash a second behind.
+        const a = 0.5 + 0.5 * Math.sin(TAU * 3 * t / len), b = 0.5 + 0.5 * Math.sin(TAU * (3 * t / len - 0.17))
+        const h = hi(n), wash = h - (hp += 0.06 * (h - hp))
+        o[i] = 2.2 * lo2(lo1(n)) * (0.3 + 0.7 * a * a) + 0.5 * wash * b * b * b * (0.4 + 0.8 * g(t)) + 0.16 * lap(n, 420 + 500 * w(t)) * w(t) * w(t)
+      }
+    },
+  },
+  // High waves: the deep boom of each one going under the deck, its crest breaking, spray coming down.
+  surf: {
+    len: 16, gain: 0.36, render(o, sr, len) {
+      const rnd = noise(707), deep1 = lowpass(95, sr), deep2 = lowpass(95, sr), mid = lowpass(1100, sr), hi = lowpass(5200, sr)
+      const g = gusts(len, 47, 2)
+      let hp = 0
+      for (let i = 0; i < o.length; i++) {
+        const t = i / sr, n = rnd()
+        let boom = 0, crest = 0
+        // Four breakers of different size in the loop, each up fast and away slowly.
+        for (const [at, k] of [[0.5, 1], [4.7, 0.6], [8.2, 0.85], [12.4, 0.7]]) {
+          const d = (t - at + len) % len
+          boom += k * Math.min(1, d / 0.25) * Math.exp(-d / 0.9)
+          crest += k * Math.min(1, d / 0.7) * Math.exp(-d / 1.7)
+        }
+        const h = hi(n), spray = h - (hp += 0.12 * (h - hp))
+        o[i] = 9 * deep2(deep1(n)) * (0.2 + boom) + 0.9 * mid(n) * (0.18 + 0.8 * crest) + 0.45 * spray * crest * (0.5 + 0.7 * g(t))
       }
     },
   },

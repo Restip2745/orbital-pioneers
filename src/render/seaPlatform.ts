@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { AIR_GAP_M } from '../sim/ocean'
+import { cloneModel } from './assets'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 /**
@@ -73,19 +74,55 @@ export function sparLeg(r: number): THREE.Group {
   return legs(`1:${r}`, [[0, 0]], r, [])
 }
 
-/** The ring of columns that lifts a landed ark clear of the waves. */
-export function arkLegs(): THREE.Group {
-  const at = Array.from({ length: 8 }, (_, i): [number, number] => [Math.cos((i + 0.5) * Math.PI / 4) * 1.05, Math.sin((i + 0.5) * Math.PI / 4) * 1.05])
-  const g = legs('ark', at, 0.13, at.map((_, i): [number, number] => [i, (i + 1) % 8]))
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(1.24, 1.24, DECK_BOX, 8).rotateY(Math.PI / 8).translate(0, -DECK_BOX / 2 - 0.002, 0), box)
-  g.add(deck)
-  return g
+/** Where the petals of an ark's deck hinge, and how far they reach: past its landing feet, short of the next decks. */
+const ARK_IN = 0.9, ARK_OUT = 1.9
+
+/**
+ * The deck an ark carries folded up round its foot (the 海上降落模組) and unfolds
+ * once it is in the water: eight petals, and under each a column that slides out.
+ * The columns' buoyancy then lifts ship and deck clear of the waves.
+ */
+export class ArkDeck {
+  readonly group = new THREE.Group()
+  private readonly petals: THREE.Group[] = []
+  private readonly columns: THREE.Object3D[] = []
+  private readonly middle: THREE.Object3D
+
+  constructor() {
+    const k = Math.tan(Math.PI / 8)
+    this.middle = new THREE.Mesh(new THREE.CylinderGeometry(ARK_IN / Math.cos(Math.PI / 8), ARK_IN / Math.cos(Math.PI / 8), DECK_BOX, 8).rotateY(Math.PI / 8).translate(0, -DECK_BOX / 2 - 0.002, 0), box)
+    this.group.add(this.middle)
+    for (let i = 0; i < 8; i++) {
+      const arm = new THREE.Group(), petal = new THREE.Group()
+      arm.rotation.y = i * Math.PI / 4
+      petal.position.x = ARK_IN
+      const plate = cloneModel('O_arkpetal') ?? new THREE.Mesh(new THREE.BoxGeometry(ARK_OUT - ARK_IN, DECK_BOX, ARK_OUT * k * 1.8).translate((ARK_IN + ARK_OUT) / 2, -DECK_BOX / 2, 0), box)
+      plate.position.x = -ARK_IN
+      petal.add(plate)
+      arm.add(petal)
+      const column = legs('ark', [[1.5, 0]], 0.15, [])
+      column.position.y = -DECK_BOX
+      for (const m of column.children) m.position.y = DECK_BOX
+      arm.add(column)
+      this.petals.push(petal)
+      this.columns.push(column)
+      this.group.add(arm)
+    }
+  }
+
+  /** `open`: petals folded up against the ship (0) or flat (1). `out`: columns drawn in (0) or at full length (1). */
+  set(open: number, out: number): void {
+    for (const p of this.petals) p.rotation.z = (1 - open) * Math.PI * 0.485
+    for (const c of this.columns) { c.visible = out > 0.01; c.scale.y = Math.max(0.01, out) }
+    // The middle closes under the engine once that has stopped.
+    this.middle.visible = open > 0.5
+  }
 }
 
 /** What stands under a facility on an ocean world. */
 export function seaLegs(def: string): THREE.Group {
   switch (def) {
-    case 'arkhull': return arkLegs()
+    case 'arkhull': return new ArkDeck().group
     // On floats of their own.
     case 'wind': case 'commtower': return sparLeg(0.12)
     case 'subhab': return sparLeg(0.14)

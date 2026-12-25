@@ -19,6 +19,8 @@ export interface DustLook {
   pressureKPa: number
   /** Surface gravity in m/s². */
   gravity: number
+  /** Spray thrown off water: more of it goes up, and it falls back sooner. */
+  water?: boolean
 }
 
 interface Grain {
@@ -98,11 +100,13 @@ export class LandingDust {
   private kickLen = 1
   private air: number
   private gravity: number
+  private readonly water: boolean
 
   constructor(look: DustLook) {
     // 0 airless … 1 for about an Earth atmosphere or thicker.
     this.air = Math.min(1, Math.max(0, look.pressureKPa) / 60) ** 0.5
     if (look.pressureKPa > 0 && this.air < 0.12) this.air = 0.12
+    this.water = !!look.water
     this.gravity = Math.max(0.5, look.gravity)
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
     this.geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage))
@@ -216,15 +220,16 @@ export class LandingDust {
     const dx = Math.cos(ang)
     const dz = Math.sin(ang)
     const r0 = 2 + Math.random() * 5
-    const fine = air > 0 ? Math.random() < 0.8 : Math.random() < 0.35
+    const fine = air > 0 ? Math.random() < (this.water ? 0.42 : 0.8) : Math.random() < 0.35
     // Exhaust runs out along the ground: tens of m/s, faster with no air to slow it.
     const speed = (air > 0 ? 18 + 30 * Math.random() : 35 + 60 * Math.random()) * (0.5 + 0.5 * strength)
     const lift = fine ? (air > 0 ? 1 + 5 * Math.random() : 3 + 8 * Math.random()) : 4 + 10 * Math.random()
+    const up = this.water && !fine ? 3 : 1
     this.grains.push({
       life: 0,
-      max: fine ? (air > 0 ? 2.5 + 2.5 * air + 2 * Math.random() : 1.4 + Math.random()) : 0.8 + 0.8 * Math.random(),
+      max: fine ? (air > 0 ? 2.5 + 2.5 * air + 2 * Math.random() : 1.4 + Math.random()) : (0.8 + 0.8 * Math.random()) * up,
       p: new THREE.Vector3(at.x + dx * r0, 0.5 + Math.random(), at.y + dz * r0),
-      v: new THREE.Vector3(dx * speed, lift, dz * speed),
+      v: new THREE.Vector3(dx * speed / up, lift * up, dz * speed / up),
       size: fine ? 8 + 8 * Math.random() : 3 + 3 * Math.random(),
       grow: fine ? (air > 0 ? 6 + 5 * air : 4) : 0,
       fine,

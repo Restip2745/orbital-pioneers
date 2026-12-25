@@ -33,6 +33,14 @@ describe('ambient mix', () => {
     expect(many).toBeGreaterThan(few)
     expect(ambientMix(scene({ buildings: 20, altKm: 100 })).base).toBe(0)
   })
+  it('has the sea only where there is one, and breakers only in high waves', () => {
+    expect(ambientMix(scene({})).sea).toBe(0)
+    const calm = ambientMix(scene({ waves: 2.5 })), rough = ambientMix(scene({ waves: 10 }))
+    expect(calm.sea).toBeGreaterThan(0.5)
+    expect(calm.surf).toBe(0)
+    expect(rough.surf).toBeGreaterThan(rough.sea)
+    expect(ambientMix(scene({ waves: 10, altKm: 100 })).surf).toBe(0)
+  })
 })
 
 describe('ambient beds', () => {

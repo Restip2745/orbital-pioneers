@@ -77,6 +77,8 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0)
 const CAMERA_FOV = 45
 const SHIP_KM = 0.36 // ship model ≈ 1.1 units → ≈ 400 m
 const BUILDING_KM = 0.06 // one module ≈ 60 m
+/** Seawater thrown into the air. */
+const SPRAY = 0xdfeaf0
 /** Radius of the real-relief ground round each site, metres: out to the horizon (less where regions are narrow). */
 const SITE_PATCH_M = 30000
 /** A site's ground is built once the camera is this close, km, a few milliseconds a frame. */
@@ -252,7 +254,7 @@ export class SceneView {
   /** The mouse rests over a region (null: off the planet, over a unit, or dragging). */
   onHover: (tile: { col: number; row: number } | null, x: number, y: number) => void = () => {}
   /** Sound cues from the ark landing scene. */
-  onCue: (id: 'launch' | 'arkLanding' | 'thunder') => void = () => {}
+  onCue: (id: 'launch' | 'arkLanding' | 'arkSplash' | 'thunder') => void = () => {}
   /** Everyday weather (weatherView.ts): clouds from orbit, and the air, sky and rain where the camera is low. */
   private clouds!: CloudShell
   private precip!: Precipitation
@@ -1064,7 +1066,7 @@ export class SceneView {
   private landedArk(): THREE.Group {
     const s = this.game.state
     const g = new THREE.Group()
-    const ark = buildLandedArk(s.ship.modules ?? [], id => MODULE_MAP.get(id)?.slots ?? 1, !!s.ship.landed?.hard)
+    const ark = buildLandedArk(s.ship.modules ?? [], id => MODULE_MAP.get(id)?.slots ?? 1, !!s.ship.landed?.hard, this.deckUp > 0)
     ark.scale.setScalar(SHIP_KM / BUILDING_KM)
     g.add(ark)
     return g
@@ -1088,7 +1090,8 @@ export class SceneView {
       hard: !!landed.hard,
       pressureKPa: pressure,
       gravity: g.planet.gravity,
-      dustColor: g.planet.style === 'iceShell' ? new THREE.Color(pal.low).lerp(new THREE.Color(pal.mid), 0.55) : new THREE.Color(pal.mid).lerp(new THREE.Color(pal.high), 0.6),
+      sea: this.deckUp > 0,
+      dustColor: this.deckUp ? new THREE.Color(SPRAY) : g.planet.style === 'iceShell' ? new THREE.Color(pal.low).lerp(new THREE.Color(pal.mid), 0.55) : new THREE.Color(pal.mid).lerp(new THREE.Color(pal.high), 0.6),
       smokeColor: new THREE.Color(pal.mid).lerp(new THREE.Color(0xd8d0c8), 0.6),
       glow: glowTexture(),
       vOrbit: Math.round(circularSpeed(g.planet, g.state.orbit.altKm)),
@@ -1112,7 +1115,7 @@ export class SceneView {
     // The drawn terrain under the camera's stand (the height field alone can sit below the mesh's faces).
     d.group.updateMatrix()
     let camGround = 0
-    for (const t of [CINE.start, CINE.end]) {
+    for (const t of [CINE.start, d.time.end]) {
       const dir = d.camera(t).pos.applyMatrix4(d.group.matrix).normalize()
       this.surfaceRay.set(dir.clone().multiplyScalar(1.2), dir.clone().negate())
       const hit = this.surfaceRay.intersectObject(new THREE.Mesh(this.planetMesh.geometry, this.planetMesh.material))[0]
@@ -1177,12 +1180,12 @@ export class SceneView {
 
   /** What the landing scene shows now (for the caption and readout), or null. */
   get cineInfo(): (DescentInfo & { t: number; end: number }) | null {
-    return this.cine ? { ...this.cine.info, t: this.cine.t, end: CINE.end } : null
+    return this.cine ? { ...this.cine.info, t: this.cine.t, end: this.cine.d.time.end } : null
   }
 
   /** Jump to the end of the landing scene. */
   skipCine(): void {
-    if (this.cine) this.cine.t = CINE.end
+    if (this.cine) this.cine.t = this.cine.d.time.end
   }
 
   /** The orbit shot: the ark turns engine-first and burns, then leaves orbit. */
@@ -1207,7 +1210,7 @@ export class SceneView {
     const dt = Math.min(0.1, realDt)
     c.t += dt
     if (c.t >= CINE.turnEnd && !c.cues.has('burn')) { c.cues.add('burn'); this.onCue('launch') }
-    if (c.t >= CINE.touch - 4.9 && c.t < CINE.touch && !c.cues.has('touch')) { c.cues.add('touch'); this.onCue('arkLanding') }
+    if (c.t >= CINE.touch - 4.9 && c.t < CINE.touch && !c.cues.has('touch')) { c.cues.add('touch'); this.onCue(this.deckUp ? 'arkSplash' : 'arkLanding') }
     const grp = c.d.group
     grp.updateMatrixWorld()
     const h = this.canvas.clientHeight || 800
@@ -1221,7 +1224,7 @@ export class SceneView {
       this.siteFlood.distance = this.km(1.6)
       this.siteFlood.intensity = 6 * Math.max(0.2, 1 - light)
     }
-    if (c.t >= CINE.end) this.finishCine()
+    if (c.t >= c.d.time.end) this.finishCine()
   }
 
   private finishCine(): void {
@@ -1299,7 +1302,7 @@ export class SceneView {
       const spanKm = BUILDING_KM * 1.25 * (2 * ring + 2)
       // The ark coming down: its base appears once it stands there.
       if (this.cine?.baseId === b.id) {
-        const show = this.cine.t >= CINE.swap
+        const show = this.cine.t >= this.cine.d.time.swap
         v.group.visible = show
         if (!show) { v.label.visible = v.beacon.visible = false; continue }
       } else v.group.visible = true
@@ -1950,13 +1953,15 @@ export class SceneView {
     if (!v.dust) {
       const pal = this.game.planet.palette
       // Lighter than the ground it lifts off, except on bright ice, where the spray shows as a grey-blue veil.
-      const color = this.game.planet.style === 'iceShell'
+      // On an ocean world: spray, unless it comes down on a deck, where there is next to nothing to blow about.
+      const color = this.deckUp ? new THREE.Color(SPRAY) : this.game.planet.style === 'iceShell'
         ? new THREE.Color(pal.low).lerp(new THREE.Color(pal.mid), 0.55)
         : new THREE.Color(pal.mid).lerp(new THREE.Color(pal.high), 0.6)
       v.dust = new LandingDust({
         color,
         pressureKPa: this.game.planet.airless ? 0 : this.game.state.climate.pressureKPa,
         gravity: this.game.planet.gravity,
+        water: this.deckUp > 0,
       })
       this.planetGroup.add(v.dust.group)
     }

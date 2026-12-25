@@ -97,7 +97,9 @@ export function buildLinks(slots: SiteSlot[], afloat = false): THREE.Group {
       g.add(m)
     }
     if (afloat) {
-      const from = Math.min(len / 2, a.def === 'arkhull' ? 1.2 : 0.3), to = Math.min(len / 2, b.def === 'arkhull' ? 1.2 : 0.3)
+      // From inside one deck's edge to inside the other's.
+      const edge = (x: SiteSlot, room: number) => Math.min(room, x.def === 'arkhull' ? 1.7 : 0.3)
+      const from = edge(a, len - 0.4), to = edge(b, len - from - 0.1)
       lay(seaBridge(len - from - to), mid((from + (len - from - to) / 2) / len), 0.002)
     }
     // Road: compacted regolith with lighter shoulders, centre to centre (to the airlock for the ark).
