@@ -43,4 +43,13 @@ describe('recon team on the game clock', () => {
     const moved = spots(t).filter((p, i) => p.distanceTo(start[i]) > 50)
     expect(moved.length).toBeGreaterThan(3)
   })
+
+  it('walks on the ground as it lies, not on a level plane', () => {
+    const t = team()
+    t.ground = (x, z) => -0.12 * x + 0.05 * z
+    for (let i = 0; i < 60; i++) {
+      t.update(60)
+      for (const p of spots(t)) expect(Math.abs(p.y - t.ground(p.x, p.z))).toBeLessThan(0.01)
+    }
+  })
 })

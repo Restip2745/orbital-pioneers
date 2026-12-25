@@ -221,6 +221,13 @@ export class SitePatch {
     return u + v <= 1 ? A + (B - A) * u + (C - A) * v : D + (C - D) * (1 - u) + (B - D) * (1 - v)
   }
 
+  /** The drawn ground under a planet-frame point lying on the planet face, in the planet frame. Undefined outside the patch. */
+  drawnUnder(p: THREE.Vector3): THREE.Vector3 | undefined {
+    const l = p.clone().applyMatrix4(this.inv)
+    const y = this.drawn(l.x, l.z)
+    return y === undefined ? undefined : l.setY(y).applyMatrix4(this.frame)
+  }
+
   /** Distance from the planet's centre (planet radii) of the ground under a planet-frame point, or 0 outside the patch. */
   radiusUnder(p: THREE.Vector3): number {
     const q = p.clone().normalize()

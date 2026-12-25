@@ -17,7 +17,7 @@ export const STUDIES: StudyDef[] = [
 
 export const LOCAL_POINTS = 250
 /** What each world's own subject improves. */
-export type LocalGain = 'ice' | 'ocean' | 'chem' | 'wind' | 'liftoff'
+export type LocalGain = 'ice' | 'ocean' | 'chem' | 'wind' | 'liftoff' | 'life'
 export interface LocalStudy { gain: LocalGain; mul: number; name: string; icon: string; effect: string; why: string }
 
 /** The subject only this world offers, by planet archetype. */
@@ -27,4 +27,5 @@ export const LOCAL_STUDIES: Record<string, LocalStudy> = {
   'methane-sea': { gain: 'chem', mul: 1.25, name: '有機化學', icon: 'polymers', effect: '化工廠的產量 +25%', why: '這裡的砂和海都是有機物，化工廠還沒有充分利用。' },
   'tidally-locked': { gain: 'wind', mul: 1.15, name: '晨昏風場', icon: 'wind', effect: '風力機的發電 +15%', why: '晨昏帶的風很穩定，風力機的紀錄夠多，可以重新調整葉片。' },
   'super-earth': { gain: 'liftoff', mul: 0.9, name: '輕量火箭結構', icon: 'lander', effect: '突破重力井所需的液氫 −10%', why: '在這裡，火箭每減一公斤，都能省下很多燃料。' },
+  'moon-like': { gain: 'life', mul: 0.85, name: '長夜運作', icon: 'power', effect: '哨站維生用電 −15%，長夜更好撐', why: '哨站已經撐過長夜，保溫和用電的紀錄夠多，看得出哪裡還能省。' },
 }

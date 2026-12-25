@@ -29,6 +29,16 @@ export function introView(g: Game, id: Exclude<FeatureId, 'lift'>): IntroView {
       points: ['依各自的處境，哨站可能走向共同配給、薪資制，自治後也可能自由交易。', '提議來的時候，你可以同意、談條件或拒絕。', '不管怎麼分，空氣、水、基本糧食和床位都有保障。'],
       where: '哨站「概況」分頁的「分配方式」',
     }
+    case 'night': {
+      const n = base?.rates.night
+      const when = !n ? '太陽快要下山了' : n.up ? `再過 ${n.left.toFixed(0)} sol 太陽就要下山` : `太陽已經下山，還要 ${n.left.toFixed(0)} sol 才會回來`
+      return {
+        who, title: '長夜將至',
+        say: `指揮官，${name}${when}。這一夜會有 ${(n?.nightSols ?? 14).toFixed(0)} sol，太陽能板一點電都不會有，得先想好維生的電從哪裡來。`,
+        points: ['反應爐和前哨自己的核電源日夜都能發電。', '再生燃料電池站白天充電、夜裡放電，一座大約撐得起 20 個人過夜。', '夜裡優先供電給維生，工廠用剩下的電，沒有電就停到天亮。', '極區的高脊幾乎整天曬得到太陽，夜最短。'],
+        where: '哨站「概況」分頁的「晝夜」卡片，以及地圖的「日照」圖層',
+      }
+    }
     case 'network': return {
       who, title: '哨站之間的路線',
       say: `${name}已經站穩了，附近不再只有一座哨站。只要修一條路，兩邊就能互相補給，不必每次都等登陸艇。`,

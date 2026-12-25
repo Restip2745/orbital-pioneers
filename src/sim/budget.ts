@@ -9,6 +9,7 @@
  * and how many sols of life support outposts keep before giving any away.
  */
 import type { Game } from './game'
+import { nightRoom } from './longnight'
 import type { BaseState, SupplyRequest } from './state'
 
 export const POINTS = 20
@@ -148,6 +149,7 @@ export function covered(g: Game, b: BaseState, r: SupplyRequest): boolean {
   if (r.kind === 'fuel') return true
   // Nobody is woken into an outpost that can't keep them warm; that is for the commander to judge.
   if (r.kind === 'people' && (b.rates.powerMean ?? b.rates.powerGen) - b.rates.powerUse < g.tier.lander.passengers * g.personKwAt(b)) return false
+  if (r.kind === 'people' && nightRoom(g, b) < g.tier.lander.passengers / 2) return false
   const extra = r.kind === 'life' ? bu.pool * shareOf(g, 'reserve') / POINTS : 0
   return fuelFor(g, b, r) <= leftOf(g, b.id) + extra
 }

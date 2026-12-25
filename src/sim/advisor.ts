@@ -3,8 +3,10 @@ import { climateAt } from './weather'
 import type { Game, TileView } from './game'
 import { FUEL_RUN_MIN_GAIN, ITEMS, STOCK_NAMES, scalesPower } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
+import { nightRoom, turnSols } from './longnight'
 import { specialtyMul } from './network'
 import type { BaseState, Stock } from './state'
+import type { BuildingDef } from '../data/types'
 import { readiness, underCrisis } from './crisis'
 import { stormReserve, underStorm } from './stormreserve'
 import { buyPower, goodsDemand, goodsMade, regimeOf } from './regime'
@@ -101,6 +103,20 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
     factors.push({ label: '冰岩', value: water, text: v.iceDepthM === undefined ? `裸露冰岩 ${pct(v.ice ?? 0)}，砂層厚度未知` : `裸露冰岩 ${pct(v.ice ?? 0)}，砂層 ${v.iceDepthM.toFixed(1)} m` })
     factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
     score = 0.25 * clamp01(flow * 1.4) + 0.12 * (v.shore ? 1 : 0) + 0.12 * clamp01(carbon * 1.5) + 0.2 * clamp01(metal * 2.2) + 0.16 * water + 0.15 * flat + 0.05
+  } else if (v.lit !== undefined) {
+    // Moon-like world: sunlight and metal are everywhere, water is not. The best sites are at
+    // the poles, where ice in a dark hollow lies close to a ridge that hardly ever goes dark.
+    const night = (1 - v.lit) * turnSols(g)
+    const depthF = v.iceDepthM === undefined ? 0.8 : clamp01(8 / Math.max(1, v.iceDepthM))
+    const water = clamp01((v.ice ?? 0) * (0.4 + 0.6 * depthF) * 1.5)
+    const light = clamp01((v.lit - 0.45) / 0.4)
+    factors.push({ label: '水源', value: water, text: (v.ice ?? 0) < 0.05 ? '整個區域都曬得到太陽，沒有冷阱，採不到水' : `冷阱水冰訊號 ${pct(v.ice ?? 0)}${v.iceDepthM === undefined ? '，冰層深度未知' : `，冰層深 ${v.iceDepthM.toFixed(1)} m`}` })
+    factors.push({ label: '日照', value: light, text: `高處有 ${pct(v.lit)} 的時間曬得到太陽，一夜約 ${night.toFixed(0)} sol` })
+    const carbon = v.carbon ?? 0
+    factors.push({ label: '碳', value: clamp01(carbon * 1.6), text: `冷阱裡的碳、氮化合物 ${pct(carbon)}` })
+    factors.push({ label: '金屬礦', value: clamp01(metal * 1.3), text: `金屬礦豐度 ${pct(metal)}${(v.mare ?? 0) > 0.5 ? '，暗色玄武岩富含鐵和鈦' : ''}` })
+    factors.push({ label: '平坦度', value: flat, text: `坡度約 ${(v.slopeDeg ?? 0).toFixed(1)}°` })
+    score = 0.3 * water + 0.16 * light + 0.1 * clamp01(carbon * 1.6) + 0.14 * clamp01(metal * 1.3) + 0.2 * flat + 0.14
   } else {
     // Water: ice signal, discounted by depth once known.
     const depthF = v.iceDepthM === undefined ? 0.8 : clamp01(8 / Math.max(1, v.iceDepthM))
@@ -120,7 +136,7 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
   }
   if (v.toxicity !== undefined) {
     score -= 0.12 * v.toxicity
-    factors.push({ label: '土壤毒性', value: 1 - v.toxicity, text: `過氯酸鹽 ${pct(v.toxicity)}，影響溫室與健康` })
+    factors.push({ label: '土壤毒性', value: 1 - v.toxicity, text: g.loc(`過氯酸鹽 ${pct(v.toxicity)}，影響溫室與健康`) })
   } else unknowns.push('土壤毒性')
   if (v.bearing === undefined) unknowns.push('地基承載力')
   if (v.iceDepthM === undefined && !g.terrain.iceShell) unknowns.push('冰層深度')
@@ -217,6 +233,13 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   const sunlight = g.solarFactor(b).factor * climateAt(g, b.col, b.row).solar
   let powerSpare = powerGen - r.powerUse
     + queued.reduce((a, d) => a + (d.solarPeakKw ?? 0) * sunlight + Math.max(0, d.power ?? 0) + Math.min(0, d.power ?? 0), 0)
+  // Where nights last many sols: what plants and energy stores (built or queued) leave over for life support until sunrise.
+  const night = r.night
+  const overnight = (d: BuildingDef) => Math.max(0, d.power) + (d.storage && night ? Math.min(d.storage.kw, d.storage.mwh * 1000 / Math.max(1, night.nightSols * 24)) : 0)
+  // Filling a store takes daytime power.
+  const filling = (d: BuildingDef) => (d.storage && night ? overnight(d) * night.nightSols / night.daySols / d.storage.efficiency : 0)
+  let nightLeft = night ? night.gen - (r.lifePower ?? 0) + queued.reduce((a, d) => a + overnight(d), 0) : Infinity
+  powerSpare -= queued.reduce((a, d) => a + filling(d), 0)
   let shortHands = false
   const unlockedEarly = (id: string) => !lockReason(g, b, g.buildingDef(id))
   const add = (a: Advice) => {
@@ -226,6 +249,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
       const def = g.buildingDef(a.build)
       if (!a.urgent && !a.essential && def.staff > 0 && freeHands - def.staff < reserve) { shortHands = true; return }
       if (!a.urgent && !a.essential && (def.power ?? 0) < 0 && powerSpare + (def.power ?? 0) < 0) return
+      // Works that live off the ice: pointless where there is none (moon-like worlds away from the poles).
+      if ((def.scalesWith === 'ice' || def.scalesWith === 'carbon') && g.groundFactor(def, b) < 0.12) return
       const why = g.canBuild(b, a.build)
       if (why) {
         // Can't build yet for lack of materials: turn it into one shipping
@@ -237,8 +262,10 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
           prev = { text: '', why: '', transport: 'build', waitingFor: [], waitingIds: [], urgent: false }
           out.push(prev)
         }
-        prev.waitingFor!.push(def.name)
-        prev.waitingIds!.push(a.build)
+        if (!prev.waitingIds!.includes(a.build)) {
+          prev.waitingFor!.push(def.name)
+          prev.waitingIds!.push(a.build)
+        }
         prev.urgent ||= a.urgent
         const core = prev.waitingIds!.some(id => {
           const d = g.buildingDef(id)
@@ -252,7 +279,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
       }
       // Planned: later suggestions see the hands and power this one will take.
       freeHands -= def.staff
-      powerSpare += (def.power ?? 0) + (def.solarPeakKw ?? 0) * sunlight
+      powerSpare += (def.power ?? 0) + (def.solarPeakKw ?? 0) * sunlight - filling(def)
+      nightLeft += overnight(def)
     }
     out.push(a)
   }
@@ -294,6 +322,16 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     add({ text: `建造${d.name}`, why: `${why}${how}`, build: p.id, urgent })
   }
 
+  /** Something to live on until sunrise: a reactor if there is a core for it, else a store filled by day. */
+  const nightPower = (urgent: boolean, why: string) => {
+    const n = `${why}這裡一夜約 ${night!.nightSols.toFixed(0)} sol。`
+    if (coreAvail) add({ text: '建造小型核分裂堆', why: `${n}反應爐日夜都有 ${g.buildingDef('reactor').power} kW。`, build: 'reactor', urgent, essential: true })
+    else if (g.hasBuildingDef('fuelcell')) {
+      const d = g.buildingDef('fuelcell')
+      add({ text: `${has('fuelcell') ? '加蓋' : '建造'}${d.name}`, why: `${n}白天存的電，夜裡平均放得出約 ${Math.round(overnight(d))} kW。`, build: 'fuelcell', urgent, essential: true })
+    }
+  }
+
   // 1. Life support running out: ship it down now.
   for (const k of ['oxygen', 'water', 'food'] as (keyof Stock)[]) {
     if (r.net[k] < 0 && b.stock[k] / -r.net[k] < 40) {
@@ -306,9 +344,12 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   }
   // 3. Power. Judge by clear-sky output: a dust storm passes, and arrays built for it sit idle afterwards.
   if (!r.inStorm && !powerQueued && powerGen < r.powerUse) power(true, '電力不足。')
+  // 3a. Life support through the coming night.
+  if (night && pop > 0 && nightLeft < 0) nightPower(true, `太陽下山後，維生用電還差 ${Math.round(-nightLeft)} kW。`)
+  else if (night && pop >= 20 && nightLeft < 0.12 * (r.lifePower ?? 0) && !queued.some(d => overnight(d) > 0)) nightPower(false, '夜裡的電剛好夠用，壞一座就會有人受凍，該留點餘裕。')
   // 3b. The planet's crisis is coming (or here): life support has to stay powered through it.
   const ready = g.state.crisis ? readiness(g, b) : null
-  if (ready && pop > 0 && !ready.power.ok && !powerQueued) {
+  if (ready && pop > 0 && !ready.power.ok && !powerQueued && !night) {
     underCrisis(g, () => power(true, `危機期間維生電力只有 ${Math.round(ready.power.have)} kW，需要 ${Math.round(ready.power.need)} kW。`))
   }
   // The ship is running low on lander fuel and a trip down would bring back more than it burns.
@@ -330,7 +371,8 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   // Every lander trip after this costs the ark a third as much fuel.
   // Pads serve landers from orbit: nothing to land once the ark is down.
   if (!has('pad') && !g.state.ship.landed) add({ text: '建造登陸墊', why: '消除登陸風險，並讓登陸艇能在地面加注回程燃料。', build: 'pad', essential: true })
-  if (!has('sabatier') && !g.state.ship.landed) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧：登陸艇在地面加注回程燃料，每趟省下近 30 t 飛船燃料，盈餘還能送回飛船。', build: 'sabatier', essential: true })
+  const dry = !!g.planet.dryFloor && g.groundFactor(g.buildingDef('icemine'), b) < 0.12
+  if (!has('sabatier') && !g.state.ship.landed && !dry) add({ text: '建造 Sabatier 燃料廠', why: '地產甲烷液氧：登陸艇在地面加注回程燃料，每趟省下近 30 t 飛船燃料，盈餘還能送回飛船。', build: 'sabatier', essential: true })
   // 5b. A long storm would outlast the stores: more power that works in a storm, then more to put by.
   const res = stormReserve(g, b)
   if (res && !res.power.ok && !powerQueued) {
@@ -359,8 +401,11 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   if (sh.stasis > 0 && room >= 6 && !(ready && !ready.ok) && !(res && !res.ok)) {
     // Only as many as the base can feed and give air to: otherwise grow life support first.
     const n = Math.min(room, g.tier.lander.passengers)
+    // Beds are no use to people who would freeze in them before sunrise.
+    const dark = nightRoom(g, b) - g.incomingPeople(b.id) < 6
+    if (dark && nightLeft < n * g.personKwAt(b)) nightPower(false, `再接 ${n} 個人下來，夜裡的電就不夠了。`)
     const lacking = more.filter(([k]) => r.net[k] - n * g.personUse(k as 'food' | 'oxygen' | 'water') < 0)
-    if (!lacking.length) out.push({ text: '喚醒並運送殖民者', why: `還有 ${room} 個床位，人越多建造越快。`, transport: 'people' })
+    if (!lacking.length && !dark) out.push({ text: '喚醒並運送殖民者', why: `還有 ${room} 個床位，人越多建造越快。`, transport: 'people' })
     for (const [, id, label] of lacking) {
       if (!queued.some(d => d.id === id)) add({ text: `加蓋${g.buildingDef(id).name}`, why: `再接 ${n} 個人下來，${label}就不夠了。`, build: id, essential: true })
     }
