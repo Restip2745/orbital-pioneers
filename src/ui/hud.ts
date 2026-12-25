@@ -1,6 +1,6 @@
 import { eventStage } from '../render/eventStage'
 import { crisisCargo, crisisDef, evacuees, harden } from '../sim/crisis'
-import { policy, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
+import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
 import { defaultShares, leftOf, moveShare, release } from '../sim/budget'
 import { budgetPanel, budgetView, regimeCard } from './economy'
 import { introBody, introView } from './intro'
@@ -38,7 +38,7 @@ import { AGI, AGI_NAME } from '../data/agi'
 import { agiIcon, agiNote } from './agi'
 import { forecastDelivery, forecastOutpost, forecastProbe, forecastRecon, forecastRescue, forecastStores, forecastStorm } from '../sim/forecast'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
-import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
+import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, agiCut, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
 import {
   OVERLAND, ROUTE, baseSpecialty, buildRoute, canBuildRoute, fmtBag, launchPioneers, migrate, pioneerOrigins, pioneerPlan,
   lineEfficiency, routeBetween, routeCost, routesOf, tileKm, tileSpecialty,
@@ -1702,7 +1702,8 @@ export class Hud {
     const contacts = s.bases.map(b => {
       const via = contactVia(g, b)
       const next = via === 'none' ? nextPass(g, b.col, b.row, COMM_ELEV) : null
-      const label = via === 'relay' ? '<span class="good">中繼衛星</span>' : via === 'tower' ? '<span class="good">經中繼塔</span>' : via === 'pass' ? '<span class="good">方舟過頂中</span>' : `<span class="warn">失聯</span>${next !== null ? ` · ${f1((next - s.t) / 3600)} 小時後過頂` : ''}`
+      const cut = agiCut(g, b)
+      const label = cut ? `<span class="warn">斷網</span> · ${esc(cut)}，改用本地模型` : via === 'relay' ? '<span class="good">中繼衛星</span>' : via === 'tower' ? '<span class="good">經中繼塔</span>' : via === 'pass' ? '<span class="good">方舟過頂中</span>' : `<span class="warn">失聯</span>${next !== null ? ` · ${f1((next - s.t) / 3600)} 小時後過頂` : ''}`
       return `<div class="mission"><span>${icon('house')} ${esc(b.name)}${hasTower(g, b) ? ' · 中繼塔' : ''}</span><span class="muted">${label}</span></div>`
     }).join('')
     return `${budgetPanel(g)}
@@ -1714,7 +1715,7 @@ export class Hud {
       ${rows || '<div class="hint">目前沒有待處理的請求。</div>'}
       <h3>通訊 <span class="muted">${relay ? '中繼衛星全天候連線' : '方舟只在過頂的幾分鐘內和哨站通聯'}</span></h3>
       ${contacts || '<div class="hint">還沒有哨站。</div>'}
-      <div class="hint">${relay ? '所有哨站都在線上。' : `失聯的哨站照常運作，但機器人沒有遙控、效率降到 ${pct(OFFLINE_ROBOT_EFF)}，回報與請求要等下次過頂。在「製造」建造通訊中繼衛星，或在哨站蓋地面中繼塔互相轉發，可以減少失聯。`}</div>`
+      <div class="hint">${relay ? `哨站在線時，機器人由${AGI_NAME}協助判斷。遇到沙塵暴之類的天災，當地會暫時斷網，機器人改用本地模型，效率降到 ${pct(OFFLINE_ROBOT_EFF)}，中繼衛星的加成也暫停。鄰近的地面中繼塔可以把線路接回來。` : `失聯的哨站照常運作，但機器人連不上${AGI_NAME}，改用本地模型，效率降到 ${pct(OFFLINE_ROBOT_EFF)}，回報與請求要等下次過頂。在「製造」建造通訊中繼衛星，或在哨站蓋地面中繼塔互相轉發，可以減少失聯。`}</div>`
   }
 
   private fabPanel(): string {
@@ -2051,7 +2052,8 @@ export class Hud {
       if (!def || !sh.facilities.includes(id)) return null
       const obs = s.stormObs?.length ?? 0
       const linked = s.bases.length
-      const say = id === 'relay' ? `中繼鏈路正常，${linked ? `${linked} 座哨站全部在線，` : ''}地面機器人遙控延遲大幅降低。`
+      const cutOff = s.bases.filter(b => agiCut(g, b))
+      const say = id === 'relay' ? `中繼鏈路正常，${linked > cutOff.length ? `${linked - cutOff.length} 座哨站在線，` : ''}地面機器人隨時都有${AGI_NAME}協助。${cutOff.length ? `${cutOff.map(b => `「${b.name}」`).join('、')}因為天災暫時斷網，機器人先用本地模型工作。` : ''}`
         : id === 'weathersat' ? `全球雲圖更新中，${obs ? `目前追蹤 ${obs} 場沙塵暴` : '目前沒有看到沙塵暴'}，沙塵暴可提前 3 sol 預警，各地天氣能預報 6 sol。`
         : id === 'powersat' ? `微波輸電運作中，總功率 ${f0(def.beamedPowerKw ?? 0)} kW，分給有整流天線的哨站。`
         : `${def.name}運作正常。`
@@ -2135,7 +2137,9 @@ export class Hud {
       ${!base && annexAt(g, col, row) ? `<span class="badge good">${esc(annexTitle(annexAt(g, col, row)!.base, annexAt(g, col, row)!.annex))}</span>` : ''}
       ${base ? (() => {
         const via = contactVia(g, base)
-        return via === 'none' ? '<span class="badge warn" data-tip="失聯|方舟不在上空，機器人自主運作、回報要等下次過頂。">失聯</span>' : `<span class="badge good" data-tip="在線|${via === 'relay' ? '透過中繼衛星' : via === 'tower' ? '透過地面中繼塔' : '方舟正經過上空'}">在線</span>`
+        const cut = agiCut(g, base)
+        if (cut) return `<span class="badge warn" data-tip="斷網|${esc(cut)}切斷了連線，機器人改用本地模型，效率較低。緊急頻道還能傳文字，回報和請求不受影響。">斷網</span>`
+        return via === 'none' ? `<span class="badge warn" data-tip="失聯|方舟不在上空，機器人連不上${AGI_NAME}，改用本地模型，回報要等下次過頂。">失聯</span>` : `<span class="badge good" data-tip="在線|${via === 'relay' ? '透過中繼衛星' : via === 'tower' ? '透過地面中繼塔' : '方舟正經過上空'}">在線</span>`
       })() : ''}</div></div>`
   }
 
@@ -2385,12 +2389,13 @@ export class Hud {
       `<div class="mission"><span>${c.kind === 'pioneer' ? `拓荒隊 → ${esc(c.name ?? '')}` : c.from === b.id ? `遷出 → ${esc(s.bases.find(x => x.id === c.to)?.name ?? '')}` : `遷入 ← ${esc(s.bases.find(x => x.id === c.from)?.name ?? '')}`}</span>
         <span class="muted">${c.held ? '<span class="warn">沙塵暴中等待</span>' : `${pct(c.done / Math.max(1, c.km))}`}</span></div>`).join('')
     const via = contactVia(g, b)
+    const cut = agiCut(g, b)
     const next = via === 'none' ? nextPass(g, b.col, b.row, COMM_ELEV) : null
     return `
       <h3>通訊</h3>
-      <div class="card compact"><div class="title"><b>${icon('orbit')} ${b.ark ? '指揮部就在這裡' : via === 'relay' ? '中繼衛星連線' : via === 'tower' ? (s.ship.landed ? '經地面中繼塔連上方舟基地' : '經地面中繼塔連上方舟') : via === 'pass' ? '方舟正經過上空' : '失聯'}</b>
+      <div class="card compact"><div class="title"><b>${icon('orbit')} ${b.ark ? '指揮部就在這裡' : cut ? `${esc(cut)}，暫時斷網` : via === 'relay' ? '中繼衛星連線' : via === 'tower' ? (s.ship.landed ? '經地面中繼塔連上方舟基地' : '經地面中繼塔連上方舟') : via === 'pass' ? '方舟正經過上空' : '失聯'}</b>
         <span class="muted">${next !== null ? `約 ${f1((next - s.t) / 3600)} 小時後過頂` : ''}</span></div>
-        <div class="meta">${hasTower(g, b) ? '這裡有地面中繼塔。' : '蓋一座地面中繼塔（建造分頁），就能和附近有中繼塔的哨站互相轉發。'}${via === 'none' ? ` 失聯時機器人效率 ${pct(OFFLINE_ROBOT_EFF)}。` : ''}</div></div>
+        <div class="meta">${hasTower(g, b) ? '這裡有地面中繼塔。' : '蓋一座地面中繼塔（建造分頁），就能和附近有中繼塔的哨站互相轉發。'}${cut || via === 'none' ? `機器人連不上${AGI_NAME}，正在用本地模型工作，效率 ${pct(policyFx(g, b).offline ?? OFFLINE_ROBOT_EFF)}。` : `機器人由${AGI_NAME}協助判斷。`}</div></div>
       <h3>專長</h3>
       <div class="card spec"><div class="title"><b>${icon(sp.icon)} ${sp.name}</b></div><div class="desc">${sp.desc}</div></div>
       <h3>路線 <span class="muted">車隊每 sol 可運 ${ROUTE.capacityT} t，自動把物資送到缺的一端</span></h3>

@@ -23,7 +23,7 @@ import {
   ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, baseResearch, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
 } from './hinterland'
 import { DEG, angularDistance, dirFromLatLon, type Vec3 } from './geo'
-import { LAND_ELEV, OFFLINE_ROBOT_EFF, contactFractions, inContact, landingWindowBlock, nextPass } from './comms'
+import { LAND_ELEV, OFFLINE_ROBOT_EFF, agiFraction, inContact, landingWindowBlock, nextPass, stepLinks } from './comms'
 import {
   addRouteLabor, baseSpecialty, hopDv, specialtyFor, keepTarget, linkedBases, networkLaborMul, powerLinkKw, routeBetween, routeSites, specialtyMul, stepNetwork, tileKm,
 } from './network'
@@ -2196,6 +2196,7 @@ export class Game {
     stepCrisis(this, dtSols)
     this.stepStorms(dtSols)
     stepWeather(this, dtSols)
+    stepLinks(this)
     stepNetwork(this, dtSols)
     stepAnnexes(this)
     stepRegimes(this, dtSols)
@@ -2460,10 +2461,10 @@ export class Game {
     const loss = haulLoss(this, b)
 
     // Staffing.
-    // Out of contact, robots can't be teleoperated and fall back on slow autonomy.
-    const link = contactFractions(this).get(b.id) ?? 0
+    // Without the ark's AGI to think for them, robots fall back on their own local models (and a relay satellite is no help).
+    const link = agiFraction(this, b)
     const offline = pol.offline ?? OFFLINE_ROBOT_EFF
-    const robotEff = this.robotEfficiency() * pol.robots * (offline + (1 - offline) * link)
+    const robotEff = pol.robots * (offline + (this.robotEfficiency() - offline) * link)
     const staffNeed = defs.reduce((a, d) => a + d.staff, 0)
     const humanNeed = defs.filter(d => d.humanOnly).reduce((a, d) => a + d.staff, 0)
     const workers = b.adults + b.robots
