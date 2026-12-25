@@ -38,7 +38,7 @@ interface Feature {
 export const FEATURES: Feature[] = [
   { id: 'requests', due: g => g.state.bases.length > 0 && !g.state.ship.landed, base: newest, crew: AGI.role },
   // The first long night is drawing in on an outpost (worlds that turn slowly).
-  { id: 'night', due: g => !!benighted(g), base: benighted, crew: '工程|系統|領航' },
+  { id: 'night', due: g => !!benighted(g), base: benighted, crew: AGI.role },
   {
     id: 'policy', base: biggest, crew: '大副|船長',
     due: g => g.state.bases.length > 0 && (g.groundPopulation() >= POLICY_PEOPLE || !!g.state.crisis || !!g.state.crisisLog?.length || Object.keys(g.state.policies ?? {}).length > 0),

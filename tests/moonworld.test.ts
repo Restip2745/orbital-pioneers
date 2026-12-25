@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Game } from '../src/sim/game'
 import { assessSite } from '../src/sim/advisor'
+import { agiCut } from '../src/sim/comms'
 import { balancePower, nightOk, sunPhase, turnSols } from '../src/sim/longnight'
 import { LocalTerrain } from '../src/sim/localTerrain'
 import { specialtyFor } from '../src/sim/network'
@@ -176,5 +177,33 @@ describe('airless moon', () => {
       for (let x = -450; x <= 450; x += 75) for (let z = -450; z <= 450; z += 75) { all++; if (lt.footprintSlope(x, z) < 15) flat++ }
     }
     expect(flat / all).toBeGreaterThan(0.6)
+  })
+
+  it('research says what it does here: no storms, sharp dust, bursts from the star', () => {
+    const g = new Game({ seed: 'moon-research', missionId: 'hibernation', arrivalIncDeg: 85, planetId: 'moon-like' })
+    const list = Object.fromEntries(g.researchList().map(r => [r.id, r]))
+    expect(list.perchlorate.name).toBe('岩塵防護')
+    expect(list.perchlorate.effect).toContain('尖銳岩塵')
+    expect(list.stormWarning.name).toBe('太陽風暴預警')
+    for (const r of Object.values(list)) expect(r.name + r.effect).not.toMatch(/沙塵|過氯酸|土壤毒性|衛星/)
+  })
+
+  it('a burst of particles cuts the AGI off, and early warning spares people most of the extra dose', () => {
+    const run = (warned: boolean) => {
+      const g = new Game({ seed: 'moon-burst', missionId: 'hibernation', arrivalIncDeg: 85, planetId: 'moon-like' })
+      const b = g.foundBase(10, 18, '甲', 10, 10, { metals: 60, polymers: 20, parts: 15, water: 20, food: 5, oxygen: 5 })
+      g.setAuto(b.id, false)
+      g.state.ship.facilities.push('relay')
+      if (warned) g.state.unlocked.push('stormWarning')
+      for (let i = 0; i < 4000 && !(weatherAt(g, 10, 18).kind.id === 'particles' && weatherAt(g, 10, 18).k > 0.7); i++) g.state.t += g.solSeconds * 0.1
+      expect(weatherAt(g, 10, 18).kind.id).toBe('particles')
+      expect(agiCut(g, b)).toBe('太陽粒子事件')
+      const from = b.dose
+      g.advance(g.solSeconds * 0.05)
+      return b.dose - from
+    }
+    const plain = run(false), warned = run(true)
+    expect(warned).toBeGreaterThan(0)
+    expect(warned).toBeLessThan(plain * 0.75)
   })
 })

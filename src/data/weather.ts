@@ -282,7 +282,7 @@ const MIREN: PlanetWeather = {
     { id: 'noon', name: '正午酷熱', icon: 'temp', tone: 'warn', note: '太陽連曬了好幾天，地面超過 90 °C。太空衣的散熱撐不久，戶外工作要分成短班。', solar: 0.97, work: 0.9 },
     { id: 'night', name: '長夜', icon: 'star', note: '太陽落到地平線下，要兩週後才回來。地面冷到 −170 °C 以下，照明圈外什麼都看不見。', work: 0.99 },
     { id: 'loft', name: '晨昏浮塵', icon: 'wxhaze', note: '日夜交界的地面帶上靜電，最細的岩塵被彈離地面，再慢慢落在面板和鏡頭上。', solar: 0.97, work: 0.98, soil: 0.02 },
-    { id: 'particles', name: '太陽粒子事件', icon: 'radiation', tone: 'bad', note: '太陽噴出的高能質子直接打在地表，這裡沒有大氣也沒有磁場能擋。沒有屏蔽的人劑量大增，登陸艇的電子設備要切到安全模式。', work: 0.74, travel: 0.75, dose: 3, fly: 0.75 },
+    { id: 'particles', jams: true, name: '太陽粒子事件', icon: 'radiation', tone: 'bad', note: '太陽噴出的高能質子直接打在地表，這裡沒有大氣也沒有磁場能擋。沒有屏蔽的人劑量大增，登陸艇的電子設備要切到安全模式，寬頻通訊也會中斷。', work: 0.74, travel: 0.75, dose: 3, fly: 0.75 },
     { id: 'meteors', name: '微流星雨', icon: 'wxdevil', tone: 'warn', note: '穿過一片塵埃帶，砂粒大小的碎屑以每秒幾十公里撞上地面。沒有空氣能把它們燒掉，戶外的人得待在遮蔽旁邊。', work: 0.88, travel: 0.9, soil: 0.006 },
   ],
   storm: { cloud: 0, haze: 0 },

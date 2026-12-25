@@ -13,7 +13,7 @@ import { maybeStartEvent, startMoveout, startReform, proposeBuilding, startFollo
 import { createYard, stepYard } from './shipyard'
 import { stepLiftoff } from './liftoff'
 import { WEAR_PER_SOL, crisisLifePower, crisisLoss, crisisOvercast, crisisPower, crisisSolar, crisisStorms, runsInShelter, sheltering, stepCrisis, wearMul } from './crisis'
-import { AVERAGE, clearsIn, climateAt, flightHold, soiling, stepWeather, weatherAt } from './weather'
+import { AVERAGE, clearsIn, climateAt, flightHold, panelsSoil, soiling, stepWeather, weatherAt } from './weather'
 import { policyFx } from './policy'
 import { charge, stepBudget, takeOn } from './budget'
 import { reformDue, stepRegimes } from './regime'
@@ -70,11 +70,19 @@ const PASSENGER_MASS_T = 0.1
 
 /** Research unlocks: threshold → id, name, effect text. */
 export const RESEARCH = [
-  { at: 10, id: 'stormWarning', name: '沙塵暴預警', effect: '沙塵暴中太陽能輸出由 20% 提高到 40%' },
-  { at: 25, id: 'perchlorate', name: '過氯酸鹽處理', effect: '溫室與化工廠不再受土壤毒性影響' },
-  { at: 50, id: 'sintering', name: '風化層燒結', effect: '所有建築的金屬成本 −25%' },
+  { at: 10, id: 'stormWarning', name: '沙塵暴預警', effect: '沙塵暴警報由 1 sol 前提早到 2 sol 前；有氣象衛星時由 3 sol 前提早到 5 sol 前。哨站也會收到警報' },
+  { at: 25, id: 'perchlorate', name: '過氯酸鹽處理', effect: '土壤毒性對溫室、化工廠和居民健康的影響 −80%' },
+  { at: 35, id: 'dustShield', name: '電動除塵面板', effect: '太陽能板積塵速度 −80%。沙塵暴遮住的陽光無法補回' },
+  { at: 50, id: 'sintering', name: '風化層燒結', effect: '居住艙、覆土屏蔽、登陸墊和重型發射場的金屬成本 −40%' },
   { at: 100, id: 'agronomy', name: '在地農藝學', effect: '溫室產量 +40%' },
 ] as const
+/** The same research where there is no air to blow up a storm: what there is to be warned of is the star. */
+const NO_STORMS: Record<string, string> = {
+  stormWarning: '太陽粒子事件來臨前，哨站人員會先進屏蔽，事件期間多受的劑量 −60%',
+  dustShield: '太陽能板積塵速度 −80%',
+}
+/** Built largely from sintered ground; machinery still needs its metal. */
+const SINTERED = ['habitat', 'berm', 'pad', 'launchpad']
 
 export interface TileView {
   col: number
@@ -1441,7 +1449,7 @@ export class Game {
 
   buildingCost(def: BuildingDef, metalMul = 1): ResourceBag {
     const c = { ...def.cost }
-    if (this.state.unlocked.includes('sintering') && c.metals) c.metals = c.metals * 0.75
+    if (this.state.unlocked.includes('sintering') && c.metals && SINTERED.includes(def.id)) c.metals = Math.round(c.metals * 6) / 10
     if (c.metals && metalMul !== 1) c.metals = Math.round(c.metals * metalMul * 10) / 10
     return c
   }
@@ -2429,9 +2437,17 @@ export class Game {
     return localize(this.planet, text)
   }
 
-  /** Research topics as named on this world. */
+  /** Research topics that mean something on this world, as named there. */
   researchList(): { at: number; id: string; name: string; effect: string }[] {
-    return RESEARCH.map(r => ({ ...r, name: this.loc(r.name), effect: this.loc(r.effect) }))
+    return RESEARCH.filter(r => r.id !== 'dustShield' || panelsSoil(this)).map(r => {
+      const effect = (!this.hasStorms && NO_STORMS[r.id]) || r.effect
+      return { ...r, name: this.loc(r.name), effect: this.loc(effect) }
+    })
+  }
+
+  /** Has this world air enough for dust storms (or their like)? */
+  get hasStorms(): boolean {
+    return this.planet.dustStormChance > 0
   }
 
   /** Is a region under a storm, or the whole world under the crisis's? */
@@ -2451,7 +2467,7 @@ export class Game {
     const sky = crisisSolar(this)
     const inStorm = this.stormOver(base.col, base.row)
     const mul = this.planet.storms?.solarMul ?? 0.2
-    const dust = inStorm ? Math.min(1, mul * (this.state.unlocked.includes('stormWarning') ? 2 : 1)) : 1
+    const dust = inStorm ? mul : 1
     // Tidally locked: no night, the star always at the same height. Panels tilt to face it,
     // but near the horizon the long path through the air eats the light.
     if (this.planet.tidalLock) {
@@ -2584,7 +2600,7 @@ export class Game {
     const net = emptyStock()
     // The same over a whole day and night (the same thing where nights are short).
     const usual = power ? emptyStock() : net
-    const tox = s.unlocked.includes('perchlorate') ? 0 : tr.toxicity
+    const tox = tr.toxicity * (s.unlocked.includes('perchlorate') ? 0.2 : 1)
     const works = new Map<string, number>()
     let goods = 0
     for (let i = 0; i < defs.length; i++) {
@@ -2665,10 +2681,12 @@ export class Game {
       if (pop > limit) this.kill(b, 0.3 * ((pop - limit) / pop) * dtSols, '居住艙嚴重超收，沒有加壓床位')
       // Radiation: hab walls halve the dose, a regolith berm cuts 90%.
       const shielded = Math.min(pop, shielding)
-      const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5 * wx.dose) / pop * pol.dose
+      // Warned in time of a burst from the star, people are under cover when it hits.
+      const burst = !this.hasStorms && wx.dose > 1 && s.unlocked.includes('stormWarning') ? 1 + (wx.dose - 1) * 0.4 : wx.dose
+      const rate = (shielded * tr.radiation * 0.1 + (pop - shielded) * tr.radiation * 0.5 * burst) / pop * pol.dose
       b.dose += rate * dtSols
       if (b.dose > 500) this.kill(b, (b.dose - 500) * 2e-7 * dtSols, '長期輻射劑量過高')
-      if (tox > 0.75 && !s.unlocked.includes('perchlorate')) this.kill(b, 0.00005 * dtSols, '土壤過氯酸鹽中毒')
+      if (tox > 0.75) this.kill(b, 0.00005 * dtSols, '土壤過氯酸鹽中毒')
     }
     if (short.parts && b.robots > 0) {
       const lost = this.binomial(b.robots, 0.01 * dtSols)
@@ -2911,6 +2929,7 @@ export class Game {
         }
         this.log(hits.length ? 'warn' : 'info', `${sat ? '氣象衛星' : this.tier.ship.name}偵測到${st.global ? '全球性' : '區域性'}沙塵暴，中心 ${fmtLatLon(st.lat, st.lon)}，半徑約 ${Math.round(st.radius * this.planet.radiusKm)} km${hits.length ? `，正籠罩 ${hits.map(b => `「${b.name}」`).join('、')}` : ''}。`, { to: ['ship', ...hits.map(b => `b:${b.id}`)], who: WHO.agi })
       }
+      if (s.t > o.t) o.grow = (st.radius - o.radius) / (s.t - o.t)
       Object.assign(o, { lat: st.lat, lon: st.lon, radius: st.radius, vLat: st.vLat ?? 0, vLon: st.vLon ?? 0, t: s.t })
     }
     // Forget storms that have died: the ground sees clear sky, or the data is very old.
@@ -2967,10 +2986,34 @@ export class Game {
     return (this.state.stormObs ?? []).find(o => this.tileInStorm(col, row, this.predictStorm(o, t)))
   }
 
-  /** Storm warnings for teams and bases in the path (forecast 1 sol ahead, 3 with a weather satellite). */
+  /** How many sols ahead a storm warning comes. */
+  get stormLead(): number {
+    const early = this.state.unlocked.includes('stormWarning')
+    return this.hasWeatherSat ? (early ? 5 : 3) : early ? 2 : 1
+  }
+
+  /** The first observed storm forecast over a tile within the warning time, and in how many sols. */
+  stormComing(col: number, row: number): { storm: StormObs; sols: number } | undefined {
+    for (let d = 0.5; d <= this.stormLead; d += 0.5) {
+      const storm = this.knownStormAt(col, row, d) ?? this.plumeReaching(col, row, d)
+      if (storm) return { storm, sols: d }
+    }
+    return undefined
+  }
+
+  /** Plumes stay over their vents, so what can be foreseen is how far a growing one will spread. */
+  private plumeReaching(col: number, row: number, aheadSols: number): StormObs | undefined {
+    const st = this.planet.storms
+    if (!st?.atVents) return undefined
+    const most = (st.radiusDeg?.[1] ?? 0) * DEG
+    return (this.state.stormObs ?? []).find(o => (o.grow ?? 0) > 0 &&
+      this.tileInStorm(col, row, { lat: o.lat, lon: o.lon, radius: Math.min(most, o.radius + o.grow! * aheadSols * this.solSeconds) }))
+  }
+
+  /** Storm warnings for teams, and for outposts once early warning is worked out. */
   private stormEffects(): void {
     const s = this.state
-    const ahead = this.hasWeatherSat ? 3 : 1
+    this.warnOutposts()
     // Teams pinned down past their supplies.
     for (const m of s.missions) {
       if (m.kind !== 'recon' || m.phase !== 'surface' || !m.supplyUntil || s.t < m.supplyUntil || m.payload.crew === 0) continue
@@ -2981,13 +3024,28 @@ export class Game {
     for (const m of s.missions) {
       if (m.kind !== 'recon' || m.phase !== 'surface' || m.stormWarned) continue
       if (this.tileInStorm(m.col, m.row)) continue
-      const o = this.knownStormAt(m.col, m.row, ahead)
-      if (!o) continue
+      const coming = this.stormComing(m.col, m.row)
+      if (!coming) continue
+      const ahead = Math.ceil(coming.sols)
       m.stormWarned = true
       s.stormAlerts ??= []
       s.stormAlerts.push(m.id)
       this.log('warn', `沙塵暴正朝 ${this.tileName(m.col, m.row)} 的偵查隊移動，預計 ${ahead} sol 內抵達。被困住的話登陸艇無法起飛。`, { to: `m:${m.id}`, say: `氣象資料顯示沙塵暴正朝我們過來，大概 ${ahead} sol 內就到。被困住的話登陸艇沒辦法起飛。` })
       this.interrupted = true
+    }
+  }
+
+  /** Once early warning is worked out, outposts hear of each storm before it arrives. */
+  private warnOutposts(): void {
+    const s = this.state
+    if (!s.unlocked.includes('stormWarning')) return
+    for (const b of s.bases) {
+      if (this.stormOver(b.col, b.row)) continue
+      const coming = this.stormComing(b.col, b.row)
+      if (!coming || b.stormWarned === coming.storm.id) continue
+      b.stormWarned = coming.storm.id
+      const n = Math.ceil(coming.sols)
+      this.log('warn', `沙塵暴預計 ${n} sol 內抵達「${b.name}」。`, { to: `b:${b.id}`, who: WHO.comms, say: `沙塵暴大概 ${n} sol 內會到。風暴期間登陸艇不能起降，該送的物資要趁現在。` })
     }
   }
 
@@ -3035,10 +3093,10 @@ export class Game {
     pts += this.caps().research
     for (const b of s.bases) pts += Math.min(b.adults, 20) * 0.05 + Math.min(b.robots, 20) * 0.01 + baseResearch(this, b)
     s.research += pts * dt
-    for (const r of RESEARCH) {
+    for (const r of this.researchList()) {
       if (s.research >= r.at && !s.unlocked.includes(r.id)) {
         s.unlocked.push(r.id)
-        this.log('good', `環境研究突破：${this.loc(r.name)}（${this.loc(r.effect)}）。`)
+        this.log('good', `環境研究突破：${r.name}（${r.effect}）。`)
       }
     }
   }

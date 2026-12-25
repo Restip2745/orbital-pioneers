@@ -182,6 +182,8 @@ export interface BaseState {
   /** Everyone in one hab to save power, until this time (the long-night decision), and when that was last asked. */
   huddle?: number
   nightAsked?: number
+  /** The storm this outpost was last warned of. */
+  stormWarned?: number
   /** Bad weather already noted in the log (condition id). */
   wxSaid?: string
   /** What has cut its robots off from the ark's AGI, while a relay satellite or the landed ark would otherwise keep them linked (sim/comms.ts). */
@@ -485,6 +487,8 @@ export interface StormObs {
   vLon: number
   /** When it was last seen. */
   t: number
+  /** How fast it was growing between the last two sightings, rad/s. */
+  grow?: number
   global?: boolean
 }
 
