@@ -2887,12 +2887,12 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       const sp = a ? tileSpecialty(g, tile.col, tile.row) : null
       const status = v.surveyed ? '<span class="badge good">地面已確認</span>' : v.scan > 0 ? `<span class="badge">軌道掃描 ${pct(v.scan)}</span>` : '<span class="badge warn">未測繪</span>'
       const rank = this.view.recommended.findIndex(r => r.col === tile.col && r.row === tile.row)
-      el.innerHTML = `<div class="hh"><b>${base ? esc(base.name) : g.tileName(tile.col, tile.row)}</b>${a ? `<span class="badge grade ${gradeClass(a)}" title="登陸適性">${a.grade}</span>` : ''}</div>
+      el.innerHTML = g.loc(`<div class="hh"><b>${base ? esc(base.name) : g.tileName(tile.col, tile.row)}</b>${a ? `<span class="badge grade ${gradeClass(a)}" title="登陸適性">${a.grade}</span>` : ''}</div>
         <div class="hb">${status}${rank >= 0 ? ` <span class="badge good">推薦 #${rank + 1}</span>` : ''}${base ? ` <span class="badge">Lv${levelOf(base)} ${levelDef(base).name} · ${g.basePopulation(base)} 人</span>` : ''}</div>
         ${a ? `<div class="hl">${a.blockers.length ? `<span class="bad">✕ ${esc(a.blockers[0])}</span>` : esc(a.factors.filter(f => f.value >= 0.6).map(f => f.label).join('、') || '條件普通')}</div>` : '<div class="hl muted">還沒有掃描資料</div>'}
         ${sp ? `<div class="hl">${icon(sp.sp.icon)} ${esc(sp.sp.name)}${sp.sure ? '' : '（推估）'}</div>` : ''}
         ${heat ? `<div class="hl">${icon('temp')} ${this.view.hourly ? '現在' : '全天平均'} ${heat}</div>` : ''}
-        <div class="hf">點一下看詳情 · 雙擊拉近</div>`
+        <div class="hf">點一下看詳情 · 雙擊拉近</div>`)
     }
     el.hidden = false
     const W = window.innerWidth, H = window.innerHeight
@@ -2935,7 +2935,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     ]
     const cur = modes.find(x => x[0] === m)!
     const tile = ([k, l, tip]: [MapMode, string, string], cls = '') =>
-      `<button class="lyr ${cls} ${k === m ? 'active' : ''}" data-action="map" data-arg="${k}" data-tip="${l}|${tip}"><i class="sw sw-${k}"></i><span>${l}</span></button>`
+      `<button class="lyr ${cls} ${k === m ? 'active' : ''}" data-action="map" data-arg="${k}" data-tip="${l}|${tip}"><i class="sw sw-${k === 'terrain' && this.game.terrain.ocean ? 'sea' : k}"></i><span>${l}</span></button>`
     const cam = (k: string, ic: string, l: string, dis = false) =>
       `<button class="${f === k ? 'active' : ''}" data-action="focus" data-arg="${k}" data-tip="鏡頭|${l}" ${dis ? 'disabled' : ''}>${icon(ic)}</button>`
     const tilt = this.view.oblique
@@ -2945,7 +2945,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const scroll = this.mapbar.querySelector('.more')?.scrollTop ?? 0
     const redrawn = this.set(this.mapbar, `
       <div class="layers ${this.navOpen ? 'open' : ''}">
-        <button class="lyr main" data-action="layers" data-tip="圖層|${cur[2]}（M 鍵切換）"><i class="sw sw-${m}"></i>${icon('layers')}<span>${cur[1]}</span></button>
+        <button class="lyr main" data-action="layers" data-tip="圖層|${cur[2]}（M 鍵切換）"><i class="sw sw-${m === 'terrain' && this.game.terrain.ocean ? 'sea' : m}"></i>${icon('layers')}<span>${cur[1]}</span></button>
         <div class="more">${modes.map(x => tile(x)).join('')}</div>
       </div>
       <div class="rcol">

@@ -20,8 +20,8 @@ export function landingPanel(g: Game, sel?: { col: number; row: number } | null)
   const c = sel ? arkLandingCheck(g, sel.col, sel.row) : null
   return `<h3>方舟登陸 <span class="muted">不可逆</span></h3>
     <div class="card">
-      <div class="desc">讓方舟降落，變成你直接指揮的大型地面基地：反應爐供電、艙段當住所、製造線在地面做零件和精密電子，休眠者全部喚醒。代價是失去所有軌道能力：測繪、過境通訊、登陸艇、製造衛星。降落前先備好中繼衛星、地面中繼塔${g.tier.orbital.some(f => f.shipyard) ? '和船塢' : ''}。</div>
-      <div class="meta">條件：實地勘查過的空區域、坡度 ${ARK_MAX_SLOPE}° 以下、地面夠硬、船況 ${Math.round(LAND_MIN_CONDITION * 100)}% 以上、所有登陸艇都在機庫、液氫夠下降。</div>
+      <div class="desc">讓方舟降落，變成你直接指揮的大型${g.terrain.ocean ? '海上' : '地面'}基地：反應爐供電、艙段當住所、製造線在地面做零件和精密電子，休眠者全部喚醒。代價是失去所有軌道能力：測繪、過境通訊、登陸艇、製造衛星。降落前先備好中繼衛星、地面中繼塔${g.tier.orbital.some(f => f.shipyard) ? '和船塢' : ''}。</div>
+      <div class="meta">條件：${g.terrain.ocean ? '裝有海上降落模組、實地勘查過的空海域、' : `實地勘查過的空區域、坡度 ${ARK_MAX_SLOPE}° 以下、地面夠硬、`}船況 ${Math.round(LAND_MIN_CONDITION * 100)}% 以上、所有登陸艇都在機庫、液氫夠下降。</div>
       ${sel && c ? `<div class="estimate">${esc(g.tileName(sel.col, sel.row))}：方舟總質量 ${Math.round(c.massT).toLocaleString()} t，Δv ${Math.round(c.dv)} m/s，需要液氫 ${Math.ceil(c.prop).toLocaleString()} t（現有 ${Math.floor(sh.hydrogen).toLocaleString()} t）。${c.ok ? `著陸風險約 ${Math.round(c.risk * 100)}%。` : `<br><span class="bad">${esc(c.why)}</span>`}${c.warn.map(w => `<br><span class="warn">${esc(w)}</span>`).join('')}</div>
         <div class="row mt-1"><button class="primary" data-action="arkland" ${c.ok ? '' : 'disabled'}>降落到這個區域…</button></div>`
         : '<div class="hint">在地圖上選一個區域，這裡會算出能不能降落。</div>'}

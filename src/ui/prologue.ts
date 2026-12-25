@@ -258,6 +258,7 @@ export class Prologue {
     panel.hidden = true
     this.editor = showArkEditor(this.mission, this.blueprint(), bp => { this.custom = bp }, {
       docked: true,
+      sea: this.planets[this.pick]?.style === 'ocean',
       onChange: bp => { if (blueprintStats(bp, getTier('tier1')).caps.slotsUsed <= 16) this.space.ark.setModules(bp.modules, true) },
       onClose: () => {
         this.editor = null

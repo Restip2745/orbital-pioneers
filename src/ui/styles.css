@@ -529,6 +529,7 @@ button.act.primary small { color: #5b2320; }
 .sw-shell { background: radial-gradient(circle at 35% 40%, #ffa05a, #6a3a46 40%, #141e46 80%); }
 .sw-carbon { background: radial-gradient(circle at 60% 40%, #e67850, #7a3c2a 40%, #1e1914 80%); }
 .sw-sun { background: linear-gradient(90deg, #ffd36b, #e0762e 35%, #6fd39a 48%, #3a8a86 58%, #1c2a5c 72%, #0b1030); }
+.sw-sea { background: radial-gradient(ellipse at 65% 35%, #e8eef2 0 12%, transparent 40%), linear-gradient(135deg, #0a2a3f, #1c5a6b 50%, #0b3048); }
 .sw-depth { background: radial-gradient(circle at 42% 40%, #ebfae1 0 10%, #50b9be 30%, #285f96 45%, #080e30 90%); }
 .sw-current { background: repeating-linear-gradient(115deg, #123c50 0 5px, #3f8ea0 5px 7px, #ff8c5a 7px 8px); }
 .sw-light { background: radial-gradient(circle at 50% 12%, #ffe282 0 14%, #8c7d5a 24%, #4c5470 45%, #0a0c28 85%); }
