@@ -38,10 +38,11 @@ import { icon } from '../ui/icons'
 import { mapLook, onTheme } from '../ui/theme'
 import { heatColor } from '../ui/heat'
 import { along, convoyPos } from '../sim/network'
+import { MOOR_KM, driftPath } from '../sim/ocean'
 import { surfaceTemp, tempSpan, weatherAt, type Weather } from '../sim/weather'
 import { CloudShell, DustDevils, Lightning, Precipitation, airLook, clearAir, easeAir, weatherStep, type Site } from './weatherView'
 
-export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow' | 'sun' | 'wind' | 'weather' | 'light'
+export type MapMode = 'terrain' | 'site' | 'ice' | 'metal' | 'temperature' | 'survey' | 'shell' | 'carbon' | 'flow' | 'sun' | 'wind' | 'weather' | 'light' | 'depth' | 'current'
 export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col: number; row: number; height?: number }
   /** A unit: 'sat:<facility>', 'm:<mission id>', 'c:<convoy id>' or 'b:<base id>'. */
   | { kind: 'unit'; key: string }
@@ -102,6 +103,8 @@ interface BaseVisual {
   group: THREE.Group
   /** The landed ark's base: the hull stands in the middle, so the first ring of slots stays clear. */
   ark?: boolean
+  /** The region it was set up in, `col,row` (outposts move on ocean worlds). */
+  at?: string
   buildings: Map<number, { obj: THREE.Group; site?: ConstructionSite; def: string; x: number; z: number; y: number; cls: number; piles?: THREE.Group }>
   links?: THREE.Group
   /** The site's ground as real relief, graded under the buildings and roads (none out on a methane sea). */
@@ -1267,6 +1270,8 @@ export class SceneView {
     let lit: { v: BaseVisual; night: number; dist: number; span: number } | null = null
     for (const b of g.state.bases) {
       let v = this.bases.get(b.id)
+      // On an ocean world an outpost can end up in another region: set it up again there.
+      if (v && v.at !== `${b.col},${b.row}`) { this.dropBaseVisual(v); v = undefined }
       if (!v) v = this.createBaseVisual(b)
       g.layoutBase(b)
       this.rotorPace = weatherAt(g, b.col, b.row).turbine
@@ -1445,7 +1450,7 @@ export class SceneView {
         this.rotorPace = weatherAt(g, a.col, a.row).turbine
         this.syncBuildingSet(v, b.buildings.filter(x => x.annex === a.id))
         // Haul road: dashed while it is being built, amber while a storm stops it.
-        const key = `${a.done ? 1 : 0}${a.cut ? 1 : 0}${Math.round(a.progress * 20)}`
+        const key = `${a.done ? 1 : 0}${a.cut ? 1 : 0}${Math.round(a.progress * 20)}${g.terrain.ocean ? `:${b.col},${b.row}` : ''}`
         if (v.roadKey !== key) {
           if (v.road) { this.planetGroup.remove(v.road); v.road.geometry.dispose() }
           const n = 24
@@ -1661,6 +1666,11 @@ export class SceneView {
     return { point: this.standOn(site), normal }
   }
 
+  private dropBaseVisual(v: BaseVisual): void {
+    this.removePatch(v)
+    this.planetGroup.remove(v.group, v.beacon, v.label)
+  }
+
   private createBaseVisual(b: BaseState): BaseVisual {
     const group = new THREE.Group()
     const p = this.tileSurface(b.col, b.row)
@@ -1674,7 +1684,7 @@ export class SceneView {
     const label = makeMarker('house', b.name, '#a5edca')
     label.position.copy(p).multiplyScalar(1 + this.km(0.05))
     this.planetGroup.add(label)
-    const v: BaseVisual = { group, buildings: new Map(), beacon, label, ark: !!b.ark }
+    const v: BaseVisual = { group, buildings: new Map(), beacon, label, ark: !!b.ark, at: `${b.col},${b.row}` }
     this.addPatch(v, b.col, b.row)
     this.bases.set(b.id, v)
     return v
@@ -2588,6 +2598,8 @@ export class SceneView {
             c = wx.storm || (wx.kind.fly !== undefined && wx.k > wx.kind.fly) ? 'rgb(255,90,80)'
               : wx.work < 0.985 ? ramp((1 - wx.work) / 0.25, [205, 200, 130], [255, 170, 60]) : ramp((wx.work - 0.985) / 0.08, [80, 150, 120], [110, 235, 160])
           }
+          else if (this.mapMode === 'depth') c = depthColor(v.shallowKm ?? 6)
+          else if (this.mapMode === 'current') c = ramp((v.curMs ?? 0) / 0.6, [18, 60, 80], [255, 140, 90])
           else if (this.mapMode === 'survey') c = v.surveyed ? 'rgb(80,255,170)' : `rgb(${Math.round(60 + 120 * scan)},${Math.round(80 + 80 * scan)},120)`
           ctx.fillStyle = c.replace('rgb', 'rgba').replace(')', `,${this.mapMode === 'survey' ? (v.surveyed ? 0.55 : 0.25) : 0.6})`)
           ctx.fillRect(x, y, cw, ch)
@@ -2606,6 +2618,9 @@ export class SceneView {
     ctx.stroke()
     }
     if (g.terrain.tidal) this.drawTwilightBand(ctx)
+    if (this.mapMode === 'depth') this.drawMoorLine(ctx)
+    if (this.mapMode === 'current') this.drawCurrents(ctx)
+    if (g.terrain.ocean) this.drawSeaTracks(ctx)
     // Dust storms (as observed) and where they are forecast to be.
     const ahead = g.stormLead
     const ell = (lat: number, lon: number, r: number) => {
@@ -2615,7 +2630,7 @@ export class SceneView {
       const ry = (r / Math.PI) * OVERLAY_H
       return { cx, cy, rx: Math.min(OVERLAY_W, rx), ry }
     }
-    const ice = g.terrain.iceShell || g.terrain.methaneSea
+    const ice = g.terrain.iceShell || g.terrain.methaneSea || g.terrain.ocean
     for (const o of s.stormObs ?? []) {
       if (o.global) continue
       const now = g.predictStorm(o, s.t)
@@ -2646,6 +2661,82 @@ export class SceneView {
     }
     ctx.setLineDash([])
     this.overlay.texture.needsUpdate = true
+  }
+
+  /** Ocean worlds: the edge of the water shallow enough to moor in. */
+  private drawMoorLine(ctx: CanvasRenderingContext2D): void {
+    const g = this.game, cw = OVERLAY_W / TILE_COLS, ch = OVERLAY_H / TILE_ROWS
+    const moor = (c: number, r: number) => {
+      if (r < 0 || r >= TILE_ROWS) return false
+      const v = g.tileView((c + TILE_COLS) % TILE_COLS, r)
+      return v.shallowKm !== undefined && v.shallowKm <= MOOR_KM
+    }
+    ctx.strokeStyle = 'rgba(255,226,150,0.95)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    for (let r = 0; r < TILE_ROWS; r++) for (let c = 0; c < TILE_COLS; c++) {
+      if (!moor(c, r)) continue
+      const x = c * cw, y = r * ch
+      if (!moor(c, r - 1)) { ctx.moveTo(x, y); ctx.lineTo(x + cw, y) }
+      if (!moor(c, r + 1)) { ctx.moveTo(x, y + ch); ctx.lineTo(x + cw, y + ch) }
+      if (!moor(c - 1, r)) { ctx.moveTo(x, y); ctx.lineTo(x, y + ch) }
+      if (!moor(c + 1, r)) { ctx.moveTo(x + cw, y); ctx.lineTo(x + cw, y + ch) }
+    }
+    ctx.stroke()
+  }
+
+  /** Ocean worlds: which way the water runs in each scanned region. */
+  private drawCurrents(ctx: CanvasRenderingContext2D): void {
+    const g = this.game, cw = OVERLAY_W / TILE_COLS, ch = OVERLAY_H / TILE_ROWS
+    ctx.strokeStyle = 'rgba(235,250,255,0.85)'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    for (let r = 0; r < TILE_ROWS; r++) for (let c = 0; c < TILE_COLS; c++) {
+      const v = g.tileView(c, r)
+      if (v.curMs === undefined || v.curDeg === undefined) continue
+      const a = (v.curDeg - 90) * DEG, l = Math.min(1, 0.25 + v.curMs / 0.5) * ch * 0.42
+      const x = (c + 0.5) * cw, y = (r + 0.5) * ch
+      arrow(ctx, x - Math.cos(a) * l, y - Math.sin(a) * l, x + Math.cos(a) * l, y + Math.sin(a) * l, 5)
+    }
+    ctx.stroke()
+  }
+
+  /** Ocean worlds: eddies close enough to have been seen, where a drifting outpost is being carried, and the course of one under way. */
+  private drawSeaTracks(ctx: CanvasRenderingContext2D): void {
+    const g = this.game, s = g.state, cw = OVERLAY_W / TILE_COLS, ch = OVERLAY_H / TILE_ROWS
+    const xy = (lat: number, lon: number): [number, number] => [lon / (Math.PI * 2) * OVERLAY_W, (Math.PI / 2 - lat) / Math.PI * OVERLAY_H]
+    ctx.lineWidth = 2.5
+    for (const x of s.eddies ?? []) {
+      if (!x.said) continue
+      const [cx, cy] = xy(x.lat, x.lon), r = 150 / g.planet.radiusKm / Math.PI * OVERLAY_H
+      ctx.strokeStyle = x.warm ? 'rgba(255,170,110,0.9)' : 'rgba(130,200,255,0.9)'
+      ctx.beginPath()
+      for (let i = 0; i <= 40; i++) {
+        const a = i / 40 * Math.PI * 4, k = r * (0.2 + 0.8 * i / 40)
+        ctx.lineTo(cx + Math.cos(a) * k / Math.max(0.3, Math.cos(x.lat)), cy + Math.sin(a) * k)
+      }
+      ctx.stroke()
+    }
+    for (const b of s.bases) {
+      const move = b.sea?.move
+      const pts = move ? [{ col: move.col, row: move.row }] : b.sea?.adrift ? driftPath(g, b).slice(0, 6) : []
+      if (!pts.length) continue
+      ctx.strokeStyle = move ? 'rgba(120,255,200,0.95)' : 'rgba(255,110,90,0.95)'
+      ctx.setLineDash(move ? [] : [8, 6])
+      let [px, py] = xy(b.sea!.lat, b.sea!.lon)
+      ctx.beginPath()
+      for (const q of pts) {
+        let x = (q.col + 0.5) * cw
+        const y = (q.row + 0.5) * ch
+        // The short way round the map's edge.
+        if (x - px > OVERLAY_W / 2) x -= OVERLAY_W
+        if (px - x > OVERLAY_W / 2) x += OVERLAY_W
+        arrow(ctx, px, py, x, y, 9)
+        px = x; py = y
+      }
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
   }
 
   /** A weather satellite watches the air over the whole planet, land the ark has not scanned included. */
@@ -3103,6 +3194,19 @@ function arc(a: THREE.Vector3, b: THREE.Vector3, t: number, lift: number): THREE
 
 function easeInOut(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
+}
+
+/** Sea depth: pale over a shoal, one clear step at the mooring depth, near-black over a trench. */
+function depthColor(km: number): string {
+  return km <= MOOR_KM ? ramp(km / MOOR_KM, [235, 250, 225], [80, 185, 190]) : ramp((km - MOOR_KM) / 3.5, [40, 95, 150], [8, 14, 48])
+}
+
+function arrow(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, head: number): void {
+  const a = Math.atan2(y1 - y0, x1 - x0)
+  ctx.moveTo(x0, y0); ctx.lineTo(x1, y1)
+  ctx.lineTo(x1 - head * Math.cos(a - 0.5), y1 - head * Math.sin(a - 0.5))
+  ctx.moveTo(x1, y1)
+  ctx.lineTo(x1 - head * Math.cos(a + 0.5), y1 - head * Math.sin(a + 0.5))
 }
 
 function ramp(v: number, a: [number, number, number], b: [number, number, number]): string {

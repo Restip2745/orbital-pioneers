@@ -1,6 +1,7 @@
 /** What someone says when a feature opens (see sim/unlock.ts), and where to find it. */
 import type { Game } from '../sim/game'
 import { introducer, type FeatureId } from '../sim/unlock'
+import { moored } from '../sim/ocean'
 import type { Person } from '../sim/roster'
 
 export interface IntroView { title: string; say: string; points: string[]; where: string; who?: Person }
@@ -39,7 +40,23 @@ export function introView(g: Game, id: Exclude<FeatureId, 'lift'>): IntroView {
         where: '哨站「概況」分頁的「晝夜」卡片，以及地圖的「日照」圖層',
       }
     }
-    case 'network': return {
+    case 'afloat': {
+      const m = base && moored(g, base)
+      return {
+        who, title: '哨站浮在海上',
+        say: m
+          ? `指揮官，${name}底下的海底不到 3 公里深，已經下錨，不會漂走。但以後蓋在深海的哨站就不一樣了，那裡只能靠推進器頂住海流。`
+          : `指揮官，${name}底下的海太深，錨抓不到底，現在全靠推進器頂著海流。只要有電，它就停得住；沒有電，它會跟著海流漂走。`,
+        points: ['電力先供維生，再供定位，最後才給工廠。電不夠時，哨站會慢慢漂到別的海域。', '海流快一倍，定位用電就要八倍，所以選海流慢的地方很划算。', '漂浮的哨站可以整座搬走：避開氣旋，或搬到更暖、更平靜的海域。已經下錨的不能搬。', '海上沒有地，每座設施都要放在甲板上，甲板滿了要先加蓋甲板模組。'],
+        where: '哨站「概況」分頁的「海況」卡片，以及地圖的「深度」和「海流」圖層',
+      }
+    }
+    case 'network': if (g.terrain.ocean) return {
+      who, title: '哨站之間的航線',
+      say: `${name}已經站穩了，附近不再只有一座哨站。海本身就是路，只要排好航線，兩邊的船隊就能互相補給。`,
+      points: ['開航線不花建材，馬上就能通航。', '船隊會自動把物資送到缺的一端，人員也能遷移，氣旋來時會暫時中斷。', '哨站漂走或搬遷時，航線會跟著變長。超過 1,500 km 就暫停，靠近後自動恢復。'],
+      where: '哨站面板的「網路」分頁',
+    }; else return {
       who, title: '哨站之間的路線',
       say: `${name}已經站穩了，附近不再只有一座哨站。只要修一條路，兩邊就能互相補給，不必每次都等登陸艇。`,
       points: ['通車後，車隊會自動把物資送到缺的一端。', '路線也能讓人員遷移，沙塵暴時會暫時中斷。', '距離太遠修不了路時，可以改用登陸艇空運。'],

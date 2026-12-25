@@ -11,6 +11,7 @@ import { weatherAt } from './weather'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from './policy'
 import { REGIMES, buyPower, goodsDemand, refuseReform, regimeLean, regimeOf, setRegime, type RegimeId } from './regime'
 import { movePull, moverCount } from './moving'
+import { betterSpot, floats, moored, movePlan, seaPos, startMove } from './ocean'
 import { recall, remember, scheduleFollowup, shiftTrust, trustOf } from './saga'
 
 /**
@@ -271,7 +272,7 @@ export const EVENTS: EventDef[] = [
   {
     id: 'discovery',
     art: 'discovery',
-    weight: (g, b) => (g.peopleAt(b.id).length >= 3 ? 2 : 0),
+    weight: (g, b) => (!g.terrain.ocean && g.peopleAt(b.id).length >= 3 ? 2 : 0),
     create: (g, b) => {
       const p = g.pickOne(g.peopleAt(b.id).filter(x => /地質|工程/.test(x.role))) ?? g.pickOne(g.peopleAt(b.id))
       if (!p) return null
@@ -322,7 +323,7 @@ export const EVENTS: EventDef[] = [
     // The robot is the subject; a technician who looks after the robots reports it.
     reporter: (g, ev, b) => byRole(g, b, /技師|工程|系統/, ev.people) ?? g.manager(b),
     title: (g, ev) => `${nm(g, ev)} 行為異常`,
-    text: (g, ev, b) => `${who(g, ev)}這兩天在「${b.name}」外圍反覆繞著同一塊岩石打轉，還把附近的工具排成一列。日誌顯示它的路徑規劃模組出現了奇怪的自我修改。`,
+    text: (g, ev, b) => `${who(g, ev)}這兩天在「${b.name}」外圍反覆繞著同一${g.terrain.ocean ? '座浮標' : '塊岩石'}打轉，還把附近的工具排成一列。日誌顯示它的路徑規劃模組出現了奇怪的自我修改。`,
     options: (g, ev, b) => [
       {
         label: '重置記憶', detail: '安全。三天內這台機器人停工校正。',
@@ -340,7 +341,7 @@ export const EVENTS: EventDef[] = [
       {
         label: '繼續觀察', detail: '可能有研究價值，也可能出事。',
         resolve: () => {
-          if (g.roll(0.55)) { g.state.research += 10; return `原來${nm(g, ev)}在那塊岩石下偵測到異常的熱流。研究 +10。` }
+          if (g.roll(0.55)) { g.state.research += 10; return `原來${nm(g, ev)}在那${g.terrain.ocean ? '座浮標' : '塊岩石'}下偵測到異常的熱流。研究 +10。` }
           const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
           if (x) x.broken = true
           return `${nm(g, ev)}半夜闖進${x ? g.buildingDef(x.def).name : '設備區'}，撞壞了控制櫃。`
@@ -1197,6 +1198,209 @@ EVENTS.push(
   },
 )
 
+// ── Ocean worlds ──────────────────────────────────────────────────────────
+
+/** Facilities that stand on deck and can be hit by a wave. */
+const onDeck = (g: Game, b: BaseState) => b.buildings.filter(x => x.done && !x.broken && x.def !== 'outpost' && x.def !== 'arkhull' && !x.annex && (g.buildingDef(x.def).deck ?? 1) > 0)
+const rough = (g: Game, b: BaseState) => g.stormOver(b.col, b.row) || (g.tile(b.col, b.row).waveM ?? 0) > 3
+
+EVENTS.push(
+  {
+    id: 'rogue_wave',
+    art: 'storm',
+    // Now and then swells from different storms add up to one wave twice as high as the rest.
+    weight: (g, b) => (floats(g) && onDeck(g, b).length >= 2 ? (rough(g, b) ? 3 : 0.7) : 0),
+    create: (g, b) => {
+      const x = victim(g, onDeck(g, b))
+      const p = pickFor(g, b, FIXERS)
+      const m = Math.round((g.tile(b.col, b.row).waveM ?? 2) * (g.stormOver(b.col, b.row) ? 4.4 : 2.3) + 3)
+      return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def, m } } : null
+    },
+    title: () => '瘋狗浪',
+    text: (g, ev, b) => `幾個方向的湧浪疊在一起，一道約 ${ev.vars.m} 公尺高的浪毫無預警地掃過「${b.name}」的甲板。${g.buildingDef(String(ev.vars.def)).name}的外殼被打凹，固定栓斷了一半。${who(g, ev)}問：要怎麼處理？`,
+    options: (g, ev, b) => {
+      const x = b.buildings.find(y => y.uid === ev.vars.uid)
+      const name = g.buildingDef(String(ev.vars.def)).name
+      return [
+        {
+          label: '馬上搶修', detail: '消耗 1.5 t 零件，兩天內建造人力減半。', blocked: b.stock.parts < 1.5 ? '基地零件不到 1.5 t。' : '', trust: 2,
+          resolve: () => { b.stock.parts -= 1.5; g.addLaborMod(b, 0.5, 2, '海浪搶修'); return `${nm(g, ev)}帶人繫著安全索把固定栓一根根換掉，${name}保住了。` },
+        },
+        {
+          label: '等浪小了再修', detail: `${name}停機 8 sol，沒有人冒險。`,
+          resolve: () => { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 8 } return `甲板淨空，${name}先斷電。等浪平下來再修。` },
+        },
+        {
+          label: '加裝擋浪牆', detail: `消耗 2 t 金屬與 2 t 聚合物，停機 4 sol。【長期影響】${name}從此加固，故障和災損都大幅減少。`,
+          blocked: b.stock.metals < 2 || b.stock.polymers < 2 ? '基地材料不足。' : '', trust: 3,
+          resolve: () => {
+            b.stock.metals -= 2; b.stock.polymers -= 2
+            reinforce(x)
+            if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 4 }
+            return `${name}前面多了一道斜面擋浪牆，下一道浪會從上面翻過去。`
+          },
+        },
+      ]
+    },
+  },
+  {
+    id: 'whirlpool',
+    art: 'storm',
+    // Tides squeezed over a shoal spin up eddies tens of metres across: nothing to a platform, deadly for a workboat.
+    weight: (g, b) => (floats(g) && g.tile(b.col, b.row).whirl && b.adults >= 3 ? 3 : 0),
+    create: (g, b) => {
+      const p = pickFor(g, b, /駕駛|領航|技師|工程/)
+      return p ? { people: [p.id], vars: {} } : null
+    },
+    reporter: (g, ev, b) => byRole(g, b, /通訊|領航|系統/, ev.people) ?? g.manager(b),
+    title: () => '工作艇被捲進漩渦',
+    text: (g, ev, b) => `大潮的水流翻過「${b.name}」旁的淺海山，捲出一個直徑四十公尺的漩渦。${who(g, ev)}駕駛的工作艇引擎進水，正被拖著打轉。漩渦吸不沉浮台，但小艇撐不了多久。`,
+    options: (g, ev, b) => {
+      const lose = () => {
+        const p = alive(g, ev)
+        if (p) g.removePerson(p.id, '被捲入漩渦')
+        scheduleFollowup(g, b, 'memorial', 3 + g.random() * 4, [], { n0: nm(g, ev) })
+      }
+      return [
+        {
+          label: '派另一艘艇拋纜繩', detail: '九成機會把人救回來。兩天內建造人力 −20%。', trust: 4,
+          resolve: () => {
+            g.addLaborMod(b, 0.8, 2, '海上搜救')
+            if (g.roll(0.1)) { lose(); return `纜繩兩次都沒有搭上。第三次拋出去的時候，水面上已經看不到${nm(g, ev)}的艇了。` }
+            return `第二次拋出的纜繩搭上了。救援艇開足馬力斜著切出水流，把${nm(g, ev)}拖了回來。`
+          },
+        },
+        {
+          label: '要駕駛棄艇，用無人機投救生筏', detail: '損失 1 t 零件的工作艇，八成機會救回來。',
+          blocked: b.stock.parts < 1 ? '基地零件不到 1 t。' : '',
+          resolve: () => {
+            b.stock.parts -= 1
+            if (g.roll(0.2)) { lose(); return `救生筏在漩渦邊緣翻了。${nm(g, ev)}沒能抓住它。` }
+            return `${nm(g, ev)}跳上救生筏，被水流甩到漩渦外側。艇沉了，人回來了。`
+          },
+        },
+        {
+          label: '指示順著水流等潮水轉弱', detail: '不派人冒險。六成五機會自己脫困。', trust: -3,
+          resolve: () => {
+            if (g.roll(0.35)) { lose(); return `潮水再過一小時才會轉弱。${nm(g, ev)}沒有等到。` }
+            return `${nm(g, ev)}關掉引擎，讓艇跟著水流轉。四十分鐘後潮水轉弱，漩渦散了。`
+          },
+        },
+      ]
+    },
+  },
+  {
+    id: 'pumice',
+    art: 'discovery',
+    // A submarine eruption can cover hundreds of square kilometres with floating stone for weeks.
+    weight: (g, b) => (floats(g) && b.adults >= 2 && b.buildings.some(x => x.done && ['icemine', 'otec', 'reactor'].includes(x.def)) ? (g.tile(b.col, b.row).bed === 'ridge' ? 1.6 : 0.6) : 0),
+    create: (g, b) => {
+      const x = g.pickOne(b.buildings.filter(y => y.done && !y.broken && ['icemine', 'otec', 'reactor'].includes(y.def)))
+      const p = pickFor(g, b, /地質|工程|技師/)
+      return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
+    },
+    title: () => '浮石漂滿海面',
+    text: (g, ev, b) => `遠處的海底火山噴發，浮石像一張灰色的地毯，把「${b.name}」圍了起來。石頭正被吸進${g.buildingDef(String(ev.vars.def)).name}的進水口。${who(g, ev)}說，這東西很麻煩，但也是難得的玻璃纖維原料。`,
+    options: (g, ev, b) => {
+      const x = b.buildings.find(y => y.uid === ev.vars.uid)
+      const name = g.buildingDef(String(ev.vars.def)).name
+      return [
+        {
+          label: '拉攔油索圍起來清除', detail: '四天內建造人力 −30%，設施照常運轉。',
+          resolve: () => { g.addLaborMod(b, 0.7, 4, '清除浮石'); return `大家用攔油索把浮石推開，守著進水口輪班了四天。` },
+        },
+        {
+          label: '停機，把浮石撈起來用', detail: `${name}停機 5 sol，換來約 9 t 聚合物的替代纖維材料。`, trust: 1,
+          resolve: () => { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 5 } b.stock.polymers += 9; return `浮石熔成了玻璃纖維，拿來補強浮筒和甲板，省下 9 t 聚合物。` },
+        },
+        {
+          label: '照常運轉', detail: '不花人力。五成機會濾網堵死，停機 10 sol。',
+          resolve: () => {
+            if (g.roll(0.5)) { if (x) { x.broken = true; x.downUntil = g.state.t + g.solSeconds * 10 } return `濾網在半夜堵死，泵浦燒了。${name}要停上好一陣子。` }
+            return `運氣不錯，風向變了，浮石兩天內就漂遠了。`
+          },
+        },
+      ]
+    },
+  },
+  {
+    id: 'flooding',
+    art: 'repair',
+    weight: (g, b) => (floats(g) && b.adults >= 3 ? 0.8 + (rough(g, b) ? 1 : 0) + 0.15 * b.buildings.filter(x => x.def === 'subhab' && x.done).length : 0),
+    create: (g, b) => {
+      const p = pickFor(g, b, FIXERS)
+      return p ? { people: [p.id], vars: {} } : null
+    },
+    title: () => '艙室進水',
+    text: (g, ev, b) => `「${b.name}」三號立柱浮筒的感測器在半夜響了：焊縫裂開，海水正灌進來，甲板已經傾斜了兩度。${who(g, ev)}說，水密門還擋得住，但要快點決定。`,
+    options: (g, ev, b) => [
+      {
+        label: '關水密門，人員撤出再抽水', detail: '消耗 1.5 t 零件，四天內建造人力 −40%，沒有人冒險。', blocked: b.stock.parts < 1.5 ? '基地零件不到 1.5 t。' : '', trust: 3,
+        resolve: () => { b.stock.parts -= 1.5; g.addLaborMod(b, 0.6, 4, '浮筒抽水'); return `隔艙關上了。抽水機響了四天，浮筒慢慢浮回原來的高度。` },
+      },
+      {
+        label: `讓${nm(g, ev)}下去從裡面焊`, detail: '消耗 0.5 t 零件，馬上解決。約 8% 機會出不來。', blocked: b.stock.parts < 0.5 ? '基地零件不到 0.5 t。' : '',
+        resolve: () => {
+          b.stock.parts -= 0.5
+          if (g.roll(0.08)) {
+            const p = alive(g, ev)
+            if (p) g.removePerson(p.id, '在進水的浮筒裡罹難')
+            scheduleFollowup(g, b, 'memorial', 3 + g.random() * 4, [], { n0: nm(g, ev) })
+            return `裂縫補上了一半，第二道焊縫突然崩開。${nm(g, ev)}關上了身後的門，沒有出來。`
+          }
+          return `${nm(g, ev)}在齊腰深的水裡焊了四十分鐘，把裂縫封死了。`
+        },
+      },
+      {
+        label: '加裝雙層浮筒', detail: '消耗 3 t 金屬與 3 t 聚合物，六天內建造人力減半。【長期影響】三座設施從此加固。',
+        blocked: b.stock.metals < 3 || b.stock.polymers < 3 ? '基地材料不足。' : '', trust: 4,
+        resolve: () => {
+          b.stock.metals -= 3; b.stock.polymers -= 3
+          g.addLaborMod(b, 0.5, 6, '改裝浮筒')
+          const list = b.buildings.filter(y => y.done && !y.hard && y.def !== 'outpost' && y.def !== 'arkhull')
+          for (let i = 0; i < 3 && list.length; i++) reinforce(list.splice(Math.floor(g.random() * list.length), 1)[0])
+          return `四根立柱都加了內殼，外層就算破了也沉不了。上面的設施也站得更穩。`
+        },
+      },
+    ],
+  },
+  {
+    id: 'sea_move',
+    art: 'people',
+    // The people who live there notice first that the water a little farther on is better.
+    weight: (g, b) => (floats(g) && !moored(g, b) && !b.sea?.move && !b.sea?.adrift && b.adults >= 6 && g.state.t - b.founded > 40 * g.solSeconds
+      && g.state.t - (b.sea?.askedT ?? -1e12) > 120 * g.solSeconds && betterSpot(g, b) ? 2 : 0),
+    create: (g, b) => {
+      const to = betterSpot(g, b)
+      const m = pickFor(g, b, /領航|駕駛|地質/)
+      return to && m && !movePlan(g, b, to.col, to.row).why ? { people: [m.id], vars: { col: to.col, row: to.row } } : null
+    },
+    title: () => '提議搬到更好的海域',
+    text: (g, ev, b) => {
+      const p = movePlan(g, b, Number(ev.vars.col), Number(ev.vars.row)), t = g.tileView(Number(ev.vars.col), Number(ev.vars.row)), h = g.tileView(b.col, b.row)
+      const why = [
+        (t.heat ?? 0) > (h.heat ?? 0) + 0.08 ? '海面更暖，溫差電廠發得更多' : '',
+        (t.curMs ?? 0) < (h.curMs ?? 0) - 0.04 ? '海流更慢，定位更省電' : '',
+        p.holdThere === 0 ? '海底夠淺，可以下錨，之後就不會再漂走，也不能再搬' : '',
+      ].filter(Boolean).join('；')
+      return `${who(g, ev)}看完這幾週的海況圖，提議讓「${b.name}」整座搬到 ${g.tileName(Number(ev.vars.col), Number(ev.vars.row))}，${Math.round(p.km)} km 外，約 ${Math.round(p.sols)} sol 的航程。${why ? `理由是：${why}。` : ''}路上大多數工廠要停工，登陸艇也不能降落。`
+    },
+    options: (g, ev, b) => {
+      const col = Number(ev.vars.col), row = Number(ev.vars.row)
+      const p = movePlan(g, b, col, row)
+      const ask = () => { (b.sea ??= { ...seaPos(b) }).askedT = g.state.t }
+      return [
+        {
+          label: '啟程', detail: `約 ${Math.round(p.sols)} sol，路上推進器用 ${Math.round(p.kw)} kW。${p.cut.length ? `會離開${p.cut.map(x => `「${x.name}」`).join('、')}的船隊航程。` : ''}${p.lost.length ? `有 ${p.lost.length} 片腹地會停機或移交。` : ''}`,
+          blocked: p.why, trust: 3,
+          resolve: () => { ask(); const r = startMove(g, b.id, col, row); return r.ok ? `冷水管收起來了，推進器把整座哨站緩緩推離原來的位置。` : r.msg },
+        },
+        { label: '留在原地', detail: '一段時間內不再提案。', resolve: () => { ask(); return `${nm(g, ev)}把海圖收了起來：「了解，等下一次機會。」` } },
+      ]
+    },
+  },
+)
+
 // ── Everyday weather ──────────────────────────────────────────────────────
 
 /** Weather in which someone outside can lose the way back. */
@@ -1208,7 +1412,7 @@ EVENTS.push(
     art: 'storm',
     weight: (g, b) => {
       const wx = weatherAt(g, b.col, b.row)
-      return g.peopleAt(b.id).length >= 3 && !wx.storm && BLINDING.has(wx.kind.id) && wx.k > 0.4 ? 5 : 0
+      return !g.terrain.ocean && g.peopleAt(b.id).length >= 3 && !wx.storm && BLINDING.has(wx.kind.id) && wx.k > 0.4 ? 5 : 0
     },
     create: (g, b) => {
       const p = pickFor(g, b, /地質|工程|技師|建造/)

@@ -717,7 +717,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
     music.fadeOut()
     if (custom) {
       const errs = blueprintStats(custom, getTier('tier1')).errors
-      if (errs.length) { showArkEditor(profile, custom, bp => { custom = bp }); return }
+      if (errs.length) { showArkEditor(profile, custom, bp => { custom = bp }, { sea: PLANETS[planetPick]?.style === 'ocean' }); return }
     }
     const planetId = planetPick === 'random' ? randomPlanetId() : planetPick
     const g = new Game({ seed, missionId: profile, arrivalIncDeg: inc, blueprint: custom ?? undefined, planetId })
@@ -731,7 +731,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
     showArkEditor(profile, base, bp => {
       custom = bp
       modalRoot.querySelector('.profile.sel')?.classList.add('custom')
-    })
+    }, { sea: PLANETS[planetPick]?.style === 'ocean' })
   }
 }
 
@@ -1013,6 +1013,8 @@ window.addEventListener('keydown', e => {
         ? ['terrain', 'site', 'flow', 'carbon', 'ice', 'weather', 'metal', 'temperature', 'survey']
         : game.terrain.tidal
         ? ['terrain', 'site', 'sun', 'wind', 'ice', 'weather', 'metal', 'temperature', 'survey']
+        : game.terrain.ocean
+        ? ['terrain', 'site', 'depth', 'current', 'weather', 'metal', 'temperature', 'survey']
         : game.terrain.lunar
         ? ['terrain', 'site', 'light', 'ice', 'carbon', 'metal', 'weather', 'temperature', 'survey']
         : ['terrain', 'site', 'ice', 'weather', 'metal', 'temperature', 'survey']

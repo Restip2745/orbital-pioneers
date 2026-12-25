@@ -1,4 +1,5 @@
 import { lockReason } from './hinterland'
+import { MOOR_KM, deckOf, holdKw, seaScore } from './ocean'
 import { climateAt } from './weather'
 import type { Game, TileView } from './game'
 import { FUEL_RUN_MIN_GAIN, ITEMS, PERSON, STOCK_NAMES, scalesPower } from './game'
@@ -58,7 +59,19 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
   const solar = clamp01(Math.cos(v.lat))
   const metal = v.metal ?? 0
   const flat = clamp01(1 - (v.slopeDeg ?? c.maxSlopeDeg) / c.maxSlopeDeg)
-  if (g.terrain.iceShell) {
+  if (g.terrain.ocean) {
+    // Ocean world: warmth for power, a floor in reach to moor to and mine, water that holds still.
+    const heat = v.heat ?? 0, cur = v.curMs ?? 0.3, shallow = v.shallowKm ?? 5, moor = shallow <= MOOR_KM
+    const about = v.surveyed ? '' : '約 '
+    const kw = holdKw(cur)
+    factors.push({ label: '海面溫度', value: heat, text: `海面約 ${Math.round((v.temperatureK ?? 290) - 273.15)} °C，${heat >= 0.5 ? '溫差電廠能穩定發電' : heat >= 0.05 ? '溫差電廠發電不多' : '太冷，溫差電廠沒有用，要靠風力或核能'}` })
+    factors.push({ label: '水深', value: moor ? 1 : 0, text: `平均水深${about || ' '}${(v.depthKm ?? 5).toFixed(1)} km，最淺${about || ' '}${shallow.toFixed(1)} km，${moor ? '可以錨定，不會漂走' : '太深，要靠推進器定位'}` })
+    factors.push({ label: '海流', value: moor ? 1 : clamp01(1 - (cur - 0.08) / 0.4), text: `海流${about || ' '}每秒 ${cur.toFixed(2)} 公尺${moor ? '' : `，蓋滿後定位約需 ${Math.round(kw)} kW`}` })
+    factors.push({ label: '熱泉礦', value: moor ? clamp01(metal * 1.4) : 0, text: `熱泉礦 ${pct(metal)}${moor ? '' : '，太深，採不到'}` })
+    factors.push({ label: '海浪', value: clamp01(1 - ((v.waveM ?? 2) - 1.5) / 4), text: `平常浪高約 ${(v.waveM ?? 2).toFixed(1)} 公尺` })
+    if (v.whirl) factors.push({ label: '漩渦', value: 0.2, text: '強勁的潮流繞過淺海山，形成漩渦，小艇出入危險' })
+    score = seaScore(v) + 0.12
+  } else if (g.terrain.iceShell) {
     // Ice-shell world: water is the ground everywhere. What makes a site is warmth
     // under a thin shell (steady power, a way down to the ocean), carbon and metal.
     const shell = v.shellKm ?? 25
@@ -133,12 +146,14 @@ export function assessSite(g: Game, col: number, row: number): SiteAssessment | 
 
     score = water * w.water + solar * w.solar + metal * w.metal + flat * w.flat + warm * w.warmth
   }
-  if (v.toxicity !== undefined) {
+  if (g.terrain.ocean) {
+    if (!v.surveyed) unknowns.push('確切水深', '熱泉')
+  } else if (v.toxicity !== undefined) {
     score -= 0.12 * v.toxicity
     factors.push({ label: '土壤毒性', value: 1 - v.toxicity, text: g.loc(`過氯酸鹽 ${pct(v.toxicity)}，影響溫室與健康`) })
   } else unknowns.push('土壤毒性')
-  if (v.bearing === undefined) unknowns.push('地基承載力')
-  if (v.iceDepthM === undefined && !g.terrain.iceShell) unknowns.push('冰層深度')
+  if (v.bearing === undefined && !g.terrain.ocean) unknowns.push('地基承載力')
+  if (v.iceDepthM === undefined && !g.terrain.iceShell && !g.terrain.ocean) unknowns.push('冰層深度')
   // Orbital estimates are uncertain: shade the score toward the middle.
   if (!v.surveyed) score = score * (0.85 + 0.15 * v.scan)
   score = clamp01(score)
@@ -240,7 +255,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
   let nightLeft = night ? night.gen - (r.lifePower ?? 0) + queued.reduce((a, d) => a + overnight(d), 0) : Infinity
   powerSpare -= queued.reduce((a, d) => a + filling(d), 0)
   let shortHands = false
-  const unlockedEarly = (id: string) => !lockReason(g, b, g.buildingDef(id))
+  const unlockedEarly = (id: string) => g.hasBuildingDef(id) && !lockReason(g, b, g.buildingDef(id))
   const add = (a: Advice) => {
     if (a.build) {
       // Facilities this world doesn't have (e.g. no greenhouse-gas factory on an airless ice world), or doesn't offer.
@@ -301,7 +316,9 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
         : scalesPower(d) ? d.power * g.groundFactor(d, b) * specialtyMul(g, b, d.id) : d.power
       if (kw < 5) continue
       const c = g.buildingCost(d)
-      const score = kw / ((c.metals ?? 0) + (c.polymers ?? 0) + (c.parts ?? 0) + (d.requiresItem ? 2 : 0) + 1)
+      const score = kw / ((c.metals ?? 0) + (c.polymers ?? 0) + (c.parts ?? 0) + (d.requiresItem ? 2 : 0) + 1
+        // Afloat, the deck it stands on has to be made too.
+        + (g.terrain.ocean ? (d.deck ?? 1) * 1.6 : 0))
       if (!best || score > best.score) best = { id: d.id, kw, score }
     }
     return best
@@ -312,6 +329,7 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     const d = g.buildingDef(p.id)
     const how = d.solarPeakKw ? `${d.name}在這裡平均約 ${Math.round(p.kw)} kW${g.planet.tidalLock ? '（恆星不落，日夜都一樣）' : '（只在白天發電）'}。`
       : d.requiresItem ? `${d.name}提供 ${d.power} kW 穩定電力，不受夜晚與${g.loc('沙塵暴')}影響。`
+        : g.terrain.ocean && d.scalesWith === 'heat' ? `這裡海面夠暖，${d.name}日夜都能發電，約 ${Math.round(p.kw)} kW。`
         : d.scalesWith === 'heat' ? `這裡冰殼薄，${d.name}日夜都能穩定發電，約 ${Math.round(p.kw)} kW。`
           : d.scalesWith === 'flow' ? `這裡的河流逕流夠大，${d.name}日夜都能發電，約 ${Math.round(p.kw)} kW。`
             : d.scalesWith === 'wind' ? `這裡夜面的冷空氣不停吹向日面，${d.name}約 ${Math.round(p.kw)} kW，但${g.loc('沙塵暴')}來時大多要停機。`
@@ -329,6 +347,13 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     }
   }
 
+  // 0. Afloat: deck space and holding power come before anything that needs either.
+  const afloat = g.terrain.ocean
+  const deck = afloat ? deckOf(g, b) : undefined
+  if (deck && deck.slots + deck.coming - deck.used < 4) {
+    add({ text: `${has('deck') ? '加蓋' : '建造'}甲板模組`, why: `甲板用了 ${deck.used} / ${deck.slots} 個位置，下一座設施快沒有地方放了。`, build: 'deck', essential: true })
+  }
+  if (afloat && r.sea && r.sea.got < r.sea.want * 0.98 && !powerQueued) power(true, `推進器要 ${Math.round(r.sea.want)} kW 才頂得住海流，現在只有 ${Math.round(r.sea.got)} kW，哨站會漂走。`)
   // 1. Life support running out: ship it down now.
   for (const k of ['oxygen', 'water', 'food'] as (keyof Stock)[]) {
     if (r.net[k] < 0 && b.stock[k] / -r.net[k] < 40) {
@@ -405,13 +430,21 @@ export function baseAdvice(g: Game, b: BaseState): Advice[] {
     add({ text: '加蓋 Sabatier 燃料廠', why: `方舟號甲烷液氧只剩 ${Math.round(sh.stock.methalox)} t，多一座燃料廠，就能把更多地產燃料送回飛船。`, build: 'sabatier' })
   }
   // 9. Industry: build materials locally, and more of it when it is what holds the base back.
+  if (afloat && g.canBuild(b, 'mine').includes('海')) {
+    // No sea floor in reach: iron out of the water first, magnesium once there is power for it.
+    if (!has('ironworks')) add({ text: '建造沉鐵廠', why: '這裡的海太深，採不到熱泉礦。海水裡溶著鐵，溫差電廠抽上來的水就能沉澱出來。', build: 'ironworks', essential: true })
+    if (has('ironworks') && b.stock.metals < 25 && count('ironworks') < 3 && !queued.some(d => d.id === 'ironworks')) add({ text: '加蓋沉鐵廠', why: `金屬只剩 ${b.stock.metals.toFixed(1)} t，擴建等的是金屬。`, build: 'ironworks' })
+    if (!has('magworks') && b.rates.net.metals < 0.4) add({ text: '建造海水煉鎂廠', why: '從海水煉出鎂，不挑地點，是深海哨站最可靠的金屬來源。', build: 'magworks' })
+  }
   if (!has('mine')) add({ text: '建造礦場與冶煉爐', why: '自產金屬，才能不靠飛船繼續擴建。', build: 'mine', essential: true })
   if (!has('chem')) add({ text: '建造化工廠', why: '自產聚合物，用於居住艙與溫室。', build: 'chem', essential: true })
   if (!has('fab')) add({ text: '建造製造廠', why: '自產零件，維修與擴建都需要零件。', build: 'fab', essential: true })
   const industry: [keyof Stock, string, string][] = [['metals', 'mine', '金屬'], ['polymers', 'chem', '聚合物'], ['parts', 'fab', '零件']]
   for (const [k, id, label] of industry) {
-    if (count(id) >= 1 && count(id) < 3 && b.buildings.some(x => x.def === id && x.done) && !queued.some(d => d.id === id) && b.stock[k] < 10) {
-      add({ text: `加蓋${g.buildingDef(id).name}`, why: `${label}只剩 ${b.stock[k].toFixed(1)} t，擴建等的是${label}。`, build: id })
+    // Decks, floats and beds all come out of the same polymers afloat: that plant is worth crowding the grid for.
+    const vital = afloat && k === 'polymers'
+    if (count(id) >= 1 && count(id) < (vital ? 8 : 3) && b.buildings.some(x => x.def === id && x.done) && !queued.some(d => d.id === id) && b.stock[k] < 10) {
+      add({ text: `加蓋${g.buildingDef(id).name}`, why: `${label}只剩 ${b.stock[k].toFixed(1)} t，擴建等的是${label}。`, build: id, ...(vital ? { essential: true } : {}) })
     }
   }
   // Ice-shell worlds: melt a way down to the ocean, then work its brine.

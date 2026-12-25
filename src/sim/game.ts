@@ -4,7 +4,7 @@ import { DEFAULT_PLANET, PLANETS, getPlanet, getTier, localize, tierForPlanet, M
 import { stepRecon, reconResearch, reconDock, reconPreview, missionTraits, findAt, findMul } from './recon'
 import { MODULE_MAP, fabLine, shipCaps, LINE_NAMES, type ShipCaps } from '../data/modules'
 import { BULK_KEYS, blueprintOf, blueprintStats, type Blueprint } from './blueprint'
-import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type TileTruth } from './terrain'
+import { Terrain, TILE_COLS, TILE_ROWS, TILE_DEG, type Seabed, type TileTruth } from './terrain'
 import { LocalTerrain, planSite, type SitePlan } from './localTerrain'
 import { Rng, hashSeed } from './rng'
 import { baseAdvice } from './advisor'
@@ -14,6 +14,7 @@ import { createYard, stepYard } from './shipyard'
 import { stepLiftoff } from './liftoff'
 import { WEAR_PER_SOL, crisisLifePower, crisisLoss, crisisOvercast, crisisPower, crisisSolar, crisisStorms, runsInShelter, sheltering, stepCrisis, wearMul } from './crisis'
 import { AVERAGE, clearsIn, climateAt, flightHold, panelsSoil, soiling, stepWeather, weatherAt } from './weather'
+import { MOOR_KM, holdPower, oceanBlock, seaHold, seaWork, stepOcean, warmth } from './ocean'
 import { policyFx } from './policy'
 import { charge, stepBudget, takeOn } from './budget'
 import { reformDue, stepRegimes } from './regime'
@@ -128,6 +129,18 @@ export interface TileView {
   wind?: number
   /** Tidally locked worlds: in the twilight band where people can live. */
   habitable?: boolean
+  /** Ocean worlds: mean depth and shallowest point, km (sonar and gravity from orbit; exact once surveyed). */
+  depthKm?: number
+  shallowKm?: number
+  bed?: Seabed
+  /** Ocean worlds: likelihood (orbit) or richness (surveyed) of hot vents 0–1. */
+  vent?: number
+  /** Ocean worlds: warmth for thermal plants 0–1, surface current (m/s, heading), ordinary waves, m. */
+  heat?: number
+  curMs?: number
+  curDeg?: number
+  waveM?: number
+  whirl?: boolean
 }
 
 export interface LanderEstimate {
@@ -477,6 +490,7 @@ export class Game {
         shellKm: tr.shellKm, carbon: tr.carbon, liquid: tr.liquid, sea: tr.sea, shore: tr.shore, flow: tr.flow, dunes: tr.dunes,
         sun: tr.sun, wind: tr.wind, habitable: tr.habitable,
         lit: tr.lit, trap: tr.trap, mare: tr.mare,
+        ...(tr.depthKm !== undefined ? { depthKm: tr.depthKm, shallowKm: tr.shallowKm, bed: tr.bed, vent: tr.vent, heat: tr.heat, curMs: tr.curMs, curDeg: tr.curDeg, waveM: tr.waveM, whirl: tr.whirl } : {}),
       })
       return v
     }
@@ -499,6 +513,14 @@ export class Game {
     if (tr.wind !== undefined) v.wind = clamp01(tr.wind + jitter(9) * 0.3)
     // The laser altimeter gives the ridges and hollows, and so the light on them; what fills the hollows is a guess.
     if (tr.lit !== undefined) { v.lit = tr.lit; v.mare = tr.mare; v.trap = clamp01((tr.trap ?? 0) + jitter(10) * 0.2) }
+    // The sea's surface gives away what lies under it: its height follows the floor's gravity, its temperature and slope the currents.
+    if (tr.depthKm !== undefined) {
+      v.depthKm = Math.max(0.2, tr.depthKm + jitter(11) * 0.5)
+      v.shallowKm = Math.min(v.depthKm, Math.max(0.1, tr.shallowKm! + jitter(12) * 0.5))
+      v.vent = v.metal = clamp01(tr.vent! + jitter(13) * 0.35)
+      v.curMs = Math.max(0.02, tr.curMs! + jitter(14) * 0.06)
+      Object.assign(v, { bed: tr.bed, heat: tr.heat, curDeg: tr.curDeg, waveM: tr.waveM })
+    }
     return v
   }
 
@@ -560,8 +582,11 @@ export class Game {
     const tr = this.terrain.tiles[i]
     const surveyed = this.state.surveyed[i] === 1
     if (surveyed || truth) {
+      // Open water is flat everywhere; the swell is what makes a touchdown go wrong.
+      if (this.terrain.ocean) return 0.01 + 0.015 * Math.max(0, (tr.waveM ?? 0) - 2)
       return 0.01 + (tr.slopeDeg > 12 ? 0.12 : tr.slopeDeg > 8 ? 0.04 : 0) + (tr.bearing < 0.25 ? 0.15 : 0)
     }
+    if (this.terrain.ocean) return 0.02 + 0.015 * Math.max(0, (tr.waveM ?? 0) - 2)
     // Unknown ground: the hidden hazards are what make it risky.
     return 0.05 + (tr.slopeDeg > 12 ? 0.2 : 0) + (tr.bearing < 0.25 ? 0.25 : 0) + (base ? 0 : 0.02)
   }
@@ -693,6 +718,7 @@ export class Game {
     const s = this.state
     const base = s.bases.find(b => b.id === baseId)
     if (!base) return '找不到基地。'
+    if (seaHold(base)) return seaHold(base)
     if (this.landersFree() < 1) return ('沒有可用的登陸艇。')
     const sh = s.ship
     if (p.colonists > sh.stasis) return ('休眠艙中的人數不夠。')
@@ -877,7 +903,7 @@ export class Game {
       p.robots -= deadRobots
       for (const k of STOCK_KEYS) if (p.stock[k]) p.stock[k] = (p.stock[k] ?? 0) * 0.5
       if (m.kind === 'outpost') m.failed = this.rng.chance(0.5)
-      this.log('bad', `${where} 登陸失敗！地面${this.tile(m.col, m.row).bearing < 0.25 ? '承載力不足' : '坡度過大'}，${dead} 人與 ${deadRobots} 台機器人罹難${lostLander ? '，登陸艇全毀' : '，登陸艇受損但仍可升空'}。`, { to: ['ship', `m:${m.id}`, ...(m.baseId !== undefined ? [`b:${m.baseId}`] : [])], who: WHO.pilot })
+      this.log('bad', `${where} 登陸失敗！${this.terrain.ocean ? '觸水時被大浪打翻' : `地面${this.tile(m.col, m.row).bearing < 0.25 ? '承載力不足' : '坡度過大'}`}，${dead} 人與 ${deadRobots} 台機器人罹難${lostLander ? '，登陸艇全毀' : '，登陸艇受損但仍可升空'}。`, { to: ['ship', `m:${m.id}`, ...(m.baseId !== undefined ? [`b:${m.baseId}`] : [])], who: WHO.pilot })
       s.surveyed[i] = 1
       if (lostLander) {
         s.ship.landers--
@@ -1523,6 +1549,8 @@ export class Game {
       if (base.buildings.filter(x => x.annex === a.id).length >= ANNEX_SLOTS) return `每個腹地區域最多 ${ANNEX_SLOTS} 座設施`
       site = a
     }
+    const sea = oceanBlock(this, base, def, site, annexId)
+    if (sea) return sea
     const plan = def.onSea ? undefined : this.sitePlan(base, defId, annexId)
     if (!plan && !def.onSea) return '附近已沒有夠平的空地（剩下的都是陡坡或懸崖）'
     const cost = this.buildingCost(def, plan?.metalMul)
@@ -2213,6 +2241,7 @@ export class Game {
     this.stepShip(dtSols)
     stepCrisis(this, dtSols)
     this.stepStorms(dtSols)
+    stepOcean(this, dtSols)
     stepWeather(this, dtSols)
     stepLinks(this)
     stepNetwork(this, dtSols)
@@ -2390,7 +2419,7 @@ export class Game {
       case 'ice': return (dry + 1.3 * st.ice * (d.deep ? 1 : Math.min(1, 8 / Math.max(1, st.iceDepthM)))) * findMul(this, site.col, site.row, 'ice')
       case 'metal': return (0.2 + 1.3 * st.metal) * findMul(this, site.col, site.row, 'metal')
       case 'carbon': return (dry + 1.3 * (st.carbon ?? 0.5)) * findMul(this, site.col, site.row, 'carbon')
-      case 'heat': return 0.2 + 1.3 * (st.heat ?? 0)
+      case 'heat': return this.terrain.ocean ? warmth(this, site) : 0.2 + 1.3 * (st.heat ?? 0)
       // Rain swells the rivers: a storm overhead runs the turbines harder.
       case 'flow': return (0.15 + 1.3 * (st.flow ?? 0)) * (this.stormOver(site.col, site.row) ? 1.5 : wx ? wx.river : 1)
       // A gale is past the turbines' cut-out speed: most of them feather and stop.
@@ -2428,7 +2457,7 @@ export class Game {
   /** Life-support power per person at a base: a cave (lava tube, karst) keeps the wind off, halving the extra heating. */
   personKwAt(b: BaseState): number {
     const extra = (this.planet.lifePowerMul ?? 1) - 1
-    const cave = findAt(this, b.col, b.row)?.kind === 'lavaTube'
+    const cave = !this.terrain.ocean && findAt(this, b.col, b.row)?.kind === 'lavaTube'
     return PERSON.powerKw * (1 + (cave ? extra / 2 : extra)) * crisisLifePower(this)
   }
 
@@ -2489,7 +2518,7 @@ export class Game {
     const pol = policyFx(this, b)
     const shelter = sheltering(this, b)
     // Facilities out in a storm-bound hinterland region stand idle with the hauling.
-    const done = b.buildings.filter(x => x.done && !x.broken && !((x.downUntil ?? 0) > s.t) && !findAnnex(b, x.annex)?.cut && !(shelter && !runsInShelter(this, x)))
+    const done = b.buildings.filter(x => x.done && !x.broken && !((x.downUntil ?? 0) > s.t) && !findAnnex(b, x.annex)?.cut && !((shelter || b.sea?.move) && !runsInShelter(this, x)))
     const defs = done.map(x => this.buildingDef(x.def))
     const loss = haulLoss(this, b)
 
@@ -2517,7 +2546,7 @@ export class Game {
     // Today's weather. Judging how an outpost would get through a crisis goes by an average day.
     const wxAt = (site: { col: number; row: number }) => (this.crisisPreview ? AVERAGE : weatherAt(this, site.col, site.row))
     const wx = wxAt(b)
-    const labor = (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul * wx.work * (huddled ? HUDDLE.labor : 1)
+    const labor = (freeHumans * HUMAN_LABOR * this.humanLaborMul() + freeRobots * ROBOT.labor * robotEff) * laborMul * seaWork(this, b) * wx.work * (huddled ? HUDDLE.labor : 1)
 
     // Power.
     const { factor: open, inStorm } = this.solarFactor(b)
@@ -2589,8 +2618,10 @@ export class Game {
       gen = this.crisisPreview ? Math.min(power.night, power.day) : power.gen
       if (dtSols > 0) b.charge = store.mwh > 0 ? power.charge : undefined
     }
-    const lifeRatio = lifeUse === 0 ? 1 : Math.min(1, gen / lifeUse)
-    const industry = (kw: number) => (indUse === 0 ? 1 : clamp01((kw - lifeUse) / indUse))
+    // A floating outpost holds its place before it works; its batteries bridge short gaps in both.
+    const hold = holdPower(this, b, gen, lifeUse, dtSols)
+    const lifeRatio = lifeUse === 0 ? 1 : Math.min(1, (gen + hold.bridge) / lifeUse)
+    const industry = (kw: number) => (indUse === 0 ? 1 : clamp01((kw - lifeUse - hold.want) / indUse))
     const indRatio = industry(gen)
     const opRatio = indRatio * staffRatio
     // Over a whole day and night: what the outpost lives by, whatever the hour.
@@ -2649,10 +2680,10 @@ export class Game {
 
     const housing = housingNow
     // A lava tube shelters everyone.
-    const shielding = defs.reduce((a, d) => a + (d.shielding ?? 0), 0) + arkRoom + (findAt(this, b.col, b.row)?.kind === 'lavaTube' ? pop : 0)
+    const shielding = defs.reduce((a, d) => a + (d.shielding ?? 0), 0) + arkRoom + (!this.terrain.ocean && findAt(this, b.col, b.row)?.kind === 'lavaTube' ? pop : 0)
 
     b.rates = {
-      powerGen: gen, powerUse: lifeUse + indUse, lifePower: lifeUse, powerMean: power ? power.day : avg, net: usual, staffRatio, labor, solarFactor: solar * (phase?.light ?? 1), inStorm, housing, shielding,
+      powerGen: gen, powerUse: lifeUse + indUse + hold.want, lifePower: lifeUse, ...(this.terrain.ocean ? { sea: { want: hold.want, got: hold.got } } : {}), powerMean: power ? power.day : avg, net: usual, staffRatio, labor, solarFactor: solar * (phase?.light ?? 1), inStorm, housing, shielding,
       ...(lineKw ? { powerLink: lineKw } : {}),
       ...(power && phase ? { night: { up: phase.up, left: phase.left, daySols: phase.daySols, nightSols: phase.nightSols, gen: power.night, ready: power.ready, stored: power.stored, flow: power.flow, cap: store.mwh, now: net } } : {}),
     }
@@ -2829,6 +2860,11 @@ export class Game {
     for (const st of s.storms) {
       st.id ??= s.nextId++
       if (st.global) continue
+      if (this.planet.storms?.cyclones) {
+        // Cyclones live off warm water: they curve toward the pole and die once the sea turns cold (or on the equator, where nothing spins).
+        const la = Math.abs(st.lat) / DEG
+        if ((la > 33 || la < 3) && st.endT - s.t > 4 * solS) st.endT = s.t + 4 * solS
+      }
       st.lat = Math.max(-1.3, Math.min(1.3, st.lat + (st.vLat ?? 0) * dt))
       st.lon = (((st.lon + (st.vLon ?? 0) * dt) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
       // Grow over the first 20 % of its life, fade over the last 25 %.
@@ -2850,7 +2886,7 @@ export class Game {
       const sub = due ? subSatellitePoint(this.planet, s.orbit, s.t) : undefined
       // Plumes rise from vents where the shell is thin.
       const vent = !sub && P.atVents ? this.pickVent() : undefined
-      let lat = sub ? Math.max(-0.9, Math.min(0.9, sub.lat)) : vent ? vent.lat : Math.asin(this.rng.range(-0.8, 0.8))
+      let lat = sub ? P.cyclones ? (sub.lat < 0 ? -1 : 1) * Math.max(8, Math.min(20, Math.abs(sub.lat) / DEG)) * DEG : Math.max(-0.9, Math.min(0.9, sub.lat)) : vent ? vent.lat : P.cyclones ? (this.rng.chance(0.5) ? 1 : -1) * this.rng.range(6, 20) * DEG : Math.asin(this.rng.range(-0.8, 0.8))
       let lon = sub ? sub.lon + this.rng.range(-5, 5) * DEG : vent ? vent.lon : this.rng.range(0, Math.PI * 2)
       // Tidally locked: gales form where the night air spills over the terminator, and blow sunward.
       let sunward = 0
@@ -2870,7 +2906,8 @@ export class Game {
         id: s.nextId++, lat, lon, radius: global ? maxRadius : maxRadius * 0.35, maxRadius, global,
         startT: s.t, endT: s.t + sols * solS,
         // Prevailing winds carry storms east a few degrees a sol, with some north-south wander.
-        vLon: this.rng.range(d0, d1) * DEG * (sunward ? -sunward : 1), vLat: P.driftDeg ? 0 : this.rng.range(-1, 1) * DEG,
+        // Cyclones ride the trade winds west and lean toward the pole.
+        vLon: this.rng.range(d0, d1) * DEG * (sunward ? -sunward : P.cyclones ? -1 : 1), vLat: P.cyclones ? Math.sign(lat || 1) * this.rng.range(0.3, 1.3) * DEG : P.driftDeg ? 0 : this.rng.range(-1, 1) * DEG,
       })
     }
     this.observeStorms()
@@ -3156,6 +3193,7 @@ export class Game {
 
   truthSummary(col: number, row: number): string {
     const t = this.tile(col, row)
+    if (t.depthKm !== undefined) return `平均水深 ${t.depthKm.toFixed(1)} km、最淺 ${t.shallowKm!.toFixed(1)} km${t.shallowKm! <= MOOR_KM ? '，可以錨定' : ''}，海流每秒 ${t.curMs!.toFixed(2)} 公尺，熱泉礦 ${(t.vent! * 100).toFixed(0)}%。`
     if (t.shellKm !== undefined) return `冰殼厚 ${t.shellKm.toFixed(1)} km、碳 ${((t.carbon ?? 0) * 100).toFixed(0)}%、承載力 ${(t.bearing * 100).toFixed(0)}%、氧化物 ${(t.toxicity * 100).toFixed(0)}%。`
     return `冰層深 ${t.iceDepthM.toFixed(1)} m、承載力 ${(t.bearing * 100).toFixed(0)}%、毒性 ${(t.toxicity * 100).toFixed(0)}%。`
   }

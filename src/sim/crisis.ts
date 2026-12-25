@@ -16,6 +16,7 @@
 import { crisisFor, type CrisisDef } from '../data/crises'
 import type { Game } from './game'
 import type { BaseState, BuildingState, Stock, TransportPayload } from './state'
+import { seaWear } from './ocean'
 import { policyFx } from './policy'
 import { remember, shiftTrust } from './saga'
 
@@ -118,6 +119,7 @@ export function runsInShelter(g: Game, x: BuildingState): boolean {
 /** Breakdown rate of one facility relative to an ordinary one on an ordinary day. */
 export function wearMul(g: Game, b: BaseState, x: BuildingState): number {
   let m = (g.buildingDef(x.def).wear ?? 1) * policyFx(g, b).wear * (x.worn ? WORN_WEAR : 1)
+  m *= seaWear(g, b)
   const c = liveCrisis(g)
   if (!c) return m * (x.hard ? HARD_EVERYDAY : 1)
   m *= scaled(c.def.wear, c.severity) * (x.hard ? HARD_CRISIS : 1) * (b.crisisGuard ? 0.5 : 1)
@@ -161,7 +163,8 @@ export function readiness(g: Game, b: BaseState): Readiness | null {
   const repairs = wear * WEAR_PER_SOL * sols * 0.5 * 1.3
   const parts = repairs - Math.min(0, r.net.parts) * sols - b.stock.parts
   if (parts > 0.05) short.parts = parts
-  const need = r.lifePower ?? r.powerUse
+  // Afloat, an outpost that can't hold its place is lost in the waves as well.
+  const need = (r.lifePower ?? r.powerUse) + (r.sea?.want ?? 0)
   const pop = g.basePopulation(b)
   const ok = r.powerGen >= need
   const list = breakable(b)

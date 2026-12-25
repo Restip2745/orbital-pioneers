@@ -2,6 +2,7 @@ import type { PlanetArchetype } from '../data/types'
 import { Noise3, Rng, hashSeed } from './rng'
 import { DEG, dirFromLatLon } from './geo'
 import { LunarField } from './lunarTerrain'
+import { OceanField } from './oceanTerrain'
 
 /** Tile grid: 5° cells, 72 × 36. Row 0 is the north. */
 export const TILE_COLS = 72
@@ -60,7 +61,23 @@ export interface TileTruth {
   trap?: number
   /** Moon-like worlds: dark basalt plain 0–1. */
   mare?: number
+  /** Ocean worlds: mean depth of the region and its shallowest point, km. The shallowest point decides what can be moored or mined there. */
+  depthKm?: number
+  shallowKm?: number
+  /** Ocean worlds: what the sea floor is like. */
+  bed?: Seabed
+  /** Ocean worlds: hydrothermal vents on the shallow ground, 0–1 (also the grade of their ore). */
+  vent?: number
+  /** Ocean worlds: mean surface current, m/s, and where it flows to, degrees from north. */
+  curMs?: number
+  curDeg?: number
+  /** Ocean worlds: ordinary wave height, m. */
+  waveM?: number
+  /** Ocean worlds: a peak close under the surface, where strong tides make whirlpools that endanger small craft. */
+  whirl?: boolean
 }
+
+export type Seabed = 'plain' | 'ridge' | 'seamount' | 'trench'
 
 /** Day side, twilight band or night side of a tidally locked world. */
 export type TidalZone = 'day' | 'band' | 'night'
@@ -85,6 +102,8 @@ export class Terrain {
   private n2: Noise3
   private craters: Crater[] = []
   private moon?: LunarField
+  /** Ocean worlds: the sea floor and the currents over it. */
+  readonly deep?: OceanField
   readonly tiles: TileTruth[] = []
   /** Dichotomy axis: one hemisphere is lowland, like Mars. */
   private dich: [number, number, number]
@@ -99,6 +118,7 @@ export class Terrain {
     const dl = rng.range(-0.6, 0.6), dlo = rng.range(0, Math.PI * 2)
     this.dich = dirFromLatLon(dl, dlo)
     if (this.lunar) this.moon = new LunarField(planet, this.n, this.n2, rng)
+    else if (this.ocean) this.deep = new OceanField(planet, this.n, this.n2, rng)
     else for (let i = 0; i < planet.terrain.craters; i++) {
       const lat = Math.asin(rng.range(-1, 1))
       const lon = rng.range(0, Math.PI * 2)
@@ -122,6 +142,11 @@ export class Terrain {
   /** Airless and battered: maria, highlands, polar cold traps, a sun that takes weeks to go round. */
   get lunar(): boolean {
     return this.planet.style === 'lunar'
+  }
+
+  /** One sea over the whole planet: nothing stands above the water, so depth and currents take the place of slope. */
+  get ocean(): boolean {
+    return this.planet.style === 'ocean'
   }
 
   get tidal(): boolean {
@@ -291,6 +316,7 @@ export class Terrain {
   /** Normalised height in roughly [-1, 1] for a unit direction. */
   height(x: number, y: number, z: number): number {
     if (this.moon) return this.moon.height(x, y, z)
+    if (this.ocean) return 0
     if (this.iceShell) return this.iceHeight(x, y, z)
     if (this.methaneSea) return Math.max(this.seaH, this.methaneFloor(x, y, z))
     const t = this.planet.terrain
@@ -343,6 +369,8 @@ export class Terrain {
     }
     // No air to share the heat: each latitude keeps what the sun gives it there.
     if (this.lunar) return globalK - 142 * (1 - Math.pow(Math.max(0, Math.cos(lat)), 0.7))
+    // Deep water carries heat toward the poles and hardly changes from day to day.
+    if (this.ocean) return globalK + 10.2 - 30.6 * Math.sin(lat) ** 2
     // A thick atmosphere evens out the climate: a few kelvin from equator to pole.
     if (this.methaneSea) return globalK + 1.5 - 4 * Math.sin(lat) ** 2 - 0.8 * elevKm
     return globalK + 22 - 60 * Math.sin(lat) ** 2 - 1.5 * elevKm
@@ -369,6 +397,7 @@ export class Terrain {
     if (this.methaneSea) return this.buildMethaneTiles()
     if (this.tidal) return this.buildTidalTiles()
     if (this.lunar) return this.buildLunarTiles()
+    if (this.deep) return this.buildOceanTiles(this.deep)
     const p = this.planet
     const capLat = p.terrain.polarCapLat
     for (let row = 0; row < TILE_ROWS; row++) {
@@ -669,6 +698,44 @@ export class Terrain {
           elevationKm: elev[i], slopeDeg, ice, iceDepthM, metal, toxicity, bearing,
           radiation: p.surfaceRadiation, temperatureK: this.localTemperature(lat, elev[i], p.temperatureK), polarCap: false,
           carbon, lit, trap, mare,
+        })
+      }
+    }
+  }
+
+  /** Ocean worlds: the numbers that matter are the depth, the current, the warmth of the surface water and the vents. */
+  private buildOceanTiles(deep: OceanField): void {
+    const p = this.planet
+    const peaks = deep.peaksByRegion((lat, lon) => { const { col, row } = Terrain.tileAt(lat, lon); return Terrain.index(col, row) })
+    for (let row = 0; row < TILE_ROWS; row++) {
+      for (let col = 0; col < TILE_COLS; col++) {
+        const { lat, lon } = Terrain.center(col, row)
+        let sum = 0, top = Infinity
+        for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+          const d = deep.depthKm(...dirFromLatLon(lat + a * TILE_DEG * DEG * 0.22, lon + b * TILE_DEG * DEG * 0.22))
+          sum += d / 25
+          top = Math.min(top, d)
+        }
+        // A seamount a few tens of kilometres across slips between the samples: its own peak counts.
+        const peak = peaks.get(Terrain.index(col, row)) ?? Infinity
+        const shallowKm = Math.min(top, peak)
+        const [x, y, z] = dirFromLatLon(lat, lon)
+        const ridge = deep.ridgeAt(x, y, z)
+        const bed: Seabed = sum > 5.6 ? 'trench' : ridge > 0.45 ? 'ridge' : shallowKm < sum - 1.5 ? 'seamount' : 'plain'
+        const cur = deep.current(lat, lon)
+        const temperatureK = this.localTemperature(lat, 0, p.temperatureK)
+        const vent = deep.ventAt(x, y, z, bed)
+        const absLat = Math.abs(lat / DEG)
+        this.tiles.push({
+          elevationKm: 0, slopeDeg: 0, ice: 0, iceDepthM: 0, toxicity: 0, bearing: 1,
+          metal: vent, radiation: p.surfaceRadiation, temperatureK, polarCap: temperatureK < 271.4,
+          depthKm: sum, shallowKm, bed, vent,
+          curMs: cur.ms, curDeg: cur.deg,
+          // Westerlies and the empty fetch of a planet without coasts: the middle latitudes are the roughest.
+          waveM: 1.4 + 3.2 * Math.exp(-(((absLat - 50) / 16) ** 2)) + 0.7 * (0.5 + 0.5 * this.n.noise(x * 4 + 60, y * 4, z * 4)),
+          // Warm surface water over water at 4 °C: nothing useful below 14 K of difference.
+          heat: clamp01((temperatureK - 277.2 - 14) / 8.5),
+          whirl: shallowKm < 0.6,
         })
       }
     }

@@ -132,6 +132,12 @@ const LOOKS: Record<Kind, Look> = {
     soil: [1.04, 1.03, 1.02], rock: [1.18, 1.17, 1.16], sand: [1.1, 1.09, 1.07], patchy: [0.84, 0.83, 0.84],
     rockAt: 0.5, sandShare: 0.4, strata: 0,
   },
+  // Water everywhere (the sea shading takes over); this is for the ice at the poles.
+  ocean: {
+    rough: [0.02, 0.04], tone: 0.3, craters: [0, 0, 0, 0], stretch: 1,
+    soil: [1, 1, 1], rock: [1, 1, 1], sand: [1.05, 1.05, 1.05], patchy: [0.9, 0.93, 0.96],
+    rockAt: 0.9, sandShare: 0.3, strata: 0,
+  },
 }
 
 function blankUniforms(): SurfaceUniforms {
@@ -432,9 +438,9 @@ export function addSurfaceDetail(mat: THREE.MeshStandardMaterial, planet: Planet
             gGrad *= 1.0 - 0.85 * gPuddle;
           }
         } else {
-          // Liquid: a few centimetre-high wavelets at most (light wind, low gravity).
+          // Liquid. On a methane sea a few centimetre-high wavelets at most (light wind, low gravity); an ocean has real waves.
           vec4 a = octave(vRel, ${NO - 1}, ${f(OCTAVES[NO - 1])}), b = octave(vRel, ${NO - 2}, ${f(OCTAVES[NO - 2])});
-          gGrad = (a.yzw + b.yzw) * 0.012 * (1.0 - smoothstep(10.0, 30.0, gPx));
+          gGrad = (a.yzw + b.yzw) * ${kind === 'ocean' ? '0.07' : '0.012'} * (1.0 - smoothstep(10.0, 30.0, gPx));
         }`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         // Dusty regolith barely glints: damp the grazing-angle Fresnel sheen that otherwise

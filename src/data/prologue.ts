@@ -49,6 +49,12 @@ export const VOYAGES: Record<string, VoyageText> = {
     inclination: 85,
     advice: '水在兩極，曬得到太陽最久的山脊也在兩極。我建議 85°，每一圈都從極區上空飛過。',
   },
+  'global-ocean': {
+    years: 74,
+    survey: '光譜裡全是水氣，找不到任何陸地。整顆星球是一片溫暖的海，空氣裡沒有氧氣，很像三十億年前的地球。沒有人在這種地方建過家，這是最難的一個選擇。',
+    inclination: 40,
+    advice: '沒有陸地，就要找海底的高處和溫暖的海面。我建議 40°，暖海和平靜的海域大多在這個範圍裡。',
+  },
 }
 
 const FALLBACK: VoyageText = {

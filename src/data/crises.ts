@@ -105,6 +105,18 @@ export const CRISES: CrisisDef[] = [
       act: '派人出去封住管路', actDone: '帶隊推著一片備用鋼板當盾牌走到散熱板旁，封掉破管、換上備用迴路，溫度一點一點降了回來。', cut: '關掉半邊迴路，降載運轉',
     },
   },
+  {
+    planet: 'global-ocean', name: '巨浪季',
+    cause: '奈琳 h 的南北兩圈暴風帶同時增強。這裡沒有任何海岸能讓浪停下來，湧浪繞著整顆星球跑，一圈疊上一圈，越來越高。',
+    sign: '浮標量到的湧浪週期越來越長，暖海的水溫也比往年高',
+    effects: ['全球巨浪：登陸艇不能起降，船隊停駛', '風和浪把平台往外推，定位要用更多電，停電漂得更遠', '浮式風力機收起來停機，溫差電廠的冷水管也要降載', '劇烈搖晃讓設施更容易故障'],
+    sols: 24, every: 370, globalStorm: true, wear: 16, power: { windmill: 0.15, heat: 0.75 }, art: 'storm',
+    mid: {
+      title: '連接棧橋快被扯斷',
+      text: '兩座浮台被浪推得一高一低，中間的棧橋扭曲變形，螺栓一顆接一顆迸開。棧橋一斷，管線和電纜會跟著全部扯掉。',
+      act: '派人去加裝纜繩和緩衝', actDone: '帶隊抓著安全繩，趁兩道浪之間的空檔繫上六條粗纜。棧橋還在呻吟，但不再裂開了。', cut: '收回棧橋，讓兩座浮台各自漂浮',
+    },
+  },
 ]
 
 export function crisisFor(planetId: string): CrisisDef | undefined {
