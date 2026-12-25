@@ -300,3 +300,14 @@ The destination pickers show a rating per world: `difficulty` in each planet fil
 - 葛瑞文 f **2**: the row above is the wrong way to play it (staying in orbit). With `land-early`, 10 seeds × 900 sols: no colony lost, nearly everyone awake by about sol 100 (three bases then, the landed ark included), median 1,005 people on the ground at the end, first self-sufficient outpost 10/10 · median sol 118; deaths 1–17 in nine runs and 578 in one (BAL007). Jeff's own play agrees. Not 1, because everything hangs on one decision that can't be undone; the note beside the rating leads with it.
 - **4** is kept for harsher worlds to come (Venus-like, global ocean); none of the six has it.
 - The factors are read off the planet's rules; only 往返軌道 follows a number, the last column (checked in `tests/difficulty.test.ts`).
+
+Checked again the same day with PR 68 merged (research directions, long-storm warning), same seeds and sols, 葛瑞文 f with `land-early`. The grades stand:
+
+| | lost its ground population | deaths per run | people on the ground at the end, median | first self-sufficient outpost |
+|---|---|---|---|---|
+| 米倫 g | 0/10 | 10 | 470 | 10/10 · 154 |
+| 瑟蘭 d | 0/10 | 12 | 401 | 10/10 · 176 |
+| 塔利斯 c | 0/10 | 5 | 346 | 9/10 · 206 |
+| 阿登 b | 1/10 | 8 | 267 | 10/10 · 210 |
+| 洛溫 e | 0/10 | 4 | 302 | 10/10 · 171 |
+| 葛瑞文 f (`land-early`) | 0/10 | 6 | 1009 | 10/10 · 118 |
