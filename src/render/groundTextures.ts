@@ -74,6 +74,12 @@ const RECIPES: Record<ReturnType<typeof terrainKind>, { soil: Partial<Recipe>; r
     rock: { cracks: 0.2, plates: 7, tilt: 0.7, ledges: 0.9, lumps: 1.2, grain: 0.8, streak: 3 },
     sand: { ripples: 0.8, crests: 20, lumps: 0.6, grain: 0.4 },
   },
+  // Fine clinging powder pocked by tiny impacts, with sharp pale chips; no wind, so no ripples.
+  lunar: {
+    soil: { stones: 0.35, stoneTone: 0.12, lumps: 1.3, grain: 0.7 },
+    rock: { cracks: 0.15, plates: 7, tilt: 0.6, lumps: 1.5, grain: 0.8, stones: 0.4, stoneTone: 0.1 },
+    sand: { stones: 0.12, stoneTone: 0.1, lumps: 1.1, grain: 0.6 },
+  },
 }
 
 const VERT = /* glsl */ `

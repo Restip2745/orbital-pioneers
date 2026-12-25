@@ -69,11 +69,45 @@ export function buildPlanetGeometry(grid: Float32Array, radiusKm: number, segW =
     const u = uv.getX(k), v = uv.getY(k)
     const lon = u * Math.PI * 2
     const lat = (v - 0.5) * Math.PI
-    const r = surfaceRadius(heightAt(grid, lat, lon), radiusKm)
+    const r = surfaceRadius(rowMean(grid, lat, lon, segW, segH), radiusKm)
     pos.setXYZ(k, pos.getX(k) * r, pos.getY(k) * r, pos.getZ(k) * r)
   }
   geo.computeVertexNormals()
+  // The sphere's first and last columns are the same points, and so is each whole pole row: one normal each, or the light breaks there.
+  const nor = geo.attributes.normal as THREE.BufferAttribute
+  const sum = new THREE.Vector3(), n = new THREE.Vector3()
+  const share = (idx: number[]) => {
+    sum.set(0, 0, 0)
+    for (const k of idx) sum.add(n.fromBufferAttribute(nor, k))
+    sum.normalize()
+    for (const k of idx) nor.setXYZ(k, sum.x, sum.y, sum.z)
+  }
+  const row = segW + 1
+  for (let j = 1; j < segH; j++) share([j * row, j * row + segW])
+  for (const j of [0, segH]) share(Array.from({ length: row }, (_, i) => j * row + i))
   return geo
+}
+
+/**
+ * Height for a mesh vertex. Toward the poles the mesh's columns crowd together
+ * while its rows stay as far apart as ever: anything smaller than a row, sampled
+ * so, is drawn out into spokes round the pole. So average along the row over
+ * as much ground as lies between two rows.
+ */
+function rowMean(grid: Float32Array, lat: number, lon: number, segW: number, segH: number): number {
+  const squeeze = Math.cos(lat) * segH * 2 / segW
+  if (squeeze > 0.8) return heightAt(grid, lat, lon)
+  // Half the averaging window, radians of longitude (a triangular window: its foot is a whole row away).
+  const half = Math.min(Math.PI, Math.PI / segH / Math.max(1e-6, Math.cos(lat)))
+  const n = Math.min(HEIGHT_W / 2, Math.ceil(half / (Math.PI * 2 / HEIGHT_W)))
+  let sum = 0, weight = 0
+  for (let i = -n; i <= n; i++) {
+    // Round the pole itself every direction counts the same.
+    const w = half >= Math.PI ? 1 : 1 - Math.abs(i) / (n + 1)
+    sum += w * heightAt(grid, lat, lon + (i / n) * half)
+    weight += w
+  }
+  return sum / weight
 }
 
 /**
@@ -148,8 +182,22 @@ function hex(c: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-/** Colour and bump textures from the height grid. */
-export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, W = HEIGHT_W, H = HEIGHT_H, sliceMs = 60): Promise<{ color: THREE.CanvasTexture; bump: THREE.CanvasTexture; sea?: THREE.CanvasTexture }> {
+/** The polar maps reach this far from the axis (planet radii: 59° latitude), and take over from the main map between these two. */
+export const CAP_REACH = 0.515
+export const CAP_BLEND: [number, number] = [0.38, 0.46]
+/** Texels across each polar map: 0.23° each at the pole, against the main map's 0.35°. */
+export const CAP_PX = 256
+
+export interface PlanetTextures {
+  color: THREE.CanvasTexture
+  bump: THREE.CanvasTexture
+  sea?: THREE.CanvasTexture
+  /** Both poles seen from above. The main map's texels are needles there, and filtering smears them into spokes. */
+  caps?: THREE.DataTexture
+}
+
+/** Colour and bump textures from the height grid; `capPx` adds the polar maps. */
+export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, W = HEIGHT_W, H = HEIGHT_H, sliceMs = 60, capPx = 0): Promise<PlanetTextures> {
   const rest = pacer(sliceMs)
   const pal = terrain.planet.palette
   const low = hex(pal.low), mid = hex(pal.mid), high = hex(pal.high), ice = hex(pal.ice)
@@ -177,73 +225,82 @@ export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, 
   }
   let hmin = Infinity, hmax = -Infinity
   for (const h of grid) { if (h < hmin) hmin = h; if (h > hmax) hmax = h }
+  /** The map's colour at a point: `slope` 0–1 from the fall over one texel of the map; `wet` 1 where liquid lies. */
+  const paint = (lat: number, x: number, y: number, z: number, h: number, slope: number): { c: [number, number, number]; wet: boolean } => {
+    let wet = false
+    const t = Math.max(-1, Math.min(1, h / relief))
+    let c: [number, number, number]
+    if (t < 0) c = mix(low, mid, t + 1)
+    else c = mix(mid, high, t)
+    // Slope darkening: steep ground is darker rock.
+    c = mix(c, [c[0] * 0.55, c[1] * 0.5, c[2] * 0.48], terrain.iceShell ? slope * 0.4 : terrain.lunar ? 0 : slope)
+    // Albedo variation from a fine noise field.
+    const var1 = terrain.iceShell ? 0.93 + 0.4 * (terrain.albedo(x, y, z) - 0.95) : terrain.albedo(x, y, z)
+    c = [c[0] * var1, c[1] * var1, c[2] * var1]
+    if (methane) {
+      const depth = terrain.seaDepth(x, y, z)
+      if (depth > 0 && h <= seaKm + 1e-6) {
+        // Liquid: near-black, faintly lighter over the shallows near the coast.
+        const shallow = Math.max(0, 1 - depth / 0.12)
+        c = mix(seaPal, [seaPal[0] * 2.6 + 18, seaPal[1] * 2.4 + 12, seaPal[2] * 2 + 6], shallow * 0.55)
+        wet = true
+      } else {
+        // Dark organic dunes in long east–west streaks; bare ice uplands bright.
+        const d = terrain.dunesAt(x, y, z)
+        const streak = 0.55 + 0.45 * Math.sin(lat * 900 + 6 * terrain.albedo(x * 3, y * 3, z * 3))
+        c = mix(c, stain, Math.min(0.85, d * (0.65 + 0.35 * streak)))
+        // Wet lowlands along the coasts and river mouths: darker mud.
+        const coast = Math.max(0, 1 - (h - seaKm) / 0.35)
+        c = mix(c, [c[0] * 0.55, c[1] * 0.52, c[2] * 0.5], coast * 0.6)
+      }
+    } else if (terrain.iceShell) {
+      // Reddish-brown salts stain the cracks and their margins; chaos terrain is darker, mottled, salt-rich.
+      const line = terrain.lineae(x, y, z)
+      const halo = terrain.lineae(x, y, z, 0.15)
+      const chaos = terrain.chaosAt(x, y, z)
+      c = mix(c, stain, Math.min(0.7, halo * 0.22 + chaos * 0.5))
+      c = mix(c, [stain[0] * 0.6, stain[1] * 0.55, stain[2] * 0.55], line * 0.75)
+      // Fresh frost on the coldest, thickest ice: brighter and bluer.
+      const fresh = Math.max(0, terrain.shellNorm(x, y, z) - 0.6) * 1.2
+      c = mix(c, [225, 238, 250], fresh * (1 - halo))
+    } else if (terrain.tidal) {
+      // Day side: dark, sun-scorched rock with pale salt-crusted flats in the hollows.
+      // Night side: ice sheets, rough and bluish at the edge, smooth and bright further in.
+      const sun = terrain.sunAt(x, y, z)
+      const scorch = Math.max(0, Math.min(1, sun * 1.4))
+      c = mix(c, [c[0] * 0.78, c[1] * 0.62, c[2] * 0.55], scorch * 0.6)
+      if (t < -0.2 && sun > 0.15) c = mix(c, [222, 196, 168], Math.min(0.45, (-t - 0.2) * 1.2) * scorch)
+      const gl = terrain.glacierAt(x, y, z)
+      if (gl > 0) {
+        // Flow lines and crevasse fields: brighter, smoother ice further from the edge.
+        const crev = 0.82 + 0.3 * (terrain.albedo(x * 3, y * 3, z * 3) - 0.95)
+        const sheet: [number, number, number] = mix([120, 140, 165], ice, Math.min(1, -sun * 2))
+        c = mix(c, [sheet[0] * crev, sheet[1] * crev, sheet[2] * crev], Math.min(1, gl * 1.15))
+      } else if (sun < 0.1 && h < 0) c = mix(c, ice, 0.2 * Math.min(1, -h / relief + 0.2))
+    } else if (terrain.lunar) {
+      // Dark basalt plains, a shade bluer than the highlands (titanium); fresh rock on steep walls is paler.
+      c = mix(c, [c[0] * 0.95, c[1] * 0.98, c[2] * 1.04], terrain.mareAt(x, y, z))
+      c = mix(c, [c[0] * 1.12, c[1] * 1.11, c[2] * 1.09], slope * 0.5)
+    } else if (terrain.isCap(lat, x, y, z)) {
+      const edge = Math.min(1, (Math.abs(lat) * 57.3 - terrain.planet.terrain.polarCapLat + 6) / 6)
+      c = mix(c, ice, 0.55 + 0.45 * Math.max(0, edge))
+    } else if (Math.abs(lat) * 57.3 > terrain.planet.terrain.polarCapLat - 12 && h < 0) {
+      // Seasonal frost in polar lowlands.
+      c = mix(c, ice, 0.25)
+    }
+    return { c, wet }
+  }
   for (let j = 0; j < H; j++) {
     await rest()
     const lat = Math.PI / 2 - ((j + 0.5) / H) * Math.PI
     for (let i = 0; i < W; i++) {
       const h = grid[j * (W + 1) + i]
       const lon = ((i + 0.5) / W) * Math.PI * 2
-      const t = Math.max(-1, Math.min(1, h / relief))
-      let c: [number, number, number]
-      if (t < 0) c = mix(low, mid, t + 1)
-      else c = mix(mid, high, t)
-      // Slope darkening: steep ground is darker rock.
       const hE = grid[j * (W + 1) + Math.min(W, i + 1)]
       const hS = grid[Math.min(H, j + 1) * (W + 1) + i]
-      const slope = Math.min(1, (Math.abs(hE - h) + Math.abs(hS - h)) * 0.9)
-      c = mix(c, [c[0] * 0.55, c[1] * 0.5, c[2] * 0.48], terrain.iceShell ? slope * 0.4 : slope)
-      // Albedo variation from a fine noise field.
       const [x, y, z] = dirFromLatLon(lat, lon)
-      const var1 = terrain.iceShell ? 0.93 + 0.4 * (terrain.albedo(x, y, z) - 0.95) : terrain.albedo(x, y, z)
-      c = [c[0] * var1, c[1] * var1, c[2] * var1]
-      if (methane) {
-        const depth = terrain.seaDepth(x, y, z)
-        if (depth > 0 && h <= seaKm + 1e-6) {
-          // Liquid: near-black, faintly lighter over the shallows near the coast.
-          const shallow = Math.max(0, 1 - depth / 0.12)
-          c = mix(seaPal, [seaPal[0] * 2.6 + 18, seaPal[1] * 2.4 + 12, seaPal[2] * 2 + 6], shallow * 0.55)
-          simg!.data[(j * W + i) * 4] = 255
-        } else {
-          // Dark organic dunes in long east–west streaks; bare ice uplands bright.
-          const d = terrain.dunesAt(x, y, z)
-          const streak = 0.55 + 0.45 * Math.sin(lat * 900 + 6 * terrain.albedo(x * 3, y * 3, z * 3))
-          c = mix(c, stain, Math.min(0.85, d * (0.65 + 0.35 * streak)))
-          // Wet lowlands along the coasts and river mouths: darker mud.
-          const coast = Math.max(0, 1 - (h - seaKm) / 0.35)
-          c = mix(c, [c[0] * 0.55, c[1] * 0.52, c[2] * 0.5], coast * 0.6)
-        }
-        if (simg) simg.data[(j * W + i) * 4 + 3] = 255
-      } else if (terrain.iceShell) {
-        // Reddish-brown salts stain the cracks and their margins; chaos terrain is darker, mottled, salt-rich.
-        const line = terrain.lineae(x, y, z)
-        const halo = terrain.lineae(x, y, z, 0.15)
-        const chaos = terrain.chaosAt(x, y, z)
-        c = mix(c, stain, Math.min(0.7, halo * 0.22 + chaos * 0.5))
-        c = mix(c, [stain[0] * 0.6, stain[1] * 0.55, stain[2] * 0.55], line * 0.75)
-        // Fresh frost on the coldest, thickest ice: brighter and bluer.
-        const fresh = Math.max(0, terrain.shellNorm(x, y, z) - 0.6) * 1.2
-        c = mix(c, [225, 238, 250], fresh * (1 - halo))
-      } else if (terrain.tidal) {
-        // Day side: dark, sun-scorched rock with pale salt-crusted flats in the hollows.
-        // Night side: ice sheets, rough and bluish at the edge, smooth and bright further in.
-        const sun = terrain.sunAt(x, y, z)
-        const scorch = Math.max(0, Math.min(1, sun * 1.4))
-        c = mix(c, [c[0] * 0.78, c[1] * 0.62, c[2] * 0.55], scorch * 0.6)
-        if (t < -0.2 && sun > 0.15) c = mix(c, [222, 196, 168], Math.min(0.45, (-t - 0.2) * 1.2) * scorch)
-        const gl = terrain.glacierAt(x, y, z)
-        if (gl > 0) {
-          // Flow lines and crevasse fields: brighter, smoother ice further from the edge.
-          const crev = 0.82 + 0.3 * (terrain.albedo(x * 3, y * 3, z * 3) - 0.95)
-          const sheet: [number, number, number] = mix([120, 140, 165], ice, Math.min(1, -sun * 2))
-          c = mix(c, [sheet[0] * crev, sheet[1] * crev, sheet[2] * crev], Math.min(1, gl * 1.15))
-        } else if (sun < 0.1 && h < 0) c = mix(c, ice, 0.2 * Math.min(1, -h / relief + 0.2))
-      } else if (terrain.isCap(lat, x, y, z)) {
-        const edge = Math.min(1, (Math.abs(lat) * 57.3 - terrain.planet.terrain.polarCapLat + 6) / 6)
-        c = mix(c, ice, 0.55 + 0.45 * Math.max(0, edge))
-      } else if (Math.abs(lat) * 57.3 > terrain.planet.terrain.polarCapLat - 12 && h < 0) {
-        // Seasonal frost in polar lowlands.
-        c = mix(c, ice, 0.25)
-      }
+      const { c, wet } = paint(lat, x, y, z, h, Math.min(1, (Math.abs(hE - h) + Math.abs(hS - h)) * 0.9))
+      if (simg) { simg.data[(j * W + i) * 4] = wet ? 255 : 0; simg.data[(j * W + i) * 4 + 3] = 255 }
       const p = (j * W + i) * 4
       cimg.data[p] = clamp255(c[0]); cimg.data[p + 1] = clamp255(c[1]); cimg.data[p + 2] = clamp255(c[2]); cimg.data[p + 3] = 255
       const b = clamp255(((h - hmin) / (hmax - hmin)) * 255)
@@ -254,13 +311,51 @@ export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, 
   bx.putImageData(bimg, 0, 0)
   const color = new THREE.CanvasTexture(cc)
   color.colorSpace = THREE.SRGBColorSpace
-  color.anisotropy = 8
   const bump = new THREE.CanvasTexture(bc)
+  // Longitude runs round: without this the map's two ends show as a line from pole to pole.
+  for (const t of [color, bump]) { t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8 }
+  let sea: THREE.CanvasTexture | undefined
   if (sx && simg && sc) {
     sx.putImageData(simg, 0, 0)
-    return { color, bump, sea: new THREE.CanvasTexture(sc) }
+    sea = new THREE.CanvasTexture(sc)
+    sea.wrapS = THREE.RepeatWrapping
   }
-  return { color, bump }
+  if (!capPx) return { color, bump, sea }
+
+  // The two poles from straight above, side by side (north first): colour, and height in alpha.
+  const N = capPx, data = new Uint8Array(N * 2 * N * 4)
+  const hs = new Float32Array((N + 1) * (N + 1))
+  const step = 2 * CAP_REACH / N
+  // Slope as the map measures it: the fall over one of its texels.
+  const perTexel = 0.9 * (Math.PI / H) / step
+  for (const side of [1, -1]) {
+    const dir = (i: number, j: number): [number, number, number] => {
+      const x = (i + 0.5) * step - CAP_REACH, z = (j + 0.5) * step - CAP_REACH
+      const y = side * Math.sqrt(Math.max(0, 1 - x * x - z * z)), l = Math.hypot(x, y, z)
+      return [x / l, y / l, z / l]
+    }
+    for (let j = 0; j <= N; j++) {
+      await rest()
+      for (let i = 0; i <= N; i++) hs[j * (N + 1) + i] = terrain.elevationKm(...dir(i, j))
+    }
+    for (let j = 0; j < N; j++) {
+      await rest()
+      for (let i = 0; i < N; i++) {
+        const [x, y, z] = dir(i, j)
+        const k = j * (N + 1) + i, h = hs[k]
+        const { c } = paint(Math.asin(y), x, y, z, h, Math.min(1, (Math.abs(hs[k + 1] - h) + Math.abs(hs[k + N + 1] - h)) * perTexel))
+        data.set([clamp255(c[0]), clamp255(c[1]), clamp255(c[2]), clamp255(((h - hmin) / (hmax - hmin)) * 255)], (j * N * 2 + i + (side > 0 ? 0 : N)) * 4)
+      }
+    }
+  }
+  const caps = new THREE.DataTexture(data, N * 2, N)
+  caps.colorSpace = THREE.SRGBColorSpace
+  caps.magFilter = THREE.LinearFilter
+  caps.minFilter = THREE.LinearMipmapLinearFilter
+  caps.generateMipmaps = true
+  caps.anisotropy = 8
+  caps.needsUpdate = true
+  return { color, bump, sea, caps }
 }
 
 function mix(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {

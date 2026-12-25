@@ -95,7 +95,12 @@ export function orbitPositionAtU(p: PlanetArchetype, o: Orbit, u: number, out: V
 
 /** Planet rotation angle at time t, radians. */
 export function planetRotation(p: PlanetArchetype, t: number): number {
-  return (2 * Math.PI * t) / (p.dayHours * 3600)
+  return (2 * Math.PI * t) / ((p.rotationHours ?? p.dayHours) * 3600)
+}
+
+/** Where the sun is in the sky's own frame (the scene lights the planet from here). */
+export function sunFixed(p: PlanetArchetype): Vec3 {
+  return [1, p.sunLatDeg === undefined ? 0.12 : Math.hypot(1, 0.35) * Math.tan(p.sunLatDeg * DEG), 0.35]
 }
 
 /** Convert an inertial vector to the planet-fixed frame at time t. */

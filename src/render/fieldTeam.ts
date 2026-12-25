@@ -6,9 +6,10 @@ import { cloneModel, modelClip } from './assets'
  * walking search patterns near their lander. Purely visual; it reads the team's
  * make-up from the mission and never touches game state.
  *
- * The group's local frame is the ground plane in metres: +Y is up (the
- * terrain face normal), X/Z lie along the surface. The scene places and
- * scales the group; this class only moves figures within it.
+ * The group's local frame is in metres: +Y is up (the terrain face normal at
+ * the site), X/Z lie along the surface. The scene places and scales the group
+ * and says how high the ground is at each point; this class only moves figures
+ * within it.
  */
 
 /** Figures are drawn this many times life size so they read from a few hundred metres up. */
@@ -78,6 +79,8 @@ const MAX_LEGS = 6
 
 export class FieldTeam {
   readonly group = new THREE.Group()
+  /** Height of the ground at a point, local metres. */
+  ground: (x: number, z: number) => number = () => 0
   private figures: Figure[] = []
   private key = ''
   private centre = new THREE.Vector2()
@@ -224,10 +227,11 @@ export class FieldTeam {
           }
         }
       }
-      this.placeShadow(f)
+      const y = this.ground(f.pos.x, f.pos.y)
+      this.placeShadow(f, y)
       this.placeLamp(f)
       if (f.mode === 'down') {
-        f.obj.position.set(f.pos.x, 0.2 * FIGURE_SCALE, f.pos.y)
+        f.obj.position.set(f.pos.x, y + 0.2 * FIGURE_SCALE, f.pos.y)
         continue
       }
       if (f.rig && dt > 0) {
@@ -238,7 +242,7 @@ export class FieldTeam {
         play(f.rig, act, Math.min(1, Math.max(0.02, dt) * 4), Math.min(MAX_CLIP_STEP, step))
       }
       const bob = bobbing && f.walking && !f.rig ? Math.abs(Math.sin(f.step)) * 0.06 * FIGURE_SCALE : 0
-      f.obj.position.set(f.pos.x, bob, f.pos.y)
+      f.obj.position.set(f.pos.x, y + bob, f.pos.y)
       f.obj.rotation.y = f.heading
     }
   }
@@ -252,16 +256,19 @@ export class FieldTeam {
     ;(f.pool.material as THREE.MeshBasicMaterial).opacity = 0.55 * on
     // The pool sits a few metres ahead, where the figure is looking.
     const ahead = (f.role === 'person' ? 4 : 6) * FIGURE_SCALE * 0.5
-    f.pool.position.set(f.pos.x + Math.sin(f.heading) * ahead, 0.08, f.pos.y + Math.cos(f.heading) * ahead)
+    const x = f.pos.x + Math.sin(f.heading) * ahead, z = f.pos.y + Math.cos(f.heading) * ahead
+    const r = 5
+    f.pool.position.set(x, this.ground(x, z) + LIFT, z)
+    f.pool.quaternion.setFromUnitVectors(UP, new THREE.Vector3(this.ground(x - r, z) - this.ground(x + r, z), 2 * r, this.ground(x, z - r) - this.ground(x, z + r)).normalize())
   }
 
-  private placeShadow(f: Figure): void {
+  private placeShadow(f: Figure, y: number): void {
     const elev = Math.asin(Math.max(-1, Math.min(1, this.sun.y)))
     f.shadow.visible = elev > 0.03
     if (!f.shadow.visible) return
     if (f.mode === 'down') {
       // Lying flat: just the dark patch under it.
-      f.shadow.position.set(f.pos.x + Math.sin(f.heading) * 0.95 * FIGURE_SCALE, 0.05, f.pos.y + Math.cos(f.heading) * 0.95 * FIGURE_SCALE)
+      f.shadow.position.set(f.pos.x + Math.sin(f.heading) * 0.95 * FIGURE_SCALE, y + LIFT, f.pos.y + Math.cos(f.heading) * 0.95 * FIGURE_SCALE)
       f.shadow.rotation.set(-Math.PI / 2, f.heading, 0, 'YXZ')
       f.shadow.scale.set(0.95 * FIGURE_SCALE, 2.1 * FIGURE_SCALE, 1)
       return
@@ -271,8 +278,10 @@ export class FieldTeam {
     const len = Math.min(h * 5, h / Math.tan(elev))
     // Away from the sun along the ground.
     const az = Math.atan2(-this.sun.x, -this.sun.z)
-    f.shadow.position.set(f.pos.x + Math.sin(az) * len / 2, 0.05, f.pos.y + Math.cos(az) * len / 2)
-    f.shadow.rotation.set(-Math.PI / 2, 0, az, 'YXZ')
+    // Laid along the ground from the feet to where the head's shadow falls.
+    const tip = this.ground(f.pos.x + Math.sin(az) * len, f.pos.y + Math.cos(az) * len)
+    f.shadow.position.set(f.pos.x + Math.sin(az) * len / 2, (y + tip) / 2 + LIFT, f.pos.y + Math.cos(az) * len / 2)
+    f.shadow.rotation.set(-Math.PI / 2 + Math.atan2(y - tip, len), az, 0, 'YXZ')
     f.shadow.scale.set(w, Math.max(w, len), 1)
   }
 
@@ -287,6 +296,9 @@ export class FieldTeam {
   }
 }
 
+const UP = new THREE.Vector3(0, 1, 0)
+/** Shadows and lamplight lie this far over the ground, metres, so the ground doesn't cut through them. */
+const LIFT = 0.25
 const shadowGeo = new THREE.CircleGeometry(0.5, 12)
 const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false })
 

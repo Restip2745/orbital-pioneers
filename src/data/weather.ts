@@ -70,6 +70,8 @@ export interface AirState {
   absLat: number
   /** Sine of the sun's height now. */
   sun: number
+  /** The sun is on the region's high ground (long before and after that near the poles of a moon-like world). */
+  up: boolean
   /** Around sunrise. */
   dawn: boolean
   /** Air temperature, K. */
@@ -90,6 +92,8 @@ export interface PlanetWeather {
   seasonK: number
   /** Day-to-night swing either way, K. */
   dayK: number
+  /** Nights never get colder than this, K: heat seeping out of the ground. */
+  floorK?: number
   /** Warm and cold air masses, K either way. */
   airK: number
   /** Extra heating per kelvin colder than usual. */
@@ -270,6 +274,27 @@ const GRAVEN: PlanetWeather = {
   },
 }
 
+const MIREN: PlanetWeather = {
+  // No air, no seasons: the weather is the sun's height, the sun's temper and what falls from space.
+  yearSols: 0, peakSol: 0, seasonK: 0, dayK: 148, floorK: 94, airK: 0, heatPerK: 0, windMs: [0, 0], driftDeg: 0, pace: 0.3, soils: true,
+  kinds: [
+    { id: 'day', name: '烈日', icon: 'sun', tone: 'good', note: '天空是黑的，太陽白得刺眼。沒有空氣擋光，面板全力發電，影子裡和陽光下差了兩百多度。', work: 1.08, dose: 0.9 },
+    { id: 'noon', name: '正午酷熱', icon: 'temp', tone: 'warn', note: '太陽連曬了好幾天，地面超過 90 °C。太空衣的散熱撐不久，戶外工作要分成短班。', solar: 0.97, work: 0.9 },
+    { id: 'night', name: '長夜', icon: 'star', note: '太陽落到地平線下，要兩週後才回來。地面冷到 −170 °C 以下，照明圈外什麼都看不見。', work: 0.99 },
+    { id: 'loft', name: '晨昏浮塵', icon: 'wxhaze', note: '日夜交界的地面帶上靜電，最細的岩塵被彈離地面，再慢慢落在面板和鏡頭上。', solar: 0.97, work: 0.98, soil: 0.02 },
+    { id: 'particles', jams: true, name: '太陽粒子事件', icon: 'radiation', tone: 'bad', note: '太陽噴出的高能質子直接打在地表，這裡沒有大氣也沒有磁場能擋。沒有屏蔽的人劑量大增，登陸艇的電子設備要切到安全模式，寬頻通訊也會中斷。', work: 0.74, travel: 0.75, dose: 3, fly: 0.75 },
+    { id: 'meteors', name: '微流星雨', icon: 'wxdevil', tone: 'warn', note: '穿過一片塵埃帶，砂粒大小的碎屑以每秒幾十公里撞上地面。沒有空氣能把它們燒掉，戶外的人得待在遮蔽旁邊。', work: 0.88, travel: 0.9, soil: 0.006 },
+  ],
+  storm: { cloud: 0, haze: 0 },
+  pick: a => {
+    if (a.star > 0.89) return ['particles', grade(a.star, 0.89, 0.98)]
+    if (a.v > 0.92) return ['meteors', grade(a.v, 0.92, 1)]
+    if (Math.abs(a.sun) < 0.06 * Math.cos(a.absLat / 57.3)) return ['loft', 1]
+    if (!a.up) return ['night', 1]
+    return a.tempK > 363 ? ['noon', grade(a.tempK, 363, 390)] : ['day', 1]
+  },
+}
+
 /** By planet archetype. A new planet needs an entry. */
 export const WEATHER: Record<string, PlanetWeather> = {
   'cold-arid-rocky': ARDEN,
@@ -277,4 +302,5 @@ export const WEATHER: Record<string, PlanetWeather> = {
   'methane-sea': SERAN,
   'tidally-locked': LOWEN,
   'super-earth': GRAVEN,
+  'moon-like': MIREN,
 }

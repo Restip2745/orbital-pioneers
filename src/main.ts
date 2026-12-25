@@ -9,6 +9,7 @@ import { unlocked, type FeatureId } from './sim/unlock'
 import { SceneView } from './render/scene'
 import { Briefing } from './ui/briefing'
 import { Hud, SPEEDS, type Controller } from './ui/hud'
+import { voyageOf } from './data/prologue'
 import { DEFAULT_PLANET, MISSION_PROFILES, PLANETS, getPlanet, getTier } from './data/registry'
 import { MODULE_MAP } from './data/modules'
 import { blueprintOf, blueprintStats, type Blueprint } from './sim/blueprint'
@@ -691,7 +692,11 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
     profile = el.dataset.profile!
     custom = null
   }))
+  let incSet = false
+  const setInc = (v: number) => { q<HTMLInputElement>('#inc').value = `${v}`; q('#incv').textContent = `${v}°` }
   const showSize = () => {
+    // Where all the ice lies at the poles, start from an orbit that sees them (until the player picks one).
+    if (!incSet) setInc(PLANETS[planetPick]?.style === 'lunar' ? voyageOf(planetPick).inclination : 55)
     if (planetPick === 'random') { q('#psize').textContent = '星球類型和大小都在抵達時揭曉。'; return }
     const p = Game.previewPlanet(q<HTMLInputElement>('#seed').value.trim() || 'x', planetPick)
     q('#psize').textContent = `這顆星球：半徑 ${p.radiusKm.toLocaleString()} km · 表面重力 ${(p.gravity / 9.81).toFixed(2)} g（越大越難離開地表）`
@@ -699,7 +704,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
   q<HTMLButtonElement>('#reseed').onclick = () => { q<HTMLInputElement>('#seed').value = randomSeed(); showSize() }
   q<HTMLInputElement>('#seed').oninput = showSize
   showSize()
-  q<HTMLInputElement>('#inc').oninput = e => { q('#incv').textContent = `${(e.target as HTMLInputElement).value}°` }
+  q<HTMLInputElement>('#inc').oninput = e => { incSet = true; q('#incv').textContent = `${(e.target as HTMLInputElement).value}°` }
   q<HTMLButtonElement>('#help').onclick = () => showHelp(true)
   const qs = q<HTMLSelectElement>('#quality')
   qs.value = qualityPref()
@@ -1008,6 +1013,8 @@ window.addEventListener('keydown', e => {
         ? ['terrain', 'site', 'flow', 'carbon', 'ice', 'weather', 'metal', 'temperature', 'survey']
         : game.terrain.tidal
         ? ['terrain', 'site', 'sun', 'wind', 'ice', 'weather', 'metal', 'temperature', 'survey']
+        : game.terrain.lunar
+        ? ['terrain', 'site', 'light', 'ice', 'carbon', 'metal', 'weather', 'temperature', 'survey']
         : ['terrain', 'site', 'ice', 'weather', 'metal', 'temperature', 'survey']
     const i = modes.indexOf(view.currentMapMode)
     view.setMapMode(modes[(i + 1) % modes.length])

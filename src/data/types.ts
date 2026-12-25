@@ -113,6 +113,15 @@ export interface PlanetArchetype {
   gravity: number
   /** Sidereal day, hours (one sol). Tidally locked worlds: the orbital period. */
   dayHours: number
+  /**
+   * One turn under the sun, hours, on a world that spins far slower than people
+   * live (default: dayHours). dayHours stays the colony's working day (the sol).
+   * With it set, panels only work while the sun is up and an outpost has to get
+   * through nights many sols long (see sim/longnight.ts).
+   */
+  rotationHours?: number
+  /** Latitude the sun stands over, degrees (default 6.5). */
+  sunLatDeg?: number
   /** Surface pressure, kPa. */
   pressureKPa: number
   /** Mean surface temperature, K. */
@@ -133,7 +142,7 @@ export interface PlanetArchetype {
   /** Probability per day of a regional dust storm starting. */
   dustStormChance: number
   /** Terrain generator: a rocky crust (default) or an ice shell over a global ocean. */
-  style?: 'rocky' | 'iceShell' | 'methaneSea' | 'tidalLock'
+  style?: 'rocky' | 'iceShell' | 'methaneSea' | 'tidalLock' | 'lunar'
   /** Tidally locked to its star (see TidalLock). */
   tidalLock?: TidalLock
   /** Finished convoy routes also carry power lines: a base with surplus power feeds the other end. */
@@ -161,6 +170,8 @@ export interface PlanetArchetype {
    * density). The ark starts with this share of its mission's lander fuel.
    */
   landerFuelMul?: number
+  /** What ice and carbon works still yield where there is next to none, share of nominal (default 0.2). */
+  dryFloor?: number
   /** How much the seed may change the planet's size, ± fraction (default 0.2). */
   sizeSpread?: number
   /**
@@ -238,6 +249,8 @@ export interface BuildingDef {
   needsOcean?: boolean
   /** Methane-sea worlds: a floating platform, put up only in a hinterland region out on the sea (and only such facilities go there). */
   onSea?: boolean
+  /** Energy store for nights many sols long: what it can deliver, kW, how much it holds, MWh, and the share of the charge that comes back. */
+  storage?: { kw: number; mwh: number; efficiency: number }
   /** Receives beamed power from orbit. */
   rectenna?: boolean
   /** Allows ground refuelling of landers and removes landing risk. */
