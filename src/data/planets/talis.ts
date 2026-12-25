@@ -19,6 +19,10 @@ export const TALIS: PlanetArchetype = {
   id: 'ice-shell-ocean',
   name: '塔利斯 c',
   tagline: '冰殼下的全球海洋。水到處都是，金屬、碳和電力稀缺。',
+  difficulty: {
+    level: 2, power: 3, supplies: 3, lift: 2, hazards: 2,
+    note: '水和氧用不完，但陽光弱、金屬和碳都少。先把反應爐和溫差熱機安排好，之後就會很穩。',
+  },
   description: '冰殼覆蓋全球鹹水海洋的冰質行星，幾乎沒有大氣，沒有全球磁場。大衛星的潮汐把冰殼撐出長條裂紋，冰殼薄的地方有海水湧上凍結的混沌地形。',
   style: 'iceShell',
   airless: true,
