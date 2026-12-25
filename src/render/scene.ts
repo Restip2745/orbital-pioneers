@@ -79,6 +79,8 @@ const RECON_FLAT_M = 420
 const ROCKS_FROM_KM = 5
 const LANDER_KM = 0.021 // lander ≈ 25 m tall
 const PROBE_KM = 0.003
+/** Steepest a landed craft leans with the ground, radians. */
+const MAX_LANDER_TILT = 0.2
 /** A craft higher than this over the ground is in the sky: ground weather is no longer drawn around it. */
 const FLIGHT_KM = 3
 /** Below this on-screen size (px) a unit is marked by its icon. */
@@ -1587,6 +1589,42 @@ export class SceneView {
     return this.meshGround.at(q.x, q.y, q.z)
   }
 
+  /** The point of the drawn ground under a planet-frame point: a site's own ground, or the planet mesh. */
+  private standOn(p: THREE.Vector3): THREE.Vector3 {
+    const q = p.clone().normalize()
+    q.multiplyScalar(this.meshGround.at(q.x, q.y, q.z))
+    for (const list of [this.bases, this.annexVis, this.reconSites]) for (const v of list.values()) {
+      if (v.hole === undefined || !v.patch) continue
+      if (q.distanceTo(v.group.position) > this.km(v.patch.radius * BUILDING_KM)) continue
+      const on = v.patch.drawnUnder(q)
+      if (on) return on
+    }
+    return q
+  }
+
+  /**
+   * Where a craft stands in a region and how the ground lies there. Landers come
+   * down just off the buildings, 150 m from the centre; the ground there can be
+   * tens of metres higher or lower than at the centre.
+   */
+  private landingSpot(col: number, row: number, probe = false): { point: THREE.Vector3; normal: THREE.Vector3 } {
+    const site = this.tileSurface(col, row)
+    const up = site.clone().normalize()
+    const side = new THREE.Vector3().crossVectors(up, new THREE.Vector3(0, 1, 0)).normalize()
+    const fwd = new THREE.Vector3().crossVectors(side, up)
+    if (!probe) site.addScaledVector(side, this.km(0.15))
+    // Level across the feet.
+    const r = this.km(probe ? 0.002 : 0.01)
+    const at = (d: THREE.Vector3, k: number) => this.standOn(site.clone().addScaledVector(d, k))
+    const a = at(side, r).sub(at(side, -r)), b = at(fwd, r).sub(at(fwd, -r))
+    const normal = a.cross(b).normalize()
+    if (normal.dot(up) < 0) normal.negate()
+    // Legs take up what is steeper than this.
+    const tilt = normal.angleTo(up)
+    if (tilt > MAX_LANDER_TILT) normal.copy(up.clone().lerp(normal, MAX_LANDER_TILT / tilt).normalize())
+    return { point: this.standOn(site), normal }
+  }
+
   private createBaseVisual(b: BaseState): BaseVisual {
     const group = new THREE.Group()
     const p = this.tileSurface(b.col, b.row)
@@ -1660,7 +1698,9 @@ export class SceneView {
         this.missions.set(m.id, v)
       }
       const s = g.state
-      const site = this.tileSurface(m.col, m.row)
+      const probe = m.kind === 'probe'
+      const spot = this.landingSpot(m.col, m.row, probe)
+      const site = spot.point
       const span = Math.max(1, m.phaseEnd - m.phaseStart)
       const k = Math.min(1, Math.max(0, (s.t - m.phaseStart) / span))
       let pos: THREE.Vector3
@@ -1670,7 +1710,7 @@ export class SceneView {
         pos = arc(from, site, easeInOut(k), 0.15)
       } else if (m.phase === 'hop' && m.hopFrom) {
         // Airlift hop: a low ballistic arc from one base to the other.
-        pos = arc(this.tileSurface(m.hopFrom.col, m.hopFrom.row), site, easeInOut(k), 0.04)
+        pos = arc(this.landingSpot(m.hopFrom.col, m.hopFrom.row, probe).point, site, easeInOut(k), 0.04)
       } else if (m.phase === 'surface') {
         pos = site.clone()
       } else {
@@ -1678,14 +1718,11 @@ export class SceneView {
         pos = arc(site, shipFixed, easeInOut(k), 0.1)
       }
       v.obj.position.copy(pos)
-      v.obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize())
+      // Upright in flight, square to the ground once its feet are on it.
+      const down = m.phase === 'surface' ? 1 : m.phase === 'descent' || m.phase === 'hop' ? THREE.MathUtils.smoothstep(easeInOut(k), 0.97, 1) : 0
+      v.obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize().lerp(spot.normal, down).normalize())
       v.flame.visible = burning
       if (burning) v.flame.scale.set(1, 0.8 + Math.random() * 0.5, 1)
-      // Lander sits at the base pad, just off the buildings; it comes down onto (and lifts off from) the pad itself.
-      if (m.kind !== 'probe') {
-        const pad = m.phase === 'surface' ? 1 : m.phase === 'descent' ? easeInOut(k) : m.phase === 'ascent' ? 1 - easeInOut(k) : 0
-        if (pad > 0) v.obj.position.add(site.clone().normalize().cross(new THREE.Vector3(0, 1, 0)).setLength(this.km(0.15) * pad))
-      }
       if (m.kind !== 'probe') this.syncLandingDust(m, v, burning, k, realDt)
       // Icon marker while the craft is too small to see.
       v.marker.position.copy(v.obj.position)
@@ -1708,9 +1745,6 @@ export class SceneView {
     }
   }
 
-  /** Terrain faces under landing tiles (a ray cast per tile, not per frame). */
-  private dustGround = new Map<string, { point: THREE.Vector3; normal: THREE.Vector3 }>()
-
   /**
    * Dust blown off the ground by the engine as the lander comes down or lifts
    * off. Anchored on the terrain face under whichever end of the flight is
@@ -1723,8 +1757,7 @@ export class SceneView {
     let strength = 0
     let ground: { point: THREE.Vector3; normal: THREE.Vector3 } | null = null
     if (burning && m.phase !== 'surface') {
-      ground = this.dustGround.get(key) ?? this.tileGround(tile.col, tile.row)
-      this.dustGround.set(key, ground)
+      ground = this.landingSpot(tile.col, tile.row)
       const altM = Math.max(0, v.obj.position.length() - ground.point.length()) * this.game.planet.radiusKm * 1000
       strength = THREE.MathUtils.clamp(1 - altM / 120, 0, 1) ** 1.5
     }
@@ -1753,7 +1786,7 @@ export class SceneView {
     const grp = v.dust.group
     // Re-anchor only once the last cloud has settled, so grains never jump.
     if (v.dustTile !== key && !v.dust.active) {
-      ground ??= this.dustGround.get(key) ?? this.tileGround(tile.col, tile.row)
+      ground ??= this.landingSpot(tile.col, tile.row)
       grp.position.copy(ground.point)
       grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ground.normal)
       grp.scale.setScalar(this.km(0.001))
@@ -1805,6 +1838,13 @@ export class SceneView {
       grp.scale.setScalar(this.km(0.001))
       grp.updateMatrix()
       this.planetGroup.add(grp)
+      // The faces of the planet mesh meet at an angle, often right under a region's centre: follow the ground, not one face's plane.
+      const inv = grp.matrix.clone().invert(), p = new THREE.Vector3()
+      v.team.ground = (x, z) => {
+        let y = 0
+        for (let i = 0; i < 2; i++) y = this.standOn(p.set(x, y, z).applyMatrix4(grp.matrix)).applyMatrix4(inv).y
+        return y
+      }
     }
     const grp = v.team.group
     const toLocal = grp.matrix.clone().invert()
@@ -2057,12 +2097,12 @@ export class SceneView {
     const toWorld = (x: number, y: number, z: number) => grp.localToWorld(new THREE.Vector3(x, y, z))
     // Lander mast: about 30 m up, lighting a couple of hundred metres round the lander.
     const lander = grp.worldToLocal(this.planetGroup.localToWorld(n.v.obj.position.clone()))
-    this.siteFlood.position.copy(toWorld(lander.x, 30, lander.z))
+    this.siteFlood.position.copy(toWorld(lander.x, lander.y + 30, lander.z))
     this.siteFlood.distance = this.km(0.22)
     this.siteFlood.intensity = 2.2 * n.night
     // Over the team, wherever the search has taken them.
     const c = n.v.team.centroid(new THREE.Vector2())
-    this.teamFlood.position.copy(toWorld(c.x, 25, c.y))
+    this.teamFlood.position.copy(toWorld(c.x, n.v.team.ground(c.x, c.y) + 25, c.y))
     this.teamFlood.distance = this.km(0.15)
     this.teamFlood.intensity = 1.6 * n.night
   }
