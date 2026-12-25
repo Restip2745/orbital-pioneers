@@ -32,6 +32,7 @@ import { SitePatch, type Pad, type RoadBed } from './sitePatch'
 import { loadModels } from './assets'
 import { setSurfaceDetail } from './surfaces'
 import { FieldTeam, FIGURE_HEIGHT_M } from './fieldTeam'
+import { OrbitLook, aimAtCraft, meanColor } from './orbitLight'
 import { MAST_H, buildMast, installDepthPrecision, installPlanetShadow, mastSpots, nightLevel, setLensGlow } from './nightLights'
 import { icon } from '../ui/icons'
 import { mapLook, onTheme } from '../ui/theme'
@@ -53,6 +54,10 @@ const SAT_ORBITS: Record<string, { altKm: number; incDeg: number; raanDeg: numbe
   mirror: { altKm: 4200, incDeg: 85, raanDeg: 60, u0: 1, color: '#ffe9a8' },
 }
 const SAT_KM = 0.03
+/** Something in orbit at least this many px across casts shadows on itself. */
+const CRAFT_SHADOW_PX = 60
+/** The planet's light on craft in orbit, against what its bare ground would send back (clouds and haze add to it). */
+const GROUND_SHINE = 2.6
 
 /** Where the sun stands in the inertial frame on a world that turns. */
 const SUN_BASE = new THREE.Vector3(...SUN_FIXED).normalize()
@@ -192,8 +197,14 @@ export class SceneView {
   private findMarks = new Map<string, THREE.Sprite>()
   /** Best-landing-site badges (landing-site layer only), keyed by "col,row" and rank. */
   private rankMarks = new Map<string, THREE.Sprite>()
+  /** The ark's own light in orbit; satellites carry theirs. */
+  private shipLook!: OrbitLook
+  /** Colour of the planet's ground on average: what it sends back to things in orbit. */
+  private groundColor = new THREE.Color(0.2, 0.2, 0.2)
+  private groundShine = new THREE.Color()
+  private craftSlack = 0
   private shipMods: { key: string; group: THREE.Group } | null = null
-  private sats = new Map<string, { group: THREE.Group; marker: THREE.Sprite; line: THREE.Line; orbit: Orbit }>()
+  private sats = new Map<string, { group: THREE.Group; marker: THREE.Sprite; line: THREE.Line; orbit: Orbit; look: OrbitLook }>()
   /** Last frame's pose of the followed unit (orbital frame), for the follow camera. */
   private lastUnitQuat: THREE.Quaternion | null = null
   private focusPoint: THREE.Vector3 | null = null
@@ -332,6 +343,7 @@ export class SceneView {
     setAnchor(this.surface, new THREE.Vector3(1, 0, 0), g.planet)
     this.meshGround = new MeshGround(geo)
     this.groundMaps = { color, bump, sea }
+    this.groundColor = meanColor(color)
     this.sky.uniforms.uColor.value.setRGB(...g.planet.palette.atmosphere)
     this.planetMesh = new THREE.Mesh(geo, planetMat)
     this.planetMesh.receiveShadow = true
@@ -384,6 +396,7 @@ export class SceneView {
     this.scene.add(this.atmo)
 
     this.ship = buildShip()
+    this.shipLook = new OrbitLook(this.ship.group)
     this.syncShipModules()
     this.ship.group.scale.setScalar(this.km(SHIP_KM))
     this.scene.add(this.ship.group)
@@ -414,6 +427,8 @@ export class SceneView {
     this.quality = q
     setSurfaceDetail(q !== 'low')
     this.renderer.setPixelRatio(pixelRatioFor(q))
+    this.shipLook?.wear(q === 'high')
+    for (const v of this.sats.values()) v.look.wear(q === 'high')
   }
 
   resize(w: number, h: number): void {
@@ -705,6 +720,7 @@ export class SceneView {
       this.camera.up.set(0, 1, 0)
       this.camera.lookAt(this.controls.target)
     }
+    this.lightCraft()
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -2006,6 +2022,12 @@ export class SceneView {
     const target = this.controls.target
     const ground = target.length() > 0.9 && target.length() < 1.1
     const d = this.camera.position.distanceTo(target)
+    const craft = this.craftInView()
+    if (craft) {
+      this.craftSlack = aimAtCraft(light, SUN_DIR, craft.at, craft.r)
+      this.shadowParked = false
+      return
+    }
     if (!ground || d > this.km(25)) {
       // The sun can move (tidally locked worlds): keep the light on it even with shadows parked.
       light.position.copy(SUN_DIR).multiplyScalar(50)
@@ -2038,6 +2060,34 @@ export class SceneView {
     cam.updateProjectionMatrix()
     sh.bias = -0.0005
     sh.normalBias = this.km(0.004)
+  }
+
+  /** What flies in orbit and is close enough to show its own shadows (high quality only), or null. */
+  private craftInView(): { at: THREE.Vector3; r: number } | null {
+    let craft: THREE.Object3D | undefined, look: OrbitLook | undefined
+    const f = this.focus
+    if (this.arrival || (this.cine ? this.cine.t < CINE.cut : f.kind === 'ship')) { craft = this.ship.group; look = this.shipLook }
+    else if (!this.cine && f.kind === 'unit' && f.key.startsWith('sat:')) {
+      const v = this.sats.get(f.key.slice(4))
+      craft = v?.group
+      look = v?.look
+    }
+    if (!craft?.visible || !look?.on) return null
+    const at = craft.position, r = look.radius
+    return this.pixels(r * 2, this.camera.position.distanceTo(at)) > CRAFT_SHADOW_PX ? { at, r } : null
+  }
+
+  /** Sun, planet light and shadows on what flies in orbit; last, once the camera stands still for this frame. */
+  private lightCraft(): void {
+    this.camera.updateMatrixWorld()
+    this.groundShine.copy(this.groundColor).multiply(this.sunLight.color).multiplyScalar((this.light.sun / Math.PI) * GROUND_SHINE)
+    const one = (o: THREE.Object3D, look: OrbitLook) => {
+      if (!o.visible) return
+      look.update(SUN_DIR, this.groundShine)
+      look.syncShadow(this.sunLight, this.camera, this.craftSlack)
+    }
+    one(this.ship.group, this.shipLook)
+    for (const v of this.sats.values()) one(v.group, v.look)
   }
 
   /**
@@ -2203,7 +2253,8 @@ export class SceneView {
         for (let i = 0; i <= 192; i++) pts.push(new THREE.Vector3(...orbitPositionAtU(g.planet, orbit, (i / 192) * Math.PI * 2)))
         const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: o.color, transparent: true, opacity: 0.18, depthWrite: false }))
         this.scene.add(line)
-        v = { group, marker, line, orbit }
+        v = { group, marker, line, orbit, look: new OrbitLook(group) }
+        v.look.wear(this.quality === 'high')
         this.sats.set(id, v)
       }
       // The shipyard flies alongside the ark, a little behind it in the same orbit.
@@ -2239,6 +2290,7 @@ export class SceneView {
     const group = buildModules(ids, id => MODULE_MAP.get(id)?.slots ?? 1)
     this.ship.group.add(group)
     this.shipMods = { key, group }
+    this.shipLook.wear(this.quality === 'high')
   }
 
   /** Field finds from recon teams (hidden once a base sits on top). */
