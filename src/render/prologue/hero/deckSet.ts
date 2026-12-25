@@ -17,8 +17,10 @@ import { freeze, type HeroKit } from './load'
  */
 /** Pods that open: the captain's, then the watch's. */
 const OPEN = [7, 10, 9, 14]
+/** Where the watch ends up, each on the open side of their own door and clear of the neighbour's. */
+const WATCH: Stand[] = [{ x: 0.36, z: 0.56, yaw: -0.4 }, { x: -0.3, z: -0.8, yaw: 0.15 }, { x: 0.14, z: -1.62, yaw: -0.1 }]
 /** Asleep they hang in the harness a little, which also keeps the helmet under the door's lintel. */
-const SLUMP = 0.09
+const SLUMP = 0.235
 const FAR = 4.8 - (BAYS - 1) * BAY
 const ground: Ground = x => Deck.floor(x)
 const inPod = (i: number): Stand => { const p = Deck.pod(i); return { x: p.x - p.side * 0.02, z: p.z, yaw: (-p.side * Math.PI) / 2 } }
@@ -133,10 +135,10 @@ export class DeckSet implements PrologueSet {
       this.acts.set(this.captain, {
         stand: cap, walks: [w], ground, still: 0,
         look: t => (t < 3 ? v3(-0.4, 1.35 - 0.25 * (1 - smooth(1.5, 3, t)), z) : t < 5.6 ? v3(-0.4, lerp(1.5, 0.5, smooth(3.2, 4.2, t)), z) : botFace()),
-        crouch: t => SLUMP + 0.08 * smooth(3.3, 4.1, t) - (SLUMP + 0.08) * smooth(5.4, 6.4, t),
+        crouch: t => SLUMP + 0.02 * smooth(3.3, 4.1, t) - (SLUMP + 0.02) * smooth(5.4, 6.4, t),
         lean: t => [0.16 * smooth(3.4, 4.4, t) * (1 - smooth(6, 7.4, t)), 0, 0],
         // A hand on the door frame while finding their feet.
-        gestures: [{ side: 'R', from: 3.2, to: 5.9, in: 0.9, out: 0.8, curl: 0.45, reach: () => ({ at: v3(frame.x - 0.40, 1.32, z - 0.36), fingers: v3(-0.55, 0.45, -0.6).normalize(), palm: v3(-0.1, -0.2, -1).normalize() }) }],
+        gestures: [{ side: 'R', from: 3.2, to: 5.9, in: 0.9, out: 0.8, curl: 0.45, reach: () => ({ at: v3(frame.x - 0.33, 1.2, z - 0.25), fingers: v3(-0.4, 0.9, 0).normalize(), palm: v3(0, 0, -1), elbow: v3(0.2, -1, 0.5) }) }],
       })
       if (this.robot) this.acts.set(this.robot, { stand: { x: -0.72, z: z - 0.75, yaw: 0.95 }, look: capFace, gestures: [{ side: 'L', from: 3.6, to: 7.6, in: 0.9, curl: 0.12, reach: () => ({ at: v3(-0.18, 1.02, z - 0.38), fingers: v3(0.8, 0.05, 0.5).normalize(), palm: v3(0, 1, 0) }) }] })
     }
@@ -153,9 +155,9 @@ export class DeckSet implements PrologueSet {
       this.acts.set(this.captain, { stand: { ...out, x: 0.52, yaw: -2.7 }, look: t => (t < 4 ? v3(-0.6, 1.5, z - 3) : v3(0.4, 1.5, z - 4)) })
       if (this.robot) this.acts.set(this.robot, { stand: { x: -0.72, z: z - 0.1, yaw: -2.85 }, look: t => v3(0.3, 1.4, z - 3 - t * 0.2) })
       this.crew.forEach((c, k) => {
-        const from = inPod(OPEN[k + 1]), side = Deck.pod(OPEN[k + 1]).side, t0 = 1.7 + k * 0.75
-        const to: Stand = { x: side * (0.42 - k * 0.08), z: from.z + 0.55 + k * 0.15, yaw: side * -0.5 }
-        this.acts.set(c, { stand: from, walks: [planWalk(from, to, t0, { stride: 0.5, T: 0.64, ground })], ground, crouch: t => (SLUMP + 0.07 * smooth(t0 - 0.8, t0 - 0.1, t)) * (1 - smooth(t0 + 0.9, t0 + 1.7, t)), look: t => (t < t0 + 1.2 ? v3(0, 0.9, from.z) : capFace()), lean: t => [0.09 * smooth(t0 - 0.6, t0 + 0.4, t) * (1 - smooth(t0 + 1.5, t0 + 3, t)), 0, 0] })
+        const from = inPod(OPEN[k + 1]), t0 = 1.7 + k * 0.75
+        const to = WATCH[k]
+        this.acts.set(c, { stand: from, walks: [planWalk(from, to, t0, { stride: 0.62, T: 0.8, ground })], ground, crouch: t => SLUMP * (1 - smooth(t0 + 0.5, t0 + 1.3, t)), look: t => (t < t0 + 1.2 ? v3(0, 0.9, from.z) : capFace()), lean: t => [0.09 * smooth(t0 - 0.6, t0 + 0.4, t) * (1 - smooth(t0 + 1.5, t0 + 3, t)), 0, 0] })
       })
     }
     for (const a of this.all()) a.cut()
@@ -218,7 +220,7 @@ export class DeckSet implements PrologueSet {
         view = { pos: v3(-0.40 + t * 0.012, 1.56, z + 1.75), look: v3(-0.02, 1.43, z - 0.1), fov: 33 }
       } else {
         OPEN.slice(1).forEach((i, k) => {
-          this.deck.door(i, 1.85 * smooth(-0.2 + k * 0.6, 1.5 + k * 0.6, t))
+          this.deck.door(i, (k === 1 ? 2 : 1.6) * smooth(-0.2 + k * 0.6, 1.5 + k * 0.6, t))
           const p = Deck.pod(i)
           if (t > 0.2 + k * 0.6 && t < 2.4 + k * 0.6 && Math.random() < dt * 14) this.vapour.emit(v3(p.x - p.side * 0.45, 0.5, p.z), v3(-p.side * 0.6, -0.25, (Math.random() - 0.5) * 0.5), 0.25, 2.2, 0.45, 0.1)
         })
