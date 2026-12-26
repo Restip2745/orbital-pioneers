@@ -1,8 +1,8 @@
 /** The 採礦 tab: asteroids found, mining ships, ore on its way, and the dialog when something goes wrong out there. Plain HTML strings for the HUD to drop in. */
 import { STOCK_NAMES, type Game } from '../sim/game'
 import {
-  BATCH, MAX_SHIPS, MINER, ORES, TANK, canOrderMiner, fuelFor, hasRefinery, longWords, mining, orbitFacts, outOfReach, outlook, robotsReady, searched,
-  surelySolid, troubleNow, tugFuel, typeKnown, windowAt, type Asteroid, type Miner, type MiningState,
+  BATCH, MAX_SHIPS, MINER, ORES, TANK, canOrder, fuelFor, hasRefinery, longWords, mining, orbitFacts, outOfReach, outlook, searched,
+  surelySolid, troubleNow, yardJob, tugFuel, typeKnown, windowAt, type Asteroid, type Miner, type MiningState,
 } from '../sim/mining'
 import { YARD_MIN_CREW } from '../sim/shipyard'
 import type { Stock } from '../sim/state'
@@ -83,17 +83,17 @@ function shipRow(g: Game, m: MiningState, v: Miner): string {
     ${v.at === 'site' ? `<div class="acts">${others.map(x => `<button data-action="minego" data-arg="${v.id}:${x.id}" ${v.busy > s.t ? 'disabled' : ''}>轉往「${esc(x.name)}」</button>`).join('')}<button data-action="minego" data-arg="${v.id}:" ${v.busy > s.t ? 'disabled' : ''} data-tip="返航|回到船塢整修、補滿備品。已裝箱的礦石留在原地，以後可以再送。">返航整修</button></div>` : ''}</div>`
 }
 
-/** The mining ship on order, for this tab and the yard. */
+/** The mining ship or refinery on order, for this tab and the yard. */
 export function minerJob(g: Game): string {
-  const y = g.state.yard, j = y?.miner
+  const y = g.state.yard, j = y?.job
   if (!y || !j) return ''
+  const d = yardJob(g, j.what)
   const segNow = Object.values(y.segments).some(p => p < 1)
   const short = [
-    ...(Object.entries(MINER.cost) as [keyof Stock, number][]).filter(([k, v]) => y.stock[k] < v).map(([k, v]) => `${STOCK_NAMES[k]} ${t0(v - y.stock[k])} t`),
-    ...((y.items.electronics ?? 0) < MINER.items.electronics ? [`精密電子 ${MINER.items.electronics - (y.items.electronics ?? 0)} 個`] : []),
-    ...(robotsReady(g) ? [] : [`機器人 ${MINER.robots} 台`]),
+    ...(Object.entries(d.cost) as [keyof Stock, number][]).filter(([k, v]) => y.stock[k] < v).map(([k, v]) => `${STOCK_NAMES[k]} ${t0(v - y.stock[k])} t`),
+    ...((y.items.electronics ?? 0) < d.items.electronics ? [`精密電子 ${d.items.electronics - (y.items.electronics ?? 0)} 個`] : []),
   ].join('、')
-  return `<div class="card compact"><div class="title"><b>${icon('yard')} 建造採礦船</b>${j.p === undefined ? '<button data-action="minecancel">取消</button>' : `<span class="num">${pct(j.p)}</span>`}</div>
+  return `<div class="card compact"><div class="title"><b>${icon('yard')} 建造${d.name}</b>${j.p === undefined ? '<button data-action="minecancel">取消</button>' : `<span class="num">${pct(j.p)}</span>`}</div>
     ${j.p === undefined ? `<div class="desc">${short ? `還缺：${short}` : segNow ? '材料齊了，等手上這段方舟做完就開工。' : '材料齊了，準備開工。'}</div>` : `<div class="bar"><i style="width:${j.p * 100}%"></i></div>${y.crew < YARD_MIN_CREW ? `<div class="desc warn">船塢人手不足 ${YARD_MIN_CREW} 人，停工中。</div>` : ''}`}</div>`
 }
 
@@ -105,10 +105,10 @@ export function miningPanel(g: Game): string {
   const look = m.told ? near.length ? '' : '<div class="card warnlist"><span>這顆星球附近沒有適合開採的小行星。資源還是要靠地面，不用再等了。</span></div>'
     : eye ? `<div class="card compact"><div class="title"><b>${icon('scan')} 巡天尋找小行星</b><span class="num">${pct(searched(m))}</span></div><div class="bar"><i style="width:${searched(m) * 100}%"></i></div></div>`
     : `<div class="card warnlist"><span>要有太空望遠鏡才能尋找小行星，請先在「製造」的「衛星」類建造。</span></div>`
-  const cost = `${bag(MINER.cost)}、精密電子 ${MINER.items.electronics} 個、機器人 ${MINER.robots} 台 · ${MINER.sols} sol`
-  const why = canOrderMiner(g)
+  const cost = `${bag(MINER.cost)}、精密電子 ${MINER.items.electronics} 個（含船上 ${MINER.robots} 台機器人）· ${MINER.sols} sol`
+  const why = canOrder(g, 'miner'), noRef = canOrder(g, 'refinery'), job = y?.job
   const worth = near.some(a => typeKnown(g, a))
-  const ref = hasRefinery(g), job = s.ship.fabQueue.find(j => j.id === 'refinery')
+  const ref = hasRefinery(g), station = yardJob(g, 'refinery')
   const pile = Object.values(m.pile).reduce((a, v) => a + v, 0)
   const need = m.batches.reduce((a, b) => a + fuelFor(g, b), 0)
   return `
@@ -117,19 +117,20 @@ export function miningPanel(g: Game): string {
     ${timeline(g, m)}
     ${near.length ? `<h3>可以開採的小行星</h3>${near.map(a => rock(g, m, a)).join('')}` : ''}
     ${far ? `<div class="hint">另外看到 ${far} 顆，軌道和這顆星球差太遠，礦箱送不過來。</div>` : ''}
-    ${near.length || m.ships.length || y?.miner ? `<h3>採礦船 <span class="muted num">${m.ships.length} / ${MAX_SHIPS}</span></h3>
+    ${near.length || m.ships.length || job?.what === 'miner' ? `<h3>採礦船 <span class="muted num">${m.ships.length} / ${MAX_SHIPS}</span></h3>
       ${m.ships.map(v => shipRow(g, m, v)).join('')}
-      ${minerJob(g)}
-      ${why ? '' : `<div class="card"><div class="title"><b>${icon('yard')} 核動力採礦船</b><button data-action="mineorder" ${worth ? '' : 'disabled'}>在船塢建造</button></div>
-        <div class="desc">機器人自己運作，不載人。抵達後留在當地切割、裝箱，窗口一開就用彈射軌道送出。船塢一次只造一樣，會先造它再繼續組裝方舟。</div><div class="meta">${cost}</div></div>`}` : ''}
+      ${job?.what === 'miner' ? minerJob(g) : ''}
+      ${why ? '' : `<div class="card"><div class="title"><b>${icon('yard')} 核動力採礦船</b><button data-action="mineorder" data-arg="miner" ${worth ? '' : 'disabled'}>在船塢建造</button></div>
+        <div class="desc">機器人自己運作，不載人。抵達後留在當地切割、裝箱，窗口一開就用彈射軌道送出。船塢一次只造一樣，材料到齊後會先造它，再繼續組裝方舟。</div><div class="meta">${cost}</div></div>`}` : ''}
     ${near.length || ref || m.batches.length ? `<h3>高軌加工站</h3>
       ${ref ? `<div class="card compact"><div class="title"><b>${icon('orbit')} ${pile ? `正在煉 ${t0(pile)} t 礦石` : '等待礦箱'}</b></div>
           <div class="meta">拖船燃料槽 ${t0(m.tank)} / ${TANK} t${bag(m.goods) ? ` · 等待搬運：${bag(m.goods)}` : ''}</div>
           ${bag(m.made) ? `<div class="meta">累計煉出：${bag(m.made)}</div>` : ''}
           ${s.ship.landed ? '' : `<div class="acts"><button data-action="minetank" ${m.tank >= TANK - 0.5 ? 'disabled' : ''}>從方舟加注</button></div>`}
           <div class="hint">${s.ship.landed ? '方舟已經降落，拖船只能用燃料槽裡的甲烷液氧。' : '燃料槽用完時，拖船會直接取用方舟的甲烷液氧，並替登陸艇保留 40 t。'}</div></div>`
-        : `<div class="card"><div class="title"><b>${icon('orbit')} 高軌加工站</b>${job ? `<span class="muted num">${pct(job.progress)}</span>` : s.ship.landed ? '<span class="warn">方舟已降落</span>' : '<button data-action="fab" data-arg="facility:refinery">建造</button>'}</div>
-          <div class="desc">接下礦箱並煉成材料。礦箱抵達前要完工，否則會從行星旁邊飛走。</div><div class="meta">${bag(g.tier.orbital.find(f => f.id === 'refinery')!.cost)}、精密電子 6 個 · 50 sol</div></div>`}
+        : job?.what === 'refinery' ? minerJob(g)
+        : `<div class="card"><div class="title"><b>${icon('orbit')} 高軌加工站</b><button data-action="mineorder" data-arg="refinery" ${noRef ? 'disabled' : ''}>在船塢建造</button></div>
+          <div class="desc">接下礦箱並煉成材料。礦箱抵達前要完工，否則會從行星旁邊飛走。${noRef}</div><div class="meta">${bag(station.cost)}、精密電子 ${station.items.electronics} 個 · ${station.sols} sol</div></div>`}
       ${m.batches.length ? `${[...m.batches].sort((a, b) => a.at - b.at).map(b => `<div class="mission"><span>${icon('mass')} 「${esc(m.list.find(a => a.id === b.ast)!.name)}」的礦箱 ${t0(b.ore)} t</span><span class="muted num">${longWords(g, b.at - s.t)}後</span></div>`).join('')}
         <div class="hint ${tugFuel(g) < need ? 'warn' : ''}">全部接下要 ${t0(need)} t 甲烷液氧，現在能用 ${t0(tugFuel(g))} t。</div>` : ''}` : ''}`
 }

@@ -9,7 +9,7 @@ import type { Game } from './game'
 import { annexName, annexSites, findAnnex } from './hinterland'
 import { routeSites } from './network'
 import { OVERHAUL, fabFactor } from './saga'
-import { MINER } from './mining'
+import { yardJob } from './mining'
 import { YARD_FULL_CREW, YARD_MIN_CREW, segments, yardBusy } from './shipyard'
 import type { BaseState, FabJob } from './state'
 
@@ -78,12 +78,12 @@ export function yardWorks(g: Game): Work[] {
     if (y.crew < YARD_MIN_CREW) return { ...w, state: 'stopped', why: '人手不足' }
     return { ...w, sols: (1 - w.progress) * d.sols / Math.min(1, y.crew / YARD_FULL_CREW) }
   }
-  // A mining ship on order goes before the next part of the ark.
-  if (y.miner) {
-    const pace = Math.min(1, y.crew / YARD_FULL_CREW), p = y.miner.p ?? 0
-    const ship: Work = { key: 'miner', name: '採礦船', progress: p, state: 'active' }
+  // A job on order goes before the next part of the ark.
+  if (y.job) {
+    const pace = Math.min(1, y.crew / YARD_FULL_CREW), p = y.job.p ?? 0, d = yardJob(g, y.job.what)
+    const ship: Work = { key: 'miner', name: d.name, progress: p, state: 'active' }
     if (cur) return [part(cur), { ...ship, state: 'queued' }]
-    return [y.miner.p === undefined ? { ...ship, state: 'stopped', why: '等材料' } : y.crew < YARD_MIN_CREW ? { ...ship, state: 'stopped', why: '人手不足' } : { ...ship, sols: (1 - p) * MINER.sols / pace }]
+    return [y.job.p === undefined ? { ...ship, state: 'stopped', why: '等材料' } : y.crew < YARD_MIN_CREW ? { ...ship, state: 'stopped', why: '人手不足' } : { ...ship, sols: (1 - p) * d.sols / pace }]
   }
   return [cur ? part(cur) : { key: 'yard', name: '下一個艙段', progress: 0, state: 'stopped', why: '等材料' }]
 }
@@ -116,7 +116,7 @@ export function baseWorks(g: Game, b: BaseState): Work[] {
 export function allWorks(g: Game): WorkPlace[] {
   return [
     { key: 'ship', name: g.tier.ship.name, works: arkWorks(g) },
-    { key: 'yard', name: g.state.yard?.miner ? '軌道船塢' : '第二艘方舟', works: yardWorks(g) },
+    { key: 'yard', name: g.state.yard?.job ? '軌道船塢' : '第二艘方舟', works: yardWorks(g) },
     ...g.state.bases.map(b => ({ key: `b:${b.id}`, name: b.name, works: baseWorks(g, b) })),
   ].filter(p => p.works.length)
 }

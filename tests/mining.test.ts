@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Game } from '../src/sim/game'
 import {
-  BATCH, MAX_BATCHES, MINER, ORES, answerTrouble, bestTarget, canPush, fillTank, hidden, mining, orbitFacts, orderMiner, outOfReach, outlook,
+  BATCH, MAX_BATCHES, MINER, ORES, answerTrouble, bestTarget, canPush, fillTank, hidden, mining, orbitFacts, orderJob, orderMiner, outOfReach, outlook,
   pushRock, sendMiner, sendProbe, stepMining, windowAt, type Asteroid, type Miner,
 } from '../src/sim/mining'
 import { METEORS, meteorView, stepMeteors } from '../src/sim/meteor'
@@ -103,12 +103,18 @@ describe('the mining ship', () => {
     pass(g, 5)
     // Short of polymers: it waits, and the keel does not take its metal.
     expect(y.segments.keel).toBeUndefined()
+    y.stock.metals = 740; y.stock.parts = 120
+    pass(g, 5)
+    // With enough for both the ark goes on meanwhile.
+    expect(y.segments.keel).toBeGreaterThan(0)
+    y.segments.keel = 1
     expect(yardNeed(g).stock.polymers).toBeGreaterThan(0)
-    y.stock.polymers = 20; y.stock.parts = 60; y.items.electronics = 20
-    const robots = g.state.ship.robots = 15
+    y.stock.polymers = 23; y.stock.parts = 66; y.items.electronics = 20
+    const robots = g.state.ship.robots
+    y.job = { what: 'miner' }
     pass(g, MINER.sols + 2)
     expect(mining(g).ships).toHaveLength(1)
-    expect(g.state.ship.robots).toBe(robots - MINER.robots)
+    expect(g.state.ship.robots).toBe(robots)
     // The ark is complete: another one can still be built.
     for (const d of g.tier.arkSegments) y.segments[d.id] = 1
     y.complete = true
@@ -136,6 +142,23 @@ describe('the mining ship', () => {
     expect(metal).toBeGreaterThan(plan.ore * ORES.stone.gives.metals! * 0.8)
     expect(g.state.yard!.stock.metals + Object.values(g.state.yard!.segments).length).toBeGreaterThan(100)
     expect(g.state.ship.stock.methalox).toBeLessThan(400)
+  })
+
+  it('gets its refinery from the yard, one job at a time', () => {
+    const g = colony()
+    calm(g)
+    const y = g.state.yard!
+    expect(g.queueFab('facility', 'refinery').ok).toBe(false)
+    expect(orderJob(g, 'refinery')).toBe('')
+    expect(orderMiner(g)).toContain('高軌加工站')
+    expect(yardPanel(g)).toContain('建造高軌加工站')
+    Object.assign(y.stock, { metals: 60, polymers: 15, parts: 25 })
+    y.items.electronics = 6
+    pass(g, 53)
+    expect(g.state.ship.facilities).toContain('refinery')
+    expect(mining(g).ships).toHaveLength(0)
+    expect(y.job).toBeUndefined()
+    expect(orderJob(g, 'refinery')).not.toBe('')
   })
 
   it('loses the boxes without a refinery or fuel, and never drains the landers', () => {
@@ -215,7 +238,7 @@ describe('where it is offered', () => {
       g.state.features = ['requests', 'afloat', 'telescope', 'night', 'policy', 'sharing', 'network']
       stepUnlocks(g)
       expect(unlocked(g, 'mining'), id).toBe(yes)
-      expect(!!g.queueFab('facility', 'refinery').ok && !yes, id).toBe(false)
+      expect(orderJob(g, 'refinery') === '', id).toBe(yes)
       if (yes) expect(introView(g, 'mining').points.length).toBeGreaterThan(2)
     }
   })

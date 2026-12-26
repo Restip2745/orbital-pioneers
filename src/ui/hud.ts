@@ -1,6 +1,6 @@
 import { eventStage } from '../render/eventStage'
 import { meteorView, orderMeteor, spreadStores } from '../sim/meteor'
-import { answerTrouble, cancelMiner, fillTank, hasRefinery, miningOpen, orderMiner, pushRock, sendMiner, sendProbe, troubleNow } from '../sim/mining'
+import { answerTrouble, cancelJob, fillTank, hasRefinery, miningOpen, orderJob, pushRock, sendMiner, sendProbe, troubleNow } from '../sim/mining'
 import { crisisCargo, crisisDef, evacuees, harden, sheltering } from '../sim/crisis'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
 import { defaultShares, leftOf, moveShare, release } from '../sim/budget'
@@ -751,8 +751,8 @@ export class Hud {
       case 'meteor': this.openMeteor(false); break
       case 'minetrouble': this.openTrouble(); break
       case 'mineanswer': { const why = answerTrouble(g, Number(arg)); if (why) this.toast(why, 'bad'); else this.closeDialog(); this.render(true); break }
-      case 'mineorder': this.mine(orderMiner(g), '採礦船已排進船塢。'); break
-      case 'minecancel': this.mine(cancelMiner(g), '已取消建造採礦船。'); break
+      case 'mineorder': this.mine(orderJob(g, arg as 'miner' | 'refinery'), arg === 'miner' ? '採礦船已排進船塢。' : '高軌加工站已排進船塢。'); break
+      case 'minecancel': this.mine(cancelJob(g), '已取消，船塢繼續組裝方舟。'); break
       case 'mineprobe': this.mine(sendProbe(g, Number(arg)), '探測器出發。'); break
       case 'minetank': this.mine(fillTank(g), '拖船的燃料槽已加注。'); break
       case 'minego': { const [v, a] = arg.split(':'); this.mine(sendMiner(g, Number(v), a ? Number(a) : undefined), a ? '採礦船出發。' : '採礦船返航。'); break }
@@ -1906,7 +1906,7 @@ export class Hud {
     } else if (this.fabView === 'sat') {
       const up = g.tier.orbital.filter(f => sh.facilities.includes(f.id))
       body = `${up.length ? `<div class="hint">運作中：${up.map(f => `<a class="unitlink" data-action="focusunit" data-arg="sat:${f.id}" title="鏡頭跟隨" data-tip="${esc(f.name)}|${esc(f.description)}">${icon('orbit')} ${f.name}</a>`).join('、')}</div>` : ''}
-        ${g.tier.orbital.filter(f => !up.includes(f) && (!f.telescope || unlocked(g, 'telescope')) && (!f.refinery || miningOpen(g))).map(f => {
+        ${g.tier.orbital.filter(f => !up.includes(f) && (!f.telescope || unlocked(g, 'telescope')) && !f.refinery).map(f => {
           const queued = sh.fabQueue.some(j => j.kind === 'facility' && j.id === f.id)
           return `<div class="card build"><div class="title"><b>${f.name}</b>${queued ? '<span class="muted">已排入</span>' : lineBtn('facility', f.id, 'assembly', '建造')}</div><div class="desc">${f.description}</div>${chips(f.cost, f.electronics, `${f.buildSols} sol`, `耗電 ${f.shipPower} kW`)}</div>`
         }).join('')}`
@@ -2934,7 +2934,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     if (rock && !rock.m.order) return { ic: 'risk', label: '應對隕石', sub: `「${rock.b.name}」可能被擊中`, arg: 'meteor', cls: 'warn' }
     const snag = troubleNow(g)
     if (snag) return { ic: 'risk', label: snag.def.title, sub: '小行星採礦 · 等你決定', arg: 'snag', cls: 'warn' }
-    const boxes = s.mining?.batches.length && !s.ship.landed && !hasRefinery(g) && !s.ship.fabQueue.some(j => j.id === 'refinery')
+    const boxes = s.mining?.batches.length && !hasRefinery(g) && s.yard && !s.yard.job
     if (boxes) return { ic: 'orbit', label: '建造高軌加工站', sub: '礦箱已經在路上，沒有它接不下來', arg: 'mining', cls: 'warn' }
     // A crisis in sight: get every outpost ready first.
     if (s.crisis) {

@@ -135,7 +135,8 @@ export const TANK = 120
 /** What the ark keeps for its landers when the tugs draw on it, t. */
 const ARK_FUEL = 40
 export const MAX_SHIPS = 3
-export const MINER = { cost: { metals: 120, polymers: 20, parts: 60 } as Partial<Stock>, items: { electronics: 20 } as Record<string, number>, robots: 12, sols: 45 }
+/** The yard builds its robots too (in the cost): the ark has few to spare and may be unable to make more. */
+export const MINER = { cost: { metals: 130, polymers: 23, parts: 66 } as Partial<Stock>, items: { electronics: 20 } as Record<string, number>, robots: 12, sols: 45 }
 const SPARES = 2
 /** The ship flies this share of the time boxes need: it can push all the way. */
 const SHIP_TRIP = 0.55
@@ -286,50 +287,64 @@ export function sendProbe(g: Game, id: number): string {
 
 // ── Ships ─────────────────────────────────────────────────────────────────
 
-/** Why the yard can't take on a mining ship ('' = it can). */
-export function canOrderMiner(g: Game): string {
-  const s = g.state, y = s.yard
+export interface YardJob { name: string; cost: Partial<Stock>; items: Record<string, number>; sols: number }
+
+/** What the yard is asked to build besides the ark. The refinery goes up here too: the outposts' rockets and mass
+ *  drivers bring its materials straight to the yard, where the ark would need lander after lander. */
+export function yardJob(g: Game, what: 'miner' | 'refinery'): YardJob {
+  if (what === 'miner') return { name: '採礦船', ...MINER }
+  const d = g.tier.orbital.find(o => o.refinery)!
+  return { name: d.name, cost: d.cost, items: { electronics: d.electronics ?? 0 }, sols: d.buildSols }
+}
+
+/** Why the yard can't take on a mining ship or the refinery ('' = it can). */
+export function canOrder(g: Game, what: 'miner' | 'refinery'): string {
+  const y = g.state.yard
+  if (!miningOpen(g)) return '還沒有這項設施。'
   if (!y) return '要先有軌道船塢。'
-  if (y.miner) return '船塢已經在造一艘了。'
-  if (mining(g).ships.length >= MAX_SHIPS) return `最多同時運作 ${MAX_SHIPS} 艘。`
+  if (what === 'refinery' && hasRefinery(g)) return '已經有高軌加工站了。'
+  if (y.job) return y.job.what === what ? '船塢已經在造了。' : `船塢要先造完${yardJob(g, y.job.what).name}。`
+  if (what === 'miner' && mining(g).ships.length >= MAX_SHIPS) return `最多同時運作 ${MAX_SHIPS} 艘。`
   return ''
 }
 
-export function orderMiner(g: Game): string {
-  const why = canOrderMiner(g)
+export function orderJob(g: Game, what: 'miner' | 'refinery'): string {
+  const why = canOrder(g, what)
   if (why) return why
-  g.state.yard!.miner = {}
-  const busy = Object.values(g.state.yard!.segments).some(p => p < 1)
-  g.log('info', '軌道船塢接下採礦船的工作。', { to: 'ship', who: WHO.eng, say: `採礦船排進船塢了，${busy ? '手上這段方舟做完就換它，' : ''}材料到齊就開工。` })
+  const y = g.state.yard!, { name } = yardJob(g, what)
+  y.job = { what }
+  const busy = Object.values(y.segments).some(p => p < 1)
+  g.log('info', `軌道船塢接下${name}的工作。`, { to: 'ship', who: WHO.eng, say: `${name}排進船塢了，${busy ? '手上這段方舟做完就換它，' : ''}材料到齊就開工。` })
   return ''
 }
+export const orderMiner = (g: Game): string => orderJob(g, 'miner')
 
 /** Back out while nothing has been cut yet; what has been delivered stays in the yard. */
-export function cancelMiner(g: Game): string {
+export function cancelJob(g: Game): string {
   const y = g.state.yard
-  if (!y?.miner || y.miner.p !== undefined) return '已經開工，不能取消。'
-  y.miner = undefined
-  g.log('info', '取消建造採礦船，船塢繼續組裝方舟。')
+  if (!y?.job || y.job.p !== undefined) return '已經開工，不能取消。'
+  g.log('info', `取消建造${yardJob(g, y.job.what).name}，船塢繼續組裝方舟。`)
+  y.job = undefined
   return ''
 }
 
-/** Where the ship's robots come from: the ark, or the outpost with the most once it has landed. */
-function robotSource(g: Game): { robots: number } | undefined {
-  const s = g.state, from = s.ship.landed ? [...s.bases].sort((a, b) => b.robots - a.robots)[0] : s.ship
-  return from && from.robots >= MINER.robots ? from : undefined
-}
-export const robotsReady = (g: Game): boolean => !!robotSource(g)
-
-/** The materials are in the yard and the robots are at hand: start cutting (called by the yard). */
-export function startMiner(g: Game): boolean {
-  const y = g.state.yard!, from = robotSource(g)
-  if (!from || !(Object.entries(MINER.cost) as [keyof Stock, number][]).every(([k, v]) => y.stock[k] >= v - 1e-6) || !Object.entries(MINER.items).every(([k, v]) => (y.items[k] ?? 0) >= v)) return false
-  for (const [k, v] of Object.entries(MINER.cost) as [keyof Stock, number][]) y.stock[k] = Math.max(0, y.stock[k] - v)
-  for (const [k, v] of Object.entries(MINER.items)) y.items[k] -= v
-  from.robots -= MINER.robots
-  y.miner = { p: 0 }
-  g.log('info', '軌道船塢開始建造採礦船。', { to: 'ship', who: WHO.eng, say: `採礦船開工了，人手足夠的話約 ${MINER.sols} sol。` })
+/** The materials are in the yard: start cutting (called by the yard). */
+export function startJob(g: Game): boolean {
+  const y = g.state.yard!, d = yardJob(g, y.job!.what), cost = Object.entries(d.cost) as [keyof Stock, number][]
+  if (!cost.every(([k, v]) => y.stock[k] >= v - 1e-6) || !Object.entries(d.items).every(([k, v]) => (y.items[k] ?? 0) >= v)) return false
+  for (const [k, v] of cost) y.stock[k] = Math.max(0, y.stock[k] - v)
+  for (const [k, v] of Object.entries(d.items)) y.items[k] -= v
+  y.job!.p = 0
+  g.log('info', `軌道船塢開始建造${d.name}。`, { to: 'ship', who: WHO.eng, say: `${d.name}開工了，人手足夠的話約 ${d.sols} sol。` })
   return true
+}
+
+/** The yard has finished what was ordered. */
+export function finishJob(g: Game, what: 'miner' | 'refinery'): void {
+  if (what === 'miner') return launchMiner(g)
+  g.state.ship.facilities.push('refinery')
+  g.onEvent('facility', 'refinery')
+  g.log('good', '高軌加工站完成。', { to: 'ship', who: WHO.eng, say: '高軌加工站組裝完成，已經升到高軌道，拖船待命。' })
 }
 
 /** The yard has finished one. */
@@ -673,16 +688,24 @@ export function bestTarget(g: Game): Asteroid | undefined {
   return m.list.filter(a => typeKnown(g, a) && !outOfReach(a) && !m.ships.some(v => v.ast === a.id)).sort((a, b) => worth(b) - worth(a)).find(a => worth(a) > 0)
 }
 
+/** Boxes are dug or on their way and there is nothing to catch them with. */
+export const refineryWanted = (g: Game): boolean => {
+  const m = mining(g)
+  return !hasRefinery(g) && (m.batches.length > 0 || m.ships.some(v => v.at === 'site'))
+}
+
 /** What a sensible commander does (the auto-player). */
 export function autoMining(g: Game): void {
   if (!miningOpen(g)) return
-  const m = mining(g), sh = g.state.ship
+  const m = mining(g)
   if (m.trouble && answerTrouble(g, 0)) answerTrouble(g, 1)
   const goal = bestTarget(g)
-  if (goal && !m.ships.length && !g.state.yard?.miner) orderMiner(g)
+  // The auto-player barely keeps one project going: the ark's frame comes first.
+  const y = g.state.yard
+  if (goal && !m.ships.length && y && !y.job && (y.complete || Object.keys(y.segments).length >= 2)) orderMiner(g)
   const idle = m.ships.find(v => v.at === 'yard')
   if (idle && goal) sendMiner(g, idle.id, goal.id)
-  if (m.batches.length && !hasRefinery(g) && !sh.fabQueue.some(j => j.id === 'refinery')) g.queueFab('facility', 'refinery')
+  if (refineryWanted(g)) orderJob(g, 'refinery')
   if (!canPush(g)) pushRock(g)
 }
 

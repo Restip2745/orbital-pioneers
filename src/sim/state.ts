@@ -298,8 +298,8 @@ export interface YardState {
   complete?: boolean
   /** The player already answered the 'ark finished' question. */
   asked?: boolean
-  /** A mining ship ordered; `p` = how far along, once its materials are there. It goes before the next part of the ark. */
-  miner?: { p?: number }
+  /** Work ordered besides the ark; `p` = how far along, once its materials are there. Its share of the materials is kept for it. */
+  job?: { what: 'miner' | 'refinery'; p?: number }
 }
 
 /** A random event at a base, waiting for the player to decide. */

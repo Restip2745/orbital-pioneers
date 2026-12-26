@@ -2203,7 +2203,8 @@ export class Game {
     const def = kind === 'product' ? this.tier.products.find(p => p.id === id) : this.tier.orbital.find(f => f.id === id)
     if (!def) return fail('未知項目。')
     const el = kind === 'facility' ? this.tier.orbital.find(f => f.id === id)?.electronics ?? 0 : 0
-    if ((id === 'telescope' && !unlocked(this, 'telescope')) || (id === 'refinery' && !(this.planet.asteroids && unlocked(this, 'mining')))) return fail('還沒有這項設施。')
+    if ((id === 'telescope' && !unlocked(this, 'telescope'))) return fail('還沒有這項設施。')
+    if (id === 'refinery') return fail('高軌加工站在軌道船塢建造。')
     if (kind === 'facility' && (sh.facilities.includes(id) || sh.fabQueue.some(j => j.id === id))) return fail('這項軌道設施已經有了。')
     const caps = this.caps()
     // Landers park in the hangar, and satellites are put together there before release.

@@ -2549,7 +2549,7 @@ export class SceneView {
       v.group.lookAt(ahead)
       if (yard) {
         setYardProgress(v.group, yardProgress(g))
-        setYardMiner(v.group, s.mining?.ships.some(x => x.at === 'yard') ? 1 : s.yard?.miner?.p ?? 0)
+        setYardMiner(v.group, s.mining?.ships.some(x => x.at === 'yard') ? 1 : s.yard?.job?.what === 'miner' ? s.yard.job.p ?? 0 : 0)
       }
       if (id === 'refinery') setRefineryBoxes(v.group, Object.values(s.mining?.pile ?? {}).reduce((a, n) => a + n, 0) / 1000)
       v.marker.position.copy(p)
