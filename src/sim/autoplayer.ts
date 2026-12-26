@@ -1,6 +1,8 @@
 import { PLANETS } from '../data/registry'
 import { FUEL_RUN_MIN_GAIN, Game } from './game'
 import { assessSite, baseAdvice, topSites } from './advisor'
+import { autoMeteor, type MeteorEvent } from './meteor'
+import { unlocked } from './unlock'
 import { eventDef, resolveEvent } from './events'
 import { MILESTONES } from './saga'
 import { arkLandingCheck, landArk } from './landing'
@@ -41,6 +43,8 @@ export interface RunReport {
   timeline: { sol: number; ground: number; humans: number; bases: number; methalox: number }[]
   final: { ground: number; humans: number; bases: number; stasis: number; methalox: number; outcome: string | null }
   events: number
+  /** Meteorites come down near an outpost, those that struck, and the people they killed. */
+  meteors: { seen: number; hits: number; deaths: number }
   requests: { sent: number; delayed: number }
   strategy: Strategy
   /** Ark methalox spent by what the player did (t), and brought back up from the ground. */
@@ -114,6 +118,8 @@ export interface AutoOptions {
   strategy?: Strategy
   /** The planet's crises: get ready for each one (default), do nothing special, or play without them. */
   crisis?: 'prepare' | 'ignore' | 'off'
+  /** Meteorites: build the telescope and take cover (default), do without the telescope, or play without them. */
+  meteors?: 'watch' | 'blind' | 'off'
   /** fuel-first: smallest ground surplus (t) worth an empty lander trip. */
   fuelRunMin?: number
   /** Simulation step between decisions (seconds of game time). */
@@ -127,7 +133,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   const sampleEvery = o.sampleEvery ?? 50
   const rep: RunReport = {
     seed, sols: o.sols, milestones: {}, deaths: {}, timeline: [],
-    final: { ground: 0, humans: 0, bases: 0, stasis: 0, methalox: 0, outcome: null }, events: 0, requests: { sent: 0, delayed: 0 },
+    final: { ground: 0, humans: 0, bases: 0, stasis: 0, methalox: 0, outcome: null }, events: 0, meteors: { seen: 0, hits: 0, deaths: 0 }, requests: { sent: 0, delayed: 0 },
     strategy: o.strategy ?? 'eager', fuel: { spent: {}, returned: 0, trips: {} }, firstBuilt: {}, crises: [],
   }
   const crisisPlay = o.crisis ?? 'prepare'
@@ -199,6 +205,13 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     if (kind === 'waveHit') {
       const { dead } = data as { dead: number }
       if (dead) rep.deaths['巨浪打上甲板'] = (rep.deaths['巨浪打上甲板'] ?? 0) + dead
+    }
+    if (kind === 'meteor') { 
+      const e = data as MeteorEvent
+      rep.meteors.seen++
+      if (e.hit) rep.meteors.hits++
+      rep.meteors.deaths += e.deaths
+      if (e.deaths) rep.deaths['隕石撞擊'] = (rep.deaths['隕石撞擊'] ?? 0) + e.deaths
     }
     if (kind === 'milestone') {
       const id = (data as { id: string }).id
@@ -281,6 +294,19 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     }
     for (const st of holding ? [] : [...(g.state.stranded ?? [])]) {
       if (!g.state.missions.some(m => m.rescueId === st.id)) spend('rescue', () => g.launchRescue(st.id))
+    }
+
+    // The telescope as soon as the ark can spare it, and whatever comes down after that.
+    if (o.meteors === 'off') g.state.meteorNextT = Infinity
+    else {
+      if (o.meteors !== 'blind') {
+        const sh = g.state.ship
+        if (!sh.landed && unlocked(g, 'telescope') && !sh.facilities.includes('telescope') && !sh.fabQueue.some(j => j.id === 'telescope')) {
+          if ((sh.items.electronics ?? 0) < 4 && !sh.fabQueue.some(j => j.id === 'electronics')) g.queueFab('product', 'electronics')
+          g.queueFab('facility', 'telescope')
+        }
+      }
+      autoMeteor(g)
     }
 
     // The planet's crisis: reinforce, fill the stores, and send back whoever can't be kept warm.

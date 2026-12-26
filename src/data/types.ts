@@ -314,6 +314,10 @@ export interface OrbitalFacilityDef {
   robotEfficiency?: number
   /** Weather satellite: whole-planet storm tracking and forecasts. */
   weather?: boolean
+  /** Space telescope: sees meteorites coming (see sim/meteor.ts). */
+  telescope?: boolean
+  /** Precision electronics modules it takes. */
+  electronics?: number
   /** The orbital shipyard where the next ark is assembled (too big for the hangar; built alongside). */
   shipyard?: boolean
 }

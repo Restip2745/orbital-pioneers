@@ -2,6 +2,7 @@ import './ui/styles.css'
 import './ui/fonts.css'
 import './ui/dawn.css'
 import './ui/starchart.css'
+import type { MeteorEvent } from './sim/meteor'
 import { THEMES, parseTheme, setTheme, theme } from './ui/theme'
 import { Game, type UnitReport } from './sim/game'
 import * as net from './sim/network'
@@ -376,7 +377,7 @@ function ambientScene(g: Game, v: SceneView): AmbientScene | null {
 /** What the world sounds like: game events → sound effects. */
 const WORLD_SOUND: Record<string, SfxId> = {
   launch: 'launch', landed: 'landing', built: 'built', facility: 'built', baseFounded: 'founded', surveyed: 'survey',
-  waveHit: 'storm', find: 'find', levelUp: 'levelUp', module: 'module', unloaded: 'unload', annexDone: 'good',
+  waveHit: 'storm', meteor: 'storm', find: 'find', levelUp: 'levelUp', module: 'module', unloaded: 'unload', annexDone: 'good',
 }
 
 /** Play the music of the stage the colony has reached. */
@@ -937,11 +938,20 @@ function runGame(g: Game, v: SceneView, arrival = false): void {
       return
     }
     if (kind === 'waveHit') { const w = data as { base: { id: number }; m: number }; v.waveHit(w.base.id, w.m) }
+    if (kind === 'meteor') { const e = data as MeteorEvent; v.meteorFall(e.base, e.size, e.air, e.km, e.luck * 6.28); if (e.hit) strikeFlash(v.watching(e.base)) }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }
       v.select({ col: b.col, row: b.row })
     }
+  }
+  // Standing at the outpost, the strike itself is often out of the frame; its light isn't.
+  const strikeFlash = (close: boolean) => {
+    if (!close || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const el = document.createElement('div')
+    el.className = 'strike-flash'
+    el.onanimationend = () => el.remove()
+    document.body.appendChild(el)
   }
   const resize = () => v.resize(window.innerWidth, window.innerHeight)
   window.onresize = resize
@@ -957,7 +967,8 @@ function runGame(g: Game, v: SceneView, arrival = false): void {
     // The first frame's timestamp can be older than `last` (setup ran in between): never step backwards.
     const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
     last = now
-    const rate = SPEEDS[ctl.speedIndex].secPerSec(g.solSeconds)
+    // A meteorite strike is watched for a few seconds: days shouldn't go by meanwhile.
+    const rate = Math.min(SPEEDS[ctl.speedIndex].secPerSec(g.solSeconds), h.watchingStrike ? 600 : Infinity)
     if (rate > 0) g.advance(dt * rate)
     // An outpost event or supply request came up: show it now (the dialog pauses time).
     if (g.interrupted) {

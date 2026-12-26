@@ -153,6 +153,7 @@ export const NERIN: PlanetArchetype = {
     removeOrbital: ['mirror'],
     patchOrbital: {
       weathersat: { description: '在高軌道持續監看整片海洋：氣旋、大渦旋和海流的位置隨時更新，並提前 3 sol 預報路徑。' },
+      telescope: { description: '背對行星巡天，找出正在靠近的隕石。這裡的大氣很厚，小隕石還沒落地就燒光了，要提防的是在空中炸開的大塊隕石：20 公尺的約兩天前預警，50 公尺的約一週，落點也會越算越準。' },
       powersat: { description: '把飛船反應爐的電力以微波送到有浮動整流天線的哨站，合計 600 kW。哨站搬到哪裡都收得到。' },
     },
   },

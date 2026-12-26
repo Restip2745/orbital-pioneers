@@ -107,6 +107,7 @@ export const LOWEN: PlanetArchetype = {
     ],
     patchOrbital: {
       weathersat: { description: '在高軌道持續監看整條晨昏帶的暴風，位置與範圍隨時更新，並提前 3 sol 預報路徑。' },
+      telescope: { description: '背對行星巡天，找出正在靠近的隕石。這裡的大氣很厚，小隕石還沒落地就燒光了，要提防的是在空中炸開的大塊隕石：20 公尺的約兩天前預警，50 公尺的約一週，落點也會越算越準。' },
       mirror: { description: '巨型薄膜反射鏡，把恆星光反射到晨昏帶，地面日照 +25%。' },
     },
   },

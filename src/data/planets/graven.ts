@@ -136,6 +136,7 @@ export const GRAVEN: PlanetArchetype = {
     removeOrbital: ['mirror'],
     patchOrbital: {
       weathersat: { description: '在高軌道持續監看整顆星球的雷暴，位置與範圍隨時更新，並提前 3 sol 預報路徑。' },
+      telescope: { description: '背對行星巡天，找出正在靠近的隕石。這裡的大氣很厚，小隕石還沒落地就燒光了，要提防的是在空中炸開的大塊隕石：20 公尺的約兩天前預警，50 公尺的約一週，落點也會越算越準。' },
       shipyard: { description: '和方舟同軌道的大型桁架與加壓工作艙，用來組裝下一艘方舟。在這顆星球，要從地面把材料送上來只能靠核熱火箭，非常昂貴；必須在方舟降落前蓋好。' },
     },
   },

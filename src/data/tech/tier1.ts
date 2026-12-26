@@ -195,6 +195,11 @@ export const TIER1: TechTier = {
       cost: { metals: 3, polymers: 1, parts: 2 }, buildSols: 8, shipPower: 10, weather: true,
     },
     {
+      id: 'telescope', name: '太空望遠鏡',
+      description: '背對行星巡天，找出正在靠近的隕石。直徑幾公尺的可以提前幾小時預警，20 公尺的約兩天，50 公尺的約一週，落點也會越算越準。',
+      cost: { metals: 8, polymers: 3, parts: 8 }, electronics: 4, buildSols: 20, shipPower: 25, telescope: true,
+    },
+    {
       id: 'powersat', name: '微波輸電衛星',
       description: '把飛船反應爐的電力以微波送到有整流天線的基地，合計 600 kW。',
       cost: { metals: 40, polymers: 10, parts: 12 }, buildSols: 60, shipPower: 1500, beamedPowerKw: 600,

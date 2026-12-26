@@ -19,6 +19,7 @@ import { SeaDisc, SeaWaves } from './sea'
 import { SEA_DECK, landerFloats, seaLegs } from './seaPlatform'
 import { ConstructionSite, buildLinks, buildPiles, setRoadGround, siteLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
+import { MeteorFall } from './meteorFall'
 import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
 import { ARRIVAL, HOME_VIEW, arrivalLag, arrivalPose, type ArrivalPose } from './arrival'
 import { Plume } from './prologue/common'
@@ -54,6 +55,7 @@ export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col:
 const SAT_ORBITS: Record<string, { altKm: number; incDeg: number; raanDeg: number; u0: number; color: string }> = {
   relay: { altKm: 2600, incDeg: 2, raanDeg: 0, u0: 0, color: '#9fe3ff' },
   weathersat: { altKm: 6500, incDeg: 8, raanDeg: 120, u0: 2, color: '#c6b6ff' },
+  telescope: { altKm: 5200, incDeg: 60, raanDeg: 180, u0: 3, color: '#a8f0d8' },
   powersat: { altKm: 1400, incDeg: 35, raanDeg: 240, u0: 4, color: '#ffd36b' },
   mirror: { altKm: 4200, incDeg: 85, raanDeg: 60, u0: 1, color: '#ffe9a8' },
 }
@@ -688,6 +690,7 @@ export class SceneView {
     this.syncPatches()
     this.syncSea(rot)
     this.syncBreakers(realDt)
+    this.syncFalls(realDt)
     this.syncTraffic(realDt, rot)
     this.syncMissions(s.missions, gameDt, realDt)
     if (this.cine) this.stepCine(realDt)
@@ -1686,6 +1689,41 @@ export class SceneView {
     out += 35
     spray.breaker(new THREE.Vector3(-run.x * out, 6, -run.y * out), run, Math.min(240, 2 * side + 60), 1.6 * m)
     this.breakers.push(spray)
+  }
+
+  private falls: MeteorFall[] = []
+
+  /** A meteorite comes down on an outpost, or `km` away from it. */
+  meteorFall(base: { col: number; row: number }, size: number, burst: boolean, km: number, heading: number): void {
+    const g = this.game
+    const from = this.tileSurface(base.col, base.row), up = from.clone().normalize()
+    const side = new THREE.Vector3(1, 0, 0).cross(up).normalize().applyAxisAngle(up, heading)
+    const at = from.clone().applyAxisAngle(side, km / g.planet.radiusKm)
+    const fall = new MeteorFall(glowTexture(), size, burst, heading, { color: g.terrain.ocean ? new THREE.Color(SPRAY) : this.mapColor(at), pressureKPa: g.planet.airless ? 0 : g.state.climate.pressureKPa, gravity: g.planet.gravity, water: g.terrain.ocean })
+    fall.group.position.copy(at)
+    fall.group.quaternion.setFromUnitVectors(Y_AXIS, at.clone().normalize())
+    fall.group.scale.setScalar(this.km(0.001))
+    this.planetGroup.add(fall.group)
+    this.falls.push(fall)
+  }
+
+  /** Is the camera close over this place? */
+  watching(base: { col: number; row: number }): boolean {
+    return this.tileWorld(base.col, base.row).distanceTo(this.camera.position) < this.km(15)
+  }
+
+  private syncFalls(dt: number): void {
+    if (!this.falls.length) return
+    const px = (this.canvas.clientHeight || 800) / (2 * Math.tan((this.camera.fov * DEG) / 2))
+    for (const x of [...this.falls]) {
+      const p = this.planetGroup.localToWorld(x.group.position.clone())
+      x.group.visible = !this.occluded(p.clone().multiplyScalar(1 + this.km(3)))
+      x.update(dt, p.distanceTo(this.camera.position) / px / this.km(0.001), px * this.km(0.001), THREE.MathUtils.clamp((p.normalize().dot(SUN_DIR) + 0.05) / 0.25, 0, 1))
+      if (x.active) continue
+      this.planetGroup.remove(x.group)
+      x.dispose()
+      this.falls.splice(this.falls.indexOf(x), 1)
+    }
   }
 
   private syncBreakers(dt: number): void {

@@ -128,6 +128,7 @@ export const MIREN: PlanetArchetype = {
     patchOrbital: {
       mirror: { description: '巨型薄膜反射鏡，把更多陽光導向地面，日照 +25%。這裡沒有大氣可以留住熱，不會改變氣候。', terraformKPerYear: 0 },
       weathersat: { name: '太陽觀測衛星', description: '盯著太陽表面和帶電粒子流，把太陽風暴的預報從 3 sol 延長到 6 sol，並提早發現彗星塵流。' },
+      telescope: { description: '背對行星巡天，找出正在靠近的隕石。這裡沒有大氣，幾公尺的隕石也會直接砸到地面：小的提前幾小時預警，20 公尺的約兩天，50 公尺的約一週。彗星塵流也能提早 12 sol 看到。' },
     },
   },
 }

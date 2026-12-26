@@ -581,6 +581,12 @@ export interface GameState {
   crisisLog?: import('./crisis').CrisisRecord[]
   /** A crisis dialog waiting to be shown. */
   crisisNews?: 'warn' | 'start' | 'end'
+  /** The meteorite on its way, when the next one is due, how many there have been, the last one that struck, and news of it to show (see sim/meteor.ts). */
+  meteor?: import('./meteor').MeteorState
+  meteorNextT?: number
+  meteorN?: number
+  meteorLast?: import('./meteor').MeteorRecord
+  meteorNews?: 'warn' | 'near' | 'hit'
   /** Standing policies (see sim/policy.ts); missing = the default. */
   policies?: Partial<Record<import('./policy').PolicyAxis, string>>
   /** The commander's budget; missing until there is enough to share out (see sim/budget.ts). */

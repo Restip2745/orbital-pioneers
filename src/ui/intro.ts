@@ -1,6 +1,7 @@
 /** What someone says when a feature opens (see sim/unlock.ts), and where to find it. */
 import type { Game } from '../sim/game'
 import { introducer, type FeatureId } from '../sim/unlock'
+import { thickAir } from '../sim/meteor'
 import { moored } from '../sim/ocean'
 import type { Person } from '../sim/roster'
 
@@ -50,6 +51,16 @@ export function introView(g: Game, id: Exclude<FeatureId, 'lift'>): IntroView {
         points: ['電力先供維生，再供定位，最後才給工廠。電不夠時，哨站會慢慢漂到別的海域。', '海流快一倍，定位用電就要八倍，所以選海流慢的地方很划算。', '漂浮的哨站可以整座搬走：避開氣旋，或搬到更暖、更平靜的海域。已經下錨的不能搬。', '海上沒有地，設施要站在甲板上，每座佔幾個甲板位置。位置用完就不能再蓋，每加蓋一座甲板模組，會多 5 個位置。'],
         where: '哨站「概況」分頁的「海況」卡片，以及地圖的「深度」和「海流」圖層',
       }
+    }
+    case 'telescope': return {
+      who, title: '太空望遠鏡',
+      say: `指揮官，地面上有人住了，我想多看著天空一點。這一帶的碎石比地球附近多，只靠方舟的導航相機，隕石落下前幾小時才看得到，小的根本看不到。`,
+      points: [
+        thickAir(g) ? '這裡的大氣會燒掉小隕石，要提防的是在空中炸開的大塊隕石。造一座太空望遠鏡，20 公尺的約兩天前就能預警，50 公尺的約一週。' : '在方舟上造一座太空望遠鏡，直徑幾公尺的隕石能提前幾小時預警，20 公尺的約兩天，50 公尺的約一週。',
+        '剛發現時落點範圍很大，之後會越算越準。機率不高時先掩蔽，機率升高再決定要不要撤離。',
+        `沒有望遠鏡時，隕石一樣會來，只是${g.planet.style === 'methaneSea' ? '霧霾擋住了地面的視線，' : ''}來不及準備。`,
+      ],
+      where: '「方舟」面板的「製造」分頁，「衛星」類',
     }
     case 'network': if (g.terrain.ocean) return {
       who, title: '哨站之間的航線',

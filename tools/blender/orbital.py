@@ -11,6 +11,7 @@ Outputs:
                                Sat_weathersat  weather satellite (high orbit)
                                Sat_powersat    microwave power-beaming satellite
                                Sat_mirror      orbital reflector (thin-film mirror)
+                               Sat_telescope   space telescope (looks away from the planet)
                                Sat_shipyard    orbital shipyard cradle
                                Sat_shipyard_hull  the next ark under construction, aft at z = 0, nose at z = 5.4 (revealed in code)
                                Probe           recon penetrator, nose at y = 0, tail up +Y, 1 unit long
@@ -391,6 +392,78 @@ def sat_mirror():
         link(sphere(f'MLight{i}', 0.018, T(math.cos(a) * (R + 0.02), 0.3 + sag + 0.02, math.sin(a) * (R + 0.02)), 8, 5), M['red'] if i % 2 else M['navGreen'])
 
 
+def sat_telescope():
+    # Survey telescope: a hooded barrel looking away from the planet, a flat sunshield standing
+    # off its sunward side with solar cells on the outer face, and the cold radiators opposite.
+    bus('T', 0.36, 0.2, 0.36, (0, -0.3, 0))
+    thrusters('T', 0.36, 0.2, 0.36, (0, -0.3, 0))
+    for i in range(3):
+        for u in (-1, 1):
+            a, b = i / 3 * math.tau + 0.5, i / 3 * math.tau + 0.5 + u * 0.42
+            link(tstrut(f'TBipod{i}{u}', (0.15 * math.cos(b), -0.2, 0.15 * math.sin(b)), (0.15 * math.cos(a), -0.1, 0.15 * math.sin(a)), 0.007, 6), M['truss'])
+    # Instrument bay behind the main mirror, then the barrel in its blanket.
+    link(ylathe('TBay', [(0.10, -0.13), (0.172, -0.11), (0.180, -0.02), (0.180, 0.03)], 36, cap_top=False), M['hullDark'], smooth_angle=40)
+    for k in range(6):
+        a = k / 6 * math.tau + 0.2
+        box = tbox(f'TInst{k}', (0.05, 0.07, 0.07), (0.185 * math.cos(a), -0.055, 0.185 * math.sin(a)))
+        box.rotation_euler = (0, 0, -a)
+        link(box, (M['hull'], M['radiator'], M['white'])[k % 3], bevel=0.005)
+    link(ylathe('TBarrel', [(0.176, 0.03), (0.176, 0.60)], 40, cap_top=False, cap_bottom=False), M['foil'], smooth_angle=40)
+    for y in (0.03, 0.17, 0.31, 0.45, 0.60):
+        link(ylathe('THoop', [(0.176, y - 0.007), (0.186, y - 0.007), (0.186, y + 0.007), (0.176, y + 0.007)], 40, cap_top=False, cap_bottom=False), M['hull'], smooth_angle=40)
+    for k in range(8):
+        a = k / 8 * math.tau
+        link(tstrut(f'TRib{k}', (0.182 * math.cos(a), 0.03, 0.182 * math.sin(a)), (0.182 * math.cos(a), 0.60, 0.182 * math.sin(a)), 0.004, 5), M['steel'])
+    # Hood cut on a slant, longer on the sunward side (-X), black inside.
+    R, n = 0.176, 40
+    lip = lambda a: 0.70 - 0.10 * math.cos(a)
+    for name, r, m, flip in (('THood', R, M['hull'], False), ('THoodIn', R - 0.006, M['black'], True)):
+        bm = bmesh.new()
+        lo = [bm.verts.new(T(r * math.cos(k / n * math.tau), 0.60 if not flip else 0.05, r * math.sin(k / n * math.tau))) for k in range(n)]
+        hi = [bm.verts.new(T(r * math.cos(k / n * math.tau), lip(k / n * math.tau), r * math.sin(k / n * math.tau))) for k in range(n)]
+        for k in range(n):
+            j = (k + 1) % n
+            q = (lo[k], hi[k], hi[j], lo[j])
+            bm.faces.new(q[::-1] if flip else q)
+        link(mesh_obj(name, bm), m, smooth_angle=40)
+    for k in range(n):
+        a, b = k / n * math.tau, (k + 1) / n * math.tau
+        link(tstrut('TLip', (R * math.cos(a), lip(a), R * math.sin(a)), (R * math.cos(b), lip(b), R * math.sin(b)), 0.006, 5), M['orange'])
+    # Main mirror at the bottom, the second one on its spider.
+    link(ylathe('TMirror', [(0.03, 0.075), (0.10, 0.082), (0.165, 0.10), (0.165, 0.06), (0.03, 0.06)], 40, cap_top=False, cap_bottom=False), M['film'], smooth_angle=50)
+    link(ycyl('TSecond', 0.04, 0.04, (0, 0.54, 0), 20), M['black'])
+    for k in range(3):
+        a = k / 3 * math.tau + 0.3
+        vane = tbox(f'TSpider{k}', (0.13, 0.014, 0.004), (0.105 * math.cos(a), 0.54, 0.105 * math.sin(a)))
+        vane.rotation_euler = (0, 0, -a)
+        link(vane, M['black'])
+    # The aperture door, folded back on its hinge.
+    with placed(matrix=Matrix.Translation(T(0.185, 0.60, 0)) @ Matrix.Rotation(math.radians(-24), 4, 'Y')):
+        link(tbox('TDoor', (0.012, 0.32, 0.30), (0.02, 0.17, 0)), M['hull'], bevel=0.004)
+        link(tbox('TDoorIn', (0.004, 0.28, 0.26), (0.012, 0.17, 0)), M['black'])
+        for s in (-1, 1):
+            link(tcyl('THinge', 0.012, 0.05, (0.006, 0.005, s * 0.09), 10), M['steel'])
+    # Sunshield: three layers held apart by struts, cells on the outside.
+    for i, (x, w, h, m) in enumerate(((-0.30, 0.62, 0.86, M['foil']), (-0.275, 0.58, 0.82, M['film']), (-0.25, 0.54, 0.78, M['foil']))):
+        link(tbox(f'TShield{i}', (0.004, h, w), (x, 0.17, 0)), m)
+    for u in (-1, 1):
+        link(tbox('TShieldEdgeV', (0.016, 0.87, 0.012), (-0.30, 0.17, u * 0.312)), M['hull'], bevel=0.002)
+        link(tbox('TShieldEdgeH', (0.016, 0.012, 0.63), (-0.30, 0.17 + u * 0.432, 0)), M['hull'], bevel=0.002)
+        for y in (-0.10, 0.17, 0.45):
+            link(tstrut('TStand', (-0.298, y, u * 0.24), (-0.15, y, u * 0.09), 0.006, 6), M['truss'])
+    for i in range(3):
+        for j in range(4):
+            link(tbox(f'TCell{i}{j}', (0.006, 0.196, 0.188), (-0.306, -0.13 + j * 0.2, (i - 1) * 0.196)), M['panel'])
+    # Cold side: finned radiators, star trackers, the dish that talks to the ark.
+    for k in range(5):
+        link(tbox(f'TFin{k}', (0.09, 0.30, 0.005), (0.225, 0.22, -0.10 + k * 0.05)), M['radiator'], bevel=0.001)
+    link(tbox('TFinRoot', (0.012, 0.32, 0.24), (0.188, 0.22, 0)), M['hullDark'], bevel=0.002)
+    star_trackers('T', (0.10, -0.2, 0.13))
+    link(tstrut('TDishMast', (0.12, -0.38, 0.1), (0.2, -0.5, 0.16), 0.007), M['truss'])
+    dish('TDish', 0.10, 0.035, (0.2, -0.5, 0.16), (math.radians(150), 0, 0), M['hull'])
+    nav_lights('T', 0.205, -0.36)
+
+
 def sat_shipyard():
     # Open truss cradle 6 long; the new ark grows inside it (added in code from the ark model).
     w, L = 0.7, 6.0
@@ -639,6 +712,7 @@ SATS = {
     'weathersat': sat_weathersat,
     'powersat': sat_powersat,
     'mirror': sat_mirror,
+    'telescope': sat_telescope,
     'shipyard': sat_shipyard,
 }
 
@@ -675,6 +749,7 @@ def main():
         'weathersat': ((1.2, -2.0, 0.6), (-0.3, 0, 0.0), 40),
         'powersat': ((1.9, -2.2, 1.5), (0, 0, 0.0), 40),
         'mirror': ((2.6, -3.6, 2.4), (0, 0, 0.2), 40),
+        'telescope': ((1.5, -2.0, 1.1), (0, 0, 0.12), 40),
         'shipyard': ((7.0, -5.0, 4.0), (0.3, 0, 0.0), 40),
         'probe': ((1.4, -2.2, 1.0), (0, 0, 0.55), 50),
     }
