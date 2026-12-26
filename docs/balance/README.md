@@ -1,12 +1,19 @@
 # Balance runs
 
-`npm run balance -- <seeds> <sols> <out-dir> <eager|fuel-first>` runs the auto-player (`src/sim/autoplayer.ts`) and writes `report.md` + `runs.json`.
+`npm run balance -- <seeds> <sols> <out-dir> <strategy> [planet] [ark] [protect|study|exploit]` runs the auto-player (`src/sim/autoplayer.ts`) and writes `report.md` + `runs.json`. Always give an `<out-dir>`: the default is this folder. The last three are optional (`-` skips one): the planet and ark ids come from `src/data/planets/` and `src/data/missions.ts`; the last is the answer to the ocean-life question on 塔利斯 c.
+
+Each section below describes the game on its date. The numbers are not re-run when the game changes; for how the worlds compare now, read the difficulty ratings at the end.
+
+Strategies and folders:
 
 - [`eager/`](eager/report.md): answers every request and shipping suggestion while fuel lasts.
 - [`fuel-first/`](fuel-first/report.md): first cargo brings a landing pad, Sabatier plant and ice mine; keeps 600 t of methalox back for life support; empty fuel runs only for a nearly full load.
 - [`robots-first/`](robots-first/report.md): fuel-first, plus all robots go down early by the lander-load and the ark keeps building more.
-- `ice-*/`: 塔利斯 c, every strategy and ark blueprint (see the last section).
-- [`yard-early/`](yard-early/report.md), [`yard-late/`](yard-late/report.md), [`yard-robots/`](yard-robots/report.md), [`yard-max/`](yard-max/report.md): players aiming for the second ark (3000 sols, see the last section).
+- `ice-*/`: 塔利斯 c, every strategy and ark blueprint (section "塔利斯 c").
+- `methane-*/`, `tidal-*/`, `superearth-*/`: 瑟蘭 d, 洛溫 e and 葛瑞文 f (a section each).
+- [`ark-landing/`](ark-landing/report.md): fuel-first, then lands the ark once its methalox runs low.
+- `land-early` ([on 葛瑞文 f](superearth-land-early-hibernation/report.md)): lands the ark at once and grows over the ground.
+- [`yard-early/`](yard-early/report.md), [`yard-late/`](yard-late/report.md), [`yard-robots/`](yard-robots/report.md), [`yard-max/`](yard-max/report.md): players aiming for the second ark (3000 sols, section "can the second ark be built?"); [`yard-max-6000/`](yard-max-6000/report.md) plays on to sol 6000.
 
 The reports in these folders are from after the manager rework below; the first two sections describe the runs before it.
 

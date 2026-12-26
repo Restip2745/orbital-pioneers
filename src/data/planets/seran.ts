@@ -70,7 +70,7 @@ export const SERAN: PlanetArchetype = {
     ['用水和二氧化碳製造燃料', '抽取甲烷、電解冰取得液氧製造燃料'],
     ['天然輻射屏蔽：在這裡建的哨站，所有居民都算有屏蔽', '避開寒風：在這裡建的哨站，保溫多耗的電減半'], ['熔岩管', '溶蝕洞穴'], ['淺層冰脈', '有機沉積層'], ['冰礦產量 +50%', '化工廠產量 +50%'], ['高品位礦脈', '隕鐵碎塊'], ['冰脈', '有機沉積層'],
     ['大氣處理機', '電解槽'], ['冰層開採機', '冰岩採掘機'],
-    ['太陽能晚上和沙塵暴時都會掉', '這裡的陽光只有地球的 1%，太陽能幾乎派不上用場'], ['，記得同時加蓋覆土屏蔽', ''],
+    ['太陽能晚上和沙塵暴時都會掉', '這裡的陽光只有地球的 1%，太陽能幾乎派不上用場'],
   ],
   // Parachutes and the thick air do nearly all the braking; the climb back out fights the drag.
   lander: { name: '霧原級登陸艇', descentDvFactor: 0.05, ascentDvFactor: 1.35 },
@@ -100,7 +100,7 @@ export const SERAN: PlanetArchetype = {
         power: -45, produces: { oxygen: 0.05 }, consumes: { water: 0.06 },
       },
       greenhouse: {
-        description: '這裡的陽光等於沒有，作物全靠 LED 照明，加上保溫，比在阿登耗電一倍多。可供約 65 人的食物。',
+        description: '這裡的陽光等於沒有，作物全靠 LED 照明，加上保溫，比靠陽光的溫室耗電一倍多。可供約 65 人的食物。',
         power: -110,
       },
       sabatier: {
