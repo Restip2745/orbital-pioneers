@@ -158,7 +158,7 @@ describe('getting ready', () => {
     expect(b.buildings.filter(x => !x.done).length).toBe(r.wrecked.length)
     expect(b.buildings.find(x => x.def === 'outpost')!.done).toBe(true)
     expect(b.adults).toBeGreaterThan(0)
-    expect(meteorDialog(g, true)!.body).toContain('要重建')
+    expect(meteorDialog(g, true)!.body).toContain('全毀')
   })
 })
 
