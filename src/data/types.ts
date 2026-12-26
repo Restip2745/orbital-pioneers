@@ -46,6 +46,8 @@ export interface StormParams {
   sols?: [number, number]
   /** Eastward drift range, degrees per sol (0 = fixed in place). */
   driftDeg?: [number, number]
+  /** Ocean worlds: they form over warm water, move west and poleward, and fade over cold water. */
+  cyclones?: boolean
   /** Storms start over thin-shell ground (vents) instead of anywhere. */
   atVents?: boolean
   /**
@@ -145,7 +147,7 @@ export interface PlanetArchetype {
   /** Probability per day of a regional dust storm starting. */
   dustStormChance: number
   /** Terrain generator: a rocky crust (default) or an ice shell over a global ocean. */
-  style?: 'rocky' | 'iceShell' | 'methaneSea' | 'tidalLock' | 'lunar'
+  style?: 'rocky' | 'iceShell' | 'methaneSea' | 'tidalLock' | 'lunar' | 'ocean'
   /** Tidally locked to its star (see TidalLock). */
   tidalLock?: TidalLock
   /** Finished convoy routes also carry power lines: a base with surplus power feeds the other end. */
@@ -252,6 +254,11 @@ export interface BuildingDef {
   needsOcean?: boolean
   /** Methane-sea worlds: a floating platform, put up only in a hinterland region out on the sea (and only such facilities go there). */
   onSea?: boolean
+  /** Ocean worlds: works the sea floor, so it needs a peak or ridge no deeper than this in its region, km, with hot vents on it. */
+  maxDepthKm?: number
+  /** Ocean worlds: deck places it takes up (default 1; 0 = floats by itself or hangs below deck), and places it adds. */
+  deck?: number
+  deckSlots?: number
   /** Energy store for nights many sols long: what it can deliver, kW, how much it holds, MWh, and the share of the charge that comes back. */
   storage?: { kw: number; mwh: number; efficiency: number }
   /** Receives beamed power from orbit. */

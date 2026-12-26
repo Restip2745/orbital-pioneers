@@ -295,6 +295,35 @@ const MIREN: PlanetWeather = {
   },
 }
 
+const NERIN: PlanetWeather = {
+  // The sea keeps its temperature day and night; the sky over it changes by the hour.
+  yearSols: 360, peakSol: 120, seasonK: 3, dayK: 1.5, airK: 2.5, heatPerK: 0.01, windMs: [1, 22], driftDeg: 11, pace: 0.36,
+  kinds: [
+    { id: 'clear', name: '晴朗', icon: 'sun', tone: 'good', note: '天上只有幾朵信風雲，海面平靜。沒有臭氧層，紫外線很強，出艙要穿全罩的防護衣。', solar: 1.3, work: 1.07 },
+    { id: 'cloudy', name: '多雲', icon: 'cloud', note: '暖濕的空氣從海面升起，堆成一片片積雲。', solar: 0.95, work: 1.02, cloud: 0.5 },
+    { id: 'shower', name: '陣雨', icon: 'rain', note: '一團積雲飄過來，下一陣又急又短的雨。', solar: 0.6, work: 0.95, cloud: 0.85, haze: 2, tint: [0.56, 0.62, 0.68], precip: 'rain', rate: 0.5, wet: 0.8 },
+    { id: 'thunder', name: '雷雨', icon: 'rain', tone: 'warn', note: '高聳的雷雨雲壓在頭頂，閃電打在海面最高的東西上，也就是哨站的桅杆。', solar: 0.3, work: 0.75, travel: 0.7, fly: 0.35, cloud: 1, haze: 4, tint: [0.4, 0.45, 0.52], precip: 'rain', rate: 1, wet: 1 },
+    { id: 'fog', name: '海霧', icon: 'fog', tone: 'warn', note: '暖空氣流過較冷的海水，水氣凝成貼著海面的濃霧。', solar: 0.75, work: 0.94, travel: 0.7, fly: 0.6, haze: 11, tint: [0.72, 0.77, 0.8] },
+    { id: 'windy', name: '強風', icon: 'wind', tone: 'warn', note: '沒有陸地擋風，浪頭被吹出一條條白沫，甲板上要綁安全繩。', solar: 1.05, work: 0.8, travel: 0.8, wind: 1.1, fly: 0.55, cloud: 0.4 },
+    { id: 'swell', name: '長浪', icon: 'wind', note: '遠方暴風掀起的湧浪繞著星球跑，沒有海岸讓它停下來。天氣很好，平台卻一直緩緩起伏。', solar: 1.1, work: 0.9, travel: 0.88, fly: 0.8, cloud: 0.2 },
+    { id: 'spout', name: '水龍捲', icon: 'wxdevil', tone: 'bad', note: '一條水柱從雲底垂到海面，在附近游走。直徑只有幾十公尺，但掃過哪裡，哪裡就會壞。', solar: 0.6, work: 0.7, travel: 0.6, wind: 0.6, fly: 0.1, cloud: 0.95, haze: 3, tint: [0.45, 0.5, 0.56], precip: 'rain', rate: 0.4 },
+    { id: 'seaice', name: '海冰', icon: 'snow', tone: 'warn', note: '海面結起一層薄冰，跟著浪互相推擠，船走得慢，浮筒也被磨得吱嘎作響。', solar: 0.7, work: 0.82, travel: 0.55, cloud: 0.7, tint: [0.7, 0.76, 0.82], precip: 'snow', rate: 0.3, frost: 0.7 },
+  ],
+  storm: { cloud: 1, haze: 6, tint: [0.36, 0.41, 0.47], precip: 'rain', rate: 1, wet: 1 },
+  globe: { cloud: [1, 1, 1], heightKm: 13, cover: w => [smooth(0.34, 0.9, w), 0] },
+  pick: a => {
+    if (a.tempK < 272.5) return ['seaice', grade(272.5 - a.tempK, 0, 3)]
+    if (a.w > 0.965 && a.v > 0.4 && a.tempK > 294) return ['spout', 1]
+    if (a.w > 0.88) return ['thunder', grade(a.w, 0.88, 0.99)]
+    if (a.w > 0.72) return ['shower', grade(a.w, 0.72, 0.88)]
+    if (a.v > 0.88) return ['windy', grade(a.v, 0.88, 0.99)]
+    if (a.v < 0.22 && a.w > 0.42 && a.tempK < 293) return ['fog', grade(0.22 - a.v, 0, 0.2)]
+    if (a.v > 0.74) return ['swell', grade(a.v, 0.74, 0.88)]
+    if (a.w > 0.42) return ['cloudy', grade(a.w, 0.42, 0.72)]
+    return ['clear', 1]
+  },
+}
+
 /** By planet archetype. A new planet needs an entry. */
 export const WEATHER: Record<string, PlanetWeather> = {
   'cold-arid-rocky': ARDEN,
@@ -303,4 +332,5 @@ export const WEATHER: Record<string, PlanetWeather> = {
   'tidally-locked': LOWEN,
   'super-earth': GRAVEN,
   'moon-like': MIREN,
+  'global-ocean': NERIN,
 }

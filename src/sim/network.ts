@@ -12,6 +12,7 @@ import { Terrain, TILE_COLS, TILE_ROWS, type TileTruth } from './terrain'
 import { DEG, angularDistance, dirFromLatLon, latLonFromDir } from './geo'
 import { STOCK_KEYS, emptyStock, type BaseState, type Convoy, type Route, type Stock } from './state'
 import { lifeKeepSols, roadWeight } from './budget'
+import { MOOR_KM, floats, seaPos } from './ocean'
 import { regimeOf, tradeTerms } from './regime'
 
 const ok = (msg = ''): Result => ({ ok: true, msg })
@@ -19,7 +20,7 @@ const fail = (msg: string): Result => ({ ok: false, msg })
 
 // ── Site specialities ─────────────────────────────────────────────────────
 
-export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general' | 'vent' | 'stain' | 'coast' | 'river' | 'dunes' | 'dawn' | 'dusk' | 'windgap' | 'ridge' | 'coldtrap' | 'mare'
+export type SpecialtyId = 'mining' | 'ice' | 'highland' | 'solar' | 'general' | 'vent' | 'stain' | 'coast' | 'river' | 'dunes' | 'dawn' | 'dusk' | 'windgap' | 'ridge' | 'coldtrap' | 'mare' | 'warmsea' | 'ventfield' | 'calm' | 'windsea'
 
 export interface Specialty {
   id: SpecialtyId
@@ -110,6 +111,27 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
     desc: '遠古熔岩鋪成的暗色平原，平坦、堅硬，鐵和鈦都多：礦場 ×1.35、質量投射器 ×1.2。底下可能有熔岩管，但沒有水。',
     bonus: { mine: 1.35, massdriver: 1.2 },
   },
+  // Ocean worlds.
+  warmsea: {
+    id: 'warmsea', name: '暖池', icon: 'power',
+    desc: '海面最暖的水域，和深層冷水的溫差最大：溫差電廠 ×1.2、沉鐵廠 ×1.25、藻類養殖 ×1.2。氣旋也常從這裡生成。適合當網路的電廠。',
+    bonus: { otec: 1.2, ironworks: 1.25, algae: 1.2 },
+  },
+  ventfield: {
+    id: 'ventfield', name: '熱泉脊', icon: 'metal',
+    desc: '火山脊或海山離海面不到 3 公里，熱泉堆出成片的硫化礦：熱泉採礦平台 ×1.35、製造廠 ×1.25。可以錨定，不會漂走。適合當網路的礦區。',
+    bonus: { mine: 1.35, fab: 1.25 },
+  },
+  calm: {
+    id: 'calm', name: '靜水區', icon: 'shield',
+    desc: '海流很慢，定位幾乎不用電，平台也穩：溫室 ×1.2、化工廠 ×1.2、海水煉鎂廠 ×1.15。適合住人和蓋工廠。',
+    bonus: { greenhouse: 1.2, chem: 1.2, magworks: 1.15 },
+  },
+  windsea: {
+    id: 'windsea', name: '西風帶', icon: 'power',
+    desc: '終年吹著強風的高緯海域，浪也大：浮式風力機 ×1.5。海水太冷，溫差電廠在這裡沒有用。',
+    bonus: { wind: 1.5 },
+  },
   general: {
     id: 'general', name: '綜合', icon: 'house',
     desc: '沒有特別突出的資源，各種設施都能蓋，但沒有加成。',
@@ -118,7 +140,18 @@ export const SPECIALTIES: Record<SpecialtyId, Specialty> = {
 }
 
 /** What a site is good at, from its ground truth (or the orbital estimate). */
-export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg' | 'shellKm' | 'carbon' | 'shore' | 'flow' | 'dunes' | 'sun' | 'wind' | 'habitable' | 'lit' | 'trap' | 'mare'>, lat: number): Specialty {
+export function specialtyFor(t: Pick<TileTruth, 'metal' | 'ice' | 'iceDepthM' | 'elevationKm' | 'slopeDeg' | 'shellKm' | 'carbon' | 'shore' | 'flow' | 'dunes' | 'sun' | 'wind' | 'habitable' | 'lit' | 'trap' | 'mare' | 'heat' | 'shallowKm' | 'vent' | 'curMs' | 'waveM'>, lat: number): Specialty {
+  if (t.shallowKm !== undefined) {
+    // Ocean world: what lies in reach below, how warm the surface is and how still the water.
+    const cands: [SpecialtyId, number][] = [
+      ['ventfield', t.shallowKm <= MOOR_KM ? (t.vent ?? 0) / 0.5 : 0],
+      ['warmsea', (t.heat ?? 0) / 0.62],
+      ['calm', 0.1 / Math.max(0.02, t.curMs ?? 1)],
+      ['windsea', (t.heat ?? 0) < 0.1 ? (t.waveM ?? 0) / 3 : 0],
+    ]
+    cands.sort((a, b) => b[1] - a[1])
+    return cands[0][1] >= 1 ? SPECIALTIES[cands[0][0]] : SPECIALTIES.general
+  }
   if (t.lit !== undefined) {
     // Moon-like world: light and ice at the poles, metal on the plains.
     const cands: [SpecialtyId, number][] = [
@@ -193,7 +226,7 @@ export function baseSpecialty(g: Game, b: BaseState): Specialty {
 export function tileSpecialty(g: Game, col: number, row: number): { sp: Specialty; sure: boolean } | undefined {
   const v = g.tileView(col, row)
   if (v.metal === undefined || v.ice === undefined || v.elevationKm === undefined || v.slopeDeg === undefined) return undefined
-  return { sp: specialtyFor({ metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg, shellKm: v.shellKm, carbon: v.carbon, shore: v.shore, flow: v.flow, dunes: v.dunes, sun: v.sun, wind: v.wind, habitable: v.habitable, lit: v.lit, trap: v.trap, mare: v.mare }, v.lat), sure: v.surveyed }
+  return { sp: specialtyFor({ heat: v.heat, shallowKm: v.shallowKm, vent: v.vent, curMs: v.curMs, waveM: v.waveM, metal: v.metal, ice: v.ice, iceDepthM: v.iceDepthM ?? 12, elevationKm: v.elevationKm, slopeDeg: v.slopeDeg, shellKm: v.shellKm, carbon: v.carbon, shore: v.shore, flow: v.flow, dunes: v.dunes, sun: v.sun, wind: v.wind, habitable: v.habitable, lit: v.lit, trap: v.trap, mare: v.mare }, v.lat), sure: v.surveyed }
 }
 
 /** Output multiplier a base's speciality gives a building. */
@@ -241,7 +274,9 @@ export const ROUTE = {
 /** Pioneer teams and migrants without a road crawl across open ground. */
 export const OVERLAND = { maxKm: 1200, speedKm: 150, kit: { metals: 8, polymers: 6, parts: 4 } as Partial<Stock> }
 
-export function routeCost(km: number): { cost: Partial<Stock>; labor: number } {
+export function routeCost(km: number, sea = false): { cost: Partial<Stock>; labor: number } {
+  // The sea is a road already: a boat, a chart and a course.
+  if (sea) return { cost: {}, labor: 0 }
   const f = km / 100
   const cost: Partial<Stock> = {}
   for (const [k, v] of Object.entries(ROUTE.per100)) cost[k as keyof Stock] = Math.round((v ?? 0) * f * 10) / 10
@@ -264,7 +299,7 @@ export function canBuildRoute(g: Game, fromId: number, toId: number): string {
   if (routeBetween(g, fromId, toId)) return '這兩座基地之間已經有路線了。'
   const km = tileKm(g, a.col, a.row, b.col, b.row)
   if (km > ROUTE.maxKm) return `距離 ${Math.round(km)} km，超過車隊路線上限 ${ROUTE.maxKm} km。`
-  const { cost } = routeCost(km)
+  const { cost } = routeCost(km, floats(g))
   for (const k of Object.keys(cost) as (keyof Stock)[]) if (a.stock[k] < (cost[k] ?? 0)) return `「${a.name}」的建材不足（需要 ${fmtBag(cost)}）。`
   return ''
 }
@@ -275,9 +310,14 @@ export function buildRoute(g: Game, fromId: number, toId: number): Result {
   const s = g.state
   const a = s.bases.find(b => b.id === fromId)!, b = s.bases.find(x => x.id === toId)!
   const km = tileKm(g, a.col, a.row, b.col, b.row)
-  const { cost, labor } = routeCost(km)
+  const { cost, labor } = routeCost(km, floats(g))
   for (const k of Object.keys(cost) as (keyof Stock)[]) a.stock[k] -= cost[k] ?? 0
   s.routes ??= []
+  if (floats(g)) {
+    s.routes.push({ id: s.nextId++, a: a.id, b: b.id, km, labor: 0, progress: 1, done: true, auto: true })
+    g.log('good', `「${a.name}」與「${b.name}」開通海上航線（${Math.round(km)} km），船隊開始自動調度物資。`, { to: [`b:${a.id}`, `b:${b.id}`], who: WHO.cargo, say: `往「${b.name}」的航線開了，${Math.round(km)} km，工作艇隨時可以出發。` })
+    return ok()
+  }
   s.routes.push({ id: s.nextId++, a: a.id, b: b.id, km, labor, progress: 0, done: false, auto: true })
   g.log('info', `「${a.name}」開始修建通往「${b.name}」的車隊路線（${Math.round(km)} km，兩端同時施工）。`, { to: [`b:${a.id}`, `b:${b.id}`], who: WHO.build, say: `通往「${a.name}」與「${b.name}」之間的車隊路線開工了，全長 ${Math.round(km)} km，兩端同時施工。` })
   return ok()
@@ -288,6 +328,7 @@ export function routeCut(g: Game, r: Route): boolean {
   const s = g.state
   const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
   if (!a || !b) return true
+  if (r.far) return true
   for (let i = 0; i <= 6; i++) {
     const p = along(a.col, a.row, b.col, b.row, i / 6)
     if (stormAt(g, p.lat, p.lon)) return true
@@ -355,8 +396,15 @@ function stepRoutes(g: Game, dt: number): void {
   stepPowerLines(g)
   for (const r of s.routes ?? []) {
     const wasCut = !!r.cut
-    r.cut = routeCut(g, r)
     const a = s.bases.find(b => b.id === r.a), b = s.bases.find(x => x.id === r.b)
+    if (a && b && floats(g)) {
+      // The ends move: the route follows, and pauses while they are too far apart.
+      r.km = tileKm(g, a.col, a.row, b.col, b.row)
+      const far = r.km > ROUTE.maxKm
+      if (far !== !!r.far) g.log(far ? 'warn' : 'info', far ? `「${a.name}」與「${b.name}」相距 ${Math.round(r.km)} km，超過船隊的航程 ${ROUTE.maxKm} km，航線暫停。靠近之後會自動恢復。` : `「${a.name}」與「${b.name}」又回到船隊的航程內，航線恢復。`, { to: [`b:${a.id}`, `b:${b.id}`], who: WHO.cargo })
+      if (far || r.far) { r.far = far || undefined; r.cut = far || routeCut(g, r); if (far) { r.flow = {}; continue } }
+    }
+    r.cut = routeCut(g, r)
     if (!a || !b) continue
     const line = !!g.planet.powerLines
     if (r.done && r.cut !== wasCut) g.log(r.cut ? 'warn' : 'info', r.cut ? `沙塵暴切斷了「${a.name}」—「${b.name}」路線，車隊停駛${line ? '，輸電線跳脫' : ''}。` : `「${a.name}」—「${b.name}」路線恢復通行${line ? '，輸電線重新送電' : ''}。`, { to: [`b:${a.id}`, `b:${b.id}`] })
@@ -471,6 +519,7 @@ export function pioneerPlan(g: Game, fromId: number, col: number, row: number, a
   else if (v.polarCap) why = '極冠上無法建站。'
   else if (tr.liquid) why = '那裡是甲烷海，拓荒隊沒辦法在海上建站。'
   else if (g.uninhabitable(col, row)) why = `${g.uninhabitable(col, row)}。`
+  else if (b.sea?.move) why = `「${b.name}」正在搬遷，到了再派人出去。`
   else if (km > OVERLAND.maxKm) why = `距離 ${Math.round(km)} km，超過拓荒隊的行程上限 ${OVERLAND.maxKm} km。`
   else if (v.scan <= 0 && !v.surveyed) why = '那個區域還沒有測繪，拓荒隊不知道路。'
   else if (tr.slopeDeg > 15 && v.surveyed) why = '坡度太大，無法建站。'
@@ -516,6 +565,7 @@ export function migrate(g: Game, fromId: number, toId: number, adults: number, r
   if (!a || !b) return fail('找不到基地。')
   const r = routeBetween(g, fromId, toId)
   if (!r?.done) return fail('兩座基地之間沒有通車的路線，改用登陸艇空運。')
+  if (r.far) return fail('兩座哨站相距太遠，超過船隊的航程。')
   if (r.cut) return fail('路線被沙塵暴切斷，車隊無法出發。')
   if (adults + robots <= 0) return fail('沒有要遷移的人員。')
   if (adults > a.adults - 1) return fail(`「${a.name}」至少要留 1 人。`)
@@ -544,6 +594,14 @@ function stepConvoys(g: Game, dt: number): void {
   const s = g.state
   if (!s.convoys?.length) return
   for (const c of [...s.convoys]) {
+    // On the sea the port moves: the boats steer for where it is now.
+    if (c.kind === 'migrate' && floats(g)) {
+      const port = s.bases.find(x => x.id === c.to)
+      if (port && (port.col !== c.col || port.row !== c.row)) {
+        const left = convoyPos(c), q = seaPos(port), at = Terrain.tileAt(left.lat, left.lon)
+        Object.assign(c, { fromCol: at.col, fromRow: at.row, col: port.col, row: port.row, km: Math.max(1, angularDistance(left.lat, left.lon, q.lat, q.lon) * g.planet.radiusKm), done: 0 })
+      }
+    }
     const p = convoyPos(c)
     const onRoute = c.kind === 'migrate' ? routeBetween(g, c.from, c.to ?? -1) : undefined
     const blocked = stormAt(g, p.lat, p.lon) || (!!onRoute && !!onRoute.cut)

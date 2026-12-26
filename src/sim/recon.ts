@@ -134,6 +134,13 @@ export function hiddenFind(g: Game, col: number, row: number): FindKind | null {
   const tr = g.terrain.tiles[i]
   if (tr.polarCap || tr.liquid) return null
   const h = (k: number) => hash01(g.terrain.seed * 0.001 + i * 131.7 + k * 17.3)
+  if (tr.shallowKm !== undefined) {
+    // Ocean worlds: a lee the current bends round, cold water closer to the surface, a rich vent field.
+    if (tr.shallowKm > 3 && h(1) < 0.07) return 'lavaTube'
+    if ((tr.heat ?? 0) > 0.4 && h(2) < 0.12) return 'iceVein'
+    if ((tr.vent ?? 0) > 0.4 && tr.shallowKm <= 3 && h(3) < 0.2) return 'oreVein'
+    return null
+  }
   // On a moon-like world the tubes are where the lava ran: under the dark plains.
   if (h(1) < (tr.mare === undefined ? 0.04 : tr.mare > 0.5 ? 0.12 : 0.01)) return 'lavaTube'
   if ((tr.carbon ?? tr.ice) > 0.3 && h(2) < 0.15) return 'iceVein'
@@ -296,6 +303,7 @@ export function findMul(g: Game, col: number, row: number, what: 'ice' | 'metal'
   if (!f) return 1
   // On an ice-shell world the "vein" is a brine pocket: salts and organics, not more ice.
   // On a methane-sea world it is a bed of organics under the sand.
+  if (g.terrain.ocean) return what === 'metal' && f.kind === 'oreVein' ? 1.5 : 1
   if (what === (g.terrain.iceShell || g.terrain.methaneSea ? 'carbon' : 'ice') && f.kind === 'iceVein') return 1.5
   if (what === 'metal' && f.kind === 'oreVein') return 1.5
   return 1

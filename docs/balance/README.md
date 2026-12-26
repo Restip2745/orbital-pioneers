@@ -318,3 +318,31 @@ Checked again the same day with PR 68 merged (research directions, long-storm wa
 | 阿登 b | 1/10 | 8 | 267 | 10/10 · 210 |
 | 洛溫 e | 0/10 | 4 | 302 | 10/10 · 171 |
 | 葛瑞文 f (`land-early`) | 0/10 | 6 | 1009 | 10/10 · 118 |
+
+## 2026-12-25: 奈琳 h, the global ocean (meant to be 極難)
+
+Measured with the research directions and the fix to suggested deliveries (commit e0769bb). `fuel-first`, 12 seeds × 700 sols, average ground population:
+
+| | sol 200 | sol 400 | sol 700 |
+|---|---|---|---|
+| 奈琳 h | 45 | 55 | 106 |
+| 阿登 b | 113 | 159 | 214 |
+| 洛溫 e | 81 | 154 | 242 |
+
+- What holds it back is materials: every facility needs deck first, and decks, beds and floats all come out of the same polymers. Few people die (5.6 per run); it grows slowly rather than killing.
+- `sea-city` (new strategy: robots first, then four more outposts on open, warm, slow water, joined by sea lanes), 8 seeds × 2000 sols: 109–561 people at the end, 5 outposts in 5 of 8, the floating city (4 floating outposts, 400 people, 60 self-sufficient sols) in 1 of 8, at sol 875. It can be done, but plain rules seldom get there.
+- With polymers at 0.08 t/sol instead of 0.1, 2 of 8 `sea-city` runs died out: the first outpost ran out of metal and lander fuel together and never recovered. Don't go lower.
+- The auto-player hardly ever drifts: it always keeps power in hand. The drifting rules are covered by tests/oceanworld.test.ts, not by these runs.
+
+### The same day, with waves that reach the decks (src/sim/waves.ts)
+
+巨浪季 now brings single waves of 30 to 40 m. The auto-player reinforces, shelters where a wave may cost lives, and once 巨浪預報 is researched shelters only in the spans the AGI warns of. `fuel-first`, 12 seeds × 700 sols (two seasons):
+
+| | ground, sol 200 | sol 400 | sol 700 | deaths per run | of them by waves |
+|---|---|---|---|---|---|
+| prepares | 48 | 66 | 142 | 6 | 1.1 |
+| ignores the crisis (`crisis: 'ignore'`) | | | 122 | 21 | 3.5 |
+
+- Most sites stand in calm water (usual sea under 2 m), where a crest of the swell reaches the deck now and then by 1 to 3 m. An outpost of 130 people caught working lost 5 to one 35 m wave. Rougher regions get the 40 m ones.
+- `sea-city`, 8 seeds × 2000 sols: the floating city in 2 of 8 (sol 933 and 1003), 0–655 people at the end, two runs died out around sol 1930. Sheltering through the whole season instead (before 巨浪預報): 4 of 8, one died out. With 8 runs and re-rolled weather these don't differ from each other or from the 1 of 8 above.
+- The run that was traced (BAL004) died of an empty ark: no methalox from sol 1027 and no parts anywhere, so power plants stayed broken through the third and fourth season. Waves broke two or three facilities in it; they did not decide it. Nothing was loosened.

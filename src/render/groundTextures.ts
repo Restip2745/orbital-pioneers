@@ -80,6 +80,12 @@ const RECIPES: Record<ReturnType<typeof terrainKind>, { soil: Partial<Recipe>; r
     rock: { cracks: 0.15, plates: 7, tilt: 0.6, lumps: 1.5, grain: 0.8, stones: 0.4, stoneTone: 0.1 },
     sand: { stones: 0.12, stoneTone: 0.1, lumps: 1.1, grain: 0.6 },
   },
+  // No ground at all: only sea ice near the poles ever shows these.
+  ocean: {
+    soil: { lumps: 0.8, grain: 0.3 },
+    rock: { lumps: 0.8, grain: 0.3 },
+    sand: { lumps: 0.8, grain: 0.3 },
+  },
 }
 
 const VERT = /* glsl */ `

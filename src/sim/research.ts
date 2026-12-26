@@ -12,6 +12,7 @@ import { WHO } from './game'
 import { baseResearch } from './hinterland'
 import { nextFeeding } from './nextgen'
 import { turnSols } from './longnight'
+import { MOOR_KM } from './ocean'
 import { condition, remember, shiftTrust } from './saga'
 import type { BaseState } from './state'
 
@@ -61,7 +62,7 @@ export function studyList(g: Game): StudyDef[] {
   return all.map(d => ({
     ...d, name: g.loc(d.name),
     // A sealed ocean gives knowledge, not seawater.
-    effect: g.loc(d.id === 'local' && l?.gain === 'ocean' && g.state.ocean?.choice === 'protect' ? '不動用海水，只從封存的樣本了解海洋裡的訊號' : d.effect),
+    effect: g.loc(d.id === 'local' && l?.gain === 'ocean' && g.state.ocean?.choice === 'protect' ? '不動用海水，只從封存的樣本了解海洋裡的訊號' : d.id === 'weather' && g.terrain.ocean ? `${d.effect}，巨浪預警的期間也縮短一半` : d.effect),
   }))
 }
 
@@ -78,6 +79,7 @@ export function studyOpen(g: Game, id: StudyId): boolean {
     case 'ice': return has(g, d => d.scalesWith === 'ice')
     case 'ocean': return !!g.state.ocean?.choice
     case 'chem': return has(g, d => d.id === 'chem')
+    case 'hold': return g.state.bases.some(b => b.adults > 0 && (g.tile(b.col, b.row).shallowKm ?? 0) > MOOR_KM)
     case 'wind': return has(g, d => d.id === 'wind')
     case 'life': return g.state.bases.some(b => b.adults > 0 && g.state.t - b.founded >= turnSols(g) * g.solSeconds)
     case 'liftoff': return has(g, d => !!d.launch) && !g.state.liftoff

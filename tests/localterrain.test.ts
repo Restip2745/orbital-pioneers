@@ -50,6 +50,8 @@ describe('base-scale relief', () => {
           lo = Math.min(lo, h)
           hi = Math.max(hi, h)
         }
+        // The open sea is flat: outposts float on it.
+        if (g.terrain.ocean) { expect(hi - lo, id).toBe(0); continue }
         // Tens to hundreds of metres within a few kilometres, never kilometres.
         expect(hi - lo, id).toBeGreaterThan(20)
         expect(hi - lo, id).toBeLessThan(1200)
@@ -158,7 +160,7 @@ describe('building on slopes', () => {
 })
 
 describe('scenery on the horizon', () => {
-  it('never reaches the building ground, and stands on the horizon of every world', () => {
+  it('never reaches the building ground, and stands on the horizon of every world that has land', () => {
     for (const p of Object.values(PLANETS)) {
       const g = world(p.id)
       let tallest = 0
@@ -171,7 +173,8 @@ describe('scenery on the horizon', () => {
           for (let r = 9000; r <= 20000; r += 1000) tallest = Math.max(tallest, lt.farM(c * r, z * r))
         }
       }
-      expect(tallest, p.name).toBeGreaterThan(100)
+      if (g.terrain.ocean) expect(tallest, p.name).toBe(0)
+      else expect(tallest, p.name).toBeGreaterThan(100)
     }
   })
 })

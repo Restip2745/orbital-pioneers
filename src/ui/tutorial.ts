@@ -14,11 +14,15 @@ interface Step {
 
 const anyBase = (g: Game, ids: string[]) => g.state.bases.some(b => ids.every(id => b.buildings.some(x => x.def === id)))
 
+/** The long goal of this world, as the 主線 tab has it. */
+const longGoal = (g: Game) => g.terrain.ocean ? '用海上航線連成一片自給的浮動城市群'
+  : g.planet.liftoff ? '造出核熱火箭，突破重力井、重返軌道' : '在軌道上建造第二艘方舟'
+
 export const STEPS: Step[] = [
   {
     title: '歡迎，指揮官',
     body: g => `我是方舟的 AGI，${AGI_NAME}。艦長已經報告完現況，操作的部分由我說明。第一個目標是在船上資源耗盡前，讓地面殖民地<b>自給自足</b>。
-      遊戲沒有終點，可以一直經營下去；長期的主線是${g.planet.liftoff ? '造出核熱火箭，突破重力井、重返軌道' : '在軌道上建造第二艘方舟'}（「方舟」面板的「主線」分頁）。<br><br>
+      遊戲沒有終點，可以一直經營下去；長期的主線是${longGoal(g)}（「方舟」面板的「主線」分頁）。<br><br>
       大致流程是：<b>從軌道掃描 → 找好地點 → 派探測器確認 → 建立前哨 → 運物資下去擴建</b>。
       我會一步步帶你做，完成條件達成時會自動進到下一步。按標題列可以收起成一行，「關閉引導」則完全關掉，之後從右上角 ☰ 的「引導」再打開。`,
     // Read-and-continue, but once the clock has run a while the player is already under way.
@@ -47,7 +51,7 @@ export const STEPS: Step[] = [
         <li><b>水</b>：生命維持與燃料的源頭</li>
         <li><b>電力來源</b>：陽光、風、地熱或水力，看當地有什麼</li>
         <li><b>金屬礦</b>：日後自產建材</li>
-        <li><b>平坦的地面</b>：坡度 ${g.tier.siting.maxSlopeDeg}° 以上登陸艇無法降落</li>
+        <li>${g.terrain.ocean ? '<b>夠淺的海底或平緩的海流</b>：淺的地方可以下錨，其他地方要一直用電定位' : `<b>平坦的地形</b>：坡度 ${g.tier.siting.maxSlopeDeg}° 以上登陸艇無法降落`}</li>
       </ul>
       選取區域後，「地表」面板會列出它在這顆星球上的優缺點。`,
     done: (g, v) => {
@@ -59,7 +63,9 @@ export const STEPS: Step[] = [
   },
   {
     title: '4. 先確認地面狀況',
-    body: () => `軌道只能估計，<b>地基承載力、土壤毒性、冰層深度</b>要到地面才知道。地基太軟的地方基地會下陷。<br><br>
+    body: g => `${g.terrain.ocean
+        ? '軌道只能估計，<b>確切的水深和熱泉</b>要到現場才知道。水太深的地方錨抓不到底，也採不到熱泉礦。'
+        : '軌道只能估計，<b>地基承載力、土壤毒性、冰層深度</b>要到地面才知道。地基太軟的地方基地會下陷。'}<br><br>
       在右側「行動」按 <b>投放探測器</b>（便宜、一次性），或派 <b>偵查隊</b>（由著陸點往外調查，人越多、停越久範圍越大，最多 25 個區域；還會累積研究點數，也可能有意外的實地發現）。
       把時間加速，等任務完成。<br><br>
       <span class="muted">如果確認後評等掉到「不可」，就換下一個推薦地點。</span>`,
@@ -117,7 +123,7 @@ export const STEPS: Step[] = [
     body: g => `基礎已經打好。接下來：
       <ul class="steps">
         <li>持續擴建居住艙，讓人口成長；「主線」分頁列出接下來的里程碑</li>
-        <li>方舟會老化，維修材料越來越要靠地面送上去；長期目標是${g.planet.liftoff ? '造出能重返軌道的核熱火箭' : '軌道船塢與第二艘方舟'}</li>
+        <li>方舟會老化，維修材料越來越要靠地面送上去；長期目標是${longGoal(g)}</li>
         <li>有胚胎的話蓋人工子宮實驗室</li>
         <li>在「方舟」面板的「製造」建軌道設施支援地面（${g.tier.orbital.some(o => o.id === 'mirror') ? '微波輸電、反射鏡' : '例如微波輸電'}）</li>
         <li>在其他推薦地點開第二座基地分散風險</li>

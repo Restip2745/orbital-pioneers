@@ -36,7 +36,7 @@ export const STAGES: MusicStage[] = [
   // "Cold Iron Anchor": an orbital shipyard, the second ark's keel is laid.
   { id: 'shipyard', name: '軌道船塢', file: 'stage5-shipyard.mp3', loopStart: 0.5, loopEnd: 103.0633, bpm: 74.9, beatsPerBar: 4, after: ['shipyard'] },
   // "Where the Ark Remains": the second ark is finished and waits for its crew.
-  { id: 'ark2', name: '第二艘方舟', file: 'stage6-ark2.mp3', loopStart: 0.5, loopEnd: 80.5962, bpm: 74.9, beatsPerBar: 4, after: ['ark2'] },
+  { id: 'ark2', name: '第二艘方舟', file: 'stage6-ark2.mp3', loopStart: 0.5, loopEnd: 80.5962, bpm: 74.9, beatsPerBar: 4, after: ['ark2', 'floatingCity'] },
 ]
 
 /** The stage the colony is in, given the milestones reached so far. */

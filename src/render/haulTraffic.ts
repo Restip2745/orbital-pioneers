@@ -14,6 +14,8 @@ import type { Annex, BaseState } from '../sim/state'
 import { dirFromLatLon } from '../sim/geo'
 import { along } from '../sim/network'
 import { cloneModel } from './assets'
+import { buildBuilding } from './models'
+import { seaBridge, seaLegs } from './seaPlatform'
 import { DWELL, V_NEAR, chance, haulage, legTime, tripsAt, type Load, type Trip, SLOT } from './haulTrips'
 import { HaulRoad, type RoadPose, type RoadSite } from './haulRoad'
 import type { SitePatch } from './sitePatch'
@@ -60,6 +62,8 @@ export interface TrafficView {
   /** Rain, snow or wet ground there: no dust. */
   wet(col: number, row: number): boolean
   low: boolean
+  /** Height of the decks over the sea on an ocean world, building units; 0 on land. */
+  deck: number
   glow: THREE.Texture
 }
 
@@ -77,6 +81,8 @@ interface End {
   key: string
   road?: HaulRoad
   group: THREE.Group
+  /** The loading deck, on an ocean world. */
+  deck?: THREE.Group
   trucks: Map<number, Truck>
   spare: Truck[]
 }
@@ -195,7 +201,7 @@ export class HaulTraffic {
     site.group.updateMatrix()
     const inv = site.group.matrix.clone().invert()
     const road: RoadSite = {
-      ground: (x, z) => site.patch?.drawn(x, z) ?? v.surface(_x.set(x, 0, z).applyMatrix4(site.group.matrix).normalize()).applyMatrix4(inv).y,
+      ground: (x, z) => site.patch?.drawn(x, z) ?? v.surface(_x.set(x, 0, z).applyMatrix4(site.group.matrix).normalize()).applyMatrix4(inv).y + v.deck,
       away: m => {
         const p = along(here.col, here.row, far.col, far.row, Math.min(1, m / (a.km * 1000)))
         return v.surface(new THREE.Vector3(...dirFromLatLon(p.lat, p.lon))).applyMatrix4(inv)
@@ -204,9 +210,25 @@ export class HaulTraffic {
       core: site.ark ? 1.9 : 0,
       air,
       sea: air && region,
+      deck: v.deck > 0,
     }
     end.road = new HaulRoad(road, this.roadMat, this.apronMat)
     for (const m of end.road.meshes) end.group.add(m)
+    if (end.deck) { end.group.remove(end.deck); end.deck = undefined }
+    if (v.deck > 0 && !region) {
+      // The flyers load on a deck of their own, joined to the outpost.
+      const { apron, edge } = end.road
+      const dx = apron.x - edge.x, dz = apron.z - edge.y
+      const pad = new THREE.Group()
+      pad.add(buildBuilding('seapad'), seaLegs('seapad'))
+      pad.position.copy(apron)
+      const bridge = seaBridge(Math.max(0.1, Math.hypot(dx, dz) - 0.6))
+      bridge.position.set(edge.x + dx / 2, apron.y + 0.002, edge.y + dz / 2)
+      bridge.rotation.y = -Math.atan2(dz, dx)
+      end.deck = new THREE.Group().add(pad, bridge)
+      end.deck.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true } })
+      end.group.add(end.deck)
+    }
     site.patch?.setTrack(a.id, end.road.worn())
     site.rocks?.place()
   }

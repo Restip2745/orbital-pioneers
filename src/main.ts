@@ -26,6 +26,7 @@ import { Ambience, type AmbientScene } from './audio/ambient'
 import { stageFor } from './audio/stages'
 import { SaveStore, localBackend, manualId, archiveId, MANUAL_SLOTS, type SaveMeta, type SlotKind } from './save/slots'
 import type { Quality, MapMode } from './render/scene'
+import { seaHs } from './sim/waves'
 import { weatherAt } from './sim/weather'
 import { stageShowing } from './render/eventStage'
 
@@ -366,6 +367,7 @@ function ambientScene(g: Game, v: SceneView): AmbientScene | null {
     s.storm = g.solarFactor(at).inStorm
     const wx = weatherAt(g, at.col, at.row)
     s.gust = wx.v
+    if (g.terrain.ocean) s.waves = seaHs(g, at.col, at.row)
     s.rain = wx.kind.precip === 'rain' ? wx.kind.rate! * wx.k : wx.kind.precip === 'methane' ? 0.5 * wx.kind.rate! * wx.k : 0
   }
   return s
@@ -374,7 +376,7 @@ function ambientScene(g: Game, v: SceneView): AmbientScene | null {
 /** What the world sounds like: game events → sound effects. */
 const WORLD_SOUND: Record<string, SfxId> = {
   launch: 'launch', landed: 'landing', built: 'built', facility: 'built', baseFounded: 'founded', surveyed: 'survey',
-  find: 'find', levelUp: 'levelUp', module: 'module', unloaded: 'unload', annexDone: 'good',
+  waveHit: 'storm', find: 'find', levelUp: 'levelUp', module: 'module', unloaded: 'unload', annexDone: 'good',
 }
 
 /** Play the music of the stage the colony has reached. */
@@ -722,7 +724,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
     music.fadeOut()
     if (custom) {
       const errs = blueprintStats(custom, getTier('tier1')).errors
-      if (errs.length) { showArkEditor(profile, custom, bp => { custom = bp }); return }
+      if (errs.length) { showArkEditor(profile, custom, bp => { custom = bp }, { sea: PLANETS[planetPick]?.style === 'ocean' }); return }
     }
     const planetId = planetPick === 'random' ? randomPlanetId() : planetPick
     const g = new Game({ seed, missionId: profile, arrivalIncDeg: inc, blueprint: custom ?? undefined, planetId })
@@ -736,7 +738,7 @@ function showStart(inGame = false, prevSpeed = ctl.speedIndex): void {
     showArkEditor(profile, base, bp => {
       custom = bp
       modalRoot.querySelector('.profile.sel')?.classList.add('custom')
-    })
+    }, { sea: PLANETS[planetPick]?.style === 'ocean' })
   }
 }
 
@@ -766,9 +768,9 @@ function showHelp(fromStart = false): void {
     基地預設自治，會自己蓋設施；缺東西時跳出請求，發生意外時跳出事件，讓你決定怎麼處理。<br>
     哨站越蓋越大會升格（前哨 → 聚落 → 基地 → 殖民鎮），解鎖更高級的設施（例如機器人組裝廠、無塵電子廠），也能把鄰近區域納入腹地，在那裡採冰採礦運回哨站。見基地的「發展」分頁。<br>
     6. 留意當地環境對居民的威脅，例如輻射、低溫或強風，並蓋對應的防護；也可以在軌道上建造通訊中繼、微波輸電衛星等設施支援地面。<br>
-    7. 遊戲沒有結束畫面，可以一直玩下去。主線目標見「方舟」面板的「主線」分頁。多數星球是在軌道上建造第二艘方舟：先建軌道船塢，從地面把材料送上去組裝，完工後可以出發開新一局，也可以留下；重力太強的星球則是造出能重返軌道的火箭。一路上有里程碑，例如第一個自給哨站、第一個在星球出生的孩子。<br>
+    7. 遊戲沒有結束畫面，可以一直玩下去。主線目標見「方舟」面板的「主線」分頁。多數星球是在軌道上建造第二艘方舟：先建軌道船塢，從地面把材料送上去組裝，完工後可以出發開新一局，也可以留下；有些星球的主線不同，例如造出能重返軌道的火箭，或在海上建成自給的浮動城市群。一路上有里程碑，例如第一個自給哨站、第一個在星球出生的孩子。<br>
     8. 方舟會老化：船況一年年下降，維修材料越來越要靠地面。也可以讓方舟降落成為地面基地，但會失去軌道能力（不可逆）。<br>
-    9. 每顆星球都有自己的週期性危機，例如籠罩全球的沙塵、季風或火山冬季，每隔幾百個 sol 來一次，開始前幾十個 sol 就會預警。趁這段時間加固設施、從方舟補足存量，或把養不起的人送回休眠；危機中可以照常生產，也可以停工避險。<br>
+    9. 每顆星球都有自己的週期性危機，例如籠罩全球的沙塵、季風或火山冬季，每隔幾百個 sol 來一次，開始前幾十個 sol 就會預警。趁這段時間加固設施、從方舟補足存量，或把養不起的人送回休眠；危機中可以照常生產，也可以停工避難。<br>
     10. 每座哨站對指揮部有自己的看法：答應請求、在事件中伸出援手會讓他們更信任你；拒絕、見死不救會讓他們不滿，甚至怠工、要求自治。他們也會記得你過去的決定。<br>
     ${[
       has('policy') ? '「方舟」面板的「方針」分頁可以決定全殖民地的工時、配給、檢修與機器人管理方式，每一種都有好處和代價，會一直生效到你再改。事件裡標示【長期影響】的選擇也會留下永久效果。' : '',
@@ -934,6 +936,7 @@ function runGame(g: Game, v: SceneView, arrival = false): void {
       else h.queueMilestone(m)
       return
     }
+    if (kind === 'waveHit') { const w = data as { base: { id: number }; m: number }; v.waveHit(w.base.id, w.m) }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }
@@ -1018,6 +1021,8 @@ window.addEventListener('keydown', e => {
         ? ['terrain', 'site', 'flow', 'carbon', 'ice', 'weather', 'metal', 'temperature', 'survey']
         : game.terrain.tidal
         ? ['terrain', 'site', 'sun', 'wind', 'ice', 'weather', 'metal', 'temperature', 'survey']
+        : game.terrain.ocean
+        ? ['terrain', 'site', 'depth', 'current', 'weather', 'metal', 'temperature', 'survey']
         : game.terrain.lunar
         ? ['terrain', 'site', 'light', 'ice', 'carbon', 'metal', 'weather', 'temperature', 'survey']
         : ['terrain', 'site', 'ice', 'weather', 'metal', 'temperature', 'survey']

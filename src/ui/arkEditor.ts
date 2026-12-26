@@ -11,6 +11,8 @@ export interface ArkEditorOptions {
   onClose?: () => void
   /** Sit at the side (a sheet at the bottom on phones) and leave the view behind clear. */
   docked?: boolean
+  /** The destination is an ocean world: offer what only that needs. */
+  sea?: boolean
 }
 
 /** Refit the ark before departure: modules in the slots, what goes in the holds. */
@@ -67,7 +69,7 @@ export function showArkEditor(presetId: string, start: Blueprint, done: (bp: Blu
           <h3>模組槽 <span class="muted">（點一下拆掉）</span></h3>
           <div class="ae-slots">${order.map(({ id, i }) => { const d = MODULE_MAP.get(id)!; return `<button class="ae-slot s${d.slots}" data-rm="${i}" title="${d.name}：${d.description}">${icon(d.icon)}<span>${d.name}</span></button>` }).join('')}${Array(Math.max(0, 16 - used)).fill('<i class="ae-slot empty"></i>').join('')}</div>
           <h3>可用模組</h3>
-          <div class="ae-pal">${MODULES.map(d => `<button class="ae-mod" data-add="${d.id}" title="${d.description}">${icon(d.icon)}<span><b>${d.name}</b><small>${d.short}</small><small class="num">${d.slots} 格 · ${d.massT} t · ${d.kw} kW</small></span></button>`).join('')}</div>
+          <div class="ae-pal">${MODULES.filter(d => !d.seaLanding || o.sea).map(d => `<button class="ae-mod" data-add="${d.id}" title="${d.description}">${icon(d.icon)}<span><b>${d.name}</b><small>${d.short}</small><small class="num">${d.slots} 格 · ${d.massT} t · ${d.kw} kW</small></span></button>`).join('')}</div>
         </div>
         <div>
           <h3 class="first">機庫衛星 <span class="muted">（佔艙位，抵達即部署，每顆 30 t）</span></h3>

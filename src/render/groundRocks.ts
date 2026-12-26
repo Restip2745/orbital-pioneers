@@ -32,6 +32,7 @@ const LOOKS: Record<ReturnType<typeof terrainKind>, RockLook> = {
   methaneSea: { count: 900, size: [0.3, 2.2], round: 1, tint: [2.4, 2.2, 1.95] },
   tidalLock: { count: 1300, size: [0.45, 6], round: 0.15, tint: [0.95, 0.88, 0.88] },
   lunar: { count: 1000, size: [0.4, 6], round: 0.25, tint: [1.22, 1.21, 1.19] },
+  ocean: { count: 0, size: [0.4, 1], round: 1, tint: [1, 1, 1] },
 }
 
 /** A few shapes per world, each about 1 across. */

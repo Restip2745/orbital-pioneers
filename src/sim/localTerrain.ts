@@ -18,6 +18,7 @@ import type { TileTruth } from './terrain'
  *     hundred metres high;
  *   - super-Earth (Graven f, 1.65 g): rock can't hold up steep relief and
  *     weather wears it down: low rolling hills and stream valleys;
+ *   - global ocean (Nerin h): the sea, flat: outposts float on it;
  *   - airless moon (Miren g): craters on craters, their edges softened by
  *     aeons of micrometeorites; smooth rolling highlands, nearly flat maria.
  *
@@ -71,7 +72,7 @@ function likesHigh(def: BuildingDef): boolean {
   return def.id === 'commtower' || def.scalesWith === 'wind'
 }
 
-type Kind = 'rocky' | 'superEarth' | 'iceShell' | 'methaneSea' | 'tidalLock' | 'lunar'
+type Kind = 'rocky' | 'superEarth' | 'iceShell' | 'methaneSea' | 'tidalLock' | 'lunar' | 'ocean'
 
 export function terrainKind(p: PlanetArchetype): Kind {
   if (p.style && p.style !== 'rocky') return p.style
@@ -107,7 +108,7 @@ export class LocalTerrain {
       const a = rng.range(0, Math.PI * 2), r = rng.range(minR, maxR)
       return [Math.cos(a) * r, Math.sin(a) * r]
     }
-    const craterCount = { rocky: 16, superEarth: 2, iceShell: 3, methaneSea: 2, tidalLock: 9, lunar: 30 }[this.kind]
+    const craterCount = { rocky: 16, superEarth: 2, iceShell: 3, methaneSea: 2, tidalLock: 9, lunar: 30, ocean: 0 }[this.kind]
     for (let i = 0; i < craterCount; i++) {
       // Power-law sizes: many small, a few big.
       const d = 70 + 1300 * Math.pow(rng.next(), 2.6) * (this.kind === 'rocky' ? 1 : this.kind === 'lunar' ? 0.75 : 0.6)
@@ -139,7 +140,7 @@ export class LocalTerrain {
       this.scarp = { nx: Math.cos(a), nz: Math.sin(a), off: rng.range(350, 1200), h: rng.range(30, 90) * k }
     }
     this.h0 = this.raw(0, 0)
-    const farCount = { rocky: 9, superEarth: 0, iceShell: 2, methaneSea: 0, tidalLock: 4, lunar: 14 }[this.kind]
+    const farCount = { rocky: 9, superEarth: 0, iceShell: 2, methaneSea: 0, tidalLock: 4, lunar: 14, ocean: 0 }[this.kind]
     // Their own random stream, so the near ground (and what is built on it) never depends on them.
     const far = new Rng(seed ^ 0x51f0a7b3)
     for (let i = 0; i < farCount; i++) {

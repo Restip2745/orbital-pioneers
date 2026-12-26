@@ -36,6 +36,8 @@ export interface RoadSite {
   air: boolean
   /** Out at sea there is no ground to land on: cargo is winched from the hover. */
   sea: boolean
+  /** The loading ground is a deck over the sea, drawn by whoever asks for the road. */
+  deck?: boolean
 }
 
 export interface RoadPose { pos: THREE.Vector3; dir: THREE.Vector3; up: THREE.Vector3 }
@@ -50,11 +52,13 @@ export class HaulRoad {
   /** Middle of the loading ground. */
   readonly apron: THREE.Vector3
   private readonly out0: THREE.Vector3
+  /** The outermost building on this side: where the lane to the loading ground starts. */
+  readonly edge: THREE.Vector2
 
   constructor(private readonly site: RoadSite, roadMat: THREE.Material, apronMat: THREE.Material) {
     const exit = site.away(ROAD_END_M)
     const dir = new THREE.Vector2(exit.x, exit.z).normalize()
-    const edge = outermost(site.buildings, dir)
+    const edge = this.edge = outermost(site.buildings, dir)
     const at = this.loadingGround(edge, dir)
     this.apron = new THREE.Vector3(at.x, site.ground(at.x, at.y), at.y)
     const line = site.air ? [at.clone(), new THREE.Vector2(exit.x, exit.z)] : this.route(at, new THREE.Vector2(exit.x, exit.z))
@@ -62,10 +66,10 @@ export class HaulRoad {
     if (site.air) this.liftOff()
     this.length = this.cum[this.cum.length - 1] * UNIT_M
     this.out0 = this.pts[Math.min(8, this.pts.length - 1)].clone().sub(this.pts[0]).setY(0).normalize()
-    if (!site.sea) this.meshes.push(new THREE.Mesh(this.disc(), apronMat))
+    if (!site.sea && !site.deck) this.meshes.push(new THREE.Mesh(this.disc(), apronMat))
     if (!site.air) this.meshes.push(new THREE.Mesh(this.ribbon(this.pts, true), roadMat))
     // The lane from the nearest building onto the loading ground.
-    if (!site.sea && site.buildings.length) {
+    if (!site.sea && !site.deck && site.buildings.length) {
       const n = Math.ceil(edge.distanceTo(at) / 0.15)
       const lane: THREE.Vector3[] = []
       for (let i = 0; i <= n; i++) {

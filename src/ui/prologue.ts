@@ -21,6 +21,7 @@ import { arrivalSpot } from '../render/arrival'
 import type { SceneView } from '../render/scene'
 import { PrologueStage } from '../render/prologue/stage'
 import { SpaceSet } from '../render/prologue/spaceSet'
+import { SeaSet } from '../render/prologue/seaSet'
 import { WorldsSet } from '../render/prologue/worldsSet'
 import { CryoSet } from '../render/prologue/cryoSet'
 import { BridgeSet } from '../render/prologue/bridgeSet'
@@ -93,6 +94,7 @@ export class Prologue {
   /** The fine models for the scenes inside, fetched while the ark is leaving; null when they are not there. */
   private hero: Promise<HeroKit | null> | null = null
   private cast!: Cast
+  private sea?: SeaSet
   private bridge?: BridgeSet
   private planets: (PlanetArchetype | null)[] = [...Object.values(PLANETS), null]
   private pick = 0
@@ -262,6 +264,7 @@ export class Prologue {
     panel.hidden = true
     this.editor = showArkEditor(this.mission, this.blueprint(), bp => { this.custom = bp }, {
       docked: true,
+      sea: this.planets[this.pick]?.style === 'ocean',
       onChange: bp => { if (blueprintStats(bp, getTier('tier1')).caps.slotsUsed <= 16) this.space.ark.setModules(bp.modules, true) },
       onClose: () => {
         this.editor = null
@@ -329,11 +332,16 @@ export class Prologue {
         { at: 0.5, text: '巡航級燒完了最後的燃料，在這裡和方舟分開。' },
         { at: 5, who: cap, text: p ? `那就是 ${g.planet.name}。比望遠鏡裡大得多。` : `終於看清楚了。我們叫它 ${g.planet.name}。` },
       ] },
+      // A world without land: the AGI shows what it has worked out so far.
+      ...(g.terrain.ocean ? [{ set: 'space' as const, shot: 'sea', dur: 11, enter: () => { clear(); this.sea = new SeaSet(g.planet, this.host.low); this.stage.show(this.sea, 'sea') }, lines: [
+        { at: 0.5, who: AGI, text: '還沒有人到過下面。這是我用光譜和雷達算出來的海面，不是照片。' },
+        { at: 5.6, who: cap, text: '往哪個方向看都是水。那我們的家，就得浮在海上。' },
+      ] }] : []),
       { set: 'bridge', shot: 'enter', dur: 7.5, enter: clear, lines: [{ at: 0.8, who: cap, text: '總指揮，軌道資料都在桌上。進入軌道之前，還有一件事要你決定。' + AGI_NAME + '算過了，先聽聽它的建議。' }] },
     ])
     if (this.closed) return
     clear()
-    await this.cut(() => { this.stage.show(this.bridge ?? null, 'orbit'); this.stage.free = true }, () => this.needSet('bridge'))
+    await this.cut(() => { this.stage.show(this.bridge ?? null, 'orbit'); this.stage.free = true; this.sea?.dispose() }, () => this.needSet('bridge'))
     if (this.closed) return
     this.setOrbit(g)
     this.showOrbit()

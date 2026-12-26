@@ -6,9 +6,11 @@ import { MILESTONES } from './saga'
 import { arkLandingCheck, landArk } from './landing'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import { transferToYard, moveYardCrew, yardNeed, yardProgress, segments as arkSegments, YARD_FULL_CREW } from './shipyard'
-import { buildRoute, keepTarget, launchPioneers, pioneerPlan, routesOf } from './network'
+import { buildRoute, keepTarget, launchPioneers, OVERLAND, pioneerPlan, routesOf, tileKm } from './network'
 import { answerNext, trialSites } from './nextgen'
 import { levelOf } from './hinterland'
+import { MOOR_KM } from './ocean'
+import { bigWave, crisisPeakHs, forecastsWaves, waveToll } from './waves'
 import { crisisCargo, evacuees, harden, hardenCost, readiness, type CrisisRecord } from './crisis'
 
 /**
@@ -93,9 +95,10 @@ export interface RunReport {
  *   people to spare, and plans the launch-complex chain (geothermal power,
  *   pad, fuel plant, lab, fab, chem, clean room, reactor, launch complex) plus
  *   extra fuel plants with their own power once the complex stands.
+ * sea-city: ocean worlds. robots-first, then four more outposts on open, warm, slow water, all joined by sea lanes.
  */
-export type Strategy = 'eager' | 'fuel-first' | 'robots-first' | 'ark-landing' | 'yard-early' | 'yard-late' | 'yard-robots' | 'yard-max' | 'land-early'
-export const STRATEGIES: Strategy[] = ['eager', 'fuel-first', 'robots-first', 'ark-landing', 'yard-early', 'yard-late', 'yard-robots', 'yard-max', 'land-early']
+export type Strategy = 'eager' | 'fuel-first' | 'robots-first' | 'ark-landing' | 'yard-early' | 'yard-late' | 'yard-robots' | 'yard-max' | 'land-early' | 'sea-city'
+export const STRATEGIES: Strategy[] = ['eager', 'fuel-first', 'robots-first', 'ark-landing', 'yard-early', 'yard-late', 'yard-robots', 'yard-max', 'land-early', 'sea-city']
 
 export interface AutoOptions {
   sols: number
@@ -136,16 +139,17 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   const yardPlay = rep.strategy.startsWith('yard-')
   const yardMax = rep.strategy === 'yard-max'
   const landEarly = rep.strategy === 'land-early'
+  const seaCity = rep.strategy === 'sea-city'
   let lastPioneer = -Infinity
   let landProbes = 0
   /** land-early: what the ark base plans toward its own rocket to orbit. */
   const LIFT_PLAN = ['geothermal', 'pad', 'sabatier', 'lab', 'fab', 'chem', 'geothermal', 'cleanroom', 'reactor', 'launchpad']
-  const robotsFirst = rep.strategy === 'robots-first' || rep.strategy === 'yard-robots' || yardMax
+  const robotsFirst = rep.strategy === 'robots-first' || rep.strategy === 'yard-robots' || yardMax || seaCity
   /** yard-max: an outpost already makes its own electronics. */
   const hasCleanroom = () => g.state.bases.some(b => b.buildings.some(x => x.def === 'cleanroom' && x.done))
   if (yardPlay) rep.yard = { started: {}, done: {}, from: { ark: 0, landers: 0, launch: 0 }, progress: 0, crew: 0, need: {}, levelAt: {}, reactorYears: 0 }
   /** Facilities a player aiming for the second ark plans at every outpost (each starts once unlocked and paid for). */
-  const YARD_PLAN = ['mine', 'chem', 'fab', 'lab', 'mine', 'cleanroom', 'launchpad', 'massdriver']
+  const YARD_PLAN = ['mine', 'chem', 'fab', 'lab', 'mine', 'cleanroom', 'launchpad', 'massdriver'].filter(id => g.hasBuildingDef(id))
   /** Run a player action and book the ark fuel it cost. */
   const spend = <T extends { ok: boolean }>(label: string, act: () => T): T => {
     const before = g.state.ship.stock.methalox
@@ -161,7 +165,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   const RESERVE = 600
   const canSpend = () => !frugal || g.state.ship.stock.methalox > RESERVE
   /** The power plant to add next to a fuel plant: solar, or where the sun is no use (methane-sea worlds) a river dam or wind turbine. */
-  const powerFor = (b: { col: number; row: number }) => g.planet.tidalLock
+  const powerFor = (b: { col: number; row: number }) => g.terrain.ocean ? (g.tile(b.col, b.row).heat ?? 0) > 0.3 ? 'otec' : 'wind' : g.planet.tidalLock
     // Tidally locked: the sunward edge of the twilight band runs on solar, the nightward edge on wind.
     ? (g.buildingDef('solar').solarPeakKw ?? 0) * g.solarFactor(b).factor >= g.buildingDef('wind').power * g.groundFactor(g.buildingDef('wind'), b) ? 'solar' : 'wind'
     : !g.hasBuildingDef('solar') || !g.buildingDef('solar').hidden ? 'solar'
@@ -192,6 +196,10 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     remove(id, cause)
   }
   g.onEvent = (kind, data) => {
+    if (kind === 'waveHit') {
+      const { dead } = data as { dead: number }
+      if (dead) rep.deaths['巨浪打上甲板'] = (rep.deaths['巨浪打上甲板'] ?? 0) + dead
+    }
     if (kind === 'milestone') {
       const id = (data as { id: string }).id
       rep.milestones[id] ??= Math.floor(g.sol)
@@ -214,12 +222,30 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       const want = ['protect', 'study', 'exploit'].indexOf(o.ocean)
       if (opts[want] && !opts[want].blocked) return want
     }
+    // The city holds together: its parts stay in reach of each other, off the moorings.
+    if (seaCity && ev.defId === 'sea_move') return 1
     const i = opts.findIndex(x => !x.blocked)
     return i < 0 ? 0 : i
   }
 
+  /** sea-city: open water near the first outpost, warm and slow, too deep to moor: one more part of the city. */
+  const seaSites = () => {
+    const home = g.state.bases[0]
+    const out: { col: number; row: number; score: number; blockers: string[] }[] = []
+    for (let row = 3; row < TILE_ROWS - 3; row++) for (let col = 0; col < TILE_COLS; col++) {
+      const t = g.tile(col, row)
+      if ((t.shallowKm ?? 0) <= MOOR_KM || g.baseAt(col, row)) continue
+      const a = assessSite(g, col, row)
+      if (!a || a.blockers.length) continue
+      const km = tileKm(g, col, row, home.col, home.row)
+      if (km > OVERLAND.maxKm) continue
+      out.push({ col, row, blockers: [], score: (t.heat ?? 0) * 2 - (t.curMs ?? 0) * 6 - km / 8000 })
+    }
+    return out.sort((a, b) => b.score - a.score).slice(0, 8)
+  }
+
   const foundAt = (): boolean => {
-    for (const s of topSites(g, 8)) {
+    for (const s of seaCity && g.state.bases.length ? seaSites() : topSites(g, 8)) {
       if (s.blockers.length || g.baseAt(s.col, s.row)) continue
       if (g.state.missions.some(m => m.kind === 'outpost' && m.col === s.col && m.row === s.row)) continue
       const r = spend('outpost', () => g.foundOutpost(s.col, s.row, g.suggestBaseName(), 8, 2))
@@ -261,6 +287,8 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     const cr = g.state.crisis
     if (crisisPlay === 'off') g.state.crisisNextT = Infinity
     if (cr?.phase === 'warn') crisisPops[cr.n] = g.groundPopulation()
+    // At sea sheltering is a standing order: back to work once the great waves are over.
+    if (!cr && g.terrain.ocean) for (const b of g.state.bases) b.shelter = undefined
     if (crisisPlay === 'prepare' && cr) {
       const left = (cr.start - g.state.t) / g.solSeconds
       for (const b of g.state.bases) {
@@ -268,7 +296,9 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
         if (cr.phase === 'warn' && (h.can === h.n || h.can >= 8 || left < 3)) harden(g, b)
         const r = readiness(g, b)
         if (!r) continue
-        b.shelter = !r.ok || r.hard.done < r.hard.total / 2
+        const hs = crisisPeakHs(g, b)
+        b.shelter = !r.ok || r.hard.done < r.hard.total / 2 || (hs !== undefined && waveToll(g, b, bigWave(hs).over, false).deaths > 0.3)
+        b.shelterWarned = r.ok && r.hard.done >= r.hard.total / 2 && forecastsWaves(g)
         if (left < 5) { const n = evacuees(g, b); if (n > 0) spend('evacuate', () => g.sendToStasis(b.id, n)) }
         else if (left < 40 && (!r.ok || h.can < h.n) && !holding && g.landersFree() > 0 && !g.state.missions.some(m => m.kind === 'transport' && m.baseId === b.id)) {
           const load = crisisCargo(g, b)
@@ -518,9 +548,22 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       else spend(`advice: ${adv.transport}`, () => g.transport(b.id, g.suggestTransport(b, adv.transport!, adv.waitingIds ?? [])))
     }
 
+    // sea-city: open sea lanes between the outposts, and make more floating kits once the ark's own are used.
+    if (seaCity && g.state.bases.length) {
+      const home = g.state.bases[0]
+      for (const b of g.state.bases) if (b !== home && !routesOf(g, b.id).length) buildRoute(g, home.id, b.id)
+      const sh = g.state.ship
+      // Or from the sea itself: a crew sails out of the first outpost with a kit made there.
+      if (g.state.bases.length < 5 && sh.outpostKits < 1 && home.adults >= 60 && sol() - lastPioneer > 60 && !(g.state.convoys ?? []).some(c => c.kind === 'pioneer')) {
+        const to = seaSites().find(x => !pioneerPlan(g, home.id, x.col, x.row, 8).why)
+        if (to && launchPioneers(g, home.id, to.col, to.row, g.suggestBaseName(), 8, Math.min(2, home.robots)).ok) lastPioneer = sol()
+      }
+      if (g.state.bases.length < 5 && sh.outpostKits < 1 && !sh.fabQueue.some(j => j.id === 'kit')) g.queueFab('product', 'kit')
+    }
+
     // Expand.
-    if (g.state.bases.length && g.state.bases.length < 4 && sol() - lastFound > 60 && !outpostFlying
-      && g.state.ship.outpostKits > 0 && g.state.ship.stasis >= 8 && g.landersFree() > 0 && (!frugal || g.state.ship.stock.methalox > RESERVE + 200)) {
+    if (g.state.bases.length && g.state.bases.length < (seaCity ? 5 : 4) && sol() - lastFound > 60 && !outpostFlying
+      && g.state.ship.outpostKits > 0 && g.state.ship.stasis >= 8 && g.landersFree() > 0 && (!frugal || g.state.ship.stock.methalox > (seaCity ? 250 : RESERVE + 200))) {
       if (foundAt()) lastFound = sol()
     }
 

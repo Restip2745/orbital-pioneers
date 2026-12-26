@@ -17,6 +17,7 @@ import type { Game, Result } from './game'
 import { WHO } from './game'
 import { TILE_COLS, TILE_ROWS } from './terrain'
 import { routeCost, tileKm } from './network'
+import { MOOR_KM, floats } from './ocean'
 import type { Annex, BaseState, BuildingState, Stock } from './state'
 
 const ok = (msg = ''): Result => ({ ok: true, msg })
@@ -181,7 +182,7 @@ export function annexBuildings(b: BaseState, a: Annex): BuildingState[] {
 
 export function annexPlan(g: Game, b: BaseState, col: number, row: number): { km: number; cost: Partial<Stock>; labor: number } {
   const km = tileKm(g, b.col, b.row, col, row)
-  const road = routeCost(km)
+  const road = routeCost(km, floats(g))
   const cost: Partial<Stock> = { ...road.cost }
   for (const k of Object.keys(ANNEX_DEPOT) as (keyof Stock)[]) cost[k] = Math.round(((cost[k] ?? 0) + (ANNEX_DEPOT[k] ?? 0)) * 10) / 10
   return { km, cost, labor: Math.round(road.labor + ANNEX_DEPOT_LABOR) }
@@ -205,6 +206,12 @@ export function canAnnex(g: Game, b: BaseState, col: number, row: number): strin
   if (g.baseAt(col, row)) return '那裡已經有哨站'
   const taken = annexAt(g, col, row)
   if (taken) return `已經是${annexTitle(taken.base, taken.annex)}`
+  if (floats(g)) {
+    if (b.sea?.move || b.sea?.adrift) return '哨站還沒有定位，先停穩再擴展腹地'
+    const deep = g.tileView(col, row).shallowKm
+    if (deep === undefined) return '那片海還沒有測過深度'
+    if (deep > MOOR_KM) return `海太深（最淺約 ${deep.toFixed(1)} km），沒有地方繫泊`
+  }
   const { cost } = annexPlan(g, b, col, row)
   for (const k of Object.keys(cost) as (keyof Stock)[]) if (b.stock[k] < (cost[k] ?? 0) - 1e-9) return `基地${g.stockName(k)}不足`
   return ''
@@ -286,6 +293,14 @@ export function stepAnnexes(g: Game): void {
   for (const b of g.state.bases) {
     for (const a of b.annexes ?? []) {
       const was = !!a.cut
+      if (floats(g)) {
+        // Rigs out there are moored; their outpost may not be.
+        a.km = Math.round(tileKm(g, b.col, b.row, a.col, a.row))
+        const far = regionSteps(b.col, b.row, a.col, a.row) > annexRange(g, b)
+        if (far !== !!a.far && a.done) g.log(far ? 'warn' : 'info', far ? `「${b.name}」離${g.tileName(a.col, a.row)}的腹地太遠，那裡的設備停機等候。` : `「${b.name}」回到${g.tileName(a.col, a.row)}的腹地附近，設備重新開機。`, { to: `b:${b.id}`, who: WHO.cargo })
+        a.far = far || undefined
+        if (far) { a.cut = true; continue }
+      }
       a.cut = a.done && (g.tileInStorm(a.col, a.row) || g.tileInStorm(Math.round(b.col + dCol(b.col, a.col) / 2 + TILE_COLS) % TILE_COLS, Math.round((b.row + a.row) / 2)))
       if (a.cut !== was) {
         g.log(a.cut ? 'warn' : 'info', a.cut ? `沙塵暴籠罩${annexTitle(b, a)}，車隊停駛，那裡的採集暫停。` : `${annexTitle(b, a)}恢復運作。`, {
