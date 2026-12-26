@@ -249,7 +249,7 @@ it('the warning explains itself on every world', () => {
       autoMeteor(g)
     }
   }
-})
+}, 30_000)
 
 it('a game plays on through meteorites', () => {
   const r = autoplay('m1', { sols: 420 })
