@@ -56,7 +56,7 @@ describe('field finds and hazards fit each world', () => {
       const flare = eventDef('flare')!.weight(g, b)
       const impact = eventDef('impact')!.weight(g, b)
       expect(flare > 0).toBe(g.planet.surfaceRadiation >= 0.05)
-      expect(impact > 0).toBe(g.planet.pressureKPa < 5)
+      expect(impact > 0).toBe(!!g.planet.airless)
     }
   })
 })

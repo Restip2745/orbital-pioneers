@@ -19,6 +19,7 @@ import { SeaDisc, SeaWaves } from './sea'
 import { SEA_DECK, landerFloats, seaLegs } from './seaPlatform'
 import { ConstructionSite, buildLinks, buildPiles, setRoadGround, siteLinks, type SiteSlot } from './baseSite'
 import { LandingDust } from './landingDust'
+import { MeteorFall } from './meteorFall'
 import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
 import { ARRIVAL, HOME_VIEW, arrivalLag, arrivalPose, type ArrivalPose } from './arrival'
 import { Plume } from './prologue/common'
@@ -54,6 +55,7 @@ export type Focus = { kind: 'planet' } | { kind: 'ship' } | { kind: 'tile'; col:
 const SAT_ORBITS: Record<string, { altKm: number; incDeg: number; raanDeg: number; u0: number; color: string }> = {
   relay: { altKm: 2600, incDeg: 2, raanDeg: 0, u0: 0, color: '#9fe3ff' },
   weathersat: { altKm: 6500, incDeg: 8, raanDeg: 120, u0: 2, color: '#c6b6ff' },
+  telescope: { altKm: 5200, incDeg: 60, raanDeg: 180, u0: 3, color: '#a8f0d8' },
   powersat: { altKm: 1400, incDeg: 35, raanDeg: 240, u0: 4, color: '#ffd36b' },
   mirror: { altKm: 4200, incDeg: 85, raanDeg: 60, u0: 1, color: '#ffe9a8' },
 }
@@ -688,6 +690,7 @@ export class SceneView {
     this.syncPatches()
     this.syncSea(rot)
     this.syncBreakers(realDt)
+    this.syncFalls(realDt)
     this.syncTraffic(realDt, rot)
     this.syncMissions(s.missions, gameDt, realDt)
     if (this.cine) this.stepCine(realDt)
@@ -1686,6 +1689,71 @@ export class SceneView {
     out += 35
     spray.breaker(new THREE.Vector3(-run.x * out, 6, -run.y * out), run, Math.min(240, 2 * side + 60), 1.6 * m)
     this.breakers.push(spray)
+  }
+
+  private falls: MeteorFall[] = []
+
+  /** A meteorite comes down. */
+  meteorFall(lat: number, lon: number, size: number, burst: boolean, heading: number): void {
+    const g = this.game
+    const at = this.groundPoint(lat, lon)
+    const fall = new MeteorFall(glowTexture(), size, burst, heading, { color: g.terrain.ocean ? new THREE.Color(SPRAY) : this.mapColor(at), pressureKPa: g.planet.airless ? 0 : g.state.climate.pressureKPa, gravity: g.planet.gravity, water: g.terrain.ocean })
+    fall.group.position.copy(at)
+    fall.group.quaternion.setFromUnitVectors(Y_AXIS, at.clone().normalize())
+    fall.group.scale.setScalar(this.km(0.001))
+    this.planetGroup.add(fall.group)
+    this.falls.push(fall)
+  }
+
+  private groundPoint(lat: number, lon: number): THREE.Vector3 {
+    return new THREE.Vector3(...dirFromLatLon(lat, lon)).multiplyScalar(surfaceRadius(heightAt(this.heights, lat, lon), this.game.planet.radiusKm))
+  }
+
+  private craters?: { group: THREE.Group; key: string }
+  /** The ground thrown out around fresh craters: dark where dust was blown away, bright on ice and airless rock. Seen from orbit only. */
+  private syncCraters(): void {
+    const g = this.game, list = g.state.craters ?? [], key = `${list.length}/${list[list.length - 1]?.t}`
+    if (this.craters?.key !== key) {
+      if (this.craters) {
+        this.planetGroup.remove(this.craters.group)
+        for (const x of this.craters.group.children as THREE.Mesh[]) { x.geometry.dispose(); (x.material as THREE.Material).dispose() }
+      }
+      const group = new THREE.Group()
+      for (const c of list) {
+        const p = this.groundPoint(c.lat, c.lon), up = p.clone().normalize()
+        const mesh = new THREE.Mesh(new THREE.CircleGeometry(this.km(Math.max(25, c.d * 0.25)), 32), new THREE.MeshLambertMaterial({
+          alphaMap: ejectaTexture(), color: g.planet.airless ? 0xf2f2ee : 0x2a1c16, transparent: true, opacity: g.planet.airless ? 0.6 : 0.7, depthWrite: false,
+        }))
+        mesh.position.copy(p).addScaledVector(up, 0.004)
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), up)
+        mesh.rotateZ(c.t % 6.28)
+        group.add(mesh)
+      }
+      this.planetGroup.add(group)
+      this.craters = { group, key }
+    }
+    // From close by the patch of colour would float over the hills.
+    for (const x of this.craters!.group.children) x.visible = this.planetGroup.localToWorld(x.position.clone()).distanceTo(this.camera.position) > this.km(250)
+  }
+
+  /** Is the camera close over this place? */
+  watching(base: { col: number; row: number }): boolean {
+    return this.tileWorld(base.col, base.row).distanceTo(this.camera.position) < this.km(15)
+  }
+
+  private syncFalls(dt: number): void {
+    this.syncCraters()
+    if (!this.falls.length) return
+    const px = (this.canvas.clientHeight || 800) / (2 * Math.tan((this.camera.fov * DEG) / 2))
+    for (const x of [...this.falls]) {
+      const p = this.planetGroup.localToWorld(x.group.position.clone())
+      x.group.visible = !this.occluded(p.clone().multiplyScalar(1 + this.km(3)))
+      x.update(dt, p.distanceTo(this.camera.position) / px / this.km(0.001), px * this.km(0.001), THREE.MathUtils.clamp((p.normalize().dot(SUN_DIR) + 0.05) / 0.25, 0, 1))
+      if (x.active) continue
+      this.planetGroup.remove(x.group)
+      x.dispose()
+      this.falls.splice(this.falls.indexOf(x), 1)
+    }
   }
 
   private syncBreakers(dt: number): void {
@@ -3423,6 +3491,35 @@ const MISSION_MARK: Record<string, [string, string, string]> = {
   transport: ['lander', '登陸艇', 'ship'],
   rescue: ['lander', '救援艇', '#ff9a8a'],
   airlift: ['lander', '空運', 'ship'],
+}
+
+let ejecta: THREE.CanvasTexture | undefined
+/** Splash with uneven rays, for the ground around a fresh crater. */
+function ejectaTexture(): THREE.CanvasTexture {
+  if (ejecta) return ejecta
+  const cv = document.createElement('canvas')
+  cv.width = cv.height = 128
+  const x = cv.getContext('2d')!
+  x.fillStyle = '#000'
+  x.fillRect(0, 0, 128, 128)
+  x.globalCompositeOperation = 'lighter'
+  const blob = (r: number, a: number) => {
+    const f = x.createRadialGradient(64, 64, 0, 64, 64, r)
+    f.addColorStop(0, `rgba(255,255,255,${a})`)
+    f.addColorStop(1, 'rgba(255,255,255,0)')
+    x.fillStyle = f
+  }
+  blob(30, 1)
+  x.fillRect(0, 0, 128, 128)
+  for (let i = 0; i < 17; i++) {
+    const a = i * 2.4, r = 34 + ((i * 37) % 28), w = 0.05 + ((i * 13) % 7) * 0.012
+    blob(r, 0.6)
+    x.beginPath()
+    x.moveTo(64, 64)
+    x.arc(64, 64, r, a - w, a + w)
+    x.fill()
+  }
+  return (ejecta = new THREE.CanvasTexture(cv))
 }
 
 /** Redraws of the markers in use, for when the HUD's look changes. */

@@ -28,6 +28,8 @@ export interface CrisisDef {
   /** Output of power plants by what they scale with (heat engines, turbines). */
   power?: Record<string, number>
   art: string
+  /** It comes from space, where a telescope sees it sooner. */
+  sky?: boolean
   /** The decision that comes up part-way through. */
   mid: { title: string; text: string; act: string; actDone: string; cut: string }
 }
@@ -98,7 +100,7 @@ export const CRISES: CrisisDef[] = [
     cause: '米倫 g 每年會穿過一顆老彗星沿路留下的碎屑帶。別的星球有大氣把碎屑燒成流星，這裡的每一顆都會打到地面。',
     sign: '望遠鏡看到前方軌道上的碎屑反射出一條微光，軌道和那顆彗星完全吻合',
     effects: ['碎屑不停撞擊地表：管線、散熱板和艙殼更容易故障', '面板被打出坑洞、蓋上岩塵：太陽能 −15%', '在戶外工作的人更容易出意外，覆土底下則很安全'],
-    sols: 20, every: 365, solar: 0.85, wear: 17, art: 'impact',
+    sols: 20, every: 365, solar: 0.85, wear: 17, art: 'impact', sky: true,
     mid: {
       title: '主散熱板被打穿了',
       text: '一顆不到一公分的碎屑貫穿了主散熱板，冷卻液正噴向真空。真空裡只有散熱板能把熱排掉，再漏下去，電源就得降載。',

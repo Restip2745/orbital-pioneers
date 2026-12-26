@@ -1,4 +1,5 @@
 import { eventStage } from '../render/eventStage'
+import { meteorView, orderMeteor, spreadStores } from '../sim/meteor'
 import { crisisCargo, crisisDef, evacuees, harden, sheltering } from '../sim/crisis'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
 import { defaultShares, leftOf, moveShare, release } from '../sim/budget'
@@ -6,6 +7,7 @@ import { budgetPanel, budgetView, regimeCard } from './economy'
 import { introBody, introView } from './intro'
 import { nightOk, turnSols } from '../sim/longnight'
 import { introducer, unlocked, type FeatureId } from '../sim/unlock'
+import { meteorCard, meteorDialog } from './meteor'
 import { crisisCard, crisisRow, crisisSols, crisisView, policyPanel, unprepared } from './crisis'
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
@@ -100,10 +102,13 @@ type FabView = 'make' | 'sat' | 'module'
 type Drawer = 'left' | 'right' | 'log' | 'missions'
 /** Narrow screens (phones, small tablets in portrait) use the dock + drawer layout. */
 const PHONE_QUERY = '(max-width: 820px), (max-height: 500px)'
-type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift' | 'crisis' | 'budget' | 'intro' | 'study' | 'next'
+type DialogKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'build' | 'request' | 'event' | 'rescue' | 'storm' | 'stormnew' | 'pioneer' | 'migrate' | 'airlift' | 'uplift' | 'crisis' | 'meteor' | 'budget' | 'intro' | 'study' | 'next'
 
 /** Dialogs the game opens on its own announce themselves; the rest just open. */
-const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm', crisis: 'alarm', intro: 'event', study: 'event', next: 'event' }
+const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', request: 'request', rescue: 'alarm', storm: 'alarm', stormnew: 'storm', crisis: 'alarm', meteor: 'alarm', intro: 'event', study: 'event', next: 'event' }
+
+/** How long the player watches a meteorite strike before the report comes up. */
+const STRIKE_MS = 3200
 
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
@@ -207,6 +212,8 @@ export class Hud {
   private crisisEl: HTMLElement
   /** The countdown card, recomputed at most twice a second (readiness is not free). */
   private crisisAt = -1
+  /** When a meteorite struck, real time; 0 = none being shown. */
+  private strikeAt = 0
   private feedEl: HTMLElement
   /** The goal card is expanded (remembered per browser). */
   private goalOpen = true
@@ -737,6 +744,8 @@ export class Hud {
         break
       }
       case 'crisis': this.openCrisis(false); break
+      case 'meteor': this.openMeteor(false); break
+      case 'meteordo': this.meteorAction(arg); break
       case 'crharden': case 'crship': case 'crevac': case 'crshelter': case 'crwindow': case 'crpower': {
         const b = g.state.bases.find(x => x.id === Number(arg))
         if (b) this.crisisAction(a, b)
@@ -771,8 +780,9 @@ export class Hud {
       case 'introopen': {
         const d = this.dialog
         this.closeDialog()
-        if (arg === 'requests' || arg === 'policy') {
-          this.leftTab = arg
+        if (arg === 'requests' || arg === 'policy' || arg === 'telescope') {
+          this.leftTab = arg === 'telescope' ? 'fab' : arg
+          if (arg === 'telescope') this.fabView = 'sat'
           this.renderLeft()
           this.showDrawer('left')
         } else if (d) {
@@ -885,6 +895,25 @@ export class Hud {
     this.openDialog('crisis', at.col, at.row, { reqId: end ? 1 : 0 })
   }
 
+  /** The meteorite dialog: the one coming and what to do about it, or what the last one did. */
+  private openMeteor(hit: boolean): void {
+    const s = this.game.state
+    const b = s.bases.find(x => x.id === (hit ? s.meteorLast : s.meteor)?.baseId)
+    if (!b || !meteorDialog(this.game, hit)) return
+    this.view.select({ col: b.col, row: b.row })
+    this.openDialog('meteor', b.col, b.row, { reqId: hit ? 1 : 0 })
+  }
+
+  private meteorAction(a: string): void {
+    const g = this.game
+    const why = a === 'spread' ? spreadStores(g) : orderMeteor(g, a === 'cover' || a === 'evac' ? a : undefined)
+    if (why) this.toast(why, 'bad')
+    else this.ctl.sound('good')
+    if (this.dialog) this.renderDialog()
+    this.crisisAt = -1
+    this.render(true)
+  }
+
   private crisisAction(a: string, b: BaseState): void {
     const g = this.game
     if (a === 'crharden') {
@@ -914,6 +943,10 @@ export class Hud {
     this.render(true)
   }
 
+  get watchingStrike(): boolean {
+    return this.strikeAt > 0
+  }
+
   /** Show the oldest open supply request, if nothing else is open. */
   private checkRequests(): void {
     if (this.dialog || overlayUp()) return
@@ -931,6 +964,19 @@ export class Hud {
     if (news) {
       g.state.crisisNews = undefined
       this.openCrisis(news === 'end')
+      if (this.dialog) return
+    }
+    // A meteorite: seen coming, likelier than before, or come down.
+    const rock = g.state.meteorNews
+    if (rock) {
+      // The fall itself is seen first, then the report comes in.
+      if (rock === 'hit') {
+        this.strikeAt ||= performance.now()
+        if (performance.now() - this.strikeAt < STRIKE_MS) return
+        this.strikeAt = 0
+      }
+      g.state.meteorNews = undefined
+      this.openMeteor(rock === 'hit')
       if (this.dialog) return
     }
     // A storm bearing down on a recon team: pull out or stay?
@@ -1026,7 +1072,7 @@ export class Hud {
     const sh = g.state.ship
     const v = g.tileView(d.col, d.row)
     const base = g.baseAt(d.col, d.row)
-    const crisis = d.kind === 'crisis' ? crisisView(g, d.reqId === 1) : null
+    const crisis = d.kind === 'crisis' ? crisisView(g, d.reqId === 1) : d.kind === 'meteor' ? meteorDialog(g, d.reqId === 1) : null
     const place = d.kind === 'crisis' || d.kind === 'budget' || d.kind === 'study' || d.kind === 'next' ? esc(g.planet.name) : base ? `${esc(base.name)} · ${g.tileName(d.col, d.row)}` : `區域 ${g.tileName(d.col, d.row)}`
     let title = '', desc = '', body = '', confirm = '', disabled = false, buttons = ''
     /** Button labels follow one rule: the main action names verb + object, backing out is 取消, putting off is 稍後再說, and a dialog with nothing to decide just says 知道了. */
@@ -1060,6 +1106,12 @@ export class Hud {
       body = v.body
       speaker = v.speaker
       buttons = v.buttons || ' '
+    } else if (d.kind === 'meteor') {
+      title = crisis?.title ?? '隕石警報已經解除'
+      desc = crisis?.desc ?? ''
+      speaker = d.reqId === 1 && base ? g.peopleAt(base.id).find(p => /技師|維修|工程/.test(p.role)) ?? g.manager(base) : AGI
+      body = crisis?.body ?? ''
+      buttons = d.reqId === 1 || !crisis ? gotIt : '<button class="primary" data-action="dlgclose">繼續</button>'
     } else if (d.kind === 'crisis') {
       title = crisis?.title ?? '危機已經過去'
       desc = crisis?.desc ?? ''
@@ -1349,7 +1401,7 @@ export class Hud {
     }
     if (['probe', 'recon', 'outpost', 'transport', 'request', 'build', 'uplift', 'airlift'].includes(d.kind)) body += launchWeather(g, d.col, d.row)
     // Dead ends (nothing left to decide) offer only 知道了; dialogs that must be answered have no 取消.
-    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis', 'budget', 'intro', 'study', 'next'].includes(d.kind)
+    const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis', 'meteor', 'budget', 'intro', 'study', 'next'].includes(d.kind)
     const cancel = mustAnswer || buttons === gotIt ? '' : '<button data-action="dlgclose">取消</button>'
     const action = buttons || (confirm ? `<button class="primary" data-action="${d.kind}" ${disabled ? 'disabled' : ''}>${confirm}</button>` : '')
     const kits = d.kind === 'outpost' ? ` · 前哨套件 ${sh.outpostKits}` : d.kind === 'probe' ? ` · 探測器 ${sh.probes}` : ''
@@ -1816,9 +1868,9 @@ export class Hud {
     } else if (this.fabView === 'sat') {
       const up = g.tier.orbital.filter(f => sh.facilities.includes(f.id))
       body = `${up.length ? `<div class="hint">運作中：${up.map(f => `<a class="unitlink" data-action="focusunit" data-arg="sat:${f.id}" title="鏡頭跟隨" data-tip="${esc(f.name)}|${esc(f.description)}">${icon('orbit')} ${f.name}</a>`).join('、')}</div>` : ''}
-        ${g.tier.orbital.filter(f => !up.includes(f)).map(f => {
+        ${g.tier.orbital.filter(f => !up.includes(f) && (!f.telescope || unlocked(g, 'telescope'))).map(f => {
           const queued = sh.fabQueue.some(j => j.kind === 'facility' && j.id === f.id)
-          return `<div class="card build"><div class="title"><b>${f.name}</b>${queued ? '<span class="muted">已排入</span>' : lineBtn('facility', f.id, 'assembly', '建造')}</div><div class="desc">${f.description}</div>${chips(f.cost, 0, `${f.buildSols} sol`, `耗電 ${f.shipPower} kW`)}</div>`
+          return `<div class="card build"><div class="title"><b>${f.name}</b>${queued ? '<span class="muted">已排入</span>' : lineBtn('facility', f.id, 'assembly', '建造')}</div><div class="desc">${f.description}</div>${chips(f.cost, f.electronics, `${f.buildSols} sol`, `耗電 ${f.shipPower} kW`)}</div>`
         }).join('')}`
     } else {
       const bulk = BULK_KEYS.reduce((a, k) => a + sh.stock[k], 0)
@@ -2127,6 +2179,7 @@ export class Hud {
       const say = id === 'relay' ? `中繼鏈路正常，${linked > cutOff.length ? `${linked - cutOff.length} 座哨站在線，` : ''}地面機器人隨時都有${AGI_NAME}協助。${cutOff.length ? `${cutOff.map(b => `「${b.name}」`).join('、')}因為天災暫時斷網，機器人先用本地模型工作。` : ''}`
         : id === 'weathersat' && !g.hasStorms ? '太陽活動監看中，各地天氣和太陽粒子事件能預報 6 sol。'
         : id === 'weathersat' ? `全球雲圖更新中，${obs ? `目前追蹤 ${obs} 場沙塵暴` : '目前沒有看到沙塵暴'}，沙塵暴可提前 ${g.stormLead} sol 預警，各地天氣能預報 6 sol。`
+        : def.telescope ? `巡天進行中，${meteorView(g) ? '正在追蹤一顆靠近的隕石。' : g.state.craters?.length ? `已記錄 ${g.state.craters.length} 個新隕石坑，沒有隕石會落在哨站附近。` : '沒有隕石會落在哨站附近。'}`
         : id === 'powersat' ? `微波輸電運作中，總功率 ${f0(def.beamedPowerKw ?? 0)} kW，分給有整流天線的哨站。`
         : `${def.name}運作正常。`
       return `${head(def.name, '運作中的軌道設施')}<div class="panel-body">
@@ -2205,6 +2258,7 @@ export class Hud {
       <div class="mt-1">${isBase ? `<span class="muted">${g.tileName(col, row)}</span> ` : ''}
       ${v.surveyed ? '<span class="badge good">地面已確認</span>' : v.scan > 0 ? `<span class="badge">軌道掃描 ${pct(v.scan)}</span>` : '<span class="badge warn">未測繪</span>'}
       ${v.polarCap ? '<span class="badge">極冠</span>' : ''}
+      ${(g.state.craters ?? []).filter(c => { const t = Terrain.tileAt(c.lat, c.lon); return t.col === col && t.row === row }).slice(-1).map(c => `<span class="badge" data-tip="新隕石坑|${Math.round((g.state.t - c.t) / g.solSeconds)} sol 前砸出來的，直徑約 ${c.d} 公尺。">新隕石坑</span>`).join('')}
       ${base ? `<span class="badge lvl" data-tip="哨站等級|${esc(levelTip(base))}">Lv${levelOf(base)} ${levelDef(base).name}</span>` : ''}
       ${!base && annexAt(g, col, row) ? `<span class="badge good">${esc(annexTitle(annexAt(g, col, row)!.base, annexAt(g, col, row)!.annex))}</span>` : ''}
       ${base ? (() => {
@@ -2838,6 +2892,8 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     if (nReq) return { ic: 'handshake', label: '回應請求', sub: `${nReq} 件等你決定`, arg: 'requests', cls: 'warn' }
     const sos = (s.stranded ?? []).find(st => st.crew + st.colonists > 0 && !s.missions.some(m => m.rescueId === st.id))
     if (sos) return { ic: 'risk', label: '救援受困人員', sub: `${sos.crew + sos.colonists} 人在 ${g.tileName(sos.col, sos.row)}`, arg: `rescue:${sos.id}`, cls: 'bad' }
+    const rock = meteorView(g)
+    if (rock && !rock.m.order) return { ic: 'risk', label: '應對隕石', sub: `「${rock.b.name}」可能被擊中`, arg: 'meteor', cls: 'warn' }
     // A crisis in sight: get every outpost ready first.
     if (s.crisis) {
       const n = unprepared(g).length
@@ -2865,7 +2921,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
 
   private doNext(arg: string): void {
     const [k, v] = arg.split(':')
-    if (k === 'crisis') {
+    if (k === 'meteor') {
+      this.openMeteor(false)
+    } else if (k === 'crisis') {
       this.openCrisis(false)
     } else if (k === 'requests' || k === 'orbit' || k === 'saga') {
       this.leftTab = k
@@ -3082,7 +3140,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const now = performance.now()
     if (this.crisisAt >= 0 && now - this.crisisAt < 500) return
     this.crisisAt = now
-    const html = crisisCard(this.game)
+    const html = meteorCard(this.game) + crisisCard(this.game)
     this.crisisEl.hidden = !html
     this.set(this.crisisEl, html)
   }
