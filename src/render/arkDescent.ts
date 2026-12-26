@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { buildStandingArk, scorch, type StandingArk } from './arkLanded'
 import { LandingDust } from './landingDust'
+import { ArkDeck, SEA_DECK } from './seaPlatform'
 
 /**
  * The ark's landing, played as a short scene once the player commits to it.
@@ -17,6 +18,10 @@ import { LandingDust } from './landingDust'
  *   29.5      the descending ark is swapped for the base model (same pose)
  *   34        the scene ends and the view goes to the new base
  *
+ * On an ocean world (`sea`) it cuts the engine over the water, drops in and bobs
+ * up again; the folded deck opens round its foot, then the columns lift ship and
+ * deck clear of the waves. See CINE_SEA.
+ *
  * Everything here lives in a metre frame on the landing site (+Y up along the
  * ground normal, the ark's foot at the origin). The camera path is given in
  * the same frame.
@@ -32,6 +37,14 @@ export const CINE = {
   swap: 29.5,
   end: 34,
 }
+
+/** The same for a landing at sea: the deck opens, then rises. */
+export const CINE_SEA: typeof CINE = { ...CINE, tiltEnd: 41, swap: 41.5, end: 45 }
+/** When the deck unfolds, the ark's legs come down on it, the columns slide out, and it all rises. */
+const UNFOLD = { from: 30.2, flat: 33.6, legs: 35, out: 35.2, up: 41 }
+/** How deep the foot rides before the ballast goes out, and how high it ends, m. */
+const AFLOAT_M = -15
+const DECK_M = SEA_DECK * 60
 
 /** Metres per ship unit (the orbit model is about 1.1 units ≈ 400 m). */
 const SHIP_M = 360
@@ -71,6 +84,8 @@ export interface DescentOptions {
   /** Orbital speed and the share the engine kills, m/s (for the readout). */
   vOrbit: number
   dvEngine: number
+  /** It comes down on the sea. */
+  sea?: boolean
 }
 
 const bez = (a: THREE.Vector3, c: THREE.Vector3, b: THREE.Vector3, u: number) =>
@@ -133,6 +148,9 @@ export class ArkDescent {
   private readonly mark: THREE.Mesh
   readonly dust: LandingDust
   private kicked = false
+  private readonly deck: ArkDeck | null = null
+  /** When things happen in this landing. */
+  readonly time: typeof CINE
   /** The engine is firing (for the scene's light on the ground). */
   burning = false
 
@@ -141,6 +159,13 @@ export class ArkDescent {
     this.ark = buildStandingArk(o.modules, o.slotsOf, o.hard)
     this.ark.group.scale.setScalar(SHIP_M)
     this.group.add(this.ark.group)
+    this.time = o.sea ? CINE_SEA : CINE
+    if (o.sea) {
+      this.deck = new ArkDeck()
+      this.deck.group.scale.setScalar(60 / SHIP_M)
+      this.deck.set(0, 0)
+      this.ark.group.add(this.deck.group)
+    }
     // Plasma sheath at the leading (engine) end, and the bow shock around it.
     this.plasma = new THREE.Sprite(new THREE.SpriteMaterial({ map: o.glow, color: 0xffb070, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
     this.plasma.visible = false
@@ -172,7 +197,7 @@ export class ArkDescent {
     this.mark.scale.setScalar(SHIP_M)
     this.mark.visible = false
     this.group.add(this.mark)
-    this.dust = new LandingDust({ color: o.dustColor, pressureKPa: o.pressureKPa, gravity: o.gravity })
+    this.dust = new LandingDust({ color: o.dustColor, pressureKPa: o.pressureKPa, gravity: o.gravity, water: o.sea })
     this.dust.group.scale.setScalar(DUST_SCALE)
     this.group.add(this.dust.group)
   }
@@ -181,6 +206,13 @@ export class ArkDescent {
   private travelled(t: number): number {
     const tau = THREE.MathUtils.clamp((t - CINE.start) / (CINE.touch - CINE.start), 0, 1)
     return this.path.length * (1 - (1 - tau) ** 3)
+  }
+
+  /** Height of the ark's foot over the still sea after it dropped in, m: under, up, and settling; later lifted by the columns. */
+  private seaLift(t: number): number {
+    const s = Math.max(0, t - CINE.touch)
+    const bob = smooth(0, 0.9, s) * (AFLOAT_M * (1 - Math.exp(-2 * s)) - 24 * Math.exp(-0.7 * s) * Math.sin(1.6 * s))
+    return bob + (DECK_M - AFLOAT_M) * smooth(UNFOLD.out, UNFOLD.up, t)
   }
 
   /**
@@ -200,9 +232,17 @@ export class ArkDescent {
     const a = this.ark
     a.group.position.copy(p)
     a.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), nose)
-    a.group.visible = t < CINE.swap && t >= CINE.start
-    a.setLegs(smooth(900, 350, alt))
-    a.setTilt(this.o.hard ? smooth(CINE.touch, CINE.tiltEnd, t) : 0)
+    a.group.visible = t < this.time.swap && t >= CINE.start
+    if (this.deck) {
+      a.group.position.y += this.seaLift(t)
+      // Rocking on the swell until the deck stands clear of it.
+      const rock = smooth(CINE.touch, CINE.touch + 1, t) * (1 - smooth(UNFOLD.out, UNFOLD.up, t)) * (0.02 + 0.05 * Math.exp(-0.5 * Math.max(0, t - CINE.touch)))
+      a.group.rotateX(Math.sin(t * 0.9) * rock)
+      a.group.rotateZ(Math.sin(t * 0.7 + 1) * rock)
+      this.deck.set(smooth(UNFOLD.from, UNFOLD.flat, t), smooth(UNFOLD.flat, UNFOLD.out + 1, t))
+      a.setLegs(smooth(UNFOLD.from + 1.5, UNFOLD.legs, t))
+    } else a.setLegs(smooth(900, 350, alt))
+    a.setTilt(this.o.hard ? smooth(this.deck ? UNFOLD.legs : CINE.touch, this.time.tiltEnd, t) : 0)
     a.ring.rotation.z = Math.max(0, 1 - (t - CINE.start) / 18) * t * 0.4
 
     // Heat: plasma over the middle of the entry, only where there is air.
@@ -254,9 +294,9 @@ export class ArkDescent {
     const strength = burning ? THREE.MathUtils.clamp(1 - alt / 700, 0, 1) ** 1.4 : 0
     if (down && !this.kicked) {
       this.kicked = true
-      this.dust.kick(4.5)
+      this.dust.kick(this.deck ? 2.4 : 4.5)
     }
-    this.mark.visible = alt < 200 || down
+    this.mark.visible = !this.deck && (alt < 200 || down)
     ;(this.mark.material as THREE.MeshBasicMaterial).opacity = down ? 1 : smooth(200, 20, alt)
     const at = new THREE.Vector2(p.x / DUST_SCALE, p.z / DUST_SCALE)
     if (dt > 0) this.dust.update(dt, strength, at, pxPerMetre * DUST_SCALE, light)
@@ -268,8 +308,9 @@ export class ArkDescent {
     let caption = ''
     if (t < CINE.turnEnd) caption = '轉向：引擎朝前'
     else if (t < CINE.cut) caption = '脫離軌道點火'
+    else if (down && this.deck) caption = t < UNFOLD.from ? '落海' : t < UNFOLD.out ? '平台展開' : t < UNFOLD.up ? '排出壓艙水，平台升起' : this.o.hard ? '重落地' : '著陸成功'
     else if (down) caption = t < CINE.touch + 2.5 ? '觸地' : this.o.hard ? '重落地' : '著陸成功'
-    else if (alt < 900 && alt > 300) caption = '著陸腿展開'
+    else if (alt < 900 && alt > 300) caption = this.deck ? '準備落海' : '著陸腿展開'
     else if (entryK < 0.86) caption = this.air ? '大氣進入：隔熱盾在前' : '無大氣：主引擎全程減速'
     else caption = '動力下降'
     const fade = t < CINE.cut ? smooth(CINE.cut - 0.4, CINE.cut, t) : 1 - smooth(CINE.cut, CINE.start, t)
@@ -290,8 +331,9 @@ export class ArkDescent {
     const settle = smooth(this.path.length - 3000, this.path.length, d)
     const look = mid.lerp(REST_LOOK, settle * 0.6)
     // A slow dolly toward the site while it comes down.
-    const k = smooth(CINE.start, CINE.end, t)
-    const pos = CAM.clone().multiplyScalar(1 - 0.25 * k).setY(CAM.y + 40 * k)
+    const k = smooth(CINE.start, this.time.end, t)
+    // At sea closer in: the deck opening is small beside the ship.
+    const pos = CAM.clone().multiplyScalar(1 - (this.deck ? 0.55 : 0.25) * k).setY(CAM.y + 40 * k)
     if (t > CINE.touch && t < CINE.touch + 1.6) {
       const s = (1 - (t - CINE.touch) / 1.6) * 6
       pos.x += Math.sin(t * 61) * s

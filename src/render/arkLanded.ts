@@ -192,12 +192,13 @@ function placeRod(m: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, r: number):
  * ground airlocks where the base's walkway tubes come in. Ship units; the base
  * scales it into building units.
  */
-export function buildLandedArk(modules: string[], slotsOf: (id: string) => number, hard: boolean): THREE.Group {
+export function buildLandedArk(modules: string[], slotsOf: (id: string) => number, hard: boolean, afloat = false): THREE.Group {
   const ark = buildStandingArk(modules, slotsOf, hard)
   ark.setLegs(1)
   ark.setTilt(1)
   const g = ark.group
-  g.add(scorch())
+  // At sea it stands on the deck it brought along, which the engine never touched.
+  if (!afloat) g.add(scorch())
   g.add(gantry())
   for (let i = 0; i < 4; i++) g.add(airlock(i * Math.PI / 2))
   return g

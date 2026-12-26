@@ -12,7 +12,7 @@ import type { Person } from './roster'
 import { REFORM } from './regime'
 import { AGI } from '../data/agi'
 
-export type FeatureId = 'requests' | 'lift' | 'policy' | 'sharing' | 'network' | 'night'
+export type FeatureId = 'requests' | 'lift' | 'policy' | 'sharing' | 'network' | 'night' | 'afloat'
 type Stored = Exclude<FeatureId, 'lift'>
 
 /** People on the ground before standing policies are worth setting. */
@@ -37,6 +37,8 @@ interface Feature {
 /** In the order they are introduced when several are due. */
 export const FEATURES: Feature[] = [
   { id: 'requests', due: g => g.state.bases.length > 0 && !g.state.ship.landed, base: newest, crew: AGI.role },
+  // Ocean worlds: staying in place, drifting, moving house.
+  { id: 'afloat', due: g => g.terrain.ocean && g.state.bases.some(b => g.state.t - b.founded > g.solSeconds), base: newest, crew: '領航|船長|大副' },
   // The first long night is drawing in on an outpost (worlds that turn slowly).
   { id: 'night', due: g => !!benighted(g), base: benighted, crew: AGI.role },
   {

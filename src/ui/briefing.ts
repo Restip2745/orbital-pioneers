@@ -58,6 +58,7 @@ export function briefingPages(g: Game): BriefingPage[] {
   const tidal = p.tidalLock
   const well = p.liftoff
   const moon = g.terrain.lunar
+  const sea = g.terrain.ocean
   const turn = turnSols(g)
   const [cold, hot] = tempSpan(g).map(k => Math.round(k - 273.15))
   const [shellMin, shellMax] = p.terrain.shellKm ?? [5, 30]
@@ -92,7 +93,7 @@ export function briefingPages(g: Game): BriefingPage[] {
       title: `我們對 ${esc(p.name)} 的了解`,
       agi: true,
       say: `你們還在睡的時候，我用望遠鏡看了它好幾個月，大的輪廓已經清楚：${esc(p.description)}
-        但是地表細節幾乎還是空白。哪裡有冰、哪裡平坦、地面撐不撐得住基地，現在都只是推測。之後我每次估算，都會告訴你把握有多大。`,
+        但是${sea ? '海面以下幾乎還是空白。哪裡夠淺、哪裡有熱泉、海流有多快' : '地表細節幾乎還是空白。哪裡有冰、哪裡平坦、地面撐不撐得住基地'}，現在都只是推測。之後我每次估算，都會告訴你把握有多大。`,
       body: `<h3>已經確定</h3>
         <div class="bf-grid">
           ${cell('planet', '半徑', `${n0(p.radiusKm)} km`)}
@@ -102,13 +103,15 @@ export function briefingPages(g: Game): BriefingPage[] {
           ${cell('oxygen', '大氣', airCell)}
           ${cell('radiation', '地表輻射', `${p.surfaceRadiation} mSv/日`, p.surfaceRadiation > 0.1 ? 'warn' : undefined)}
           ${cell('sun', '日照', `地球的 ${Math.round(p.insolation * 100)}%`)}
-          ${well ? cell('ice', '水', `地下處處有水，極區（緯度 ${p.terrain.polarCapLat}° 以上）有冰冠`) : tidal ? cell('ice', '水冰', '夜面整片冰川，日面幾乎沒有') : ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : methane ? cell('fuel', '液體', '極區有甲烷海，赤道有沙丘') : moon ? cell('ice', '水冰', '只在極區照不到太陽的坑底') : cell('ice', '水冰', iceHint)}
+          ${sea ? cell('depth', '海洋', '覆蓋全球，平均深 4 到 5 km，沒有陸地') : well ? cell('ice', '水', `地下處處有水，極區（緯度 ${p.terrain.polarCapLat}° 以上）有冰冠`) : tidal ? cell('ice', '水冰', '夜面整片冰川，日面幾乎沒有') : ice ? cell('depth', '冰殼', `${shellMin}–${shellMax} km，底下是海洋`) : methane ? cell('fuel', '液體', '極區有甲烷海，赤道有沙丘') : moon ? cell('ice', '水冰', '只在極區照不到太陽的坑底') : cell('ice', '水冰', iceHint)}
         </div>
         <h3>目前的了解程度</h3>
         ${meter('軌道測繪', scanned, `${Math.round(scanned * 100)}%`)}
         ${meter('地面確認', surveyed ? Math.min(1, surveyed / 25) : 0, surveyed ? `${surveyed} 個區域` : '尚無')}
         ${meter('天氣觀測', g.hasWeatherSat ? 0.6 : 0.05, g.hasWeatherSat ? '氣象衛星運作中' : '只能從軌道上看')}
-        <div class="hint">${well
+        <div class="hint">${sea
+          ? `濃厚的大氣擋掉了幾乎所有輻射粒子，外面的氣壓也和地球差不多。但是空氣裡沒有氧氣，也沒有臭氧層，紫外線很強，出門要戴呼吸器、穿防護衣。水和溫暖到處都有，難的是金屬、甲板空間和電：哨站浮在海上，停電就會跟著海流漂走。暖海上空的氣旋沒有陸地可以消耗，會持續好幾週。`
+          : well
           ? `強磁場加上濃厚的大氣，地表輻射幾乎只剩背景值；不必穿加壓衣，戴呼吸器就能出門，居住艙和外面同壓。麻煩的是重力：人在 ${(p.gravity / 9.81).toFixed(2)} g 下做事慢、容易勞損，機器人不受影響。低軌道速度約 ${n0(circularSpeed(p, s.orbit.altKm) / 1000)} km/s，化學火箭根本爬不出去，只有核熱引擎做得到，而且非常貴。濕重的空氣常常形成雷暴，地函很熱，地震頻繁，地熱很淺。`
           : tidal
           ? `它潮汐鎖定在紅矮星旁，一面永遠白天、一面永遠黑夜。日面恆星永不落下，地表約 ${Math.round(tidal.substellarK - 273.15)} °C，還有閃焰直射；夜面永遠照不到光，冰封在 ${Math.round(tidal.nightK - 273.15)} °C 的冰川下。只有中間寬約 ${tidal.bandDeg * 2}° 的晨昏帶住得了人：靠日面那側有陽光、缺水，靠夜面那側有冰、沒有陽光。夜面的冷空氣不停越過晨昏線吹向日面，風勢一強就成了暴風，會擋住登陸和車隊、吹斷輸電線。`
@@ -129,7 +132,11 @@ export function briefingPages(g: Game): BriefingPage[] {
         先派探測器或偵查隊確認地面，再決定在哪裡建第一座前哨。最後怎麼做，由你決定。`,
       body: `<ol class="bf-steps">
           <li>${icon('scan')}<span><b>從軌道測繪</b><small>把時間加快，方舟每繞一圈就照亮一條地表。</small></span></li>
-          ${well
+          ${sea
+            ? `<li>${icon('target')}<span><b>找候選海域</b><small>打開「深度」和「海流」地圖：水深 3 km 以內的地方可以下錨，不會漂走，也採得到熱泉礦；其他地方要選海流慢、海面暖的，用溫差發電。</small></span></li>
+          <li>${icon('probe')}<span><b>確認水深</b><small>從軌道估的深度會差半公里左右。投放探測器或派偵查隊，才知道錨抓不抓得到底、有沒有熱泉。</small></span></li>
+          <li>${icon('power')}<span><b>電先留給定位</b><small>停電的哨站會漂走。漂浮的哨站也可以主動搬遷，避開氣旋或換到更好的海域。</small></span></li>`
+            : well
             ? `<li>${icon('target')}<span><b>找方舟的落腳處</b><small>打開「登陸適性」地圖：方舟需要 6° 以下的平地和堅硬的地基，附近最好有水和金屬。</small></span></li>
           <li>${icon('probe')}<span><b>確認地面，然後讓方舟降落</b><small>探測器不用燃料，先用它確認地面。登陸艇只夠跑幾趟，與其來回運補，不如早點讓方舟整艘落地，所有休眠者在地面醒來。</small></span></li>
           <li>${icon('house')}<span><b>從地面擴張</b><small>落地後用拓荒隊和車隊路線往外開新哨站；地熱、風力和核能撐起電力，最後在殖民鎮造核熱火箭，重新回到軌道。</small></span></li>`

@@ -28,6 +28,8 @@ export interface ModuleDef {
   /** Full-power years of reactor fuel the cartridge holds. */
   reactorYears?: number
   bays?: number
+  /** Lets the ark come down on the sea and stay afloat; only offered on ocean worlds. */
+  seaLanding?: boolean
   /** Landers that come with the module. */
   landers?: number
   /** Food grown per sol (t) and water it uses. */
@@ -127,6 +129,11 @@ export const MODULES: ModuleDef[] = [
     id: 'shield', name: '屏蔽艙', short: '船員劑量 −60%', icon: 'shield', slots: 1, massT: 200, kw: 5,
     description: '水牆與聚乙烯包覆的生活艙，船員在軌道上的輻射劑量減少六成。', doseMul: 0.4,
     cost: { metals: 20, polymers: 40 }, buildSols: 20,
+  },
+  {
+    id: 'seafloat', name: '海上降落模組', short: '方舟可以降落在海上', icon: 'shield', slots: 2, massT: 160, kw: 5,
+    description: '收在船身兩側的浮筒、穩定鰭和定位推進器。方舟落海後展開，把船身扶正，再排出壓艙水，連船帶甲板抬到浪頭之上，成為一座海上基地。只有全球海洋世界用得到，沒有它方舟只能留在軌道。',
+    cost: { metals: 60, polymers: 60, parts: 20 }, buildSols: 40, seaLanding: true,
   },
 ]
 

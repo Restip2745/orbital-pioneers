@@ -98,6 +98,8 @@ export interface Annex {
   done: boolean
   /** A dust storm over the region or the road stops the hauling. */
   cut?: boolean
+  /** Ocean worlds: the outpost is too far away now to work it. */
+  far?: boolean
 }
 
 export interface Cohort {
@@ -107,6 +109,8 @@ export interface Cohort {
 }
 
 export interface BaseRates {
+  /** Ocean worlds: power the thrusters want to hold the place (or to move) and what they get, kW. */
+  sea?: { want: number; got: number }
   /** Generation, kW, including what came in over power lines (less what went out). */
   powerGen: number
   powerUse: number
@@ -165,6 +169,8 @@ export interface Lasting {
 
 export interface BaseState {
   id: number
+  /** Ocean worlds: exact position, batteries, drifting and relocation (sim/ocean.ts). */
+  sea?: import('./ocean').SeaState
   /** Sleepers still in the landed ark's stasis pods, woken as the base can take them (PlanetArchetype.arkPodsLand). */
   stasis?: number
   nextWakeT?: number
@@ -219,8 +225,10 @@ export interface BaseState {
   fuelExport?: boolean
   /** Temporary labour multipliers from events. */
   mods?: { laborMul: number; until: number; why: string }[]
-  /** Sits the planet's crisis out: only life support and power run, nobody works outside. */
+  /** Sits the planet's crisis out (at sea: every storm): only life support and power run, nobody works outside. */
   shelter?: boolean
+  /** At sea: in the great wave season, shelters only while the AGI warns of extreme waves. */
+  shelterWarned?: boolean
   /** The mid-crisis repair was done: breakdowns halved until the crisis is over. */
   crisisGuard?: boolean
   /** What past decisions changed here for good. */
@@ -412,6 +420,8 @@ export interface Route {
   labor: number
   progress: number
   done: boolean
+  /** Ocean worlds: the two outposts are too far apart now. */
+  far?: boolean
   /** Cut by a dust storm somewhere along it. */
   cut?: boolean
   /** Balance stock automatically (default on). */
@@ -549,6 +559,11 @@ export interface GameState {
   bases: BaseState[]
   missions: Mission[]
   storms: Storm[]
+  /** Ocean worlds: rings of fast water passing near outposts, and relocations finished so far. */
+  eddies?: import('./ocean').Eddy[]
+  seaMoves?: number
+  /** Ocean worlds: sols the floating city has kept itself. */
+  citySols?: number
   stormObs?: StormObs[]
   /** The AGI has explained once what a cut link means. */
   cutTold?: boolean

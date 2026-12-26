@@ -1,5 +1,5 @@
 import { eventStage } from '../render/eventStage'
-import { crisisCargo, crisisDef, evacuees, harden } from '../sim/crisis'
+import { crisisCargo, crisisDef, evacuees, harden, sheltering } from '../sim/crisis'
 import { policy, policyFx, policyOption, setPolicy, type PolicyAxis } from '../sim/policy'
 import { defaultShares, leftOf, moveShare, release } from '../sim/budget'
 import { budgetPanel, budgetView, regimeCard } from './economy'
@@ -16,6 +16,8 @@ import type { SceneView, MapMode } from '../render/scene'
 import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
 import { Terrain } from '../sim/terrain'
+import { AIR_GAP_M, bigWave, forecastsWaves, seaHs, waveWindow, windowWords } from '../sim/waves'
+import { MOOR_KM, currentAt, deckOf, driftPath, holdKw, moored, movePlan, seaPos, startMove, stopMove, warmth } from '../sim/ocean'
 import { SITE_CLASS, fmtSlope, type SitePlan } from '../sim/localTerrain'
 import { circularSpeed, scanQuality, swathHalfWidth } from '../sim/orbit'
 import { assessSite, baseAdvice, type SiteAssessment } from '../sim/advisor'
@@ -137,6 +139,8 @@ export class Hud {
   private buildCat: BuildCategory = 'living'
   /** Hinterland region waiting for a second tap to confirm giving it up. */
   private dropArm = -1
+  /** The relocation waiting for a second tap, `base:col,row`. */
+  private moveArm = ''
   private fabView: FabView = 'make'
   /** Panel sections the player unfolded (they start folded). */
   private unfolded = new Set<string>()
@@ -712,6 +716,19 @@ export class Hud {
         this.renderRight(true)
         break
       }
+      case 'seamove': {
+        const [id, to] = arg.split(':'), [col, row] = to.split(',').map(Number)
+        if (this.moveArm !== arg) this.moveArm = arg
+        else { this.moveArm = ''; this.run(startMove(g, Number(id), col, row), '哨站啟程了') }
+        this.renderRight(true)
+        break
+      }
+      case 'seastop': {
+        const at = this.view.selected, b = at && g.baseAt(at.col, at.row)
+        if (b) this.run(stopMove(g, b.id), '哨站就地定位')
+        this.renderRight(true)
+        break
+      }
       case 'annexdrop': {
         const b = g.state.bases.find(x => findAnnex(x, Number(arg)))
         if (b && this.dropArm !== Number(arg)) this.dropArm = Number(arg)
@@ -720,7 +737,7 @@ export class Hud {
         break
       }
       case 'crisis': this.openCrisis(false); break
-      case 'crharden': case 'crship': case 'crevac': case 'crshelter': case 'crpower': {
+      case 'crharden': case 'crship': case 'crevac': case 'crshelter': case 'crwindow': case 'crpower': {
         const b = g.state.bases.find(x => x.id === Number(arg))
         if (b) this.crisisAction(a, b)
         break
@@ -879,6 +896,9 @@ export class Hud {
     } else if (a === 'crevac') {
       const n = evacuees(g, b)
       if (n > 0) this.run(g.sendToStasis(b.id, n), `${n} 人回到方舟休眠。`)
+    } else if (a === 'crwindow') {
+      b.shelterWarned = b.shelterWarned ? undefined : true
+      this.ctl.sound('good')
     } else if (a === 'crshelter') {
       b.shelter = b.shelter ? undefined : true
       this.ctl.sound('good')
@@ -1243,7 +1263,8 @@ export class Hud {
       })
       if (def.requiresItem) cells.push(st(ITEMS[def.requiresItem]?.icon ?? 'core', ITEMS[def.requiresItem]?.name ?? def.requiresItem, '1', { cls: sf.items[def.requiresItem] ? 'bad' : 'good', sub: sf.items[def.requiresItem] ? '在方舟上' : '基地已有', tip: ITEMS[def.requiresItem]?.tip }))
       cells.push(st('labor', '工作量', `${f0(work)} 工`, { sub: `約 ${f1(work / Math.max(0.1, base.rates.labor))} sol`, tip: `目前建造人力 ${f1(base.rates.labor)} 工/sol` }))
-      if (plan) cells.push(st('slope', '地基', `${SITE_CLASS[plan.cls].name} ${fmtSlope(plan.slopeDeg)}`, { cls: plan.cls >= 2 ? 'bad' : plan.cls === 1 ? '' : 'good', sub: groundSub(plan), tip: plan.note }))
+      if (g.terrain.ocean) { const k = deckOf(g, base); const need = def.deck ?? 1, left = k.slots - k.used; if (def.deckSlots) cells.push(st('house', '甲板位置', `多 ${def.deckSlots} 個`, { cls: 'good', sub: `${k.slots} → ${k.slots + def.deckSlots}`, tip: DECK_TIP })); else cells.push(st('house', '佔甲板位置', need ? `${need} 個` : '不佔', { cls: need > left ? 'bad' : 'good', sub: need ? `空位 ${Math.max(0, left)} 個` : undefined, tip: DECK_TIP })) }
+      else if (plan) cells.push(st('slope', '地基', `${SITE_CLASS[plan.cls].name} ${fmtSlope(plan.slopeDeg)}`, { cls: plan.cls >= 2 ? 'bad' : plan.cls === 1 ? '' : 'good', sub: groundSub(plan), tip: plan.note }))
       body = `<h3>所需材料</h3>${grid(cells)}
         <div class="hint">${buildingEffects(def)}</div>
         ${envBlock ? `<div class="hint bad">${why}</div>` : ''}
@@ -1819,7 +1840,7 @@ export class Hud {
         ${capRow('lander', '機庫（登陸艇＋組裝中衛星）', sh.landers + sh.fabQueue.filter(j => j.kind === 'facility' || j.id === 'lander').length, caps.bays)}
       </div>
       <h3>加裝模組</h3>
-      ${MODULES.filter(d => d.cost).map(d => `<div class="card build"><div class="title"><b data-tip="${esc(d.name)}|${esc(d.description)}">${icon(d.icon)} ${d.name}</b>${caps.assembly < 1 ? '<span class="muted">缺機械組裝</span>' : `<button data-action="modadd" data-arg="${d.id}">加裝</button>`}</div><div class="bfx"><span>${d.short}</span></div>${chips(d.cost!, d.electronics, `${d.slots} 格`, `${d.buildSols} sol`)}</div>`).join('')}`
+      ${MODULES.filter(d => d.cost && (!d.seaLanding || g.terrain.ocean)).map(d => `<div class="card build"><div class="title"><b data-tip="${esc(d.name)}|${esc(d.description)}">${icon(d.icon)} ${d.name}</b>${caps.assembly < 1 ? '<span class="muted">缺機械組裝</span>' : `<button data-action="modadd" data-arg="${d.id}">加裝</button>`}</div><div class="bfx"><span>${d.short}</span></div>${chips(d.cost!, d.electronics, `${d.slots} 格`, `${d.buildSols} sol`)}</div>`).join('')}`
     }
     return `
       ${worksStrip(arkWorks(g), '生產線閒置中')}
@@ -2230,6 +2251,21 @@ export class Hud {
     const err = (x: number | undefined, s: string) => (x === undefined || v.surveyed ? undefined : `±${s}`)
     const unk = '<span class="muted">待確認</span>'
     const risk = g.landingRisk(col, row)
+    if (g.terrain.ocean) {
+      const moor = v.shallowKm !== undefined && v.shallowKm <= MOOR_KM
+      return `<h3>海域資料 <span class="muted">${v.surveyed ? '實測' : '軌道估計'}</span></h3>
+      ${grid([
+        st('depth', '平均水深', val(v.depthKm, n => f1(n) + ' km'), { sub: err(v.depthKm, '0.5 km'), tip: '軌道從海面的高低推估海底地形，探測器或偵查隊的聲納才量得準' }),
+        st('elevation', '最淺處', val(v.shallowKm, n => f1(n) + ' km'), { sub: err(v.shallowKm, '0.5 km'), cls: moor ? 'good' : '', tip: moor ? '3 km 以內：可以下錨，不會漂走' : '超過 3 km：錨抓不到底，要靠推進器定位' }),
+        st('scan', '海底', v.bed ? { plain: '深海平原', ridge: '火山脊', seamount: '海山', trench: '海溝' }[v.bed] : '?', { tip: '火山脊和年輕的海山才有熱泉' }),
+        st('metal', '熱泉礦', val(v.vent, pct), { sub: err(v.vent, '35%'), tip: '熱泉堆出的硫化礦，決定熱泉採礦平台的產量。只有 3 km 以內採得到' }),
+        st('power', '海流', val(v.curMs, n => f2(n) + ' m/s'), { sub: v.curDeg === undefined ? undefined : `往${compass(v.curDeg)}`, cls: (v.curMs ?? 0) > 0.35 ? 'warn' : (v.curMs ?? 1) < 0.15 ? 'good' : '', tip: `定位用電隨流速的三次方增加。蓋滿的哨站在這裡約要 ${f0(moor ? 0 : holdKw(v.curMs ?? 0))} kW` }),
+        st('temp', '海面溫度', val(v.temperatureK, n => f0(n - 273.15) + ' °C'), { cls: (v.heat ?? 0) >= 0.5 ? 'good' : '', tip: (v.heat ?? 0) >= 0.05 ? `和深層冷水的溫差夠大，溫差電廠約有 ${pct(warmth(g, { col, row }))} 出力` : '海面太冷，溫差電廠沒有用' }),
+        st('water', '平常浪高', val(v.waveM, n => f1(n) + ' m'), { cls: (v.waveM ?? 0) > 3.5 ? 'warn' : '', tip: '浪越高，設施越容易損壞，登陸也越危險' }),
+        st('risk', '預估登陸風險', pct(risk), { cls: risk > 0.15 ? 'bad' : risk > 0.05 ? 'warn' : 'good' }),
+        ...(v.whirl ? [st('risk', '漩渦', '潮汐強', { cls: 'warn', wide: true, tip: '大潮的水流翻過淺海山會捲出漩渦，對浮台沒有危險，但工作艇可能被捲進去' })] : []),
+      ])}`
+    }
     return `<h3>地區資料 <span class="muted">${v.surveyed ? '地面實測' : '軌道估計'}</span></h3>
       ${grid([
         st('elevation', '平均高程', val(v.elevationKm, n => f1(n) + ' km'), { sub: err(v.elevationKm, f1(e * 2)) }),
@@ -2284,7 +2320,7 @@ export class Hud {
       ${g.state.missions.some(m => m.rescueId === sos.id) ? '<div class="hint">救援登陸艇已在路上。</div>' : sh.landed ? '' : `<button class="primary" data-action="rescuedlg" data-arg="${sos.id}">派出救援登陸艇</button>`}</div>` : ''
     const fd = findAt(g, col, row)
     const findCard = fd ? `<div class="card find">${icon(FIND_INFO[fd.kind].icon)}<div><b>實地發現：${FIND_INFO[fd.kind].name}</b><small>${FIND_INFO[fd.kind].effect}</small></div></div>` : ''
-    return `${sosCard}${findCard}${this.annexTileCard(col, row)}<h3>行動</h3>
+    return `${sosCard}${findCard}${this.annexTileCard(col, row)}${g.terrain.ocean ? this.moveHereCard(col, row) : ''}<h3>行動</h3>
       <div class="acts">
         ${sh.landed ? '' : `${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
         ${act('recon', 'robot', '派遣偵查隊', `由近而遠調查 · 可能有實地發現`, free < 1)}
@@ -2295,6 +2331,27 @@ export class Hud {
         })() : ''}
       </div>
       ${!v.surveyed ? '<div class="hint warn">地面狀況還沒確認，建議先投放探測器。</div>' : ''}`
+  }
+
+  /** Ocean worlds: bring a floating outpost here. */
+  private moveHereCard(col: number, row: number): string {
+    const g = this.game
+    if (!unlocked(g, 'afloat')) return ''
+    const list = g.state.bases.filter(b => !moored(g, b))
+      .map(b => ({ b, p: movePlan(g, b, col, row) })).sort((x, y) => x.p.km - y.p.km).slice(0, 3)
+    if (!list.length) return ''
+    return `<h3>把哨站搬到這裡</h3>${list.map(({ b, p }) => {
+      const arm = this.moveArm === `${b.id}:${col},${row}`
+      const notes = [
+        p.holdThere > 0 ? `到了之後，停在原地約要 ${f0(p.holdThere)} kW` : '這裡可以下錨，之後就不能再搬',
+        p.cut.length ? `會離開${p.cut.map(x => `「${esc(x.name)}」`).join('、')}的航程，航線暫停` : '',
+        p.lost.length ? `${p.lost.length} 片腹地會停機或移交給附近的哨站` : '',
+      ].filter(Boolean)
+      return `<div class="card"><div class="title"><b>${esc(b.name)}</b>
+        <button data-action="seamove" data-arg="${b.id}:${col},${row}" class="${arm ? 'primary' : ''}" ${p.why ? 'disabled' : ''}>${arm ? '確定啟程' : '搬遷'}</button></div>
+        <div class="meta num">${f0(p.km)} km · 約 ${f0(p.sols)} sol · 路上推進器用 ${f0(p.kw)} kW</div>
+        ${p.why ? `<div class="meta warn">${esc(p.why)}</div>` : `<div class="desc">${notes.join('；')}。路上工廠停工，登陸艇也不能降落。</div>`}</div>`
+    }).join('')}`
   }
 
   /** People awake on the ship. */
@@ -2422,7 +2479,7 @@ export class Hud {
       const sign = r.a === b.id ? 1 : -1
       const flows = Object.entries(r.flow ?? {}).filter(([, v]) => Math.abs(v ?? 0) > 0.01)
         .map(([k, v]) => `${(v ?? 0) * sign > 0 ? '送出' : '收到'} ${STOCK_NAMES[k as keyof Stock]} ${f2(Math.abs(v ?? 0))}`).join('、')
-      const state = !r.done ? `施工中 ${pct(r.progress)}` : r.cut ? '<span class="warn">沙塵暴中斷</span>' : '<span class="good">通車</span>'
+      const state = !r.done ? `施工中 ${pct(r.progress)}` : r.far ? '<span class="warn">距離太遠，暫停</span>' : r.cut ? '<span class="warn">沙塵暴中斷</span>' : '<span class="good">通車</span>'
       return `<div class="card compact"><div class="title"><b>${icon('target')} 往「${esc(other?.name ?? '?')}」</b><span class="muted">${f0(r.km)} km · ${state}</span></div>
         ${!r.done ? `<div class="bar"><i style="width:${r.progress * 100}%"></i></div><div class="meta">兩端各派一支施工隊，共 ${r.labor} 工</div>` : `
         <div class="meta">${r.auto === false ? '自動調度已關閉' : flows ? `每 sol ${flows} t` : '兩端庫存平衡，目前沒有調度'}</div>
@@ -2433,11 +2490,11 @@ export class Hud {
         </div>`}</div>`
     }).join('')
     const candidates = others.filter(o => !routeBetween(g, b.id, o.x.id)).map(o => {
-      const { cost, labor } = routeCost(o.km)
+      const { cost, labor } = routeCost(o.km, g.terrain.ocean)
       const why = canBuildRoute(g, b.id, o.x.id)
       const far = o.km > ROUTE.maxKm
       return `<div class="card compact"><div class="title"><b>「${esc(o.x.name)}」</b><span class="muted">${f0(o.km)} km · ${baseSpecialty(g, o.x).name}</span></div>
-        <div class="meta">${far ? `超過路線上限 ${ROUTE.maxKm} km，只能空運` : `路線：${fmtBag(cost)} · ${labor} 工`}</div>
+        <div class="meta">${far ? `超過路線上限 ${ROUTE.maxKm} km，只能空運` : g.terrain.ocean ? '不需要建材，馬上就能通航' : `路線：${fmtBag(cost)} · ${labor} 工`}</div>
         ${why && !far ? `<div class="meta warn">${esc(why)}</div>` : ''}
         <div class="row tight mt-1">
           ${far ? '' : `<button data-action="buildroute" data-arg="${o.x.id}" ${why ? 'disabled' : ''}>修建路線</button>`}
@@ -2550,6 +2607,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         <span>${icon('stasis')}<span class="one">喚醒程序：<b>${b.wakePaused ? '暫停中' : '進行中'}</b><small>休眠艙還有 ${f0(b.stasis)} 人</small></span></span>
         <button data-action="wakepause">${b.wakePaused ? '繼續喚醒' : '暫停喚醒'}</button></div>` : ''}
       ${nightCard(g, b)}
+      ${seaCard(g, b)}
       <h3>電力與人力</h3>
       ${grid([
         st('power', '發電 / 用電', `${f0(r.powerGen)} / ${f0(r.powerUse)} kW`, { cls: powerOk ? 'good' : 'bad', wide: true, tip: r.night ? '這一刻的發電與全力運轉的用電。夜裡只供應維生，工廠用剩下的電' : '會隨天氣起伏。平常的壞天氣，電池會補上一半的缺口；大型風暴與面板髒汙不算在內' }),
@@ -2586,6 +2644,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const crews = g.buildCrews(b)
     return `
       ${worksStrip(baseWorks(g, b), `沒有施工中的設施 · ${crews} 支施工隊待命`)}
+      ${deckMeter(g, b)}
       <div class="cats">${cats.map(c => `<button data-action="buildcat" data-arg="${c.id}" class="${c.id === this.buildCat ? 'active' : ''}" data-tip="${c.name}|${c.open} 項已解鎖，${c.ready} 項材料齊全">${icon(c.icon)}<span>${c.name}</span><i>${c.open}</i></button>`).join('')}</div>
       ${avail.map(d => this.buildCard(b, d)).join('') || '<div class="hint">這一類還沒有解鎖的設施。</div>'}
       ${this.fold('locked', `尚未解鎖 ${locked.length} 項`, locked.length ? `${locked.map(d => `<div class="lockrow" data-tip="${esc(d.name)}|${esc(d.description)}"><b>${d.name}</b><small>${esc(lockReason(g, b, d))}</small></div>`).join('')}
@@ -2624,6 +2683,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       d.annex && annexId === undefined ? '<span>可蓋在腹地</span>' : '',
     ].filter(Boolean).join('')
     // Ground that needs work: a short badge by the name, the whole note in its tip.
+    const deck = g.terrain.ocean && annexId === undefined ? `<span class="${d.deckSlots ? 'good' : ''}" data-tip="甲板位置|${DECK_TIP}">${d.deckSlots ? `多 ${d.deckSlots} 個甲板位置` : (d.deck ?? 1) > 0 ? `佔 ${d.deck ?? 1} 個甲板位置` : '不佔甲板'}</span>` : ''
+    // Afloat, the figures above are for the best water: say what they come to here.
+    const here = g.terrain.ocean && annexId === undefined && d.scalesWith ? `<span>在這裡約 ${pct(g.groundFactor(d, b))} 產出</span>` : ''
     const slope = plan && plan.cls > 0 ? `<span class="badge ${plan.cls > 1 ? 'warn' : ''} slope" data-tip="${esc(plan.note.split(' · ')[0])}|${esc(plan.note)}">${esc(plan.note.split(' · ')[0])}</span>` : ''
     const btn = annexId === undefined
       ? `<button data-action="dlgbuild" data-arg="${d.id}" ${why && !why.includes('不足') && !why.includes('需要從方舟') ? 'disabled' : ''}>建造</button>`
@@ -2631,7 +2693,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     // What it does in one line; the description is in the tip and in the dialog, and stands in when there are no figures.
     // Short materials already show in amber, so only other obstacles are spelled out.
     return `<div class="card build"><div class="title"><b><span data-tip="${esc(d.name)}|${esc(d.description)}">${d.name}</span>${slope}</b>${btn}</div>
-      ${fx ? `<div class="bfx">${fx}</div>` : `<div class="desc">${d.description}</div>`}
+      ${fx || deck ? `<div class="bfx">${fx}${here}${deck}</div>` : `<div class="desc">${d.description}</div>`}
       <div class="bcs">${costs.join('')}</div>
       ${why && !why.includes('不足') ? `<div class="meta warn">${esc(why)}</div>` : ''}</div>`
   }
@@ -2655,7 +2717,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       const tv = g.tileView(a.col, a.row)
       const here = annexBuildings(b, a)
       const options = g.buildableDefs().filter(d => d.annex && !lockReason(g, b, d))
-      const state = !a.done ? `道路施工中 ${pct(a.progress)}` : a.cut ? '<span class="warn">沙塵暴中，停止運輸</span>' : '<span class="good">運作中</span>'
+      const state = !a.done ? `道路施工中 ${pct(a.progress)}` : a.far ? '<span class="warn">離哨站太遠，停機等候</span>' : a.cut ? '<span class="warn">沙塵暴中，停止運輸</span>' : '<span class="good">運作中</span>'
       return `<div class="card annex"><div class="title"><b>${icon('target')} ${annexName(b, a)}</b><span class="muted">${a.km} km · ${state}</span></div>
         <div class="meta">${resLine(tv)}${tileSpecialty(g, a.col, a.row) ? ` · ${tileSpecialty(g, a.col, a.row)!.sp.name}` : ''}</div>
         ${!a.done ? `<div class="bar"><i style="width:${a.progress * 100}%"></i></div><div class="meta">一支施工隊修路與集散站，共 ${a.labor} 工</div>` : `
@@ -2667,7 +2729,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         </div></div>`
     }).join('')
     const cands = lv.annexes > 0 ? annexCandidates(g, b) : []
-    const score = (c: { col: number; row: number }) => { const v = g.tileView(c.col, c.row); return Math.max(v.ice ?? 0, v.metal ?? 0) }
+    const score = (c: { col: number; row: number }) => { const v = g.tileView(c.col, c.row); return g.terrain.ocean ? (v.vent ?? 0) + ((v.shallowKm ?? 9) <= MOOR_KM ? 1 : 0) : Math.max(v.ice ?? 0, v.metal ?? 0) }
     const best = [...cands].sort((p, q) => score(q) - score(p)).slice(0, 8)
     const full = (b.annexes?.length ?? 0) >= lv.annexes
     const candHtml = best.map(c => {
@@ -2851,12 +2913,12 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       const sp = a ? tileSpecialty(g, tile.col, tile.row) : null
       const status = v.surveyed ? '<span class="badge good">地面已確認</span>' : v.scan > 0 ? `<span class="badge">軌道掃描 ${pct(v.scan)}</span>` : '<span class="badge warn">未測繪</span>'
       const rank = this.view.recommended.findIndex(r => r.col === tile.col && r.row === tile.row)
-      el.innerHTML = `<div class="hh"><b>${base ? esc(base.name) : g.tileName(tile.col, tile.row)}</b>${a ? `<span class="badge grade ${gradeClass(a)}" title="登陸適性">${a.grade}</span>` : ''}</div>
+      el.innerHTML = g.loc(`<div class="hh"><b>${base ? esc(base.name) : g.tileName(tile.col, tile.row)}</b>${a ? `<span class="badge grade ${gradeClass(a)}" title="登陸適性">${a.grade}</span>` : ''}</div>
         <div class="hb">${status}${rank >= 0 ? ` <span class="badge good">推薦 #${rank + 1}</span>` : ''}${base ? ` <span class="badge">Lv${levelOf(base)} ${levelDef(base).name} · ${g.basePopulation(base)} 人</span>` : ''}</div>
         ${a ? `<div class="hl">${a.blockers.length ? `<span class="bad">✕ ${esc(a.blockers[0])}</span>` : esc(a.factors.filter(f => f.value >= 0.6).map(f => f.label).join('、') || '條件普通')}</div>` : '<div class="hl muted">還沒有掃描資料</div>'}
         ${sp ? `<div class="hl">${icon(sp.sp.icon)} ${esc(sp.sp.name)}${sp.sure ? '' : '（推估）'}</div>` : ''}
         ${heat ? `<div class="hl">${icon('temp')} ${this.view.hourly ? '現在' : '全天平均'} ${heat}</div>` : ''}
-        <div class="hf">點一下看詳情 · 雙擊拉近</div>`
+        <div class="hf">點一下看詳情 · 雙擊拉近</div>`)
     }
     el.hidden = false
     const W = window.innerWidth, H = window.innerHeight
@@ -2882,6 +2944,9 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
         ['flow', '河流', '雷達與紅外線推估的甲烷河逕流：越亮越多，能蓋甲烷水力站。深藍是甲烷海。'],
         ['carbon', '有機物', '沙丘與托林的有機物含量：越亮越多，決定化工廠產量。'],
         ['ice', '冰岩', '裸露的水冰基岩：越亮越多。沙丘區的冰埋在砂下。'],
+      ] as [MapMode, string, string][] : this.game.terrain.ocean ? [
+        ['depth', '深度', '每個區域最淺的地方有多深：越亮越淺。金框裡不到 3 km，可以下錨，也採得到海底。軌道推估會差半公里左右。'],
+        ['current', '海流', '海面水流的方向和快慢：越紅越快，漂浮的哨站定位越耗電。圖上也會標出大渦旋、漂流路徑和搬遷航線。'],
       ] as [MapMode, string, string][] : this.game.terrain.lunar ? [
         ['light', '日照', '一圈裡曬得到太陽的時間比例：灰色是一半，越黃越久（極區高脊），越黑越少（坑底）。'],
         ['ice', '水冰', '中子能譜儀的水冰訊號：越亮越多冰。只有極區照不到太陽的坑底有冰。'],
@@ -2896,7 +2961,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     ]
     const cur = modes.find(x => x[0] === m)!
     const tile = ([k, l, tip]: [MapMode, string, string], cls = '') =>
-      `<button class="lyr ${cls} ${k === m ? 'active' : ''}" data-action="map" data-arg="${k}" data-tip="${l}|${tip}"><i class="sw sw-${k}"></i><span>${l}</span></button>`
+      `<button class="lyr ${cls} ${k === m ? 'active' : ''}" data-action="map" data-arg="${k}" data-tip="${l}|${tip}"><i class="sw sw-${k === 'terrain' && this.game.terrain.ocean ? 'sea' : k}"></i><span>${l}</span></button>`
     const cam = (k: string, ic: string, l: string, dis = false) =>
       `<button class="${f === k ? 'active' : ''}" data-action="focus" data-arg="${k}" data-tip="鏡頭|${l}" ${dis ? 'disabled' : ''}>${icon(ic)}</button>`
     const tilt = this.view.oblique
@@ -2906,7 +2971,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const scroll = this.mapbar.querySelector('.more')?.scrollTop ?? 0
     const redrawn = this.set(this.mapbar, `
       <div class="layers ${this.navOpen ? 'open' : ''}">
-        <button class="lyr main" data-action="layers" data-tip="圖層|${cur[2]}（M 鍵切換）"><i class="sw sw-${m}"></i>${icon('layers')}<span>${cur[1]}</span></button>
+        <button class="lyr main" data-action="layers" data-tip="圖層|${cur[2]}（M 鍵切換）"><i class="sw sw-${m === 'terrain' && this.game.terrain.ocean ? 'sea' : m}"></i>${icon('layers')}<span>${cur[1]}</span></button>
         <div class="more">${modes.map(x => tile(x)).join('')}</div>
       </div>
       <div class="rcol">
@@ -3125,7 +3190,7 @@ function gradeClass(a: SiteAssessment): string {
   return a.blockers.length ? 'bad' : a.grade === 'A' || a.grade === 'B' ? 'good' : a.grade === 'C' ? '' : 'warn'
 }
 
-const FACTOR_ICON: Record<string, string> = { 水源: 'ice', 日照: 'sun', 金屬礦: 'metal', 平坦度: 'slope', 溫度: 'temp', 土壤毒性: 'toxic', 冰殼: 'depth', 碳: 'polymers', 河流: 'power', 海岸: 'fuel', 有機物: 'polymers', 冰岩: 'ice' }
+const FACTOR_ICON: Record<string, string> = { 水源: 'ice', 日照: 'sun', 金屬礦: 'metal', 平坦度: 'slope', 溫度: 'temp', 土壤毒性: 'toxic', 冰殼: 'depth', 碳: 'polymers', 河流: 'power', 海岸: 'fuel', 有機物: 'polymers', 冰岩: 'ice', 海面溫度: 'temp', 水深: 'depth', 海流: 'power', 熱泉礦: 'metal', 海浪: 'water', 漩渦: 'risk' }
 
 function toForm(p: TransportPayload): Record<string, number> {
   const f: Record<string, number> = {}
@@ -3145,6 +3210,49 @@ function enoughPower(b: BaseState): boolean {
 }
 
 /** Where the outpost stands in its day or night, and whether it has the power to reach the next sunrise. */
+const compass = (deg: number) => ['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(deg / 45) % 8]
+
+/** What a deck place is, wherever the number shows. */
+const DECK_TIP = '海上沒有地，設施要站在甲板上，每座佔幾個位置。位置用完就不能再蓋，要先加蓋甲板模組。用超過四分之三，暴風來時更容易故障'
+
+/** Ocean worlds: deck places in use, with the rule spelled out (a phone has no hover). */
+function deckMeter(g: Game, b: BaseState): string {
+  if (!g.terrain.ocean) return ''
+  const k = deckOf(g, b), left = k.slots - k.used, more = g.buildingDef('deck').deckSlots ?? 0
+  return `<div class="deckm"><div class="title"><b>甲板位置</b><span class="num ${left < 1 ? 'warn' : ''}">用了 ${k.used} / ${k.slots}，${left > 0 ? `還有 ${left} 個空位` : '滿了'}${k.coming ? `（施工中，再多 ${k.coming} 個）` : ''}</span></div>
+    <div class="bar"><i style="width:${Math.min(100, k.used / Math.max(1, k.slots) * 100)}%"></i></div>
+    <div class="hint">海上沒有地，設施要站在甲板上。${left < 1 ? '位置用完了，要先' : '位置用完就不能再蓋。'}加蓋「${g.buildingDef('deck').name}」${left < 1 ? '才能再蓋別的' : ''}，每座多 ${more} 個位置。</div></div>`
+}
+
+/** Ocean worlds: how the outpost keeps its place, where it would drift, how far a relocation has come, deck space. */
+function seaCard(g: Game, b: BaseState): string {
+  if (!g.terrain.ocean) return ''
+  const t = g.tile(b.col, b.row), p = seaPos(b), c = currentAt(g, p.lat, p.lon), r = b.rates.sea
+  const deck = deckOf(g, b), m = b.sea?.move, fixed = moored(g, b)
+  const next = fixed || m ? undefined : driftPath(g, b)[0]
+  const state = m ? `搬遷中${m.held ? '（避風浪）' : ''}` : b.sea?.adrift ? '漂流中' : fixed ? '已下錨' : '推進器定位'
+  const left = m ? Math.max(0, m.km - m.done) : 0
+  const only = !!b.shelter && !!b.shelterWarned && forecastsWaves(g)
+  const hs = seaHs(g, b.col, b.row), big = bigWave(hs), win = waveWindow(g), safe = sheltering(g, b)
+  return `<h3>海況 <span class="muted">${state}</span></h3>
+    ${m ? `<div class="card"><div class="title"><b>前往 ${g.tileName(m.col, m.row)}</b><button data-action="seastop">就地停下</button></div>
+      <div class="bar"><i style="width:${(m.done / Math.max(1, m.km)) * 100}%"></i></div><div class="meta num">還有 ${f0(left)} km</div></div>` : ''}
+    ${b.sea?.adrift ? `<div class="card warnlist"><div>${icon('risk')}推進器電力不足，已經漂了 ${f0(b.sea.adrift.km)} km。${next ? `照這樣約 ${next.sol} sol 後漂進 ${g.tileName(next.col, next.row)}。` : ''}補足電力就會停住。</div></div>` : ''}
+    ${grid([
+      st('depth', '最淺水深', `${f1(t.shallowKm ?? 0)} km`, { cls: fixed ? 'good' : '', tip: fixed ? '錨抓住了海底，停電也不會漂走，但不能搬遷' : '太深，錨抓不到底' }),
+      st('power', '海流', `${f2(c.ms)} m/s`, { sub: `往${compass(c.deg)}`, cls: c.eddy || c.storm ? 'warn' : '', tip: c.eddy ? '大渦旋正經過，水流比平常快' : c.storm ? '風暴推著水和平台走' : '平常的海流' }),
+      st('water', '平均大浪', `${f1(hs)} m`, { cls: hs > 5 ? 'warn' : '', tip: '較高的那三分之一海浪的平均高度，也就是一般說的浪高。隨風和風暴變化' }),
+      st('risk', '最大單一浪', `約 ${f0(big.m)} m`, { sub: big.over > 0 ? `高過甲板底 ${f1(big.over)} m` : `甲板底離浪頭 ${f1(-big.over)} m`, cls: big.over > 0 ? 'bad' : big.over > -4 ? 'warn' : '', tip: `幾千道浪裡最高的一道，大約是平均大浪的兩倍。浪頭只有六成高出靜止的水面，甲板底離水 ${AIR_GAP_M} m，所以超過 30 m 的浪才會打上甲板` }),
+      st('target', '定位用電', fixed ? '不用電' : `${f0(r?.want ?? 0)} kW`, { sub: fixed ? undefined : r && r.got < r.want * 0.98 ? `只供到 ${f0(r.got)} kW` : '供電足夠', cls: r && r.got < r.want * 0.98 ? 'bad' : '', tip: fixed ? '已經下錨，不需要推進器' : '推進器頂住海流要用的電。電力先供維生，再供定位，最後給工廠。不夠時電池能撐約 10 小時，之後哨站會漂走' }),
+      st('house', '甲板位置', `${deck.used} / ${deck.slots}`, { sub: deck.coming ? `施工中 ${deck.coming} 個` : deck.used >= deck.slots ? '滿了' : `空位 ${deck.slots - deck.used} 個`, cls: deck.used >= deck.slots ? 'warn' : '', tip: DECK_TIP }),
+    ])}
+    ${win ? `<div class="card warnlist"><div>${icon('risk')}<span>${g.loc(AGI_NAME)}預警：${windowWords(g, win)}可能出現極端巨浪。</span></div></div>` : ''}
+    <div class="autorow ${b.shelter ? 'on' : ''}" data-tip="停工避難|風暴或巨浪季一到，除了維生和發電，其他設施自動停工，所有人退到水密門後。巨浪打上甲板時，死亡機會降到十分之一，也沒有戶外意外。代價是那段時間停止生產和建造。"><span>${icon('shield')}<span class="one">風浪來時停工避難：<b>${b.shelter ? (safe ? '避難中' : '開') : '關'}</b></span></span><button data-action="crshelter" data-arg="${b.id}">${b.shelter ? '照常工作' : '開啟'}</button></div>
+    ${b.shelter && forecastsWaves(g) ? `<div class="autorow ${only ? 'on' : ''}" data-tip="巨浪季的避難時間|整季避難最安全，但整季停止生產。只在預警期間避難，其餘時間照常工作，仍有戶外意外的風險。"><span>${icon('clock')}<span class="one">巨浪季：<b>${only ? '只在預警期間避難' : '整季避難'}</b></span></span><button data-action="crwindow" data-arg="${b.id}">${only ? '改為整季' : '改為只在預警期間'}</button></div>` : ''}
+    <div class="hint">設施要站在甲板上，甲板位置用完就不能再蓋，加蓋甲板模組可以增加。</div>
+    ${fixed || m || b.sea?.adrift ? '' : `<div class="hint">想搬遷，就在地圖上點選目的地，再按「搬遷」。${next ? `如果停電，約 ${next.sol} sol 後會漂進 ${g.tileName(next.col, next.row)}。` : ''}</div>`}`
+}
+
 function nightCard(g: Game, b: BaseState): string {
   const n = b.rates.night
   if (!n || !unlocked(g, 'night')) return ''
@@ -3194,7 +3302,8 @@ function eventArt(defId: string | undefined): string {
   return art === 'crowd' ? 'people' : art
 }
 
-function resLine(v: { ice?: number; metal?: number; surveyed: boolean }): string {
+function resLine(v: { ice?: number; metal?: number; shallowKm?: number; vent?: number; surveyed: boolean }): string {
+  if (v.shallowKm !== undefined) return `最淺 ${f1(v.shallowKm)} km · 熱泉礦 ${pct(v.vent ?? 0)}${v.surveyed ? '' : '（軌道推估）'}`
   if (v.ice === undefined && v.metal === undefined) return '還沒有掃描資料'
   return `含冰 ${v.ice === undefined ? '?' : pct(v.ice)} · 金屬 ${v.metal === undefined ? '?' : pct(v.metal)}${v.surveyed ? '' : '（軌道推估）'}`
 }

@@ -511,6 +511,44 @@ def ark_landing(r, v):
     return room(drive(o, 1.1), 'open', .4)
 
 
+def bubbles(r, sec, count, decay):
+    """Air coming up: each bubble a short ring that rises as it nears the surface."""
+    o = silence(sec)
+    for _ in range(count):
+        d = r.uniform(.03, .11)
+        t = tt(d)
+        f = r.uniform(180, 900)
+        x = np.sin(2 * np.pi * (f * t + f * 2.2 * t * t)) * np.exp(-t / (d * .3))
+        put(o, np.stack([x, x]), min(sec - .12, r.exponential(decay)), .12 * r.exponential(1), r.uniform(-.7, .7))
+    return o
+
+
+def ark_splash(r, v):
+    """The ark cuts its engine over the sea and drops in at 4.9 s (as ark_landing); its deck opens at 7.1 s, and from 12 to 18 s it is pumped up out of the water."""
+    s = 4.95
+    t = tt(s)
+    o = silence(20)
+    put(o, roar(r, s, curve(s, [(0, 0), (1.4, .75), (4.2, 1), (4.6, .8), (4.8, .15), (4.95, 0)], 'cos'), 500 + 700 * t, 1.2), 0, .55)
+    put(o, bp(noise(r, s, -4), 40, 110, 2) * curve(s, [(0, 0), (2, .7), (4.6, 1), (4.8, .2), (4.95, 0)], 'cos'), 0, 1.0)
+    # Steam where the plume meets the water, then the hull goes in: a deep blow, a wall of water up, and back down as rain.
+    put(o, bp(noise(r, 3.4, -1), 900, 6000, 1) * curve(3.4, [(0, 0), (2.4, .5), (3.2, .3), (3.4, 0)], 'cos'), 1.5, .35)
+    put(o, thump(3.4, 52, 24, .9), 4.9, 2.2)
+    put(o, bp(noise(r, 5.0, -4), 60, 700, 1) * hit_env(5.0, .10, 1.2), 4.9, 1.6)
+    put(o, bp(noise(r, 5.0, -1.5), 500, 5200, 1) * hit_env(5.0, .22, 1.1), 4.92, .75)
+    put(o, bp(noise(r, 4.0, -1), 1200, 8000, 1) * curve(4.0, [(0, 0), (.9, .9), (2, .5), (4, 0)], 'cos') * drift(r, 4.0, 9, .5, 1.3), 5.6, .30)
+    put(o, bubbles(r, 6.0, 260, 1.7), 5.5, .9)
+    # Eight arms let go and lie down on the water, then the columns run out and lock.
+    put(o, servo(r, 3.2, lambda q: 95 + 60 * np.minimum(1, q / .8), .7) * curve(3.2, [(0, 0), (.3, 1), (2.7, 1), (3.2, 0)], 'cos'), 7.1, .28)
+    for at, k, a in ((7.1, .6, .5), (7.35, .55, .35), (10.4, .42, .9), (10.55, .46, .6), (11.9, .5, .55), (12.05, .53, .4)):
+        put(o, clank(r, k, .3, 1.5), at, a, r.uniform(-.5, .5))
+    put(o, bp(noise(r, 2.4, -2.5), 200, 2600, 1) * hit_env(2.4, .15, .6), 10.3, .7)
+    # Ballast out: pumps, water pouring off the deck, quieter as it drains.
+    put(o, servo(r, 6.2, lambda q: 62 + 26 * np.minimum(1, q / 2.5), .8) * curve(6.2, [(0, 0), (1, 1), (5.2, .9), (6.2, 0)], 'cos'), 12, .30)
+    put(o, bp(noise(r, 7.4, -2), 260, 4200, 1) * curve(7.4, [(0, 0), (1.5, 1), (4, .75), (7.4, 0)], 'cos') * drift(r, 7.4, 6, .6, 1.2), 12.2, .55)
+    put(o, clank(r, .4, .3, 1.8), 18, .5)
+    return room(drive(o, 1.1), 'open', .4)
+
+
 def thunder(r, v):
     """Lightning is kilometres long: thunder is its many shocks arriving one after another, each
     duller for the air it crossed."""
@@ -544,4 +582,4 @@ UI_B = {'hover': (b_hover, 3, -41), 'click': (b_click, 4, -30), 'tab': (b_tab, 2
 WORLD = {'radio': (radio, 3, -26), 'event': (event, 1, -20), 'request': (request, 1, -21), 'alarm': (alarm, 1, -17), 'storm': (storm, 1, -19), 'warn': (warn, 1, -23),
          'good': (good, 1, -23), 'milestone': (milestone, 1, -18), 'launch': (launch, 2, -17), 'landing': (landing, 2, -17), 'built': (built, 3, -21),
          'founded': (founded, 1, -19), 'survey': (survey, 2, -25), 'find': (find, 1, -21), 'levelUp': (level_up, 1, -19), 'module': (module, 1, -19),
-         'unload': (unload, 2, -22), 'arkLanding': (ark_landing, 1, -15), 'thunder': (thunder, 3, -21)}
+         'unload': (unload, 2, -22), 'arkLanding': (ark_landing, 1, -15), 'arkSplash': (ark_splash, 1, -15), 'thunder': (thunder, 3, -21)}

@@ -8,7 +8,7 @@ export type Grade = 1 | 2 | 3 | 4
 export interface Difficulty {
   /**
    * Overall, for the default ark, played the way the world asks for (the note says how). Judged as a
-   * whole, not the mean of the four below. 4 is kept for harsher worlds to come (Venus-like, global ocean).
+   * whole, not the mean of the four below. 4: only Nerin h, the global ocean, so far.
    */
   level: Grade
   /** How hard it is to keep the lights on (sun, nights, heating). */

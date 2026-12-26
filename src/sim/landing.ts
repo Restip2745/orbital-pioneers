@@ -15,6 +15,7 @@ import type { Game } from './game'
 import { Terrain, TILE_COLS } from './terrain'
 import { circularSpeed } from './orbit'
 import { emptyStock } from './state'
+import { MODULE_MAP } from '../data/modules'
 import { condition } from './saga'
 
 /** Lowest ark condition that can survive the descent. */
@@ -50,11 +51,14 @@ export function arkLandingCheck(g: Game, col: number, row: number): ArkLandingCh
   const i = row * TILE_COLS + col
   const tr = g.terrain.tiles[i]
   const known = s.surveyed[i] === 1
+  const sea = g.terrain.ocean
   // Entry adds its own risk: a 3,000-tonne hull behind a shield it was never tested with.
-  const risk = known ? 0.04 + (tr.slopeDeg > 4 ? 0.05 : 0) : 0.25
+  const risk = known ? 0.04 + (tr.slopeDeg > 4 ? 0.05 : 0) + (sea ? 0.02 * Math.max(0, (tr.waveM ?? 0) - 2) : 0) : 0.25
   let why = ''
   if (sh.landed) why = '方舟已經降落了。'
   else if (g.baseAt(col, row)) why = '這個區域已經有哨站，方舟需要一片空地。'
+  else if (sea && !sh.modules.some(id => MODULE_MAP.get(id)?.seaLanding)) why = '方舟沒有在海上降落的能力。先在軌道上造一套海上降落模組，落海後它會展開浮筒把船身扶正。'
+  else if (sea && g.stormOver(col, row)) why = '那片海正在氣旋底下，浪太大，方舟會翻覆。'
   else if (!known) why = '這個區域還沒有實地勘查過，地面承載力不明。先派偵查隊。'
   else if (tr.slopeDeg > ARK_MAX_SLOPE) why = `坡度 ${tr.slopeDeg.toFixed(1)}° 太陡，方舟需要 ${ARK_MAX_SLOPE}° 以下的平地。`
   else if (tr.bearing < ARK_MIN_BEARING) why = '地面承載力不足，撐不住方舟的重量。'
@@ -114,7 +118,7 @@ export function landArk(g: Game, col: number, row: number): string {
     sh.condition = Math.max(0, condition(g) - 0.3)
     const lost = Math.max(1, Math.round(b.adults * 0.05))
     b.adults = Math.max(0, b.adults - lost)
-    g.log('bad', `${g.tier.ship.name}重落地：一側著陸腿折斷，船體受損，${lost} 人罹難。`, { to: `b:${b.id}`, who: '船長|大副', say: `我們落地了……但落得很重。有 ${lost} 個人沒能撐過去。` })
+    g.log('bad', `${g.tier.ship.name}重落地：${g.terrain.ocean ? '一側浮筒破裂' : '一側著陸腿折斷'}，船體受損，${lost} 人罹難。`, { to: `b:${b.id}`, who: '船長|大副', say: `我們落地了……但落得很重。有 ${lost} 個人沒能撐過去。` })
   } else {
     g.log('good', `${g.tier.ship.name}在 ${g.tileName(col, row)} 平穩著陸，成為「${name}」。`, { to: `b:${b.id}`, who: '船長|大副', say: `著陸成功。從現在起，${g.tier.ship.name}就是地面上的一座城。` })
   }

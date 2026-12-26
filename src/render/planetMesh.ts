@@ -216,7 +216,7 @@ export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, 
   const seaPal = hex(pal.sea ?? '#100c09')
   const seaKm = terrain.seaLevelKm
   let sc: HTMLCanvasElement | undefined, sx: CanvasRenderingContext2D | undefined, simg: ImageData | undefined
-  if (methane) {
+  if (methane || terrain.ocean) {
     sc = document.createElement('canvas')
     sc.width = W
     sc.height = H
@@ -228,6 +228,14 @@ export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, 
   /** The map's colour at a point: `slope` 0–1 from the fall over one texel of the map; `wet` 1 where liquid lies. */
   const paint = (lat: number, x: number, y: number, z: number, h: number, slope: number): { c: [number, number, number]; wet: boolean } => {
     let wet = false
+    if (terrain.ocean && !terrain.isCap(lat, x, y, z)) {
+      // Open sea: deep blue, greener in patches where dissolved iron wells up, lighter over the shallowest banks.
+      const tone = terrain.albedo(x, y, z)
+      const depth = terrain.deep!.depthKm(x, y, z)
+      const cold = Math.min(1, Math.max(0, (Math.abs(lat) * 57.3 - 35) / 40))
+      const sea = mix(mix(low, high, Math.max(0, Math.min(1, (tone - 0.8) * 1.6))), mid, cold * 0.6)
+      return { c: mix(sea, [sea[0] * 1.5 + 14, sea[1] * 1.45 + 22, sea[2] * 1.3 + 20], 0.7 * Math.max(0, 1 - depth / 0.9)), wet: true }
+    }
     const t = Math.max(-1, Math.min(1, h / relief))
     let c: [number, number, number]
     if (t < 0) c = mix(low, mid, t + 1)
@@ -303,7 +311,7 @@ export async function buildPlanetTextures(terrain: Terrain, grid: Float32Array, 
       if (simg) { simg.data[(j * W + i) * 4] = wet ? 255 : 0; simg.data[(j * W + i) * 4 + 3] = 255 }
       const p = (j * W + i) * 4
       cimg.data[p] = clamp255(c[0]); cimg.data[p + 1] = clamp255(c[1]); cimg.data[p + 2] = clamp255(c[2]); cimg.data[p + 3] = 255
-      const b = clamp255(((h - hmin) / (hmax - hmin)) * 255)
+      const b = clamp255(((h - hmin) / Math.max(1e-6, hmax - hmin)) * 255)
       bimg.data[p] = b; bimg.data[p + 1] = b; bimg.data[p + 2] = b; bimg.data[p + 3] = 255
     }
   }

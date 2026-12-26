@@ -12,6 +12,7 @@
  *  - decisions are remembered: the people involved bring them up later, and
  *    some events come back as follow-ups.
  */
+import { cityProgress } from './ocean'
 import { studied } from './research'
 import type { Game } from './game'
 import type { BaseState, GameState } from './state'
@@ -39,6 +40,8 @@ export function yearSols(g: Game): number {
 }
 
 export const STANDING_POPULATION = 500
+/** What makes a cluster of floating outposts a city of its own (ocean worlds). */
+export const CITY = { outposts: 4, people: 400, sols: 60 }
 
 export const MILESTONES: MilestoneDef[] = [
   {
@@ -93,6 +96,24 @@ export const MILESTONES: MilestoneDef[] = [
     on: g => !!g.planet.liftoff,
   },
   {
+    id: 'seaMine', name: '第一座海底礦場', goal: '讓一座哨站錨定在水深 3 km 以內的熱泉區，從海底開採金屬。',
+    text: () => '採掘機從兩千多公尺深的海底送回第一批硫化礦。這顆沒有陸地的星球，第一次交出了金屬。',
+    check: g => g.state.bases.some(b => b.buildings.some(x => x.def === 'mine' && x.done)),
+    on: g => g.terrain.ocean,
+  },
+  {
+    id: 'seaMove', name: '第一次遷移', goal: '讓一座漂浮的哨站搬到更好的海域。',
+    text: () => '整座哨站收起冷水管，慢慢駛過一片又一片海，最後在新的水域停了下來。這裡的家可以跟著人走。',
+    check: g => (g.state.seaMoves ?? 0) > 0,
+    on: g => g.terrain.ocean,
+  },
+  {
+    id: 'floatingCity', name: '自給的浮動城市群', goal: `用海上航線連起至少 ${CITY.outposts} 座漂浮的哨站，合計 ${CITY.people} 人，全部連續 ${CITY.sols} sol 自給自足。`,
+    text: g => `航線把一座座浮台連成了一片城市。${cityProgress(g).people} 個人在 ${g.planet.name} 的海上生活，腳下沒有陸地，也不再需要方舟。`,
+    check: g => (g.state.citySols ?? 0) >= CITY.sols,
+    on: g => g.terrain.ocean,
+  },
+  {
     id: 'arkLanded', name: '方舟落地', goal: '（選擇性）讓方舟降落，成為地面基地。',
     text: g => `${g.tier.ship.name}降落在地面，從此成為殖民地的一部分。`,
     check: g => !!g.state.ship.landed,
@@ -122,6 +143,13 @@ export function saga(s: GameState): SagaState {
  */
 export function milestonesFor(g: Game): MilestoneDef[] {
   const ms = MILESTONES.filter(m => !m.on || m.on(g))
+  if (g.terrain.ocean) {
+    // The sea's own firsts come early in the story, not after the second ark.
+    const early = ms.filter(m => m.id === 'seaMine' || m.id === 'seaMove')
+    const rest = ms.filter(m => !early.includes(m))
+    rest.splice(2, 0, ...early)
+    return rest
+  }
   if (!g.planet.liftoff) return ms
   const land = ms.find(m => m.id === 'arkLanded')!
   const rest = ms.filter(m => m !== land)
@@ -131,6 +159,8 @@ export function milestonesFor(g: Game): MilestoneDef[] {
 
 /** A milestone the player may skip (kept out of the count until reached). */
 export function optionalMilestone(g: Game, id: string): boolean {
+  // On an ocean world metal is too dear for a second ark to be the goal; it can still be built.
+  if (g.terrain.ocean && (id === 'shipyard' || id === 'ark2')) return true
   return id === 'arkLanded' && !g.planet.liftoff
 }
 

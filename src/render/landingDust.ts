@@ -10,7 +10,9 @@ import * as THREE from 'three'
  * the real clock so it reads the same at any game speed.
  */
 
-const MAX = 220
+/** Grains the buffers hold, and how many an engine raises at most. */
+const MAX = 520
+const PLUME_MAX = 220
 
 export interface DustLook {
   /** Grain colour (the ground it is blown off). */
@@ -19,6 +21,8 @@ export interface DustLook {
   pressureKPa: number
   /** Surface gravity in m/s². */
   gravity: number
+  /** Spray thrown off water: more of it goes up, and it falls back sooner. */
+  water?: boolean
 }
 
 interface Grain {
@@ -30,6 +34,8 @@ interface Grain {
   grow: number
   /** Fine haze (grows, lingers) or coarse grit (small, falls). */
   fine: boolean
+  /** How much the air holds it back, 1/s (default by kind). */
+  drag?: number
 }
 
 const VERT = /* glsl */ `
@@ -98,11 +104,13 @@ export class LandingDust {
   private kickLen = 1
   private air: number
   private gravity: number
+  private readonly water: boolean
 
   constructor(look: DustLook) {
     // 0 airless … 1 for about an Earth atmosphere or thicker.
     this.air = Math.min(1, Math.max(0, look.pressureKPa) / 60) ** 0.5
     if (look.pressureKPa > 0 && this.air < 0.12) this.air = 0.12
+    this.water = !!look.water
     this.gravity = Math.max(0.5, look.gravity)
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage))
     this.geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage))
@@ -142,6 +150,29 @@ export class LandingDust {
   }
 
   /**
+   * A wave breaks against the edge of a deck: a sheet of water thrown up along a line, blown over the deck.
+   * @param edge middle of the line, `run` the way the wave travels (unit), `width` its length, `height` how high it is thrown; metres.
+   */
+  breaker(edge: THREE.Vector3, run: THREE.Vector2, width: number, height: number): void {
+    const up = Math.sqrt(2 * this.gravity * height)
+    for (let i = this.grains.length; i < MAX; i++) {
+      const mist = Math.random() < 0.5, s = (Math.random() - 0.5) * width
+      const v = up * (0.35 + 0.65 * Math.random()), drift = 4 + 14 * Math.random()
+      this.grains.push({
+        // The crest runs along the edge: not everywhere at once.
+        life: -1.2 * (s / width + 0.5) - 0.6 * Math.random(),
+        max: 2.2 * v / this.gravity,
+        p: new THREE.Vector3(edge.x - run.y * s, edge.y, edge.z + run.x * s),
+        v: new THREE.Vector3(run.x * drift, v, run.y * drift),
+        size: mist ? 13 + 12 * Math.random() : 4 + 5 * Math.random(),
+        grow: mist ? 4 : 1,
+        fine: false,
+        drag: 0.12,
+      })
+    }
+  }
+
+  /**
    * Advance by `dt` real seconds.
    * @param strength 0…1 how hard the plume is hitting the ground now.
    * @param at the plume's centre on the ground, in the group's metre frame (x, z).
@@ -158,19 +189,20 @@ export class LandingDust {
     }
     if (strength > 0.001) {
       this.carry += dt * strength * (air > 0 ? 130 : 160)
-      while (this.carry >= 1 && this.grains.length < MAX) {
+      while (this.carry >= 1 && this.grains.length < PLUME_MAX) {
         this.carry -= 1
         this.spawn(strength, at)
       }
-      if (this.grains.length >= MAX) this.carry = 0
+      if (this.grains.length >= PLUME_MAX) this.carry = 0
     }
     const g = this.gravity
     // Drag: fine grains in air slow within a second or so; coarse grit carries further.
     for (let i = this.grains.length - 1; i >= 0; i--) {
       const q = this.grains[i]
       q.life += dt
+      if (q.life < 0) continue
       if (q.life >= q.max) { this.grains.splice(i, 1); continue }
-      const drag = air * (q.fine ? 2.2 : 0.7)
+      const drag = q.drag ?? air * (q.fine ? 2.2 : 0.7)
       q.v.multiplyScalar(Math.exp(-drag * dt))
       // Fine dust in air: weight balanced by turbulence, a lazy rise and a breeze.
       if (q.fine && air > 0) {
@@ -198,7 +230,7 @@ export class LandingDust {
       this.size[i] = q.size
       const fadeIn = Math.min(1, q.life / 0.12)
       const base = q.fine ? (air > 0 ? 0.5 + 0.2 * air : 0.6) : 0.85
-      this.alpha[i] = base * fadeIn * (1 - u) ** (q.fine ? 1.4 : 0.6)
+      this.alpha[i] = q.life < 0 ? 0 : base * fadeIn * (1 - u) ** (q.fine ? 1.4 : 0.6)
     }
     this.geo.setDrawRange(0, n)
     ;(this.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true
@@ -216,15 +248,16 @@ export class LandingDust {
     const dx = Math.cos(ang)
     const dz = Math.sin(ang)
     const r0 = 2 + Math.random() * 5
-    const fine = air > 0 ? Math.random() < 0.8 : Math.random() < 0.35
+    const fine = air > 0 ? Math.random() < (this.water ? 0.42 : 0.8) : Math.random() < 0.35
     // Exhaust runs out along the ground: tens of m/s, faster with no air to slow it.
     const speed = (air > 0 ? 18 + 30 * Math.random() : 35 + 60 * Math.random()) * (0.5 + 0.5 * strength)
     const lift = fine ? (air > 0 ? 1 + 5 * Math.random() : 3 + 8 * Math.random()) : 4 + 10 * Math.random()
+    const up = this.water && !fine ? 3 : 1
     this.grains.push({
       life: 0,
-      max: fine ? (air > 0 ? 2.5 + 2.5 * air + 2 * Math.random() : 1.4 + Math.random()) : 0.8 + 0.8 * Math.random(),
+      max: fine ? (air > 0 ? 2.5 + 2.5 * air + 2 * Math.random() : 1.4 + Math.random()) : (0.8 + 0.8 * Math.random()) * up,
       p: new THREE.Vector3(at.x + dx * r0, 0.5 + Math.random(), at.y + dz * r0),
-      v: new THREE.Vector3(dx * speed, lift, dz * speed),
+      v: new THREE.Vector3(dx * speed / up, lift * up, dz * speed / up),
       size: fine ? 8 + 8 * Math.random() : 3 + 3 * Math.random(),
       grow: fine ? (air > 0 ? 6 + 5 * air : 4) : 0,
       fine,

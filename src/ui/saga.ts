@@ -4,7 +4,8 @@
  */
 import type { Game } from '../sim/game'
 import type { BaseState } from '../sim/state'
-import { milestonesFor, optionalMilestone, OVERHAUL, MAINT_PARTS, condition, conditionWord, fabFactor, reactorFactor, recall, saga, trustWord, yearSols } from '../sim/saga'
+import { milestonesFor, optionalMilestone, CITY, OVERHAUL, MAINT_PARTS, condition, conditionWord, fabFactor, reactorFactor, recall, saga, trustWord, yearSols } from '../sim/saga'
+import { cityProgress } from '../sim/ocean'
 import { icon } from './icons'
 import { yardPanel } from './yard'
 import { liftoffPanel } from './liftoff'
@@ -25,13 +26,29 @@ export function sagaPanel(g: Game, sel?: { col: number; row: number } | null): s
   const doneN = ms.filter(m => sg.done[m.id] !== undefined).length
   const optional = ms.filter(m => optionalMilestone(g, m.id) && sg.done[m.id] === undefined).length
   return `
-    <div class="hint">殖民可以一直經營下去。${g.planet.liftoff ? `在 ${esc(g.planet.name)} 這口重力井裡，第二艘方舟造不起來：光是把它送上軌道就要上萬噸液氫。主線目標是早點讓方舟降落、在地面擴張，最後用殖民地自己造的核熱火箭重新回到軌道。` : '主線目標是在軌道上建造第二艘方舟：完工後可以帶人出發開新一局，也可以留下繼續經營。'}${sg.gen && sg.gen > 1 ? `<br>這是第 <b>${sg.gen}</b> 代方舟。` : ''}</div>
+    <div class="hint">殖民可以一直經營下去。${g.terrain.ocean ? '這裡沒有陸地，金屬又少，主線目標是一片能自給的浮動城市群。第二艘方舟仍然可以造，但不是必要的。' : g.planet.liftoff ? `在 ${esc(g.planet.name)} 這口重力井裡，第二艘方舟造不起來：光是把它送上軌道就要上萬噸液氫。主線目標是早點讓方舟降落、在地面擴張，最後用殖民地自己造的核熱火箭重新回到軌道。` : '主線目標是在軌道上建造第二艘方舟：完工後可以帶人出發開新一局，也可以留下繼續經營。'}${sg.gen && sg.gen > 1 ? `<br>這是第 <b>${sg.gen}</b> 代方舟。` : ''}</div>
     <h3>里程碑 <span class="muted num">${doneN} / ${ms.length - optional}</span></h3>
     <div class="milestones">${rows}</div>
+    ${g.terrain.ocean ? cityCard(g) : ''}
     ${arkCare(g)}
     ${g.planet.liftoff && !s.yard ? liftoffPanel(g) : yardPanel(g)}
     ${landingPanel(g, sel)}
     ${sg.history?.length ? `<h3>前幾代</h3>${sg.history.map((h, i) => `<div class="card compact"><div class="title"><b>第 ${i + 1} 代 · ${esc(h.planet)}</b><span class="muted num">${Math.round(h.sols)} sol</span></div><div class="meta">出發時地面 ${h.population} 人 · ${h.colonies.map(esc).join('、')}</div></div>`).join('')}` : ''}`
+}
+
+/** How far the floating city has come. */
+function cityCard(g: Game): string {
+  if (g.state.saga?.done.floatingCity !== undefined || !g.state.bases.length) return ''
+  const c = cityProgress(g)
+  const row = (label: string, have: number, need: number) => `<div class="bar-row"><span>${label}</span><div class="bar"><i style="width:${Math.min(1, have / need) * 100}%"></i></div><b class="num">${Math.floor(have)} / ${need}</b></div>`
+  return `
+    <h3>浮動城市群</h3>
+    <div class="card">
+      ${row('以航線相連的漂浮哨站', c.outposts, CITY.outposts)}
+      ${row('居民', c.people, CITY.people)}
+      ${row('連續自給 sol', c.sols, CITY.sols)}
+      <div class="desc">${c.selfOk ? '這些哨站目前都能養活自己。' : '還有哨站的食物、水、氧氣或電力不夠自給，或正在漂流。'}錨定在海底的哨站可以連進來一起供應，但不算漂浮的哨站。</div>
+    </div>`
 }
 
 function arkCare(g: Game): string {

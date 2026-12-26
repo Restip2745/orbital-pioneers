@@ -54,6 +54,7 @@ export const SOUNDS = {
   module: { takes: 1, gap: 1.5, group: 'world' },
   unload: { takes: 2, gap: 1, group: 'world' },
   arkLanding: { takes: 1, gap: 6, group: 'world' },
+  arkSplash: { takes: 1, gap: 6, group: 'world' },
   thunder: { takes: 3, gap: 4, group: 'world' },
 } satisfies Record<string, Sound>
 
