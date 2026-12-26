@@ -12,7 +12,9 @@ import type { Stock } from '../sim/state'
 import {
   studiesToTake, ARK2_CAPS, YARD_FULL_CREW, YARD_MIN_CREW, departPool, launchCapacity, segmentDone, segments, yardNeed, yardProgress, type DepartChoice,
 } from '../sim/shipyard'
+import { yardBusy } from '../sim/shipyard'
 import { icon } from './icons'
+import { minerJob } from './mining'
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
 const t0 = (v: number) => Math.round(v).toLocaleString()
@@ -54,7 +56,8 @@ export function yardPanel(g: Game): string {
     <div class="bar ${y.complete ? 'good' : ''}"><i style="width:${yardProgress(g) * 100}%"></i></div>
     ${y.complete ? `<div class="card"><div class="title"><b>${icon('ship')} 第二艘方舟停泊在船塢</b><button class="primary" data-action="depart">出發…</button></div>
       <div class="desc">隨時可以帶人出發，到下一顆星球開始新的殖民（開新一局）。留下也沒關係，它會一直在這裡等。</div></div>` : ''}
-    ${y.complete ? '' : `<div class="autorow ${y.crew >= YARD_MIN_CREW ? 'on' : ''}" data-tip="船塢人手|至少 ${YARD_MIN_CREW} 人才能組裝，${YARD_FULL_CREW} 人全速。船員從方舟調過去。">
+    ${minerJob(g)}
+    ${!yardBusy(y) ? '' : `<div class="autorow ${y.crew >= YARD_MIN_CREW ? 'on' : ''}" data-tip="船塢人手|至少 ${YARD_MIN_CREW} 人才能組裝，${YARD_FULL_CREW} 人全速。船員從方舟調過去。">
       <span>${icon('person')}<span class="one">船塢人手：<b>${y.crew}</b> 人${y.crew < YARD_MIN_CREW ? '<small class="warn">人手不足，停工</small>' : y.crew < YARD_FULL_CREW ? `<small>速度 ${pct(y.crew / YARD_FULL_CREW)}</small>` : ''}</span></span>
       <span class="row tight"><button data-action="yardcrew" data-arg="-2" ${y.crew <= 0 ? 'disabled' : ''}>−2</button><button data-action="yardcrew" data-arg="2" ${s.ship.landed || s.ship.crew <= 2 ? 'disabled' : ''}>+2</button></span>
     </div>
@@ -63,7 +66,7 @@ export function yardPanel(g: Game): string {
       <div class="meta">還要送上：${needT > 0.5 ? Object.entries(need.stock).filter(([, v]) => (v ?? 0) > 0.5).map(([k, v]) => `${STOCK_NAMES[k as keyof Stock]} ${t0(v ?? 0)}`).join('、') : '散裝材料已備齊'}${Object.entries(need.items).filter(([, v]) => v > 0).map(([k, v]) => `、${ITEM_NAME[k] ?? k} ${v}`).join('')}</div>
     </div>`}
     <div class="segs">${segs}</div>
-    ${y.complete ? '' : `<h3>上行運輸</h3>
+    ${!yardBusy(y) ? '' : `<h3>上行運輸</h3>
     ${sites.length ? sites.map(x => `<div class="mission"><span>${icon('house')} ${esc(x.b.name)}</span><span class="muted num">每 sol ${x.cap.toFixed(1)} t${x.b.launch === false ? ' · 暫停' : ''}</span></div>`).join('') : ''}
     <div class="hint">${sites.length ? '' : '還沒有哨站能直接發射。'}Lv3 哨站可以蓋「重型發射場」（燒甲烷液氧），Lv4 殖民鎮可以蓋「質量投射器」（只送金屬和水、很耗電）。登陸艇的「送物資上方舟」也行，再從方舟移交給船塢。哨站只送自己用不到的盈餘，但被抽走物資的人不會太高興。</div>`}`
 }
@@ -117,7 +120,7 @@ export function showDepart(g: Game, onGo: (c: DepartChoice) => void, onCancel: (
 /** Base overview: this outpost's launches to the shipyard, on or off. */
 export function launchRow(g: Game, b: import('../sim/state').BaseState): string {
   const cap = launchCapacity(g, b)
-  if (!cap || !g.state.yard || g.state.yard.complete) return ''
+  if (!cap || !g.state.yard || !yardBusy(g.state.yard)) return ''
   const on = b.launch !== false
   return `<div class="autorow ${on ? 'on' : ''}" data-tip="上行運輸|用這裡的發射設施，把船塢還缺、這座哨站又用不到的盈餘送上軌道。每 sol 最多 ${cap.toFixed(1)} t。被抽走物資，居民對指揮部會有點意見。">
     <span>${icon('ship')}<span class="one">送貨上船塢：<b>${on ? '開' : '暫停'}</b><small>每 sol ${cap.toFixed(1)} t${b.charter ? '，自治哨站自行決定' : ''}</small></span></span>

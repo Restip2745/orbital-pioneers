@@ -252,6 +252,32 @@ export function buildSatellite(id: string): THREE.Group {
         hull.userData.len = 5.4
         g.add(hull)
       }
+      // Mining ships are built and moored on the side away from the work pods.
+      const miner = cloneModel('Miner')
+      if (miner) {
+        miner.position.set(-2.5, 0.2, 0)
+        miner.scale.setScalar(0.8)
+        miner.name = 'miner'
+        miner.visible = false
+        g.add(miner)
+      }
+    }
+    if (id === 'refinery') {
+      // Boxes gathered by the tugs, waiting their turn at the mouth (setRefineryBoxes).
+      const queue = new THREE.Group()
+      queue.name = 'queue'
+      for (let i = 0; i < 9; i++) {
+        const b = cloneModel('OreBox')
+        if (!b) break
+        b.scale.setScalar(0.24)
+        b.position.set((i % 3 - 1) * 0.4, (Math.floor(i / 3) - 1) * 0.36 + (i % 2) * 0.05, 1.9 + (i % 4) * 0.28)
+        b.rotation.set(i * 0.7, i * 1.3, 0)
+        queue.add(b)
+      }
+      const t = cloneModel('Tug')
+      if (t) { t.scale.setScalar(0.55); t.position.set(0.1, 0.05, 3.1); t.rotation.y = Math.PI; queue.add(t) }
+      queue.visible = false
+      g.add(queue)
     }
     return g
   }
@@ -323,6 +349,37 @@ export function setYardProgress(yard: THREE.Object3D, progress: number): void {
   const front = new THREE.Vector3(0, 0, Math.max(0.001, progress) * (hull.userData.len as number)).applyMatrix4(hull.matrixWorld)
   const fwd = new THREE.Vector3(0, 0, 1).transformDirection(hull.matrixWorld)
   plane.setFromNormalAndCoplanarPoint(fwd.negate(), front)
+}
+
+/** The mining ship beside the yard: absent, being put together (shown as a share of its size from the stern on), or moored. */
+export function setYardMiner(yard: THREE.Object3D, progress: number): void {
+  const m = yard.getObjectByName('miner')
+  if (!m) return
+  m.visible = progress > 0.02
+  if (!m.visible) return
+  let plane = m.userData.clip as THREE.Plane | undefined
+  if (!plane) {
+    const p = plane = m.userData.clip = new THREE.Plane()
+    m.traverse(o => {
+      const c = o as THREE.Mesh
+      if (!c.isMesh) return
+      const clip = (mat: THREE.Material) => { const n = mat.clone(); n.clippingPlanes = [p]; return n }
+      c.material = Array.isArray(c.material) ? c.material.map(clip) : clip(c.material)
+    })
+  }
+  m.updateWorldMatrix(true, false)
+  // From the engine at z = -2.5 to the end of the rail at 3.1.
+  const front = new THREE.Vector3(0, 0, -2.5 + 5.7 * Math.min(1, progress)).applyMatrix4(m.matrixWorld)
+  plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, -1).transformDirection(m.matrixWorld), front)
+}
+
+/** Boxes at the refinery's mouth while there is ore to work on. */
+export function setRefineryBoxes(refinery: THREE.Object3D, share: number): void {
+  const q = refinery.getObjectByName('queue')
+  if (!q) return
+  q.visible = share > 0
+  const n = q.children.length - 1
+  q.children.forEach((c, i) => { c.visible = i === n || i < Math.ceil(share * n) })
 }
 
 /** Recon penetrator probe, nose at y = 0 and tail up; the Blender model when loaded, a cone otherwise. */

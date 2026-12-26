@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { gunzipSync } from 'three/examples/jsm/libs/fflate.module.js'
+import { isPacked, unpackGlb } from './packedModel'
 import { dressMaterial, loadSurfaces } from './surfaces'
 import crewUrl from '../models/crew.glb.gz?url'
 import landerUrl from '../models/lander.glb.gz?url'
@@ -36,7 +37,8 @@ async function loadAll(): Promise<void> {
   await loadSurfaces()
   await Promise.all(FILES.map(async url => {
     try {
-      const gltf = await loader.parseAsync(await gunzip(await fetchBytes(url)), '')
+      const raw = await gunzip(await fetchBytes(url))
+      const gltf = await loader.parseAsync(isPacked(raw) ? unpackGlb(raw) : raw, '')
       for (const child of gltf.scene.children) {
         prepare(child)
         templates.set(child.name, child)

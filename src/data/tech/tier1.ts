@@ -196,7 +196,7 @@ export const TIER1: TechTier = {
     },
     {
       id: 'telescope', name: '太空望遠鏡',
-      description: '背對行星巡天，事先算出隕石的落點。新隕石坑能增加研究，大的坑還會露出地底的樣子。萬一朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週。',
+      description: '背對行星巡天，尋找附近的小行星，也事先算出隕石的落點。新隕石坑能增加研究，大的坑還會露出地底的樣子。萬一朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週。',
       cost: { metals: 8, polymers: 3, parts: 8 }, electronics: 4, buildSols: 20, shipPower: 25, telescope: true,
     },
     {
@@ -208,6 +208,11 @@ export const TIER1: TechTier = {
       id: 'shipyard', name: '軌道船塢',
       description: '和方舟同軌道的大型桁架與加壓工作艙，用來組裝下一艘方舟。地面用登陸艇、重型發射場或質量投射器把材料送上來，需要船員進駐。',
       cost: { metals: 80, polymers: 25, parts: 30 }, buildSols: 90, shipPower: 200, shipyard: true,
+    },
+    {
+      id: 'refinery', name: '高軌加工站',
+      description: '在高軌道接收小行星來的礦箱。拖船循著信標找到每一箱，讓它減速入軌，再送進來煉成金屬、水和聚合物，供船塢和方舟使用。',
+      cost: { metals: 60, polymers: 15, parts: 25 }, electronics: 6, buildSols: 50, shipPower: 60, refinery: true,
     },
     {
       id: 'mirror', name: '軌道反射鏡',

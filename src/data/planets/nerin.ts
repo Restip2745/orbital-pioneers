@@ -33,6 +33,7 @@ export const NERIN: PlanetArchetype = {
   // Thick air stops the particles. (The ultraviolet is another matter: nobody goes out without a suit.)
   surfaceRadiation: 0.01,
   insolation: 0.8,
+  asteroids: true,
   minOrbitKm: 220,
   capReserveKPa: 0,
   sizeSpread: 0.1,
@@ -153,7 +154,7 @@ export const NERIN: PlanetArchetype = {
     removeOrbital: ['mirror'],
     patchOrbital: {
       weathersat: { description: '在高軌道持續監看整片海洋：氣旋、大渦旋和海流的位置隨時更新，並提前 3 sol 預報路徑。' },
-      telescope: { description: '背對行星巡天，事先算出隕石的落點。這裡的大氣很厚，隕石大多在高空就燒光或炸開，很少傷到地面。萬一有大塊的朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週。' },
+      telescope: { description: '背對行星巡天，尋找附近的小行星，也事先算出隕石的落點。這裡的大氣很厚，隕石大多在高空就燒光或炸開，很少傷到地面。萬一有大塊的朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週。' },
       powersat: { description: '把飛船反應爐的電力以微波送到有浮動整流天線的哨站，合計 600 kW。哨站搬到哪裡都收得到。' },
     },
   },

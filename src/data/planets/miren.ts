@@ -41,6 +41,7 @@ export const MIREN: PlanetArchetype = {
   atmosphere: { co2: 0, n2: 0, o2: 0, ar: 1 },
   surfaceRadiation: 1.37,
   insolation: 1,
+  asteroids: true,
   minOrbitKm: 40,
   capReserveKPa: 0,
   surface: ['solid'],
@@ -127,7 +128,7 @@ export const MIREN: PlanetArchetype = {
     patchOrbital: {
       mirror: { description: '巨型薄膜反射鏡，把更多陽光導向地面，日照 +25%。這裡沒有大氣可以留住熱，不會改變氣候。', terraformKPerYear: 0 },
       weathersat: { name: '太陽觀測衛星', description: '盯著太陽表面和帶電粒子流，把太陽風暴的預報從 3 sol 延長到 6 sol，並提早發現彗星塵流。' },
-      telescope: { description: '背對行星巡天，事先算出隕石的落點。這裡沒有大氣，一公尺的隕石也會砸出坑來，新坑能增加研究，大的坑還會露出地底的樣子。萬一朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週。彗星塵流也能提早 12 sol 看到。' },
+      telescope: { description: '背對行星巡天，尋找附近的小行星，也事先算出隕石的落點。這裡沒有大氣，一公尺的隕石也會砸出坑來，新坑能增加研究，大的坑還會露出地底的樣子。萬一朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週。彗星塵流也能提早 12 sol 看到。' },
     },
   },
 }

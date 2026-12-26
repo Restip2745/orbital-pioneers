@@ -8,6 +8,7 @@
  * once the ark has landed), how fast outposts send material up to the shipyard,
  * and how many sols of life support outposts keep before giving any away.
  */
+import { yardBusy } from './shipyard'
 import type { Game } from './game'
 import { nightRoom } from './longnight'
 import type { BaseState, SupplyRequest } from './state'
@@ -46,7 +47,7 @@ export interface BudgetState {
 }
 
 export function hasProject(g: Game): boolean {
-  return !!g.state.yard && !g.state.yard.complete
+  return !!g.state.yard && yardBusy(g.state.yard)
 }
 
 /** Everyone the budget is shared between, in display order. */

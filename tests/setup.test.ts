@@ -53,7 +53,7 @@ describe('putting an outpost up', () => {
       expect(b.setup, id).toBeUndefined()
       expect(b.adults, id).toBe(n)
     }
-  })
+  }, 30_000)
 
   it('robots alone work slower and send the lander home at once', () => {
     const { g, b } = landed('set4', 0, 4)

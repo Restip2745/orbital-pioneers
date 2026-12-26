@@ -301,6 +301,8 @@ export interface YardState {
   complete?: boolean
   /** The player already answered the 'ark finished' question. */
   asked?: boolean
+  /** Work ordered besides the ark; `p` = how far along, once its materials are there. Its share of the materials is kept for it. */
+  job?: { what: 'miner' | 'refinery'; p?: number }
 }
 
 /** A random event at a base, waiting for the player to decide. */
@@ -590,6 +592,8 @@ export interface GameState {
   meteorN?: number
   meteorLast?: import('./meteor').MeteorRecord
   meteorNews?: 'warn' | 'near' | 'hit'
+  /** Asteroids found, mining ships and ore under way (see sim/mining.ts); missing = not opened. */
+  mining?: import('./mining').MiningState
   /** Fresh craters found, oldest first. */
   craters?: import('./meteor').FreshCrater[]
   /** Standing policies (see sim/policy.ts); missing = the default. */

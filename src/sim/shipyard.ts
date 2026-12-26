@@ -21,6 +21,7 @@ import { projectRate } from './budget'
 import { shiftTrust, trustOf } from './saga'
 import { RAW_SOLS, agiGen, type ArkAgi } from './nextgen'
 import type { StudyId } from '../data/studies'
+import { finishJob, startJob, yardJob } from './mining'
 
 export const YARD_MIN_CREW = 4
 /** Crew for full assembly speed. */
@@ -53,14 +54,18 @@ export function yardProgress(g: Game): number {
   return segs.reduce((a, d) => a + Math.max(0, Math.min(1, y.segments[d.id] ?? 0)) * d.sols, 0) / total
 }
 
-/** Materials still to be delivered for the segments not yet started (beyond what is already in the yard). */
+/** There is something to build: the ark, or what was ordered besides (a mining ship, the refinery). */
+export const yardBusy = (y: YardState): boolean => !y.complete || !!y.job
+
+/** Materials still to be delivered for the ark's segments not yet started and the job on order (beyond what is already in the yard). */
 export function yardNeed(g: Game): { stock: Partial<Stock>; items: Record<string, number> } {
   const y = g.state.yard
   const stock: Partial<Stock> = {}
   const items: Record<string, number> = {}
-  if (!y || y.complete) return { stock, items }
-  for (const d of segments(g)) {
-    if (y.segments[d.id] !== undefined) continue
+  if (!y || !yardBusy(y)) return { stock, items }
+  const jobs: Pick<ArkSegmentDef, 'cost' | 'items'>[] = y.complete ? [] : segments(g).filter(d => y.segments[d.id] === undefined)
+  if (y.job && y.job.p === undefined) jobs.push(yardJob(g, y.job.what))
+  for (const d of jobs) {
     for (const [k, v] of Object.entries(d.cost) as [keyof Stock, number][]) stock[k] = (stock[k] ?? 0) + v
     for (const [k, v] of Object.entries(d.items ?? {})) items[k] = (items[k] ?? 0) + v
   }
@@ -139,7 +144,7 @@ export function launchCapacity(g: Game, b: BaseState): number {
 function stepLaunches(g: Game, dtSols: number): void {
   const s = g.state
   const y = s.yard
-  if (!y || y.complete) return
+  if (!y || !yardBusy(y)) return
   const need = yardNeed(g)
   for (const b of s.bases) {
     if (b.launch === false) continue
@@ -186,7 +191,7 @@ function stepLaunches(g: Game, dtSols: number): void {
     }
     if (flown > 0) {
       y.lifted += flown
-      shiftTrust(g, b, -flown * LAUNCH_TRUST_PER_T, '物資被送上軌道造方舟')
+      shiftTrust(g, b, -flown * LAUNCH_TRUST_PER_T, y.complete ? '物資被送上軌道造船' : '物資被送上軌道造方舟')
     }
   }
 }
@@ -194,15 +199,29 @@ function stepLaunches(g: Game, dtSols: number): void {
 function stepAssembly(g: Game, dtSols: number): void {
   const s = g.state
   const y = s.yard
-  if (!y || y.complete) return
+  if (!y || !yardBusy(y)) return
   const segs = segments(g)
+  // One thing at a time: a job on order waits for the part in hand, then goes before the next one
+  // as soon as all it takes is there. Until then the ark goes on with what the job doesn't need.
+  if (y.job && y.job.p === undefined && !segs.some(d => (y.segments[d.id] ?? -1) >= 0 && y.segments[d.id] < 1)) startJob(g)
+  if (y.job?.p !== undefined) {
+    if (y.crew < YARD_MIN_CREW) return
+    const { what } = y.job
+    y.job.p += dtSols * Math.min(1, y.crew / YARD_FULL_CREW) / yardJob(g, what).sols
+    if (y.job.p < 1) return
+    y.job = undefined
+    finishJob(g, what)
+    return
+  }
+  if (y.complete) return
   // Start the next segment whose prerequisites are finished and whose materials are all in the yard.
   if (!segs.some(d => (y.segments[d.id] ?? -1) >= 0 && y.segments[d.id] < 1)) {
     for (const d of segs) {
       if (y.segments[d.id] !== undefined) continue
       if (!(d.after ?? []).every(id => segmentDone(y, id))) continue
-      const have = (Object.entries(d.cost) as [keyof Stock, number][]).every(([k, v]) => y.stock[k] >= v - 1e-6) &&
-        Object.entries(d.items ?? {}).every(([k, v]) => (y.items[k] ?? 0) >= v)
+      const kept = y.job && yardJob(g, y.job.what)
+      const have = (Object.entries(d.cost) as [keyof Stock, number][]).every(([k, v]) => y.stock[k] >= v + (kept?.cost[k] ?? 0) - 1e-6) &&
+        Object.entries(d.items ?? {}).every(([k, v]) => (y.items[k] ?? 0) >= v + (kept?.items[k] ?? 0))
       if (!have) continue
       for (const [k, v] of Object.entries(d.cost) as [keyof Stock, number][]) y.stock[k] = Math.max(0, y.stock[k] - v)
       for (const [k, v] of Object.entries(d.items ?? {})) y.items[k] -= v

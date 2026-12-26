@@ -1,7 +1,7 @@
 /** What someone says when a feature opens (see sim/unlock.ts), and where to find it. */
 import type { Game } from '../sim/game'
 import { introducer, type FeatureId } from '../sim/unlock'
-import { impactsPerYear, smallest } from '../sim/meteor'
+import { hasTelescope, impactsPerYear, smallest, thickAir } from '../sim/meteor'
 import { moored } from '../sim/ocean'
 import type { Person } from '../sim/roster'
 
@@ -55,7 +55,17 @@ export function introView(g: Game, id: Exclude<FeatureId, 'lift'>): IntroView {
         where: '哨站「概況」分頁的「海況」卡片，以及地圖的「深度」和「海流」圖層',
       }
     }
-    case 'telescope': return {
+    case 'telescope': if (thickAir(g)) return {
+      who, title: '太空望遠鏡',
+      say: '指揮官，地面上有人住了，我想多看著天空一點。這裡的大氣很厚，隕石大多在高空就燒光或炸開；我更想找的，是軌道離我們很近的小行星。',
+      points: [
+        '在方舟上造一座太空望遠鏡，就能巡天尋找小行星。等軌道船塢蓋好，還能派採礦船去開採。',
+        '不是每顆星球附近都有合適的小行星，沒有的話我會直接告訴你。',
+        '萬一真的有大塊隕石朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週。',
+      ],
+      where: '「方舟」面板的「製造」分頁，「衛星」類',
+    }
+    return {
       who, title: '太空望遠鏡',
       say: `指揮官，地面上有人住了，我想多看著天空一點。這顆星球${oftenWords(impactsPerYear(g, smallest(g)))}，會有直徑 ${smallest(g)} 公尺以上的隕石落地。打中哨站的機會極小，但每個新坑都值得看。`,
       points: [
@@ -64,6 +74,17 @@ export function introView(g: Game, id: Exclude<FeatureId, 'lift'>): IntroView {
         '萬一真的有隕石朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週，來得及掩蔽或撤離。',
       ],
       where: '「方舟」面板的「製造」分頁，「衛星」類',
+    }
+    case 'mining': return {
+      who, title: '小行星採礦',
+      say: `指揮官，船塢除了第二艘方舟，也能造核動力採礦船。附近如果有軌道很近的小行星，機器人可以在那裡切割礦石，裝進有信標的箱子彈射回來，由我們在軌道上接收。`,
+      points: [
+        hasTelescope(g) ? '我會用太空望遠鏡找一遍。不是每顆星球附近都有合適的，沒有的話我會直接告訴你。' : '要先有太空望遠鏡，我才能尋找。不是每顆星球附近都有合適的。',
+        '軌道越近越省力，但發射窗口越少，常常好幾年才一次。錯過就要等下一次。',
+        '這是一筆慢而大的投資：從派船到第一批礦入軌，通常要兩三年。一批石質礦約能煉出 200 t 金屬。',
+        '萬一有一百公尺以上的隕石朝哨站來，採礦船也能去推開它。這種事極少見。',
+      ],
+      where: '「方舟」面板的「採礦」分頁',
     }
     case 'network': if (g.terrain.ocean) return {
       who, title: '哨站之間的航線',

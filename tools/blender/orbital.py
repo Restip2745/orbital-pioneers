@@ -662,6 +662,198 @@ def yard_hull():
     link(tcyl('HDock', 0.085, 0.07, (0, 0, 5.37), 24), M['hullDark'], bevel=0.006)
 
 
+# ── Asteroid mining: the ship, the boxes, the tugs, the refinery ──────────
+
+def ore_box():
+    # A 10 t box, about a unit across: a steel cage of cut rock with a beacon mast and small nozzles.
+    link(tbox('BCore', (0.80, 0.80, 0.80), (0, 0, 0)), M['truss'], bevel=0.05)
+    for x in (-1, 1):
+        for y in (-1, 1):
+            link(tstrut('BPost', (x * 0.44, y * 0.44, -0.44), (x * 0.44, y * 0.44, 0.44), 0.045, 6), M['orange'])
+            link(tstrut('BPost', (x * 0.44, -0.44, y * 0.44), (x * 0.44, 0.44, y * 0.44), 0.045, 6), M['orange'])
+            link(tstrut('BPost', (-0.44, x * 0.44, y * 0.44), (0.44, x * 0.44, y * 0.44), 0.045, 6), M['orange'])
+            for z in (-1, 1):
+                link(tbox('BCorner', (0.13, 0.13, 0.13), (x * 0.44, y * 0.44, z * 0.44)), M['hullDark'], bevel=0.02)
+    for s in (-1, 1):
+        for q in (-0.2, 0.2):
+            link(tbox('BPanel', (0.02, 0.62, 0.30), (s * 0.41, 0, q)), M['hull'], bevel=0.008)
+            link(tbox('BPanel', (0.62, 0.30, 0.02), (0, q, s * 0.41)), M['steel'], bevel=0.008)
+    link(ycyl('BMast', 0.02, 0.34, (0.2, 0.60, 0.2), 8), M['steel'])
+    link(ycyl('BBeacon', 0.07, 0.12, (0.2, 0.79, 0.2), 14), M['white'], bevel=0.01)
+    link(sphere('BLamp', 0.055, T(0.2, 0.88, 0.2), 10, 6), M['red'])
+    link(tbox('BCell', (0.34, 0.02, 0.34), (-0.16, 0.43, -0.12)), M['panel'])
+
+
+def tug():
+    # An unmanned tug: tank, four nozzles, a gripper in front and a dish that listens for beacons.
+    link(tlathe('GTank', _capsule_profile(0.17, 0.62, 5), 24, loc=(0, 0, 0)), M['foil'])
+    for z in (-0.16, 0.16):
+        tring('GBand', 0.172, z, 0.03, 0.012, 24, M['orange'])
+    link(tcyl('GRear', 0.13, 0.14, (0, 0, -0.33), 20), M['hullDark'], bevel=0.01)
+    for k in range(4):
+        a = k / 4 * math.tau + math.pi / 4
+        x, y = 0.12 * math.cos(a), 0.12 * math.sin(a)
+        link(tlathe('GBell', [(0.055, -0.52), (0.045, -0.47), (0.02, -0.40), (0.028, -0.38)], 14, loc=(x, y, 0), cap_bottom=False), M['engine'], smooth_angle=50)
+        # Gripper fingers.
+        link(tstrut('GArm', (x, y, 0.28), (x * 2.6, y * 2.6, 0.46), 0.016, 8), M['steel'])
+        link(tstrut('GHand', (x * 2.6, y * 2.6, 0.46), (x * 2.2, y * 2.2, 0.62), 0.016, 8), M['orange'])
+    link(tcyl('GFront', 0.12, 0.08, (0, 0, 0.32), 20), M['hull'], bevel=0.01)
+    dish('GDish', 0.11, 0.035, (0, 0.27, 0.04), (0, 0, 0), M['white'], ribs=4)
+    link(ycyl('GDishMast', 0.012, 0.09, (0, 0.21, 0.04), 8), M['truss'])
+    for s in (-1, 1):
+        wing(f'GWing{s}', s * 0.24, s * 0.66, 0.24, cells=2)
+
+
+def miner():
+    # The mining ship, about 4 long, lying along +Z with its legs down (-Y). No crew: no windows.
+    # Aft: engine, reactor, shadow shield. The launch rail runs along the top, past the bow.
+    prof = [(0.27, -2.42), (0.22, -2.33), (0.15, -2.22), (0.08, -2.12), (0.10, -2.05)]
+    link(tlathe('XBell', prof + [(r - 0.01, z) for r, z in reversed(prof)], 32, cap_bottom=False, cap_top=False), M['engine'], smooth_angle=50)
+    for r, z in prof[:3]:
+        tring('XHoop', r, z + 0.01, 0.014, 0.012, 32, M['steel'])
+    link(tcyl('XThrust', 0.17, 0.16, (0, 0, -1.98), 24), M['hullDark'], bevel=0.012)
+    link(tcyl('XReactor', 0.22, 0.42, (0, 0, -1.68), 28), M['foil'], bevel=0.02)
+    for z in (-1.84, -1.68, -1.52):
+        tring('XReactorHoop', 0.22, z, 0.02, 0.012, 28, M['steel'])
+    link(tlathe('XShield', [(0.0, -1.44), (0.30, -1.44), (0.36, -1.38), (0.36, -1.33), (0.0, -1.33)], 36), M['tungsten'], bevel=0.008)
+    # Keel truss from the shield to the bow.
+    c = [(0.16, 0.16), (-0.16, 0.16), (-0.16, -0.16), (0.16, -0.16)]
+    for i, (x, y) in enumerate(c):
+        xb, yb = c[(i + 1) % 4]
+        link(tstrut('XKeel', (x, y, -1.34), (x, y, 1.5), 0.018, 6), M['truss'])
+        for k in range(8):
+            z = -1.3 + k * 0.4
+            link(tstrut('XFrame', (x, y, z), (xb, yb, z), 0.011, 4), M['truss'])
+            if k < 7:
+                link(tstrut('XDiag', (x, y, z), (xb, yb, z + 0.4), 0.008, 4), M['truss'])
+    # Radiators for the reactor, edge-on behind the shield's shadow.
+    for s in (-1, 1):
+        for k in range(3):
+            x = s * (0.36 + k * 0.33)
+            link(tbox('XRad', (0.31, 0.012, 0.86), (x, 0.04, -0.72)), M['radiator'])
+            for q in range(4):
+                link(tbox('XRadPipe', (0.31, 0.024, 0.012), (x, 0.04, -1.06 + q * 0.225)), M['aerogel'])
+        for z in (-1.16, -0.28):
+            link(tstrut('XRadHead', (s * 0.16, 0.04, z), (s * 1.18, 0.04, z), 0.02, 8), M['steel'])
+        # Propellant tanks under the keel.
+        link(tlathe('XTank', _capsule_profile(0.17, 1.0, 6), 28, loc=(s * 0.21, -0.30, -0.66)), M['quilt'])
+        for z in (-0.94, -0.66, -0.38):
+            tring('XTankBand', 0.17, z, 0.022, 0.008, 28, M['orange'] if z == -0.66 else M['hullDark'], loc=(s * 0.21, -0.30, 0))
+    # Service body: electronics, power conditioning, robot bay with its door open.
+    link(tbox('XBody', (0.62, 0.40, 0.66), (0, -0.02, 0.36)), M['hull'], bevel=0.03)
+    for s in (-1, 1):
+        for k in range(3):
+            link(tbox('XBox', (0.05, 0.24, 0.15), (s * 0.33, 0.0, 0.14 + k * 0.2)), (M['hullDark'], M['white'], M['radiator'])[k], bevel=0.008)
+    link(tbox('XBay', (0.34, 0.24, 0.02), (0, -0.05, 0.695)), M['black'])
+    link(tbox('XBayDoor', (0.34, 0.02, 0.24), (0, -0.18, 0.80)), M['orange'], bevel=0.006)
+    dish('XDish', 0.17, 0.05, (0.0, 0.62, 0.20), (0.0, 0, 0.0), M['white'], ribs=6)
+    link(ycyl('XDishMast', 0.016, 0.34, (0, 0.40, 0.20), 8), M['truss'])
+    # Boxes ready to go, racked either side of the bow.
+    for s in (-1, 1):
+        for k in range(3):
+            z = 0.86 + k * 0.24
+            link(tbox('XOre', (0.19, 0.19, 0.19), (s * 0.31, 0.0, z)), M['truss'], bevel=0.012)
+            for u in (-1, 1):
+                link(tbox('XOreRim', (0.205, 0.018, 0.205), (s * 0.31, u * 0.093, z)), M['orange'])
+            link(sphere('XOreLamp', 0.012, T(s * 0.31, 0.12, z), 8, 5), M['red'])
+        link(tbox('XRack', (0.24, 0.02, 0.76), (s * 0.31, -0.12, 1.10)), M['hullDark'], bevel=0.004)
+    # Cutting arms with drum cutters.
+    for s in (-1, 1):
+        p = [(s * 0.30, -0.16, 0.60), (s * 0.74, 0.10, 0.92), (s * 0.80, -0.46, 1.42)]
+        link(tbox('XArmBase', (0.12, 0.12, 0.12), p[0]), M['orange'], bevel=0.012)
+        for i, r in enumerate((0.036, 0.028)):
+            link(tstrut('XArm', p[i], p[i + 1], r, 12), M['hull'])
+            link(sphere('XArmJ', r * 1.7, T(*p[i + 1]), 14, 8), M['hullDark'])
+        link(xcyl('XDrum', 0.10, 0.16, p[2], 20), M['tungsten'], bevel=0.01)
+        for k in range(12):
+            a = k / 12 * math.tau
+            link(tbox('XTooth', (0.03, 0.03, 0.03), (p[2][0] + (-0.05, 0, 0.05)[k % 3], p[2][1] + 0.105 * math.cos(a), p[2][2] + 0.105 * math.sin(a))), M['yellow'])
+        link(tbox('XArmLamp', (0.04, 0.04, 0.04), (p[1][0], p[1][1] + 0.07, p[1][2] + 0.03)), M['warm'])
+    # Legs, with a screw anchor through each foot.
+    for s in (-1, 1):
+        for z in (-0.95, 0.95):
+            foot = (s * 0.86, -0.80, z * 1.25)
+            link(tstrut('XLeg', (s * 0.16, -0.12, z), foot, 0.028, 8), M['hull'])
+            link(tstrut('XLegB', (s * 0.16, -0.16, z * 0.62), foot, 0.016, 6), M['truss'])
+            link(ycyl('XFoot', 0.12, 0.035, foot, 18), M['hullDark'], bevel=0.006)
+            link(ycyl('XAnchor', 0.026, 0.20, (foot[0], foot[1] - 0.10, foot[2]), 10, r2=0.006), M['steel'])
+            link(ycyl('XAnchorMotor', 0.045, 0.10, (foot[0], foot[1] + 0.07, foot[2]), 14), M['yellow'], bevel=0.006)
+    # The rail: two bars in a truss, drive coils along it, longer than the ship.
+    y0, z0, z1 = 0.30, -0.95, 3.0
+    for s in (-1, 1):
+        link(tbox('XRail', (0.03, 0.05, z1 - z0), (s * 0.12, y0, (z0 + z1) / 2)), M['steel'], bevel=0.004)
+        link(tstrut('XRailChord', (s * 0.10, y0 - 0.14, z0 if s else z0), (s * 0.10, y0 - 0.14, z1), 0.012, 6), M['truss'])
+    n = 14
+    for k in range(n + 1):
+        z = z0 + (z1 - z0) * k / n
+        for s in (-1, 1):
+            link(tbox('XCoil', (0.045, 0.13, 0.10), (s * 0.165, y0, z)), M['orange'] if k in (0, n) else M['hullDark'], bevel=0.008)
+            link(tstrut('XRailPost', (s * 0.10, y0 - 0.14, z), (s * 0.12, y0 - 0.02, z), 0.009, 4), M['truss'])
+            if k < n:
+                link(tstrut('XRailDiag', (s * 0.10, y0 - 0.14, z), (s * 0.12, y0 - 0.02, z + (z1 - z0) / n), 0.007, 4), M['truss'])
+        link(tstrut('XRailTie', (-0.10, y0 - 0.14, z), (0.10, y0 - 0.14, z), 0.009, 4), M['truss'])
+    link(tstrut('XRailLine', (0.20, y0 - 0.05, z0), (0.20, y0 - 0.05, z1), 0.010, 6), M['blue'])
+    # Stay from the bow to the free end.
+    for s in (-1, 1):
+        link(tstrut('XStay', (s * 0.16, -0.16, 1.5), (s * 0.10, y0 - 0.14, 2.7), 0.012, 6), M['truss'])
+    link(sphere('XNavR', 0.022, T(-0.14, y0 + 0.05, z1 + 0.02), 10, 6), M['red'])
+    link(sphere('XNavG', 0.022, T(0.14, y0 + 0.05, z1 + 0.02), 10, 6), M['navGreen'])
+
+
+def sat_refinery():
+    # Boxes come in at the front (+Z), through a crusher and a furnace drum; ingots leave at the side.
+    link(tcyl('RDrum', 0.34, 1.10, (0, 0, -0.10), 36), M['hull'], bevel=0.02)
+    plates('RDrumP', 0.343, -0.62, 0.42, 10, 3, t=0.012, gap=0.018, sub=3, skip=((0, 2), (1, 6), (2, 3)))
+    for z in (-0.64, -0.29, 0.08, 0.44):
+        tring('RBand', 0.346, z, 0.030, 0.020, 36, M['orange'] if z == 0.08 else M['hullDark'])
+    link(tlathe('RFurnace', [(0.0, -1.28), (0.16, -1.26), (0.25, -1.16), (0.28, -1.0), (0.28, -0.66)], 36, cap_bottom=True), M['foil'], smooth_angle=50)
+    for k in range(6):
+        a = k / 6 * math.tau
+        link(tstrut('RFurnacePipe', polar(0.30, a, -0.70), polar(0.26, a, -1.16), 0.016, 8), M['pipe'])
+    link(tcyl('RTap', 0.07, 0.10, (0, 0, -1.32), 18), M['tungsten'], bevel=0.008)
+    link(tcyl('RTapGlow', 0.045, 0.02, (0, 0, -1.375), 16), M['warm'])
+    # The mouth: an open frame that takes a box at a time, with two arms.
+    link(tcyl('RNeck', 0.24, 0.16, (0, 0, 0.55), 28), M['hullDark'], bevel=0.012)
+    for x in (-1, 1):
+        for y in (-1, 1):
+            link(tstrut('RMouthL', (x * 0.20, y * 0.20, 0.62), (x * 0.26, y * 0.26, 1.24), 0.018, 6), M['truss'])
+        link(tstrut('RMouthH', (x * 0.26, -0.26, 1.24), (x * 0.26, 0.26, 1.24), 0.016, 6), M['orange'])
+        link(tstrut('RMouthV', (-0.26, x * 0.26, 1.24), (0.26, x * 0.26, 1.24), 0.016, 6), M['orange'])
+        link(tbox('RMouthLamp', (0.05, 0.04, 0.04), (x * 0.22, 0.27, 1.22)), M['warm'])
+        p = [(x * 0.24, -0.12, 0.60), (x * 0.60, -0.34, 0.92), (x * 0.30, -0.16, 1.40)]
+        for i, r in enumerate((0.030, 0.022)):
+            link(tstrut('RArm', p[i], p[i + 1], r, 12), M['hull'])
+            link(sphere('RArmJ', r * 1.6, T(*p[i + 1]), 12, 8), M['hullDark'])
+    with placed(matrix=Matrix.Translation(T(0, 0, 0.92))):
+        link(tbox('RBoxIn', (0.24, 0.24, 0.24), (0, 0, 0)), M['truss'], bevel=0.015)
+        for u in (-1, 1):
+            link(tbox('RBoxRim', (0.26, 0.025, 0.26), (0, u * 0.12, 0)), M['orange'])
+    # Tanks for the tugs and for water, ingot racks opposite.
+    for k in range(2):
+        z = -0.42 + k * 0.62
+        link(sphere('RTank', 0.17, T(-0.55, 0, z), 26, 16), M['quilt'] if k else M['white'])
+        link(tstrut('RTankLeg', (-0.33, 0, z), (-0.42, 0, z), 0.022, 8), M['steel'])
+        link(tcyl('RTankBand', 0.174, 0.024, (-0.55, 0, z), 26), M['blue'] if k else M['orange'])
+    link(tbox('RRack', (0.03, 0.44, 0.94), (0.40, 0, -0.10)), M['hullDark'], bevel=0.006)
+    for k in range(4):
+        for q in range(5):
+            if (k, q) not in ((3, 4), (3, 3), (0, 4)):
+                link(tbox('RIngot', (0.10, 0.07, 0.14), (0.47, -0.15 + k * 0.10, -0.44 + q * 0.17)), M['steel'], bevel=0.008)
+    # A mast each way: solar wings on one axis, the furnace's radiators on the other.
+    for s in (-1, 1):
+        boom(f'RMast{s}', (s * 0.10, 0.34 * s, -0.10), (s * 0.10, 0.74 * s, -0.10), w=0.09, bays=3, r=0.008)
+        for k in range(3):
+            link(tbox('RRad', (0.012, 0.60, 0.30), (s * 0.10, s * 1.06, -0.44 + k * 0.34)), M['radiator'])
+        for h in (0.75, 1.37):
+            link(tstrut('RRadHead', (s * 0.10, s * h, -0.62), (s * 0.10, s * h, 0.42), 0.020, 8), M['steel'])
+        x0 = s * (0.86 if s < 0 else 0.66)
+        boom(f'RWingMast{s}', (s * 0.34, 0.0, -0.78), (x0, 0.0, -0.78), w=0.07, bays=4, r=0.007)
+        wing(f'RWing{s}', x0 + s * 0.08, x0 + s * 1.70, 0.62, z=-0.78, cells=4)
+    dish('RDish', 0.15, 0.05, (0.0, 0.62, 0.36), (0, 0, 0), M['white'], ribs=6)
+    link(ycyl('RDishMast', 0.014, 0.26, (0, 0.46, 0.36), 8), M['truss'])
+    nav_lights('R', 0.26, 0.28, 1.24)
+
+
 # ── Recon penetrator ──────────────────────────────────────────────────────
 
 def probe():
@@ -714,6 +906,7 @@ SATS = {
     'mirror': sat_mirror,
     'telescope': sat_telescope,
     'shipyard': sat_shipyard,
+    'refinery': sat_refinery,
 }
 
 
@@ -724,7 +917,7 @@ def main():
     objs = {}
     for name, fn in SATS.items():
         start = len(PARTS)
-        big = name in ('shipyard', 'mirror')
+        big = name in ('shipyard', 'mirror', 'refinery')
         configure(tile=0.6 if big else 0.25, ao=0.25 if big else 0.10, wire=0.013 if name == 'shipyard' else 0.0062)
         fn()
         objs[name] = join(PARTS[start:], f'Sat_{name}')
@@ -736,6 +929,11 @@ def main():
     start = len(PARTS)
     probe()
     objs['probe'] = join(PARTS[start:], 'Probe')
+    for key, name, fn, tile in (('miner', 'Miner', miner, 0.35), ('orebox', 'OreBox', ore_box, 0.6), ('tug', 'Tug', tug, 0.25)):
+        configure(tile=tile, ao=0.12, wire=0.007)
+        start = len(PARTS)
+        fn()
+        objs[key] = join(PARTS[start:], name)
     export_glb(list(objs.values()), 'orbital.glb')
     if not DO_RENDER:
         return
@@ -751,6 +949,10 @@ def main():
         'mirror': ((2.6, -3.6, 2.4), (0, 0, 0.2), 40),
         'telescope': ((1.5, -2.0, 1.1), (0, 0, 0.12), 40),
         'shipyard': ((7.0, -5.0, 4.0), (0.3, 0, 0.0), 40),
+        'refinery': ((3.4, -3.6, 2.2), (0, 0, 0), 45),
+        'miner': ((3.6, -4.6, 2.0), (0, -0.3, 0), 45),
+        'orebox': ((1.9, -2.4, 1.5), (0, 0, 0.1), 45),
+        'tug': ((1.4, -1.8, 1.0), (0, 0, 0), 45),
         'probe': ((1.4, -2.2, 1.0), (0, 0, 0.55), 50),
     }
     for k, (loc, target, lens) in views.items():

@@ -156,6 +156,8 @@ export interface PlanetArchetype {
   powerLines?: { kw: number; lossPer1000Km: number }
   /** Extra regions of reach for every outpost's hinterland (long haul roads). */
   annexRangeBonus?: number
+  /** Asteroids on orbits like this one's can be reached and mined (see sim/mining.ts). */
+  asteroids?: boolean
   /** No air to brake in: landers burn all the way down, the ark can't aerobrake. */
   airless?: boolean
   /**
@@ -320,6 +322,8 @@ export interface OrbitalFacilityDef {
   telescope?: boolean
   /** Precision electronics modules it takes. */
   electronics?: number
+  /** Takes in boxes of asteroid ore and refines them (see sim/mining.ts). */
+  refinery?: boolean
   /** The orbital shipyard where the next ark is assembled (too big for the hangar; built alongside). */
   shipyard?: boolean
 }
