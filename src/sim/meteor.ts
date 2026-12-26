@@ -33,6 +33,7 @@ import { DEG, angularDistance } from './geo'
 import { WHO, STOCK_NAMES, type Game } from './game'
 import { Rng, hashSeed } from './rng'
 import { remember, shiftTrust } from './saga'
+import { standing } from './setup'
 import type { BaseState, Stock } from './state'
 import { Terrain } from './terrain'
 
@@ -317,7 +318,7 @@ function create(g: Game, n: number): void {
   const size = Math.min(LARGEST, smallest(g) * Math.max(1e-9, dice(g, n, 'size')) ** (-1 / IMPACTS[g.planet.impacts ?? 'inner'].slope))
   const kind = kindOf(size), k = METEORS[kind]
   const lat = Math.asin(2 * dice(g, n, 'lat') - 1), lon = dice(g, n, 'lon') * Math.PI * 2
-  const near = s.bases.filter(b => b.adults > 0).map(b => { const c = Terrain.center(b.col, b.row); return { b, x: angularDistance(lat, lon, c.lat, c.lon) * g.planet.radiusKm / k.reachKm } }).sort((a, b) => a.x - b.x)[0]
+  const near = standing(g).filter(b => b.adults > 0).map(b => { const c = Terrain.center(b.col, b.row); return { b, x: angularDistance(lat, lon, c.lat, c.lon) * g.planet.radiusKm / k.reachKm } }).sort((a, b) => a.x - b.x)[0]
   if (!near || near.x > ZONE || (kind === 'rock' && thickAir(g))) { farFall(g, n, size, lat, lon); return }
   const hit = near.x < 1
   const m: MeteorState = { n, kind, size: Math.round(size), t: 0, baseId: near.b.id, hit, luck: hit ? near.x ** 2 : (near.x ** 2 - 1) / (ZONE ** 2 - 1), lat, lon }

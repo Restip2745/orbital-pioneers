@@ -28,6 +28,8 @@ export interface TeamMakeup {
   robotsDown: number
   /** Storm, recall or stay over: everyone back to the lander. */
   gather: boolean
+  /** They are putting a building up: they work round it, this far from its middle (metres), instead of searching. */
+  site?: number
 }
 
 type Role = 'person' | 'robot'
@@ -73,6 +75,7 @@ const CLIP_PACE = 1.2
 const MAX_CLIP_STEP = 0.03
 /** What each does at a stop, and when back at the lander. */
 const TASKS: Record<Role, string[]> = { person: ['Kneel', 'Idle', 'Kneel', 'Point'], robot: ['Scan', 'Work', 'Scan'] }
+const BUILDING: Record<Role, string[]> = { person: ['Weld', 'Kneel', 'Weld', 'Point'], robot: ['Work', 'Work', 'Scan'] }
 const WAITING: Record<Role, string[]> = { person: ['Talk', 'Idle'], robot: ['Idle', 'Scan'] }
 /** Most legs of walk/stop worked through in one frame; past that the rest of the frame's time is skipped. */
 const MAX_LEGS = 6
@@ -86,6 +89,7 @@ export class FieldTeam {
   private centre = new THREE.Vector2()
   private lander = new THREE.Vector2()
   private gather = false
+  private site = 0
   /** Sun direction in the group's frame (+Y up). */
   private sun = new THREE.Vector3(0, 1, 0)
   /** 0 by day, 1 at night: fades the work lamps in. */
@@ -115,6 +119,7 @@ export class FieldTeam {
     this.centre.copy(centre)
     this.lander.copy(lander)
     this.gather = team.gather
+    this.site = team.site ?? 0
     const people = Math.min(MAX_SHOWN, team.people + team.injured)
     const injured = Math.min(people, team.injured)
     const robots = Math.min(MAX_SHOWN, team.robots + team.robotsDown)
@@ -166,8 +171,16 @@ export class FieldTeam {
     return out.set(this.lander.x + Math.cos(a) * r, this.lander.y + Math.sin(a) * r)
   }
 
-  /** A random search point around the current survey centre. */
+  /** A random search point around the current survey centre, or a place at the foot of the building going up. */
   private pickTarget(f: Figure): void {
+    if (this.site) {
+      // On round the building rather than across it: a stretch of the way at most, one figure in seven off to the lander for parts.
+      const d = f.pos.clone().sub(this.centre)
+      if (d.length() < this.site * 1.8 && Math.random() < 1 / 7) { this.landerSpot(f, f.target); return }
+      const a = Math.atan2(d.y, d.x) + (Math.random() - 0.5) * 1.2, r = this.site * (1 + Math.random() * 0.25)
+      f.target.set(this.centre.x + Math.cos(a) * r, this.centre.y + Math.sin(a) * r)
+      return
+    }
     const r = ROAM[f.role] * Math.sqrt(Math.random())
     const a = Math.random() * Math.PI * 2
     f.target.set(this.centre.x + Math.cos(a) * r, this.centre.y + Math.sin(a) * r)
@@ -213,7 +226,10 @@ export class FieldTeam {
             // Arrived: stop and search for a while.
             const [a, b] = STOP[f.role]
             f.wait = a + Math.random() * b
-            f.task = TASKS[f.role][Math.floor(Math.random() * TASKS[f.role].length)]
+            const tasks = this.site ? BUILDING[f.role] : TASKS[f.role]
+            f.task = tasks[Math.floor(Math.random() * tasks.length)]
+            // At the work face: turn to it.
+            if (this.site) f.heading = Math.atan2(this.centre.x - f.pos.x, this.centre.y - f.pos.y)
             f.walking = false
           } else {
             // Searching: look around, sweep the ground (robots turn slower).
@@ -353,7 +369,7 @@ interface Rig {
 
 function makeRig(obj: THREE.Object3D, role: Role): Rig | null {
   const rig: Rig = { mixer: new THREE.AnimationMixer(obj), acts: new Map(), now: '' }
-  for (const name of new Set(['Walk', ...TASKS[role], ...WAITING[role]])) {
+  for (const name of new Set(['Walk', ...TASKS[role], ...BUILDING[role], ...WAITING[role]])) {
     const clip = modelClip(MODEL[role], name)
     if (!clip) continue
     const action = rig.mixer.clipAction(clip).play()

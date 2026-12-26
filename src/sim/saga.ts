@@ -14,6 +14,7 @@
  */
 import { cityProgress } from './ocean'
 import { studied } from './research'
+import { standing } from './setup'
 import type { Game } from './game'
 import type { BaseState, GameState } from './state'
 import { levelOf } from './hinterland'
@@ -46,8 +47,8 @@ export const CITY = { outposts: 4, people: 400, sols: 60 }
 export const MILESTONES: MilestoneDef[] = [
   {
     id: 'outpost', name: '第一座前哨', goal: '在地面建立第一座前哨。',
-    text: g => `「${g.state.bases[0]?.name ?? '前哨'}」在 ${g.planet.name} 的地面展開。人類第一次在這顆星球上有了家。`,
-    check: g => g.state.bases.length > 0,
+    text: g => `「${standing(g)[0]?.name ?? '前哨'}」在 ${g.planet.name} 的地面落成。人類第一次在這顆星球上有了家。`,
+    check: g => standing(g).length > 0,
   },
   {
     id: 'selfOutpost', name: '第一個自給哨站', goal: '一座哨站連續 30 sol 食物、水、氧氣、電力都不缺。',
@@ -338,7 +339,7 @@ export function stepSaga(g: Game, dtSols: number): void {
   stepWear(g, dtSols)
   for (const b of s.bases) {
     const r = b.rates
-    const ok = r.net.food >= 0 && r.net.oxygen >= 0 && r.net.water >= 0 && (r.inStorm ? r.powerGen : Math.max(r.powerGen, r.powerMean ?? 0)) >= r.powerUse && nightOk(b)
+    const ok = !b.setup && r.net.food >= 0 && r.net.oxygen >= 0 && r.net.water >= 0 && (r.inStorm ? r.powerGen : Math.max(r.powerGen, r.powerMean ?? 0)) >= r.powerUse && nightOk(b)
     b.okSols = ok ? (b.okSols ?? 0) + dtSols : 0
     stepTrust(g, b, dtSols)
   }

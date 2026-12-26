@@ -179,7 +179,10 @@ export interface BaseState {
   name: string
   col: number
   row: number
+  /** When it opened: the kit's core and solar array stood (sim/setup.ts). */
   founded: number
+  /** Still being put up by the team that landed; missing = up and running. */
+  setup?: import('./setup').SetupState
   stock: Stock
   /** Share of sunlight lost to dust or frost on the solar panels (see sim/weather.ts). */
   soil?: number
