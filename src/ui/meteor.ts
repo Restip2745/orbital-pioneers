@@ -5,6 +5,7 @@ import {
   type MeteorOrder, type MeteorView, type Observer,
 } from '../sim/meteor'
 import type { Forecast } from '../sim/forecast'
+import { canPush, pusher } from '../sim/mining'
 import { agiNote } from './agi'
 import type { CrisisView } from './crisis'
 import { icon } from './icons'
@@ -27,6 +28,8 @@ function advice(g: Game, v: MeteorView): Forecast {
   const sure = v.by === 'telescope' && odds > 0.45 ? 'high' : v.by === 'telescope' ? 'mid' : 'low'
   if (m.kind === 'rock') return { text: '這顆很小，只會砸中一兩座設施。落下前停工，讓大家待在有屏蔽的艙室就夠了。', sure, why }
   if (m.order === 'evac') return { text: awayShare(g, v.b, m) >= 1 ? '所有人都已經離開危險範圍。' : '撤離進行中。現在改變主意會打亂車隊，除非警報解除，建議不要叫回來。', sure, why }
+  if (m.kind === 'giant') return m.push !== undefined ? { text: '採礦船已經出發，趕得到。推開之前先照常工作，不用急著撤離。', sure, why }
+    : { text: `這麼大的隕石，掩蔽擋不住。${canPush(g) ? `${canPush(g)}只能在最後幾天撤離，附近的設施大多保不住。` : `還有${hoursWords(g, hours)}，派採礦船去推開它最有把握。`}`, sure, why }
   const no = canEvacuate(g), need = evacHours(v.b, m.kind)
   if (no) return { text: `${no}建議馬上掩蔽。`, sure, why }
   if (odds >= 0.5) return { text: `落在這裡的機率已經超過一半，建議現在撤離，全員離開危險範圍約要 ${Math.ceil(need)} 小時。`, sure, why }
@@ -56,6 +59,7 @@ export function meteorDialog(g: Game, hit: boolean): CrisisView | null {
       ${agiNote(advice(g, v))}
       <div class="hint">如果照常工作時被擊中，${lives(now.deaths)}${now.broken >= 1 ? `，平均約 ${Math.round(now.broken)} 座設施受損（加固過的比較耐得住）` : ''}${now.spill > 0.02 ? `，倉庫約損失 ${pct(now.spill)}` : ''}。</div>
       <div class="evopts">
+        ${m.kind === 'giant' ? `<button class="act ${m.push !== undefined ? 'primary' : ''}" data-action="meteordo" data-arg="push" ${canPush(g) ? 'disabled' : ''}><span><b>派採礦船推開它${m.push !== undefined ? '（進行中）' : ''}</b><small>${m.push !== undefined ? `還要約 ${Math.ceil((m.push - g.state.t) / g.solSeconds)} sol，之後落點會移到幾百公里外。` : canPush(g) || `約 ${pusher(g)!.sols} sol，落點會移到幾百公里外。${pusher(g)!.ship.at === 'site' ? '這段時間礦場停工。' : ''}`}</small></span></button>` : ''}
         ${opt('cover', '停工掩蔽', `關閉管線，所有人進有屏蔽的艙室，生產停到警報解除。擊中時${lives(cover.deaths)}。`)}
         ${m.kind === 'rock' ? '' : opt('evac', `全員${sea ? '搭船' : ''}撤離`, m.order === 'evac'
           ? away >= 1 ? '所有人都在危險範圍外，警報解除後回來。' : `已經走了 ${pct(away)} 的路程。`

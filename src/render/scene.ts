@@ -24,7 +24,7 @@ import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
 import { ARRIVAL, HOME_VIEW, arrivalLag, arrivalPose, type ArrivalPose } from './arrival'
 import { Plume } from './prologue/common'
 import { buildLandedArk } from './arkLanded'
-import { buildBuilding, buildFlame, buildLander, buildProbe, buildSatellite, buildShip, buildModules, setWorldStyle, setYardProgress } from './models'
+import { buildBuilding, buildFlame, buildLander, buildProbe, buildSatellite, buildShip, buildModules, setRefineryBoxes, setWorldStyle, setYardMiner, setYardProgress } from './models'
 import { engineBurning } from './burn'
 import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { MAX_SITE_HOLES, addSurfaceDetail, setAnchor, type SurfaceUniforms } from './surface'
@@ -56,6 +56,7 @@ const SAT_ORBITS: Record<string, { altKm: number; incDeg: number; raanDeg: numbe
   relay: { altKm: 2600, incDeg: 2, raanDeg: 0, u0: 0, color: '#9fe3ff' },
   weathersat: { altKm: 6500, incDeg: 8, raanDeg: 120, u0: 2, color: '#c6b6ff' },
   telescope: { altKm: 5200, incDeg: 60, raanDeg: 180, u0: 3, color: '#a8f0d8' },
+  refinery: { altKm: 11000, incDeg: 14, raanDeg: 300, u0: 5, color: '#ffb48a' },
   powersat: { altKm: 1400, incDeg: 35, raanDeg: 240, u0: 4, color: '#ffd36b' },
   mirror: { altKm: 4200, incDeg: 85, raanDeg: 60, u0: 1, color: '#ffe9a8' },
 }
@@ -2523,7 +2524,7 @@ export class SceneView {
         const o = SAT_ORBITS[id] ?? { altKm: 3000, incDeg: 20, raanDeg: 30 * this.sats.size, u0: this.sats.size, color: '#9fe3ff' }
         const orbit: Orbit = { altKm: o.altKm, inc: o.incDeg * DEG, raan: o.raanDeg * DEG, u0: o.u0 }
         const group = buildSatellite(id)
-        group.scale.setScalar(this.km(SAT_KM * (id === 'shipyard' ? 3 : 1)))
+        group.scale.setScalar(this.km(SAT_KM * (id === 'shipyard' ? 3 : id === 'refinery' ? 2.4 : 1)))
         this.scene.add(group)
         const name = g.tier.orbital.find(x => x.id === id)?.name ?? id
         const marker = makeMarker('orbit', name, o.color)
@@ -2546,7 +2547,11 @@ export class SceneView {
       v.group.position.copy(p)
       v.group.up.copy(p).normalize()
       v.group.lookAt(ahead)
-      if (yard) setYardProgress(v.group, yardProgress(g))
+      if (yard) {
+        setYardProgress(v.group, yardProgress(g))
+        setYardMiner(v.group, s.mining?.ships.some(x => x.at === 'yard') ? 1 : s.yard?.miner?.p ?? 0)
+      }
+      if (id === 'refinery') setRefineryBoxes(v.group, Object.values(s.mining?.pile ?? {}).reduce((a, n) => a + n, 0) / 1000)
       v.marker.position.copy(p)
       const dist = this.focusDist(`sat:${id}`) ?? this.camera.position.distanceTo(p)
       const followed = this.focus.kind === 'unit' && this.focus.key === `sat:${id}`
@@ -3279,7 +3284,7 @@ function isClear(m: THREE.Mesh): boolean {
 }
 
 function unitSizeKm(key: string): number {
-  return key === 'sat:shipyard' ? SAT_KM * 12 : key.startsWith('sat:') ? SAT_KM * 4 : key.startsWith('m:') ? LANDER_KM * 3 : key.startsWith('b:') ? 0.3 : 0.08
+  return key === 'sat:shipyard' ? SAT_KM * 12 : key === 'sat:refinery' ? SAT_KM * 9 : key.startsWith('sat:') ? SAT_KM * 4 : key.startsWith('m:') ? LANDER_KM * 3 : key.startsWith('b:') ? 0.3 : 0.08
 }
 
 /** Oblique view: default tilt above the horizon, and how far it can be tilted and zoomed. */

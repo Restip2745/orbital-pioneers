@@ -9,6 +9,8 @@
  *  - rock  (1–5 m): hours. Wrecks a facility or two.
  *  - house (~20 m): about two days. Can ruin an outpost.
  *  - hill  (~50 m): about a week. Rare; ruins a whole area.
+ *  - giant (100 m and up): one to three months. Very rare, and only comes once the
+ *    colony has a yard: a mining ship can push it aside (see mining.ts).
  *
  * A space telescope gives the full warning. A lab's small telescope on the
  * ground, or the ark's navigation cameras, only catch the larger ones late.
@@ -31,7 +33,7 @@ import { Rng, hashSeed } from './rng'
 import { remember, shiftTrust } from './saga'
 import type { BaseState, Stock } from './state'
 
-export type MeteorKind = 'rock' | 'house' | 'hill'
+export type MeteorKind = 'rock' | 'house' | 'hill' | 'giant'
 export type MeteorOrder = 'cover' | 'evac'
 
 export interface MeteorState {
@@ -55,6 +57,8 @@ export interface MeteorState {
   near?: boolean
   order?: MeteorOrder
   orderT?: number
+  /** A mining ship is on it, and will have pushed it aside by then. */
+  push?: number
   /** Stores are being moved apart since. */
   spreadT?: number
 }
@@ -104,6 +108,7 @@ export const METEORS: Record<MeteorKind, Kind> = {
   rock: { name: '小型隕石', size: [1.5, 5], lead: [5, 21], ship: 0, reachKm: 1.5, odds: 0.35, deadly: 0.05, smash: 0, wreck: 0, spill: 0, cover: 0.1 },
   house: { name: '中型隕石', size: [14, 26], lead: [42, 56], ship: 3, reachKm: 8, odds: 0.3, deadly: 0.22, smash: 0.7, wreck: 0.2, spill: 0.3, cover: 0.3 },
   hill: { name: '大型隕石', size: [40, 60], lead: [150, 200], ship: 10, reachKm: 40, odds: 0.22, deadly: 0.6, smash: 0.95, wreck: 0.5, spill: 0.5, cover: 0.45 },
+  giant: { name: '巨型隕石', size: [100, 150], lead: [1200, 2200], ship: 30, reachKm: 110, odds: 0.35, deadly: 0.85, smash: 1, wreck: 0.8, spill: 0.8, cover: 0.75 },
 }
 
 /** Above this pressure (kPa) small ones burn up and larger ones burst in the air. */
@@ -121,7 +126,7 @@ const SHARP = { telescope: 1, lab: 0.6, ark: 0.5 }
 /** A ground telescope sees them this much later than one in space. */
 const LAB_LEAD = 0.25
 /** Hours it takes to get everybody out of reach (plus one per `EVAC_CREW` people), and to move the stores apart. */
-const EVAC_HOURS: Record<MeteorKind, number> = { rock: 0, house: 6, hill: 14 }
+const EVAC_HOURS: Record<MeteorKind, number> = { rock: 0, house: 6, hill: 14, giant: 30 }
 const EVAC_CREW = 25
 const SPREAD_HOURS = 8
 /** Only so many work outside when a small one strikes, however big the outpost. */
@@ -278,6 +283,8 @@ function create(g: Game, n: number): void {
   let kind: MeteorKind = thick ? (u < 0.72 ? 'house' : 'hill') : u < 0.55 ? 'rock' : u < 0.87 ? 'house' : 'hill'
   // The very big ones are rare enough not to come among the first.
   if (kind === 'hill' && n < 2) kind = 'house'
+  // One that would take a whole region with it: only once there is a yard to build something against it.
+  if (n >= 3 && s.yard && g.planet.asteroids && dice(g, n, 'giant') < 0.07) kind = 'giant'
   const k = METEORS[kind]
   const b = list[Math.floor(dice(g, n, 'where') * list.length)]
   const m: MeteorState = { n, kind, size: Math.round(between(k.size, dice(g, n, 'size'))), t: 0, baseId: b.id, hit: dice(g, n, 'hit') < k.odds, luck: dice(g, n, 'luck') }
@@ -359,6 +366,22 @@ function standDown(g: Game, m: MeteorState, b: BaseState): void {
     const home = awayShare(g, b, m) * evacHours(b, m.kind) * HOUR
     for (const x of b.mods ?? []) if (x.why === AWAY) x.until = g.state.t + home
   }
+}
+
+/** A mining ship has pushed it far enough aside. */
+export function deflected(g: Game): void {
+  const m = g.state.meteor, b = m && g.state.bases.find(x => x.id === m.baseId)
+  if (!m || m.push === undefined || !b) return
+  m.hit = false
+  // It still comes down, a few hundred km away.
+  m.luck = Math.max(m.luck, 0.4)
+  if (m.clear) return
+  m.clear = true
+  standDown(g, m, b)
+  g.state.meteorNews = undefined
+  g.log('good', `採礦船把隕石推開了，它不會落在「${b.name}」。`, { to: ['ship', `b:${b.id}`], who: WHO.agi, say: `推開了，落點移到幾百公里外的無人區。「${b.name}」安全了。` })
+  shiftTrust(g, b, 6, '採礦船把隕石推開')
+  remember(g, b, 1, '那顆大隕石，是採礦船替我們推開的')
 }
 
 function done(g: Game): void {
@@ -461,7 +484,8 @@ export function autoMeteor(g: Game): void {
   g.state.meteorNews = undefined
   if (!v) return
   if (v.m.kind !== 'rock' && v.m.spreadT === undefined && v.odds > 0.35) spreadStores(g)
-  if (v.m.order === 'evac') return
+  // Months of warning: leaving can wait for the last days, and with a ship on it nobody has to.
+  if (v.m.order === 'evac' || (v.m.kind === 'giant' && (v.m.push !== undefined || v.hours > evacHours(v.b, v.m.kind) * 2))) return
   if (v.odds >= LIKELY && !canEvacuate(g)) orderMeteor(g, 'evac')
   // Stopping work days ahead costs more than it saves.
   else if (v.hours < 12 && !v.m.order) orderMeteor(g, 'cover')

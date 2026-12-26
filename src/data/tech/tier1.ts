@@ -210,6 +210,11 @@ export const TIER1: TechTier = {
       cost: { metals: 80, polymers: 25, parts: 30 }, buildSols: 90, shipPower: 200, shipyard: true,
     },
     {
+      id: 'refinery', name: '高軌加工站',
+      description: '在高軌道接收小行星來的礦箱。拖船循著信標找到每一箱，讓它減速入軌，再送進來煉成金屬、水和聚合物，供船塢和方舟使用。',
+      cost: { metals: 60, polymers: 15, parts: 25 }, electronics: 6, buildSols: 50, shipPower: 60, refinery: true,
+    },
+    {
       id: 'mirror', name: '軌道反射鏡',
       description: '巨型薄膜反射鏡，地面日照 +25%，並加熱極冠釋放 CO₂。',
       cost: { metals: 120, polymers: 60, parts: 10 }, buildSols: 150, shipPower: 0, solarBoost: 0.25, terraformKPerYear: 0.4,

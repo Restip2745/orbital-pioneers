@@ -21,6 +21,7 @@ import { projectRate } from './budget'
 import { shiftTrust, trustOf } from './saga'
 import { RAW_SOLS, agiGen, type ArkAgi } from './nextgen'
 import type { StudyId } from '../data/studies'
+import { MINER, launchMiner, startMiner } from './mining'
 
 export const YARD_MIN_CREW = 4
 /** Crew for full assembly speed. */
@@ -53,14 +54,18 @@ export function yardProgress(g: Game): number {
   return segs.reduce((a, d) => a + Math.max(0, Math.min(1, y.segments[d.id] ?? 0)) * d.sols, 0) / total
 }
 
-/** Materials still to be delivered for the segments not yet started (beyond what is already in the yard). */
+/** There is something to build: the ark, or a mining ship. */
+export const yardBusy = (y: YardState): boolean => !y.complete || !!y.miner
+
+/** Materials still to be delivered for the ark's segments not yet started and a mining ship on order (beyond what is already in the yard). */
 export function yardNeed(g: Game): { stock: Partial<Stock>; items: Record<string, number> } {
   const y = g.state.yard
   const stock: Partial<Stock> = {}
   const items: Record<string, number> = {}
-  if (!y || y.complete) return { stock, items }
-  for (const d of segments(g)) {
-    if (y.segments[d.id] !== undefined) continue
+  if (!y || !yardBusy(y)) return { stock, items }
+  const jobs: Pick<ArkSegmentDef, 'cost' | 'items'>[] = y.complete ? [] : segments(g).filter(d => y.segments[d.id] === undefined)
+  if (y.miner && y.miner.p === undefined) jobs.push(MINER)
+  for (const d of jobs) {
     for (const [k, v] of Object.entries(d.cost) as [keyof Stock, number][]) stock[k] = (stock[k] ?? 0) + v
     for (const [k, v] of Object.entries(d.items ?? {})) items[k] = (items[k] ?? 0) + v
   }
@@ -139,7 +144,7 @@ export function launchCapacity(g: Game, b: BaseState): number {
 function stepLaunches(g: Game, dtSols: number): void {
   const s = g.state
   const y = s.yard
-  if (!y || y.complete) return
+  if (!y || !yardBusy(y)) return
   const need = yardNeed(g)
   for (const b of s.bases) {
     if (b.launch === false) continue
@@ -186,7 +191,7 @@ function stepLaunches(g: Game, dtSols: number): void {
     }
     if (flown > 0) {
       y.lifted += flown
-      shiftTrust(g, b, -flown * LAUNCH_TRUST_PER_T, '物資被送上軌道造方舟')
+      shiftTrust(g, b, -flown * LAUNCH_TRUST_PER_T, y.complete ? '物資被送上軌道造船' : '物資被送上軌道造方舟')
     }
   }
 }
@@ -194,8 +199,19 @@ function stepLaunches(g: Game, dtSols: number): void {
 function stepAssembly(g: Game, dtSols: number): void {
   const s = g.state
   const y = s.yard
-  if (!y || y.complete) return
+  if (!y || !yardBusy(y)) return
   const segs = segments(g)
+  // One thing at a time: a mining ship waits for the part in hand, then goes before the next one.
+  if (y.miner && !segs.some(d => (y.segments[d.id] ?? -1) >= 0 && y.segments[d.id] < 1)) {
+    if (y.miner.p === undefined && !startMiner(g)) return
+    if (y.crew < YARD_MIN_CREW) return
+    y.miner.p = (y.miner.p ?? 0) + dtSols * Math.min(1, y.crew / YARD_FULL_CREW) / MINER.sols
+    if (y.miner.p < 1) return
+    y.miner = undefined
+    launchMiner(g)
+    return
+  }
+  if (y.complete) return
   // Start the next segment whose prerequisites are finished and whose materials are all in the yard.
   if (!segs.some(d => (y.segments[d.id] ?? -1) >= 0 && y.segments[d.id] < 1)) {
     for (const d of segs) {

@@ -9,7 +9,8 @@ import type { Game } from './game'
 import { annexName, annexSites, findAnnex } from './hinterland'
 import { routeSites } from './network'
 import { OVERHAUL, fabFactor } from './saga'
-import { YARD_FULL_CREW, YARD_MIN_CREW, segments } from './shipyard'
+import { MINER } from './mining'
+import { YARD_FULL_CREW, YARD_MIN_CREW, segments, yardBusy } from './shipyard'
 import type { BaseState, FabJob } from './state'
 
 /**
@@ -70,12 +71,21 @@ export function arkWorks(g: Game): Work[] {
 
 export function yardWorks(g: Game): Work[] {
   const y = g.state.yard
-  if (!y || y.complete) return []
+  if (!y || !yardBusy(y)) return []
   const cur = segments(g).find(d => (y.segments[d.id] ?? -1) >= 0 && y.segments[d.id] < 1)
-  if (!cur) return [{ key: 'yard', name: '下一個艙段', progress: 0, state: 'stopped', why: '等材料' }]
-  const w: Work = { key: 'yard', name: cur.name, progress: y.segments[cur.id], state: 'active' }
-  if (y.crew < YARD_MIN_CREW) return [{ ...w, state: 'stopped', why: '人手不足' }]
-  return [{ ...w, sols: (1 - w.progress) * cur.sols / Math.min(1, y.crew / YARD_FULL_CREW) }]
+  const part = (d: NonNullable<typeof cur>): Work => {
+    const w: Work = { key: 'yard', name: d.name, progress: y.segments[d.id], state: 'active' }
+    if (y.crew < YARD_MIN_CREW) return { ...w, state: 'stopped', why: '人手不足' }
+    return { ...w, sols: (1 - w.progress) * d.sols / Math.min(1, y.crew / YARD_FULL_CREW) }
+  }
+  // A mining ship on order goes before the next part of the ark.
+  if (y.miner) {
+    const pace = Math.min(1, y.crew / YARD_FULL_CREW), p = y.miner.p ?? 0
+    const ship: Work = { key: 'miner', name: '採礦船', progress: p, state: 'active' }
+    if (cur) return [part(cur), { ...ship, state: 'queued' }]
+    return [y.miner.p === undefined ? { ...ship, state: 'stopped', why: '等材料' } : y.crew < YARD_MIN_CREW ? { ...ship, state: 'stopped', why: '人手不足' } : { ...ship, sols: (1 - p) * MINER.sols / pace }]
+  }
+  return [cur ? part(cur) : { key: 'yard', name: '下一個艙段', progress: 0, state: 'stopped', why: '等材料' }]
 }
 
 /** An outpost's sites in the order its crews take them (see the construction step in Game). */
@@ -106,7 +116,7 @@ export function baseWorks(g: Game, b: BaseState): Work[] {
 export function allWorks(g: Game): WorkPlace[] {
   return [
     { key: 'ship', name: g.tier.ship.name, works: arkWorks(g) },
-    { key: 'yard', name: '第二艘方舟', works: yardWorks(g) },
+    { key: 'yard', name: g.state.yard?.miner ? '軌道船塢' : '第二艘方舟', works: yardWorks(g) },
     ...g.state.bases.map(b => ({ key: `b:${b.id}`, name: b.name, works: baseWorks(g, b) })),
   ].filter(p => p.works.length)
 }

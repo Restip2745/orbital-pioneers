@@ -2,6 +2,7 @@ import { PLANETS } from '../data/registry'
 import { FUEL_RUN_MIN_GAIN, Game } from './game'
 import { assessSite, baseAdvice, topSites } from './advisor'
 import { autoMeteor, type MeteorEvent } from './meteor'
+import { autoMining } from './mining'
 import { unlocked } from './unlock'
 import { eventDef, resolveEvent } from './events'
 import { MILESTONES } from './saga'
@@ -46,6 +47,8 @@ export interface RunReport {
   /** Meteorites come down near an outpost, those that struck, and the people they killed. */
   meteors: { seen: number; hits: number; deaths: number }
   requests: { sent: number; delayed: number }
+  /** Asteroid mining, if it was played. */
+  mining?: import('./mining').MiningState
   strategy: Strategy
   /** Ark methalox spent by what the player did (t), and brought back up from the ground. */
   fuel: { spent: Record<string, number>; returned: number; trips: Record<string, number>; emptySol?: number }
@@ -120,6 +123,8 @@ export interface AutoOptions {
   crisis?: 'prepare' | 'ignore' | 'off'
   /** Meteorites: build the telescope and take cover (default), do without the telescope, or play without them. */
   meteors?: 'watch' | 'blind' | 'off'
+  /** Mine asteroids once the yard stands (yard strategies; default off). */
+  mining?: boolean
   /** fuel-first: smallest ground surplus (t) worth an empty lander trip. */
   fuelRunMin?: number
   /** Simulation step between decisions (seconds of game time). */
@@ -308,6 +313,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
       }
       autoMeteor(g)
     }
+    if (o.mining) autoMining(g)
 
     // The planet's crisis: reinforce, fill the stores, and send back whoever can't be kept warm.
     const cr = g.state.crisis
@@ -638,6 +644,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     methalox: Math.round(g.state.ship.stock.methalox), outcome: g.state.outcome,
   }
   o.inspect?.(g)
+  if (o.mining) rep.mining = g.state.mining
   return rep
 }
 

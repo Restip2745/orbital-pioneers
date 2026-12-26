@@ -35,6 +35,7 @@ export const TALIS: PlanetArchetype = {
   atmosphere: { co2: 0, n2: 0, o2: 1, ar: 0 },
   surfaceRadiation: 0.8,
   insolation: 0.25,
+  asteroids: true,
   minOrbitKm: 40,
   capReserveKPa: 0,
   surface: ['ice'],

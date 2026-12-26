@@ -1179,6 +1179,40 @@ const SCENES: Record<string, SceneFn> = {
     }
   },
 
+  // The mine on an asteroid: the ship anchored on the rock, robots at the boxes, and the rail throwing one box after another at the stars.
+  mining: k => {
+    const M = 6
+    const ship = k.model('Miner', -3, -12, M, 1.25)
+    ship.position.y = groundHeight(-3, -12) + 0.72 * M
+    // Nose up a little, so that the rail points clear of the hills.
+    ship.rotation.set(0, 1.25, 0)
+    ship.rotateX(-0.12)
+    ship.updateMatrixWorld(true)
+    for (const [x, z, r] of [[9, 3, 0.4], [11.4, 2.2, 1.1], [10.2, 5.4, 0.1], [-16, 1, 0.8]] as const) k.model('OreBox', x, z, 2, r).position.y += 0.9
+    k.robot(7, 5, 1.2)
+    k.robot(13.4, 4.4, -1.4)
+    const from = ship.localToWorld(new THREE.Vector3(0, 0.36, -0.8)), to = ship.localToWorld(new THREE.Vector3(0, 0.36, 3))
+    const dir = to.clone().sub(from).normalize()
+    const box = k.model('OreBox', 0, 0, 1.15)
+    const lamp = k.glow(0xff5040, 1.6, 0, 0, 0, 1)
+    const spark = k.particles(24, 0xffb060, true)
+    const P = 3.4, len = to.distanceTo(from)
+    return {
+      cam: { pos: [5, 4.4, 26], look: [3, 6, -8], width: 48, height: 17 },
+      sun: [-0.5, 0.42, 0.75],
+      still: 1.5,
+      update(t, dt) {
+        const c = t % P, d = c < 0.7 ? 0 : 26 * (c - 0.7) ** 2
+        box.position.copy(from).addScaledVector(dir, d)
+        box.quaternion.copy(ship.quaternion)
+        lamp.position.copy(box.position).y += 1
+        ;(lamp.material as THREE.SpriteMaterial).opacity = Math.sin(t * 9) > 0 ? 1 : 0.25
+        if (c > 0.7 && d < len) spark.emit(box.position.clone(), new THREE.Vector3(k.rng.range(-2, 2), k.rng.range(-2, 2), k.rng.range(-2, 2)), 0.7, 0.4, -1, 0.7)
+        spark.update(dt)
+      },
+    }
+  },
+
   // A meteorite falls beyond the outpost; the fresh crater glows and smokes.
   impact: k => {
     k.building('outpost', -10, -18, 0.3)
@@ -1222,6 +1256,12 @@ const SCENES: Record<string, SceneFn> = {
       },
     }
   },
+}
+
+/** The mine on an asteroid is the same whatever planet the colony is on. */
+const ASTEROID: StageWorld = {
+  id: 'asteroid', gravity: 0.0002, pressureKPa: 0, airless: true, style: 'lunar',
+  palette: { low: '#3b3631', mid: '#5d554b', high: '#80776a', ice: '#a9a59c', atmosphere: [0, 0, 0] },
 }
 
 /** Dialog kinds with no scene of their own borrow one. */
@@ -1274,6 +1314,7 @@ export class EventStage {
   mount(host: HTMLElement, kind: string, world: StageWorld, opts: StageOptions): void {
     const k = stageKind(kind)
     const shadows = opts.low ? 0 : 1024
+    if (k === 'mining') world = ASTEROID
     const key = `${k}|${world.id}|${shadows}|${opts.still}`
     host.appendChild(this.canvas)
     this.opts = opts

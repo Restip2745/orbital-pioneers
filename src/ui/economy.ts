@@ -20,7 +20,7 @@ function shareRow(g: Game, id: string): string {
   const n = shareOf(g, id)
   const b = g.state.bases.find(x => String(x.id) === id)
   const landed = !!g.state.ship.landed
-  const name = b ? esc(b.name) : id === 'project' ? '第二艘方舟' : '安全儲備'
+  const name = b ? esc(b.name) : id === 'project' ? (g.state.yard?.complete ? '軌道船塢' : '第二艘方舟') : '安全儲備'
   const ic = b ? 'house' : id === 'project' ? 'yard' : 'shield'
   let note = '', used = 0
   if (b) {

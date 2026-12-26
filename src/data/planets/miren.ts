@@ -41,6 +41,7 @@ export const MIREN: PlanetArchetype = {
   atmosphere: { co2: 0, n2: 0, o2: 0, ar: 1 },
   surfaceRadiation: 1.37,
   insolation: 1,
+  asteroids: true,
   minOrbitKm: 40,
   capReserveKPa: 0,
   surface: ['solid'],

@@ -298,6 +298,8 @@ export interface YardState {
   complete?: boolean
   /** The player already answered the 'ark finished' question. */
   asked?: boolean
+  /** A mining ship ordered; `p` = how far along, once its materials are there. It goes before the next part of the ark. */
+  miner?: { p?: number }
 }
 
 /** A random event at a base, waiting for the player to decide. */
@@ -587,6 +589,8 @@ export interface GameState {
   meteorN?: number
   meteorLast?: import('./meteor').MeteorRecord
   meteorNews?: 'warn' | 'near' | 'hit'
+  /** Asteroids found, mining ships and ore under way (see sim/mining.ts); missing = not opened. */
+  mining?: import('./mining').MiningState
   /** Standing policies (see sim/policy.ts); missing = the default. */
   policies?: Partial<Record<import('./policy').PolicyAxis, string>>
   /** The commander's budget; missing until there is enough to share out (see sim/budget.ts). */

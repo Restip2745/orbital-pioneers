@@ -33,6 +33,7 @@ export const NERIN: PlanetArchetype = {
   // Thick air stops the particles. (The ultraviolet is another matter: nobody goes out without a suit.)
   surfaceRadiation: 0.01,
   insolation: 0.8,
+  asteroids: true,
   minOrbitKm: 220,
   capReserveKPa: 0,
   sizeSpread: 0.1,

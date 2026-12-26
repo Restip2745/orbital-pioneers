@@ -22,6 +22,7 @@ export const ARDEN: PlanetArchetype = {
   atmosphere: { co2: 0.95, n2: 0.03, o2: 0.001, ar: 0.019 },
   surfaceRadiation: 0.6,
   insolation: 0.5,
+  asteroids: true,
   minOrbitKm: 180,
   capReserveKPa: 6,
   surface: ['solid', 'ice'],
