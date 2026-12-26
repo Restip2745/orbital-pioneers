@@ -30,6 +30,7 @@ import { milestonesFor, optionalMilestone, STANDING_POPULATION, condition, condi
 import { moveYardCrew, transferToYard } from '../sim/shipyard'
 import { launchRow } from './yard'
 import { allWorks, arkWorks, baseWorks } from '../sim/works'
+import { SHELTER_NAME, setupLeft, setupProgress, setupSols, waitsFor } from '../sim/setup'
 import { runningCount, worksList, worksStrip } from './works'
 import { launchWeather, outpostWeather, weatherCard, heatLegend, weatherPill } from './weather'
 import { cleanPanels, surfaceTemp } from '../sim/weather'
@@ -1234,14 +1235,14 @@ export class Hud {
       const kit = g.tier.outpostKit
       const mass = kit.massT + of.robots * g.cargoMass('robot')
       title = '建立前哨'
-      desc = `送下一套前哨登陸套件（${kit.massT} t）：可容納 ${kit.housing} 人的充氣居住艙與太陽能陣列。殖民者在出發時從休眠中喚醒。`
+      desc = `送下一套前哨登陸套件（${kit.massT} t）：可容納 ${kit.housing} 人的充氣居住艙與太陽能陣列。殖民者在出發時從休眠中喚醒，著陸後先住在登陸艇裡施工，完工後登陸艇才返航。`
       body = `
         <div class="frm">
           <label class="full"><span>基地名稱</span><input type="text" value="${esc(of.name)}" data-field="outpost.name"></label>
           <label><span>${icon('stasis')} 喚醒殖民者 <span class="muted">（最多 ${kit.housing}）</span></span><input type="number" min="0" max="${kit.housing}" value="${of.colonists}" data-field="outpost.colonists"></label>
           <label><span>${icon('robot')} 機器人 <span class="muted">（船上 ${sh.robots}）</span></span><input type="number" min="0" max="4" value="${of.robots}" data-field="outpost.robots"></label>
         </div>
-        <div class="estimate" data-est="outpost">${this.estText(g.landerEstimate(d.col, d.row, mass), mass)}</div>
+        <div class="estimate" data-est="outpost">${this.estText(g.landerEstimate(d.col, d.row, mass), mass)}${setupEst(g, d, of.colonists, of.robots)}</div>
         ${!v.surveyed ? '<div class="hint warn">這個區域的地面狀況還沒確認，登陸風險包含未知的軟土與陡坡。</div>' : ''}
         <div data-est="agi">${this.agiEst()}</div>`
       confirm = '建立前哨'
@@ -2184,7 +2185,8 @@ export class Hud {
           ${team.length ? `<div class="chips">${team.map(x => { const r = reconRole(x.role); return `<span class="chip human" data-tip="${esc(x.name)}|${esc(x.role)}${r ? ' · ' + esc(ROLE_INFO[r].effect) : ''}">${icon('person')}${esc(x.name)}${r ? `<i style="font-style:normal;color:#ffd36b;margin-left:3px">${ROLE_INFO[r].label}</i>` : ''}</span>` }).join('')}</div>` : ''}
           ${finds.length ? finds.map(x => `<div class="card find">${icon(FIND_INFO[x.kind].icon)}<div><b>${FIND_INFO[x.kind].name} · ${g.tileName(x.col, x.row)}</b><small>${FIND_INFO[x.kind].effect}</small></div></div>`).join('') : ''}`
       } else if (m.phase === 'surface') {
-        say = `已在 ${where} 著陸，地面作業中，約 ${hrs(left)}後起飛。`
+        const site = waitsFor(g, m), sols = site ? setupLeft(g, site) : 0
+        say = site ? `組員還住在艇上，等「${esc(site.name)}」完工我們才起飛${Number.isFinite(sols) ? `，大約還要 ${f1(sols)} sol` : ''}。` : `已在 ${where} 著陸，地面作業中，約 ${hrs(left)}後起飛。`
       }
       if (m.kind !== 'recon' && (p.colonists || p.crew || p.robots)) extra += grid([st('person', '乘員', `${p.colonists + p.crew}`), st('robot', '機器人', `${p.robots}`)])
       const recall = m.kind === 'recon' && m.phase === 'surface' && !m.stormHold ? `<button class="primary" data-action="recall" data-arg="${m.id}">${icon('lander')} 撤退回方舟</button>` : ''
@@ -2205,7 +2207,7 @@ export class Hud {
       <div class="mt-1">${isBase ? `<span class="muted">${g.tileName(col, row)}</span> ` : ''}
       ${v.surveyed ? '<span class="badge good">地面已確認</span>' : v.scan > 0 ? `<span class="badge">軌道掃描 ${pct(v.scan)}</span>` : '<span class="badge warn">未測繪</span>'}
       ${v.polarCap ? '<span class="badge">極冠</span>' : ''}
-      ${base ? `<span class="badge lvl" data-tip="哨站等級|${esc(levelTip(base))}">Lv${levelOf(base)} ${levelDef(base).name}</span>` : ''}
+      ${base?.setup ? '<span class="badge warn">建站中</span>' : base ? `<span class="badge lvl" data-tip="哨站等級|${esc(levelTip(base))}">Lv${levelOf(base)} ${levelDef(base).name}</span>` : ''}
       ${!base && annexAt(g, col, row) ? `<span class="badge good">${esc(annexTitle(annexAt(g, col, row)!.base, annexAt(g, col, row)!.annex))}</span>` : ''}
       ${base ? (() => {
         const via = contactVia(g, base)
@@ -2391,7 +2393,7 @@ export class Hud {
     const o = this.dlgEl.querySelector('[data-est="outpost"]')
     if (o) {
       const m = g.tier.outpostKit.massT + this.outpostForm.robots * g.cargoMass('robot')
-      o.innerHTML = this.estText(g.landerEstimate(d.col, d.row, m), m)
+      o.innerHTML = this.estText(g.landerEstimate(d.col, d.row, m), m) + setupEst(g, d, this.outpostForm.colonists, this.outpostForm.robots)
     }
     const tr = this.dlgEl.querySelector('[data-est="transport"]')
     const base = g.baseAt(d.col, d.row)
@@ -2423,7 +2425,7 @@ export class Hud {
     if (!d) return ''
     const f = this.pioneerForm
     const p = pioneerPlan(g, f.origin, d.col, d.row, f.adults)
-    return `距離 ${f0(p.km)} km · 約 ${f1(p.sols)} sol 抵達<br>
+    return `距離 ${f0(p.km)} km · 約 ${f1(p.sols)} sol 抵達${setupEst(g, d, f.adults, f.robots)}<br>
       帶走：核心艙材料 ${fmtBag(p.kit)}；路上補給 ${fmtBag(p.life)}<br>
       ${p.why ? `<span class="bad">${esc(p.why)}</span>` : '<span class="good">可以出發</span>'}`
   }
@@ -2560,6 +2562,7 @@ export class Hud {
     const broken = b.buildings.filter(x => x.broken).length
     if (broken) warnings.push(`${broken} 座設施故障，需要零件修復。`)
     const advice = baseAdvice(g, b).slice(0, 3)
+    const left = setupLeft(g, b)
     const net = (k: keyof Stock) => {
       const v = r.net[k]
       if (Math.abs(v) < 1e-6) return '<span class="muted">±0</span>'
@@ -2571,6 +2574,7 @@ export class Hud {
         <span>${icon('staff')}<span class="one">自治模式：<b>${g.isAuto(b) ? '開' : '關'}</b></span></span>
         <button data-action="auto">${g.isAuto(b) ? '改為手動' : '開啟自治'}</button>
       </div>`}
+      ${b.setup ? `<div class="card"><div class="title"><b>建站中</b><span class="num">${pct(setupProgress(g, b))}</span></div><div class="bar spaced"><i style="width:${Math.floor(setupProgress(g, b) * 100)}%"></i></div><div class="hint">${b.adults ? `組員暫時住在${SHELTER_NAME[b.setup.shelter]}。` : ''}核心艙與太陽能陣列都完工後，前哨才啟用${Number.isFinite(left) ? `，約 ${f1(left)} sol` : ''}。</div></div>` : ''}
       ${crisisRow(g, b)}
       ${relationsCard(g, b)}
       ${regimeCard(g, b)}
@@ -2850,6 +2854,10 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     }
     const done = saga(s).done
     const next = milestonesFor(g).filter(m => !optionalMilestone(g, m.id)).find(m => done[m.id] === undefined)
+    if (next?.id === 'outpost' && s.bases.length) {
+      const b = s.bases[0], left = setupLeft(g, b)
+      return { ic: 'wrench', label: `「${b.name}」施工中`, sub: `${pct(setupProgress(g, b))}${Number.isFinite(left) ? ` · 約 ${f1(left)} sol 後完工` : ' · 沒有人手'}`, arg: `base:${b.id}` }
+    }
     if (next?.id === 'outpost') {
       const steps = goalSteps(g, 'outpost')
       const rec = this.view.recommended
@@ -3003,12 +3011,12 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       { title: '衛星', rows: sh.facilities.map(id => ({ key: `sat:${id}`, ic: 'orbit', name: g.tier.orbital.find(o => o.id === id)?.name ?? id, sub: '運作中' })) },
       { title: '哨站', rows: s.bases.map(b => ({
         key: `b:${b.id}`, ic: 'house', name: b.name,
-        sub: `${levelDef(b).name} · ${g.basePopulation(b)} 人`,
+        sub: `${b.setup ? `建站中 ${pct(setupProgress(g, b))}` : levelDef(b).name} · ${g.basePopulation(b)} 人`,
         cls: b.buildings.some(x => x.broken) ? 'warn' : '',
       })) },
       { title: '登陸艇', rows: flying.filter(m => m.kind !== 'recon' && m.kind !== 'probe').map(m => ({
         key: `m:${m.id}`, ic: 'lander', name: `${kinds[m.kind] ?? '登陸艇'} → ${m.kind === 'outpost' && m.name ? m.name : g.tileName(m.col, m.row)}`,
-        sub: held(m) || phases[m.phase], cls: m.stormHold ? 'warn' : '',
+        sub: held(m) || (waitsFor(g, m) ? '組員暫住，等前哨完工' : phases[m.phase]), cls: m.stormHold ? 'warn' : '',
       })) },
       { title: '偵查隊', rows: flying.filter(m => m.kind === 'recon').map(m => ({
         key: `m:${m.id}`, ic: 'scan', name: `偵查隊 · ${g.tileName(m.col, m.row)}`,
@@ -3137,7 +3145,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     this.set(this.missionsEl, stranded + convoys + s.missions.map(m => {
       const left = Math.max(0, m.phaseEnd - s.t)
       const lt = left > 2 * 3600 ? `${f1(left / g.solSeconds)} sol` : `${f0(left / 60)} 分`
-      const held = m.stormHold ? `<span class="warn">${holdName(m)}中等待</span>` : `${phases[m.phase]} · ${lt}`
+      const held = m.stormHold ? `<span class="warn">${holdName(m)}中等待</span>` : waitsFor(g, m) ? '等前哨完工' : `${phases[m.phase]} · ${lt}`
       const recall = m.kind === 'recon' && m.phase === 'surface' && !m.stormHold ? ` <button data-action="recall" data-arg="${m.id}" title="提前撤退回方舟">撤退</button>` : ''
       const prog = m.kind === 'recon' && m.phase === 'surface' ? ` · 已調查 ${m.surveyedN ?? 0} 個區域${m.injured ? ` · ${m.injured} 傷` : ''}${m.robotsDown ? ` · ${m.robotsDown} 台故障` : ''}` : ''
       const name = `${kinds[m.kind]} · ${g.tileName(m.col, m.row)}`
@@ -3153,6 +3161,12 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
   }
 }
 
+/** How long the team will be building, for the outpost dialogs. */
+function setupEst(g: Game, site: { col: number; row: number }, adults: number, robots: number): string {
+  const sols = setupSols(g, site, adults, robots)
+  return `<br>${Number.isFinite(sols) ? `<span class="${sols > 12 ? 'warn' : ''}">到達後施工約 ${f1(sols)} sol</span>` : '<span class="bad">沒有人手施工</span>'}`
+}
+
 /** Checkable steps toward a milestone, where the game can count them. */
 function goalSteps(g: Game, id: string): { label: string; done: boolean; prog?: string }[] {
   const s = g.state
@@ -3163,7 +3177,8 @@ function goalSteps(g: Game, id: string): { label: string; done: boolean; prog?: 
       return [
         { label: '從軌道掃描地表', done: scan >= 0.25, prog: `${Math.round(scan * 100)}% / 25%` },
         { label: '投放探測器或派偵查隊確認地面', done: bases.length > 0 || s.surveyed.some(v => v > 0) },
-        { label: '派登陸艇建立前哨', done: bases.length > 0 },
+        { label: '派登陸艇送下前哨套件', done: bases.length > 0 },
+        { label: '搭好核心艙與太陽能陣列', done: bases.some(b => !b.setup), prog: bases[0]?.setup ? pct(setupProgress(g, bases[0])) : undefined },
       ]
     }
     case 'selfOutpost': {

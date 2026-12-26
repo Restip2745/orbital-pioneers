@@ -96,6 +96,8 @@ const LANDER_FLOAT_R = 9
 const mastPile = new THREE.CylinderGeometry(0.014, 0.02, SEA_DECK + 0.3, 8)
 const mastPileMat = new THREE.MeshStandardMaterial({ color: 0x8d9297, metalness: 0.5, roughness: 0.6 })
 const PROBE_KM = 0.003
+/** How far from a building's middle its builders stand, metres (buildings are about 60 m across, rovers circle just outside). */
+const SITE_RING_M = 42
 /** Steepest a landed craft leans with the ground, radians. */
 const MAX_LANDER_TILT = 0.2
 /** A craft higher than this over the ground is in the sky: ground weather is no longer drawn around it. */
@@ -2037,7 +2039,9 @@ export class SceneView {
    * the tile the team is surveying now.
    */
   private syncTeam(m: Mission, v: MissionVisual, camDist: number, hidden: boolean, gameDt: number): void {
-    const out = m.kind === 'recon' && m.phase === 'surface'
+    // A team putting up its outpost lives in the lander and works round the core.
+    const site = m.kind === 'outpost' && m.phase === 'surface' ? this.game.state.bases.find(b => b.id === m.baseId && b.setup) : undefined
+    const out = !!site || (m.kind === 'recon' && m.phase === 'surface')
     if (!out) {
       if (v.team) { this.planetGroup.remove(v.team.group); v.team.dispose(); v.team = undefined }
       if (v.lamps) v.lamps.visible = false
@@ -2087,7 +2091,17 @@ export class SceneView {
     }
     const p = m.payload
     const g = this.game
-    v.team.sync({
+    if (site) {
+      const bv = this.bases.get(site.id), x = site.buildings.find(b => site.setup!.kit.includes(b.uid) && !b.done)
+      const at = bv && x && bv.buildings.get(x.uid)
+      if (at) {
+        bv.group.updateMatrix()
+        centre.copy(local(new THREE.Vector3(at.x, at.y, at.z).applyMatrix4(bv.group.matrix)))
+      }
+    }
+    v.team.sync(site ? {
+      people: site.adults, injured: 0, robots: site.robots, robotsDown: 0, gather: g.tileInStorm(m.col, m.row), site: SITE_RING_M,
+    } : {
       people: Math.max(0, p.crew - (m.injured ?? 0)),
       injured: Math.min(p.crew, m.injured ?? 0),
       robots: Math.max(0, p.robots - (m.robotsDown ?? 0)),

@@ -18,7 +18,8 @@ import { SITE_GAIN, nextRuns, stepNext } from './nextgen'
 import { stepReserve } from './stormreserve'
 import { localGain, researchRate, stepStudy, studied } from './research'
 import { AVERAGE, clearsIn, climateAt, flightHold, panelsSoil, soiling, stepWeather, weatherAt } from './weather'
-import { MOOR_KM, holdPower, oceanBlock, seaHold, seaWork, stepOcean, warmth } from './ocean'
+import { MOOR_KM, holdPower, oceanBlock, seaHold, seaLoadKw, seaWork, stepOcean, warmth } from './ocean'
+import { KIT_DEFS, LANDER_LEAVE_H, SHELTER_NAME, leaveAt, setupLeft, stepSetup, waitsFor, type SetupShelter, type SetupState } from './setup'
 import { policyFx } from './policy'
 import { charge, stepBudget, takeOn } from './budget'
 import { reformDue, stepRegimes } from './regime'
@@ -690,6 +691,7 @@ export class Game {
     if (wb) return fail(wb)
     if (colonists > s.ship.stasis) return fail('休眠艙中的人數不夠。')
     if (robots > s.ship.robots) return fail('飛船上的機器人不夠。')
+    if (colonists + robots < 1) return fail('建站要有人或機器人施工。')
     if (colonists > Math.min(kit.housing, this.tier.lander.passengers)) return fail(`前哨核心艙只容納 ${kit.housing} 人。`)
     const mass = kit.massT + robots * this.cargoMass('robot')
     if (mass > this.tier.lander.payloadT) return fail(`酬載超重：套件 ${kit.massT} t，最多再帶 ${Math.floor((this.tier.lander.payloadT - kit.massT) / this.cargoMass('robot'))} 台機器人。`)
@@ -915,7 +917,7 @@ export class Game {
       s.surveyed[i] = 1
       if (lostLander) {
         s.ship.landers--
-        if (m.kind === 'outpost' && !m.failed) this.establishBase(m)
+        if (m.kind === 'outpost' && !m.failed) this.establishBase(m, 'wreck')
         else if (m.kind === 'transport') this.unload(m)
         else if (m.kind === 'recon' || m.kind === 'rescue' || m.kind === 'airlift' || (m.kind === 'outpost' && m.failed)) this.strand(m)
         s.missions = s.missions.filter(x => x !== m)
@@ -926,9 +928,11 @@ export class Game {
     s.surveyed[i] = 1
     s.scan[i] = 1
     if (m.kind === 'outpost') {
-      if (!m.failed) this.establishBase(m)
-      else this.log('bad', '前哨套件在硬著陸中損毀，倖存者隨登陸艇返回。', { to: `m:${m.id}`, say: '前哨套件在硬著陸時摔壞了，蓋不成基地。我們隨登陸艇回方舟。' })
-      this.toAscentOrSurface(m, 2)
+      const base = m.failed ? undefined : this.establishBase(m, 'lander')
+      if (!base) this.log('bad', '前哨套件在硬著陸中損毀，倖存者隨登陸艇返回。', { to: `m:${m.id}`, say: '前哨套件在硬著陸時摔壞了，蓋不成基地。我們隨登陸艇回方舟。' })
+      this.toAscentOrSurface(m, LANDER_LEAVE_H)
+      // The team lives aboard until the outpost stands.
+      if (base && waitsFor(this, m)) m.phaseEnd = leaveAt(this, base)
     } else if (m.kind === 'transport') {
       this.unload(m)
       const base = s.bases.find(b => b.id === m.baseId)
@@ -1219,6 +1223,8 @@ export class Game {
 
   private departSurface(m: Mission): void {
     const s = this.state
+    const site = waitsFor(this, m)
+    if (site) { m.phaseEnd = leaveAt(this, site); return }
     if (m.kind !== 'probe' && this.heldByWeather(m, m.col, m.row)) return
     // A lander can't lift off into a dust storm: wait it out.
     if (m.kind !== 'probe' && this.tileInStorm(m.col, m.row)) {
@@ -1424,16 +1430,27 @@ export class Game {
     this.onEvent('unloaded', m)
   }
 
-  private establishBase(m: Mission): void {
-    const base = this.foundBase(m.col, m.row, m.name || `前哨 ${this.state.bases.length + 1}`, m.payload.colonists, m.payload.robots, OUTPOST_STORES)
+  /** The kit is on the ground: the team starts putting the outpost up. */
+  private establishBase(m: Mission, shelter: SetupShelter): BaseState {
+    const base = this.foundBase(m.col, m.row, m.name || `前哨 ${this.state.bases.length + 1}`, m.payload.colonists, m.payload.robots, OUTPOST_STORES, shelter)
     // Before anyone reports: the base and the lander must not both count the same people.
     m.baseId = base.id
     m.delivered = true
-    this.log('good', `「${base.name}」在 ${this.tileName(m.col, m.row)} 建立！前哨核心艙與太陽能陣列已展開。專長：${baseSpecialty(this, base).name}。`, { to: ['ship', `m:${m.id}`, `b:${base.id}`], who: WHO.cap, say: `「${base.name}」建立了！前哨核心艙與太陽能陣列都展開了。` })
+    this.log('good', `建站隊在 ${this.tileName(m.col, m.row)} 著陸，開始搭建「${base.name}」${this.setupNote(base)}。`, { to: ['ship', `m:${m.id}`, `b:${base.id}`], who: WHO.pilot, say: `我們到了，開始卸下前哨套件。${base.adults ? `核心艙完工前，大家先住在${SHELTER_NAME[shelter]}裡。` : ''}` })
+    return base
   }
 
-  /** A new outpost: core habitat and a solar array, with the people and stock it arrived with. */
-  foundBase(col: number, row: number, name: string, adults: number, robots: number, stock: Partial<Stock>): BaseState {
+  /** How long the site will take and where its people live meanwhile, for the log. */
+  setupNote(base: BaseState): string {
+    const sols = setupLeft(this, base)
+    return `${Number.isFinite(sols) ? `，約 ${sols.toFixed(1)} sol 完工` : '，但目前沒有人手施工'}${base.setup && base.adults ? `。這段期間組員住在${SHELTER_NAME[base.setup.shelter]}` : ''}`
+  }
+
+  /**
+   * A new outpost: core habitat and a solar array, with the people and stock it arrived with.
+   * With a `shelter` they still have to build it (sim/setup.ts); without, it stands at once (the landed ark).
+   */
+  foundBase(col: number, row: number, name: string, adults: number, robots: number, stock: Partial<Stock>, shelter?: SetupShelter): BaseState {
     const s = this.state
     const base: BaseState = {
       id: s.nextId++,
@@ -1452,12 +1469,23 @@ export class Game {
       buildings: [],
       rates: blankRates(),
     }
-    base.buildings.push({ uid: s.nextId++, def: 'outpost', progress: 1, done: true, broken: false })
-    base.buildings.push({ uid: s.nextId++, def: 'solar', progress: 1, done: true, broken: false })
+    for (const def of KIT_DEFS) base.buildings.push({ uid: s.nextId++, def, progress: shelter ? 0 : 1, done: !shelter, broken: false })
+    if (shelter) base.setup = { t: s.t, shelter, kit: base.buildings.map(x => x.uid) }
     s.bases.push(base)
     this.computeRates(base, 0)
-    this.onEvent('baseFounded', base)
+    this.onEvent('siteOpened', base)
+    if (!shelter) this.onEvent('baseFounded', base)
     return base
+  }
+
+  /** The kit stands: the outpost is founded (called by stepSetup). */
+  opened(base: BaseState, was: SetupState): void {
+    const s = this.state
+    base.founded = s.t
+    this.computeRates(base, 0)
+    const took = (s.t - was.t) / this.solSeconds
+    this.log('good', `「${base.name}」完工啟用！施工 ${took.toFixed(1)} sol，專長：${baseSpecialty(this, base).name}。`, { to: ['ship', `b:${base.id}`], who: WHO.build, say: `「${base.name}」完工了！${base.adults ? `大家從${SHELTER_NAME[was.shelter]}搬進核心艙，` : ''}從今天起，這裡就是前哨。` })
+    this.onEvent('baseFounded', base)
   }
 
   // ── Buildings ───────────────────────────────────────────────────────────
@@ -2026,7 +2054,8 @@ export class Game {
           }
         }
       }
-      if (s.t < (b.nextAutoT ?? 0)) continue
+      // Still putting the outpost up: no events, proposals or requests until it stands.
+      if (b.setup || s.t < (b.nextAutoT ?? 0)) continue
       // Out of contact the base keeps working, but its reports and questions wait for the next pass.
       if (!inContact(this, b)) continue
       b.nextAutoT = s.t + this.solSeconds * 0.5
@@ -2128,6 +2157,7 @@ export class Game {
     if (!base) return fail('找不到基地。')
     const b = base.buildings.find(x => x.uid === uid)
     if (!b || b.done) return fail('只能取消尚未完工的建築。')
+    if (base.setup?.kit.includes(uid)) return fail('這是登陸套件的一部分，不能取消。')
     const def = this.buildingDef(b.def)
     const cost = this.buildingCost(def, b.metalMul)
     // Refund half of what has not been built.
@@ -2265,6 +2295,7 @@ export class Game {
       this.computeRates(b, dtSols)
       if (!this.selfSupporting(b)) allGood = false
     }
+    stepSetup(this)
     this.stepClimate(dtSols)
     stepRecon(this, dtSols)
     this.stepResearch(dtSols)
@@ -2552,7 +2583,8 @@ export class Game {
     b.mods = b.mods?.filter(m => m.until > s.t)
     // The landed ark's pod bays are pressurised living space too (those not still holding sleepers).
     const arkRoom = b.ark && defs.some(d => d.id === 'arkhull') ? Math.max(0, this.caps().stasisCap - (b.stasis ?? 0)) : 0
-    const housingNow = defs.reduce((a, d) => a + (d.housing ?? 0), 0) + arkRoom
+    // Until the core stands, the team sleeps in what it came in: room for as many as the core will hold.
+    const housingNow = Math.max(b.setup ? this.tier.outpostKit.housing : 0, defs.reduce((a, d) => a + (d.housing ?? 0), 0) + arkRoom)
     const crowd = housingNow > 0 ? Math.max(0, (b.adults + b.children.reduce((a, c) => a + c.count, 0)) / housingNow - 1) : 0
     // Crowding wears people down: up to −30% work at the limit.
     const laborMul = (b.mods ?? []).reduce((a, m) => a * m.laborMul, 1) * (1 - Math.min(0.3, crowd * 0.6)) * networkLaborMul(this, b) * trustLaborMul(this, b)
@@ -2628,6 +2660,8 @@ export class Game {
     // Sleepers in pods on the ground (a landed ark) draw standby power: their life support too.
     const podKw = (b.stasis ?? 0) * (this.tier.cargo.find(c => c.id === 'stasis')?.standbyKw ?? 0)
     const lifeUse = (pop * this.personKwAt(b) * wx.heat + b.robots * ROBOT.powerKw) * (huddled ? HUDDLE.power : 1) + podKw
+    // ... and what it came in keeps them alive (and, at sea, in place).
+    if (b.setup) { const kw = lifeUse + seaLoadKw(this, b); gen += kw; avg += kw }
     let power: Balance | undefined
     if (phase) {
       power = balancePower(phase, gen, Math.max(0, avg - sunny), sunny, { life: lifeUse, industry: indUse }, store, dtSols * this.planet.dayHours)
@@ -3009,7 +3043,7 @@ export class Game {
     }
     return {
       bases: s.bases.filter(b => hit(b.col, b.row)),
-      teams: s.missions.filter(m => m.phase === 'surface' && (m.kind === 'recon' || m.kind === 'outpost') && hit(m.col, m.row)),
+      teams: s.missions.filter(m => m.phase === 'surface' && (m.kind === 'recon' || (m.kind === 'outpost' && !m.delivered)) && hit(m.col, m.row)),
     }
   }
 
@@ -3168,6 +3202,7 @@ export class Game {
 
   /** An outpost is living on its own: stores safe for SELF_RESERVE_SOLS, life support powered. Empty outposts don't count against it. */
   selfSupporting(b: BaseState): boolean {
+    if (b.setup) return false
     const r = b.rates
     if (this.basePopulation(b) === 0) return true
     for (const k of ['food', 'water', 'oxygen'] as (keyof Stock)[]) {

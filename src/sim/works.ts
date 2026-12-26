@@ -9,6 +9,7 @@ import type { Game } from './game'
 import { annexName, annexSites, findAnnex } from './hinterland'
 import { routeSites } from './network'
 import { OVERHAUL, fabFactor } from './saga'
+import { setupLeft, stageName } from './setup'
 import { YARD_FULL_CREW, YARD_MIN_CREW, segments } from './shipyard'
 import type { BaseState, FabJob } from './state'
 
@@ -91,13 +92,15 @@ export function baseWorks(g: Game, b: BaseState): Work[] {
     ...b.buildings.filter(x => !x.done).map(x => {
       const d = g.buildingDef(x.def)
       const a = findAnnex(b, x.annex)
-      return { w: { key: `u:${x.uid}`, name: `${d.name}${a ? `（${annexName(b, a)}）` : ''}`, progress: x.progress, uid: x.uid }, left: (1 - x.progress) * d.labor * (x.laborMul ?? 1) }
+      const kit = b.setup?.kit.includes(x.uid)
+      return { w: { key: `u:${x.uid}`, name: `${d.name}${a ? `（${annexName(b, a)}）` : kit && x.def === 'outpost' ? `：${stageName(g, x)}` : ''}`, progress: x.progress, ...(kit ? {} : { uid: x.uid }) }, left: (1 - x.progress) * d.labor * (x.laborMul ?? 1) }
     }),
   ]
   const share = labor / Math.max(1, Math.min(crews, sites.length))
   return [
+    // The kit's two sites: whoever finishes first helps with the other.
     ...sites.map(({ w, left }, i): Work => i >= crews ? { ...w, state: 'queued' }
-      : labor > 1e-6 ? { ...w, state: 'active', sols: left / share } : { ...w, state: 'stopped', why: '沒有人手' }),
+      : labor > 1e-6 ? { ...w, state: 'active', sols: Math.min(left / share, w.uid === undefined && b.setup ? setupLeft(g, b) : Infinity) } : { ...w, state: 'stopped', why: '沒有人手' }),
     ...(b.plan ?? []).map((id, i): Work => ({ key: `p:${id}:${i}`, name: g.buildingDef(id).name, progress: 0, state: 'plan', plan: id })),
   ]
 }
