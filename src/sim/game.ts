@@ -900,6 +900,7 @@ export class Game {
     m.stormHold = false
     // Landing risk is rolled against the real ground.
     const risk = this.landingRisk(m.col, m.row, true) * (m.kind === 'recon' ? missionTraits(this, m).landingMul : 1)
+    let lostT: number | undefined
     if (this.rng.chance(risk)) {
       const lostLander = this.rng.chance(0.5)
       const p = m.payload
@@ -909,14 +910,17 @@ export class Game {
       p.colonists -= ded
       p.crew -= Math.min(p.crew, dead - ded)
       p.robots -= deadRobots
-      for (const k of STOCK_KEYS) if (p.stock[k]) p.stock[k] = (p.stock[k] ?? 0) * 0.5
+      lostT = this.spoilCargo(p)
       if (m.kind === 'outpost') m.failed = this.rng.chance(0.5)
-      this.log('bad', `${where} 登陸失敗！${this.terrain.ocean ? '觸水時被大浪打翻' : `地面${this.tile(m.col, m.row).bearing < 0.25 ? '承載力不足' : '坡度過大'}`}，${dead} 人與 ${deadRobots} 台機器人罹難${lostLander ? '，登陸艇全毀' : '，登陸艇受損但仍可升空'}。`, { to: ['ship', `m:${m.id}`, ...(m.baseId !== undefined ? [`b:${m.baseId}`] : [])], who: WHO.pilot })
+      const tile = this.tile(m.col, m.row)
+      const cause = this.terrain.ocean ? '觸水時被大浪打翻' : tile.bearing < 0.25 ? '地面承載力不足' : tile.slopeDeg > 8 ? '地面坡度過大' : '觸地時失去平衡'
+      const toll = [dead ? `${dead} 人` : '', deadRobots ? `${deadRobots} 台機器人` : ''].filter(Boolean).join('與')
+      this.log('bad', `${where} 登陸失敗！${cause}，${toll ? `${toll}罹難，` : ''}${lostLander ? '登陸艇全毀' : '登陸艇受損但仍可升空'}。`, { to: ['ship', `m:${m.id}`, ...(m.baseId !== undefined ? [`b:${m.baseId}`] : [])], who: WHO.pilot })
       s.surveyed[i] = 1
       if (lostLander) {
         s.ship.landers--
         if (m.kind === 'outpost' && !m.failed) this.establishBase(m)
-        else if (m.kind === 'transport') this.unload(m)
+        else if (m.kind === 'transport') this.unload(m, lostT)
         else if (m.kind === 'recon' || m.kind === 'rescue' || m.kind === 'airlift' || (m.kind === 'outpost' && m.failed)) this.strand(m)
         s.missions = s.missions.filter(x => x !== m)
         return
@@ -930,7 +934,7 @@ export class Game {
       else this.log('bad', '前哨套件在硬著陸中損毀，倖存者隨登陸艇返回。', { to: `m:${m.id}`, say: '前哨套件在硬著陸時摔壞了，蓋不成基地。我們隨登陸艇回方舟。' })
       this.toAscentOrSurface(m, 2)
     } else if (m.kind === 'transport') {
-      this.unload(m)
+      this.unload(m, lostT)
       const base = s.bases.find(b => b.id === m.baseId)
       if (base && m.ascentProp === 0) {
         // Refuel from the ground stock.
@@ -1099,15 +1103,16 @@ export class Game {
     const s = this.state
     const b = s.bases.find(x => x.id === m.baseId)
     m.hopped = true
+    let lostT: number | undefined
     if (this.rng.chance(this.landingRisk(m.col, m.row, true))) {
       const p = m.payload
       const dead = Math.ceil(p.colonists * this.rng.range(0.2, 0.6))
       p.colonists -= dead
-      for (const k of STOCK_KEYS) if (p.stock[k]) p.stock[k] = (p.stock[k] ?? 0) * 0.5
-      this.log('bad', `空運登陸艇在 ${this.tileName(m.col, m.row)} 硬著陸，${dead} 人罹難、貨物損失一半。`, { to: [`m:${m.id}`, ...(b ? [`b:${b.id}`] : [])] })
+      lostT = this.spoilCargo(p)
+      this.log('bad', `空運登陸艇在 ${this.tileName(m.col, m.row)} 硬著陸${dead ? `，${dead} 人罹難` : ''}。`, { to: [`m:${m.id}`, ...(b ? [`b:${b.id}`] : [])] })
     }
     if (b) {
-      this.unload(m)
+      this.unload(m, lostT)
       if (m.ascentProp === 0) {
         const need = this.landerEstimate(b.col, b.row, 0).ascentProp
         b.stock.methalox = Math.max(0, b.stock.methalox - need)
@@ -1410,7 +1415,18 @@ export class Game {
     this.log('info', `登陸艇已返回${this.tier.ship.name}。`, { to: ['ship', `m:${m.id}`], who: WHO.pilot, say: `${m.kind === 'recon' ? '偵查隊' : '登陸艇'}已經對接，回到${this.tier.ship.name}了。` })
   }
 
-  private unload(m: Mission): void {
+  /** A crash ruins half of the bulk cargo (crated items survive). Returns the tonnes lost. */
+  private spoilCargo(p: TransportPayload): number {
+    let lost = 0
+    for (const k of STOCK_KEYS) {
+      const half = (p.stock[k] ?? 0) * 0.5
+      if (half > 0) { p.stock[k] = half; lost += half }
+    }
+    return lost
+  }
+
+  /** Move the payload into the base. `lostT` is set after a crash: the tonnes that did not make it. */
+  private unload(m: Mission, lostT?: number): void {
     const base = this.state.bases.find(b => b.id === m.baseId)
     if (!base) return
     const p = m.payload
@@ -1420,7 +1436,14 @@ export class Game {
     base.embryos += p.embryos
     for (const k of STOCK_KEYS) base.stock[k] += p.stock[k] ?? 0
     for (const k in p.items) base.items[k] = (base.items[k] ?? 0) + (p.items[k] ?? 0)
-    this.log('good', `貨物已在「${base.name}」卸載。`, { to: [`b:${base.id}`, `m:${m.id}`], who: WHO.cargo, say: `運輸登陸艇到了，貨物已經卸進「${base.name}」。` })
+    if (lostT !== undefined) {
+      // After a crash this is a salvage report, never a normal delivery.
+      const savedT = this.payloadMass({ ...emptyPayload(), stock: p.stock, items: p.items })
+      const people = p.colonists + p.crew
+      const saved = [people ? `${people} 名倖存者` : '', p.robots ? `${p.robots} 台機器人` : '', p.embryos ? `${p.embryos} 個胚胎` : '', savedT > 0 ? `${savedT.toFixed(1)} t 物資` : ''].filter(Boolean).join('、')
+      const lost = lostT > 0 ? `，另外 ${lostT.toFixed(1)} t 物資損失` : ''
+      if (saved) this.log('warn', `「${base.name}」從失事的登陸艇救回 ${saved}${lost}。`, { to: [`b:${base.id}`, `m:${m.id}`], who: WHO.cargo })
+    } else if (this.payloadMass(p) > 0) this.log('good', `貨物已在「${base.name}」卸載。`, { to: [`b:${base.id}`, `m:${m.id}`], who: WHO.cargo, say: `運輸登陸艇到了，貨物已經卸進「${base.name}」。` })
     this.onEvent('unloaded', m)
   }
 
