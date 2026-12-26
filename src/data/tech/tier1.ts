@@ -41,7 +41,7 @@ export const TIER1: TechTier = {
     {
       id: 'outpost', name: '前哨核心艙', category: 'living', hidden: true,
       description: '登陸套件展開的充氣式居住艙，附放射性同位素電源。',
-      cost: {}, labor: 0, power: 10, staff: 0, housing: 8,
+      cost: {}, labor: 28, power: 10, staff: 0, housing: 8,
     },
     {
       id: 'arkhull', name: '方舟船體', category: 'living', hidden: true,

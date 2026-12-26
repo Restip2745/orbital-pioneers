@@ -6,6 +6,7 @@
  * that trade over the ground can stand on its own.
  */
 import { weatherAt } from './weather'
+import { setupSols } from './setup'
 import type { Game, Result } from './game'
 import { PERSON, WHO } from './game'
 import { Terrain, TILE_COLS, TILE_ROWS, type TileTruth } from './terrain'
@@ -508,7 +509,8 @@ export function pioneerPlan(g: Game, fromId: number, col: number, row: number, a
   const b = s.bases.find(x => x.id === fromId)
   const km = b ? tileKm(g, b.col, b.row, col, row) : 0
   const sols = km / OVERLAND.speedKm
-  const life = lifeFor(adults, sols + 6)
+  // Air and food for the road, a few days' margin, and the time it takes to put the outpost up.
+  const life = lifeFor(adults, sols + 6 + (adults > 0 ? setupSols(g, { col, row }, adults, 0) : 0))
   let why = ''
   const tr = g.tile(col, row)
   const v = g.tileView(col, row)
@@ -640,11 +642,11 @@ function stepConvoys(g: Game, dt: number): void {
       for (const [k, v] of Object.entries(c.stock)) b.stock[k as keyof Stock] += v ?? 0
       g.log('good', `遷移車隊抵達「${b.name}」：${c.adults} 人${c.robots ? `、${c.robots} 台機器人` : ''}。`, { to: [`c:${c.id}`, `b:${b.id}`], say: `遷移車隊抵達「${b.name}」：${c.adults} 人${c.robots ? `、${c.robots} 台機器人` : ''}，歡迎新成員。` })
     } else {
-      const b = g.foundBase(c.col, c.row, c.name ?? g.suggestBaseName(), c.adults, c.robots, c.stock)
+      const b = g.foundBase(c.col, c.row, c.name ?? g.suggestBaseName(), c.adults, c.robots, c.stock, 'rover')
       // The team surveyed the ground on arrival.
       s.surveyed[c.row * TILE_COLS + c.col] = 1
       s.scan[c.row * TILE_COLS + c.col] = 1
-      g.log('good', `拓荒隊抵達 ${g.tileName(c.col, c.row)}，「${b.name}」建立！專長：${baseSpecialty(g, b).name}。`, { to: [`c:${c.id}`, ...(c.from !== undefined ? [`b:${c.from}`] : [])], say: `拓荒隊抵達 ${g.tileName(c.col, c.row)}，「${b.name}」建立了！` })
+      g.log('good', `拓荒隊抵達 ${g.tileName(c.col, c.row)}，開始搭建「${b.name}」${g.setupNote(b)}。`, { to: [`c:${c.id}`, ...(c.from !== undefined ? [`b:${c.from}`] : [])], say: `拓荒隊抵達 ${g.tileName(c.col, c.row)}，開始搭建「${b.name}」。完工前大家先住在車上。` })
     }
   }
 }

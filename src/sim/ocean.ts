@@ -234,7 +234,7 @@ export function seaWear(g: Game, b: BaseState): number {
 }
 
 /** Building on a deck that heaves: cranes stand still in a swell, and everything is slower than on firm ground. */
-export function seaWork(g: Game, b: BaseState): number {
+export function seaWork(g: Game, b: { col: number; row: number }): number {
   if (!floats(g)) return 1
   return Math.max(0.45, 0.8 - 0.08 * Math.max(0, (g.tile(b.col, b.row).waveM ?? 0) - 1))
 }
