@@ -587,6 +587,8 @@ export interface GameState {
   meteorN?: number
   meteorLast?: import('./meteor').MeteorRecord
   meteorNews?: 'warn' | 'near' | 'hit'
+  /** Fresh craters found, oldest first. */
+  craters?: import('./meteor').FreshCrater[]
   /** Standing policies (see sim/policy.ts); missing = the default. */
   policies?: Partial<Record<import('./policy').PolicyAxis, string>>
   /** The commander's budget; missing until there is enough to share out (see sim/budget.ts). */

@@ -43,8 +43,8 @@ export interface RunReport {
   timeline: { sol: number; ground: number; humans: number; bases: number; methalox: number }[]
   final: { ground: number; humans: number; bases: number; stasis: number; methalox: number; outcome: string | null }
   events: number
-  /** Meteorites come down near an outpost, those that struck, and the people they killed. */
-  meteors: { seen: number; hits: number; deaths: number }
+  /** Meteorites come down anywhere, those near an outpost, those that struck, and the people they killed. */
+  meteors: { seen: number; near: number; hits: number; deaths: number }
   requests: { sent: number; delayed: number }
   strategy: Strategy
   /** Ark methalox spent by what the player did (t), and brought back up from the ground. */
@@ -133,7 +133,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
   const sampleEvery = o.sampleEvery ?? 50
   const rep: RunReport = {
     seed, sols: o.sols, milestones: {}, deaths: {}, timeline: [],
-    final: { ground: 0, humans: 0, bases: 0, stasis: 0, methalox: 0, outcome: null }, events: 0, meteors: { seen: 0, hits: 0, deaths: 0 }, requests: { sent: 0, delayed: 0 },
+    final: { ground: 0, humans: 0, bases: 0, stasis: 0, methalox: 0, outcome: null }, events: 0, meteors: { seen: 0, near: 0, hits: 0, deaths: 0 }, requests: { sent: 0, delayed: 0 },
     strategy: o.strategy ?? 'eager', fuel: { spent: {}, returned: 0, trips: {} }, firstBuilt: {}, crises: [],
   }
   const crisisPlay = o.crisis ?? 'prepare'
@@ -208,6 +208,7 @@ export function autoplay(seed: string, o: AutoOptions): RunReport {
     }
     if (kind === 'meteor') { 
       const e = data as MeteorEvent
+      if (e.base) rep.meteors.near++
       rep.meteors.seen++
       if (e.hit) rep.meteors.hits++
       rep.meteors.deaths += e.deaths

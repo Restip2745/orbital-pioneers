@@ -1,13 +1,16 @@
 /** What someone says when a feature opens (see sim/unlock.ts), and where to find it. */
 import type { Game } from '../sim/game'
 import { introducer, type FeatureId } from '../sim/unlock'
-import { thickAir } from '../sim/meteor'
+import { impactsPerYear, smallest } from '../sim/meteor'
 import { moored } from '../sim/ocean'
 import type { Person } from '../sim/roster'
 
 export interface IntroView { title: string; say: string; points: string[]; where: string; who?: Person }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
+
+/** How often, in Earth years. */
+const oftenWords = (perYear: number) => (perYear >= 1.5 ? `平均每年（地球年）約${Math.round(perYear) === 2 ? '兩' : ` ${Math.round(perYear)} `}次` : `平均每 ${Math.max(1, Math.round(1 / perYear))} 個地球年`)
 
 export function introView(g: Game, id: Exclude<FeatureId, 'lift'>): IntroView {
   const { who, base } = introducer(g, id)
@@ -54,11 +57,11 @@ export function introView(g: Game, id: Exclude<FeatureId, 'lift'>): IntroView {
     }
     case 'telescope': return {
       who, title: '太空望遠鏡',
-      say: `指揮官，地面上有人住了，我想多看著天空一點。這一帶的碎石比地球附近多，只靠方舟的導航相機，隕石落下前幾小時才看得到，小的根本看不到。`,
+      say: `指揮官，地面上有人住了，我想多看著天空一點。這顆星球${oftenWords(impactsPerYear(g, smallest(g)))}，會有直徑 ${smallest(g)} 公尺以上的隕石落地。打中哨站的機會極小，但每個新坑都值得看。`,
       points: [
-        thickAir(g) ? '這裡的大氣會燒掉小隕石，要提防的是在空中炸開的大塊隕石。造一座太空望遠鏡，20 公尺的約兩天前就能預警，50 公尺的約一週。' : '在方舟上造一座太空望遠鏡，直徑幾公尺的隕石能提前幾小時預警，20 公尺的約兩天，50 公尺的約一週。',
-        '剛發現時落點範圍很大，之後會越算越準。機率不高時先掩蔽，機率升高再決定要不要撤離。',
-        `沒有望遠鏡時，隕石一樣會來，只是${g.planet.style === 'methaneSea' ? '霧霾擋住了地面的視線，' : ''}來不及準備。`,
+        '造一座太空望遠鏡，落點事先就算得出來，每個新隕石坑都能增加研究。直徑 100 公尺以上的坑，還會直接確認那個區域的地面資料。',
+        '沒有望遠鏡時，小的新坑大多不會被發現。',
+        '萬一真的有隕石朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週，來得及掩蔽或撤離。',
       ],
       where: '「方舟」面板的「製造」分頁，「衛星」類',
     }
