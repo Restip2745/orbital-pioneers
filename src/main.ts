@@ -938,7 +938,7 @@ function runGame(g: Game, v: SceneView, arrival = false): void {
       return
     }
     if (kind === 'waveHit') { const w = data as { base: { id: number }; m: number }; v.waveHit(w.base.id, w.m) }
-    if (kind === 'meteor') { const e = data as MeteorEvent; v.meteorFall(e.base, e.size, e.air, e.km, e.luck * 6.28); if (e.hit) strikeFlash(v.watching(e.base)) }
+    if (kind === 'meteor') { const e = data as MeteorEvent; v.meteorFall(e.lat, e.lon, e.size, e.air, e.heading); if (e.hit && e.base) strikeFlash(v.watching(e.base)) }
     if (kind === 'baseFounded' || kind === 'surveyed' || kind === 'launch') v.markOverlayDirty()
     if (kind === 'baseFounded') {
       const b = data as { col: number; row: number }

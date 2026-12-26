@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { autoplay } from '../src/sim/autoplayer'
 import { crisisLead, sheltering } from '../src/sim/crisis'
 import { Game } from '../src/sim/game'
-import { METEORS, autoMeteor, canEvacuate, evacHours, meteorView, orderMeteor, spreadStores, stepMeteors, type MeteorKind, type MeteorState } from '../src/sim/meteor'
+import { FIRST_ODDS, IMPACTS, METEORS, autoMeteor, canEvacuate, evacHours, impactsPerYear, meteorView, orderMeteor, smallest, spreadStores, stepMeteors, type MeteorEvent, type MeteorKind, type MeteorState } from '../src/sim/meteor'
 import { stepUnlocks, unlocked } from '../src/sim/unlock'
 import { meteorCard, meteorDialog } from '../src/ui/meteor'
 import { introView } from '../src/ui/intro'
@@ -60,8 +60,8 @@ describe('seeing meteorites coming', () => {
   it('the odds shown are honest: of the ones still possible late on, about that share strike', () => {
     let shown = 0, struck = 0, n = 0
     const g = withTelescope(colony())
-    for (let i = 0; i < 1500; i++) {
-      const hit = (i * 0.6180339) % 1 < METEORS.house.odds, luck = (i * 0.7548777) % 1
+    for (let i = 0; i < 6000; i++) {
+      const hit = (i * 0.6180339) % 1 < FIRST_ODDS, luck = (i * 0.7548777) % 1
       const m = send(g, 'house', { hit, luck, seen: g.state.t })
       g.state.t = m.t - 8 * HOUR
       stepMeteors(g)
@@ -69,13 +69,13 @@ describe('seeing meteorites coming', () => {
       if (v) { shown += v.odds; struck += hit ? 1 : 0; n++ }
       g.state.meteor = undefined
     }
-    expect(n).toBeGreaterThan(300)
+    expect(n).toBeGreaterThan(200)
     expect(Math.abs(shown / n - struck / n)).toBeLessThan(0.05)
   })
 
   it('the landing area shrinks while the outpost is still in it, and the alert is lifted when it drops out', () => {
     const g = withTelescope(colony())
-    const m = send(g, 'house', { hit: false, luck: 0.5 })
+    const m = send(g, 'house', { hit: false, luck: 0.2 })
     sight(g)
     const first = meteorView(g)!
     orderMeteor(g, 'cover')
@@ -95,6 +95,54 @@ describe('seeing meteorites coming', () => {
     const run1 = () => { const g = withTelescope(colony()); const r = g.state.rng; g.state.meteorNextT = 0; stepMeteors(g); return [g.state.meteor, g.state.rng === r] }
     expect(run1()).toEqual(run1())
     expect(run1()[1]).toBe(true)
+  })
+})
+
+describe('how often they fall', () => {
+  /** Every fall over some Earth years, with nothing else running. */
+  const falls = (planet: string, years: number, scope = true) => {
+    const g = colony(planet, 'rate'), out: MeteorEvent[] = []
+    if (scope) withTelescope(g)
+    g.onEvent = (k, d) => { if (k === 'meteor') out.push(d as MeteorEvent) }
+    const end = g.state.t + years * 365.25 * 86400
+    while (true) {
+      stepMeteors(g)
+      if (g.state.meteor) { g.state.t = g.state.meteor.t; continue }
+      if (g.state.meteorNextT! > end) break
+      g.state.t = Math.max(g.state.t, g.state.meteorNextT!)
+    }
+    return { g, out }
+  }
+
+  it('matches what is measured on Mars, Earth and the outer worlds', () => {
+    // Mars: about one crater of 100 m (a body of 6 m) every year or two, over its whole surface.
+    expect(IMPACTS.mars.perKm2 * 1.45e8).toBeCloseTo(0.6)
+    const earth = (d: number) => IMPACTS.inner.perKm2 * 5.1e8 * d ** -IMPACTS.inner.slope
+    expect(1 / earth(10)).toBeGreaterThan(10)
+    expect(1 / earth(10)).toBeLessThan(20)
+    expect(1 / earth(20)).toBeGreaterThan(50)
+    expect(1 / earth(20)).toBeLessThan(100)
+    for (const [id, years] of [['cold-arid-rocky', 300], ['moon-like', 300], ['ice-shell-ocean', 1000]] as const) {
+      const { g, out } = falls(id, years), want = impactsPerYear(g, smallest(g)) * years
+      expect(Math.abs(out.length - want), id).toBeLessThan(5 * Math.sqrt(want))
+    }
+  })
+
+  it('no fall is steered toward an outpost: they come down all over the planet', () => {
+    const { out } = falls('cold-arid-rocky', 2000)
+    expect(out.filter(e => e.hit).length).toBe(0)
+    expect(out.filter(e => e.base).length).toBeLessThan(out.length * 0.001)
+    expect(Math.abs(out.reduce((a, e) => a + Math.sin(e.lat), 0) / out.length)).toBeLessThan(0.03)
+  })
+
+  it('fresh craters are found and studied, large ones lay the ground open and raise dust', () => {
+    const { g } = falls('cold-arid-rocky', 60), blind = falls('cold-arid-rocky', 60, false).g
+    expect(g.state.craters!.length).toBeGreaterThan(20)
+    expect(g.state.research).toBeGreaterThan(blind.state.research * 1.5)
+    expect(g.state.surveyed.filter(x => x).length).toBeGreaterThan(10)
+    expect(g.state.storms.some(s => !s.global)).toBe(true)
+    // Thick air: a light in the sky and nothing on the ground.
+    expect(falls('super-earth', 20).g.state.craters).toBeUndefined()
   })
 })
 
@@ -205,6 +253,6 @@ it('the warning explains itself on every world', () => {
 
 it('a game plays on through meteorites', () => {
   const r = autoplay('m1', { sols: 420 })
-  expect(r.meteors.seen).toBeGreaterThan(1)
+  expect(r.meteors.seen).toBeGreaterThan(0)
   expect(r.final.ground).toBeGreaterThan(0)
 }, 120000)

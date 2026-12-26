@@ -6,6 +6,7 @@
  * Sharing out the ark's lift is one of them, but it keeps its own state:
  * it is open as soon as there is a budget (see sim/budget.ts).
  */
+import { thickAir } from './meteor'
 import type { Game } from './game'
 import type { BaseState } from './state'
 import type { Person } from './roster'
@@ -42,7 +43,7 @@ export const FEATURES: Feature[] = [
   // Ocean worlds: staying in place, drifting, moving house.
   { id: 'afloat', due: g => g.terrain.ocean && g.state.bases.some(b => g.state.t - b.founded > g.solSeconds), base: newest, crew: '領航|船長|大副' },
   // Something to protect on the ground now, and a yard in orbit to build with: watch what comes in from outside.
-  { id: 'telescope', due: g => !g.state.ship.landed && g.state.bases.some(b => g.state.t - b.founded > SKY_AFTER * g.solSeconds), base: biggest, crew: AGI.role },
+  { id: 'telescope', due: g => !g.state.ship.landed && (!thickAir(g) || !!g.planet.asteroids) && g.state.bases.some(b => g.state.t - b.founded > SKY_AFTER * g.solSeconds), base: biggest, crew: AGI.role },
   // The yard stands: it can build more than the next ark.
   { id: 'mining', due: g => !!g.planet.asteroids && !!g.state.yard && !g.state.ship.landed, base: biggest, crew: AGI.role },
   // The first long night is drawing in on an outpost (worlds that turn slowly).

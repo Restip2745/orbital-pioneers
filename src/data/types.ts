@@ -114,6 +114,8 @@ export interface PlanetArchetype {
   /** How hard it is to settle, for the destination pickers (see data/difficulty.ts). */
   difficulty: Difficulty
   radiusKm: number
+  /** Which measured impact rate it goes by (see IMPACTS in sim/meteor.ts); missing = like Earth and the Moon. */
+  impacts?: 'mars' | 'inner' | 'outer'
   /** Surface gravity, m/s². μ = g·R². */
   gravity: number
   /** Sidereal day, hours (one sol). Tidally locked worlds: the orbital period. */

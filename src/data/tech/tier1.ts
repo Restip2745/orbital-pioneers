@@ -196,7 +196,7 @@ export const TIER1: TechTier = {
     },
     {
       id: 'telescope', name: '太空望遠鏡',
-      description: '背對行星巡天，找出正在靠近的隕石。直徑幾公尺的可以提前幾小時預警，20 公尺的約兩天，50 公尺的約一週，落點也會越算越準。',
+      description: '背對行星巡天，尋找附近的小行星，也事先算出隕石的落點。新隕石坑能增加研究，大的坑還會露出地底的樣子。萬一朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週。',
       cost: { metals: 8, polymers: 3, parts: 8 }, electronics: 4, buildSols: 20, shipPower: 25, telescope: true,
     },
     {

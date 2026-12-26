@@ -1,37 +1,40 @@
 /**
- * Meteorites big enough to matter, and seeing them coming.
+ * Meteorites a metre across and up: where they come down, what they leave, and
+ * seeing them coming.
  *
- * The fist-sized grains that get through a thin sky are an ordinary outpost
- * event (微隕石撞擊, see events.ts): nothing sees those coming. This is about
- * rocks a metre across and up. Each kind can be seen a certain time ahead, set
- * by how far off a telescope picks up something that small and dark:
+ * They fall at the rate measured on real worlds (see IMPACTS), anywhere on the
+ * planet. Nothing steers them toward an outpost: an outpost is struck only when
+ * a fall happens to land within reach of it, which almost no game will see.
+ * What a colony does see is craters: a fresh one far away lays open what lies
+ * under the ground, is worth studying, and a big one raises dust.
  *
- *  - rock  (1–5 m): hours. Wrecks a facility or two.
- *  - house (~20 m): about two days. Can ruin an outpost.
- *  - hill  (~50 m): about a week. Rare; ruins a whole area.
- *  - giant (100 m and up): one to three months. Very rare, and only comes once the
- *    colony has a yard: a mining ship can push it aside (see mining.ts).
+ *  - rock  (1–10 m): seen hours ahead. Wrecks a facility or two if it strikes.
+ *  - house (10–35 m): about two days. Can ruin an outpost.
+ *  - hill  (35–100 m): about a week. Ruins a whole area.
+ *  - giant (100 m and up): one to three months. A mining ship can push it aside (see mining.ts).
  *
  * A space telescope gives the full warning. A lab's small telescope on the
  * ground, or the ark's navigation cameras, only catch the larger ones late.
  * With thick air the small ones never reach the ground and the larger ones
  * burst on the way down: a blast wave instead of a crater.
  *
- * What the forecast gives is a landing area with an outpost somewhere inside
- * it. The area shrinks as the rock comes closer; either the outpost drops out
- * of it, or the odds go up. The odds shown are the true ones: `keep()` is the
- * chance that a rock which will miss has not been ruled out yet, and Bayes
- * does the rest.
+ * Only a fall that comes down near an outpost raises an alert. The forecast
+ * gives a landing area with the outpost somewhere inside it. The area shrinks
+ * as the rock comes closer; either the outpost drops out of it, or the odds go
+ * up. The odds shown are the true ones: `keep()` is the chance that a rock
+ * which will miss has not been ruled out yet, and Bayes does the rest.
  *
  * The whole schedule comes from its own dice, so it is laid down by the seed
  * and doesn't disturb anything else in the game.
  */
 import { AGI_NAME } from '../data/agi'
 import { breakable } from './crisis'
+import { DEG, angularDistance } from './geo'
 import { WHO, STOCK_NAMES, type Game } from './game'
 import { Rng, hashSeed } from './rng'
 import { remember, shiftTrust } from './saga'
 import type { BaseState, Stock } from './state'
+import { Terrain } from './terrain'
 
 export type MeteorKind = 'rock' | 'house' | 'hill' | 'giant'
 export type MeteorOrder = 'cover' | 'evac'
@@ -47,8 +50,11 @@ export interface MeteorState {
   /** The outpost it comes down on, or near. */
   baseId: number
   hit: boolean
-  /** 0–1: how soon a miss shows (see keep()); for a hit, how close it lands. */
+  /** 0–1: how soon a miss shows (see keep()), and how far off it lands; for a hit, how far from the centre. */
   luck: number
+  /** Where it comes down, rad (missing = at the outpost). */
+  lat?: number
+  lon?: number
   /** When somebody first saw it. */
   seen?: number
   /** Known to miss. */
@@ -63,8 +69,11 @@ export interface MeteorState {
   spreadT?: number
 }
 
-/** One coming down, for the map and the auto-player: `km`: how far from the outpost, `luck` as in MeteorState, `air` = it burst before reaching the ground. */
-export interface MeteorEvent { base: BaseState; hit: boolean; size: number; air: boolean; km: number; luck: number; deaths: number }
+/** One coming down, for the map and the auto-player. `base`: the outpost it came down on or near; `air` = it burst before reaching the ground. */
+export interface MeteorEvent { lat: number; lon: number; base?: BaseState; hit: boolean; size: number; air: boolean; heading: number; deaths: number }
+
+/** A fresh crater somebody has found. `d`: across, m. */
+export interface FreshCrater { lat: number; lon: number; d: number; t: number }
 
 /** How the last one that struck went. */
 export interface MeteorRecord {
@@ -92,8 +101,6 @@ interface Kind {
   ship: number
   /** It does harm this far away, km. */
   reachKm: number
-  /** Chance that a rock announced for an outpost strikes it. */
-  odds: number
   /** At the very centre: chance of dying in the open, and of a facility breaking or having to be rebuilt. */
   deadly: number
   smash: number
@@ -105,22 +112,43 @@ interface Kind {
 }
 
 export const METEORS: Record<MeteorKind, Kind> = {
-  rock: { name: '小型隕石', size: [1.5, 5], lead: [5, 21], ship: 0, reachKm: 1.5, odds: 0.35, deadly: 0.05, smash: 0, wreck: 0, spill: 0, cover: 0.1 },
-  house: { name: '中型隕石', size: [14, 26], lead: [42, 56], ship: 3, reachKm: 8, odds: 0.3, deadly: 0.22, smash: 0.7, wreck: 0.2, spill: 0.3, cover: 0.3 },
-  hill: { name: '大型隕石', size: [40, 60], lead: [150, 200], ship: 10, reachKm: 40, odds: 0.22, deadly: 0.6, smash: 0.95, wreck: 0.5, spill: 0.5, cover: 0.45 },
-  giant: { name: '巨型隕石', size: [100, 150], lead: [1200, 2200], ship: 30, reachKm: 110, odds: 0.35, deadly: 0.85, smash: 1, wreck: 0.8, spill: 0.8, cover: 0.75 },
+  rock: { name: '小型隕石', size: [1, 10], lead: [5, 21], ship: 0, reachKm: 0.5, deadly: 0.05, smash: 0, wreck: 0, spill: 0, cover: 0.1 },
+  house: { name: '中型隕石', size: [10, 35], lead: [42, 56], ship: 3, reachKm: 8, deadly: 0.22, smash: 0.7, wreck: 0.2, spill: 0.3, cover: 0.3 },
+  hill: { name: '大型隕石', size: [35, 100], lead: [150, 200], ship: 10, reachKm: 40, deadly: 0.6, smash: 0.95, wreck: 0.5, spill: 0.5, cover: 0.45 },
+  giant: { name: '巨型隕石', size: [100, 150], lead: [1200, 2200], ship: 30, reachKm: 110, deadly: 0.85, smash: 1, wreck: 0.8, spill: 0.8, cover: 0.75 },
 }
 
 /** Above this pressure (kPa) small ones burn up and larger ones burst in the air. */
 const THICK_AIR = 20
 /** What an air burst leaves of the harm done at the ground. */
 const BURST = 0.4
-/** Sols before the first one, and between two (longer under thick air: fewer kinds get through). */
-const FIRST = [95, 140] as const
-const EVERY = [100, 190] as const
-const EVERY_THICK = 1.7
+/**
+ * How often bodies of at least `at` m strike a square km of each kind of world, per Earth year, and how
+ * much rarer larger ones are (rate ∝ size^-slope). Sources in docs/meteors/README.md:
+ *  - mars:  InSight's quakes and orbital images, 0.45–0.84 craters of 100 m and up a year (a body of ~6 m).
+ *  - inner: Earth's fireballs: 1 m every week or two, 10 m every 15–20 years, 20 m every 50–100.
+ *  - outer: comets only. Titan's craters of 10 km, carried down to metres: a rough guess, ~1/40 of Earth's.
+ */
+export const IMPACTS = {
+  mars: { at: 6, perKm2: 0.6 / 1.45e8, slope: 2.5 },
+  inner: { at: 1, perKm2: 37 / 5.1e8, slope: 2.7 },
+  outer: { at: 1, perKm2: 1.8e-9, slope: 2.5 },
+}
+const YEAR = 365.25 * 86400
+/** The smallest that are followed, m: without air a metre still digs a crater, elsewhere three. */
+const SMALLEST = { airless: 1, air: 3 }
+const LARGEST = 150
+/** An alert covers falls within this many times the reach of the harm; the outpost's share of that area is the odds at first sight. */
+const ZONE = 6.3
+export const FIRST_ODDS = 1 / ZONE ** 2
+/** A crater is about this many times as wide as what made it (150 m from 5–12 m on Mars in 2021). */
+const CRATER = 17
+/** From here a crater shows what lies under the region, and from here a fall raises dust over it, m. */
+const BARES = 100
+const DUSTY = 20
+const KEPT = 40
 /** The odds that a miss has still not been ruled out when the rock comes down. */
-const LAST_DOUBT = 0.12
+const LAST_DOUBT = 0.015
 /** How well each observer narrows the landing area down, against a space telescope. */
 const SHARP = { telescope: 1, lab: 0.6, ark: 0.5 }
 /** A ground telescope sees them this much later than one in space. */
@@ -171,7 +199,8 @@ const hoursLeft = (g: Game, m: MeteorState) => Math.max(0, (m.t - g.state.t) / H
 /** The chance that a rock which will miss is still not ruled out now. */
 function keep(g: Game, m: MeteorState): number {
   const far = Math.min(1, hoursLeft(g, m) / fullLead(g, m))
-  return 1 - SHARP[observer(g) ?? 'ark'] * (1 - LAST_DOUBT) * (1 - far)
+  // Slow at first, then to within a km or two over the last hours.
+  return 1 - SHARP[observer(g) ?? 'ark'] * (1 - LAST_DOUBT) * (1 - far ** 3)
 }
 
 export interface MeteorView {
@@ -191,7 +220,7 @@ export function meteorView(g: Game): MeteorView | undefined {
   const b = m && g.state.bases.find(x => x.id === m.baseId)
   if (!m || !b || m.seen === undefined || m.clear) return undefined
   const k = METEORS[m.kind]
-  const odds = k.odds / (k.odds + (1 - k.odds) * keep(g, m))
+  const odds = FIRST_ODDS / (FIRST_ODDS + (1 - FIRST_ODDS) * keep(g, m))
   // Anywhere in the area is as likely as anywhere else, so the odds are the share of it within reach of the outpost.
   return { m, b, hours: hoursLeft(g, m), odds, zoneKm: k.reachKm / Math.sqrt(odds), by: observer(g) ?? 'ark' }
 }
@@ -273,28 +302,76 @@ const people = (b: BaseState, kind: MeteorKind) => (kind === 'rock' ? Math.min(O
 
 // ── Running ───────────────────────────────────────────────────────────────
 
-/** Lay down the next one: which outpost, how big, and whether it strikes. */
+/** Bodies of at least `size` m coming down on the whole planet, per Earth year. */
+export function impactsPerYear(g: Game, size: number): number {
+  const f = IMPACTS[g.planet.impacts ?? 'inner']
+  return f.perKm2 * 4 * Math.PI * g.planet.radiusKm ** 2 * (f.at / size) ** f.slope
+}
+export const smallest = (g: Game): number => (g.planet.airless ? SMALLEST.airless : SMALLEST.air)
+
+export const kindOf = (size: number): MeteorKind => (size < METEORS.house.size[0] ? 'rock' : size < METEORS.hill.size[0] ? 'house' : size < METEORS.giant.size[0] ? 'hill' : 'giant')
+
+/** The next one: anywhere on the planet, small ones far more often than large. */
 function create(g: Game, n: number): void {
   const s = g.state
-  const list = s.bases.filter(b => b.adults > 0)
-  if (!list.length) return
-  const thick = thickAir(g)
-  const u = dice(g, n, 'kind')
-  let kind: MeteorKind = thick ? (u < 0.72 ? 'house' : 'hill') : u < 0.55 ? 'rock' : u < 0.87 ? 'house' : 'hill'
-  // The very big ones are rare enough not to come among the first.
-  if (kind === 'hill' && n < 2) kind = 'house'
-  // One that would take a whole region with it: only once there is a yard to build something against it.
-  if (n >= 3 && s.yard && g.planet.asteroids && dice(g, n, 'giant') < 0.07) kind = 'giant'
-  const k = METEORS[kind]
-  const b = list[Math.floor(dice(g, n, 'where') * list.length)]
-  const m: MeteorState = { n, kind, size: Math.round(between(k.size, dice(g, n, 'size'))), t: 0, baseId: b.id, hit: dice(g, n, 'hit') < k.odds, luck: dice(g, n, 'luck') }
+  const size = Math.min(LARGEST, smallest(g) * Math.max(1e-9, dice(g, n, 'size')) ** (-1 / IMPACTS[g.planet.impacts ?? 'inner'].slope))
+  const kind = kindOf(size), k = METEORS[kind]
+  const lat = Math.asin(2 * dice(g, n, 'lat') - 1), lon = dice(g, n, 'lon') * Math.PI * 2
+  const near = s.bases.filter(b => b.adults > 0).map(b => { const c = Terrain.center(b.col, b.row); return { b, x: angularDistance(lat, lon, c.lat, c.lon) * g.planet.radiusKm / k.reachKm } }).sort((a, b) => a.x - b.x)[0]
+  if (!near || near.x > ZONE || (kind === 'rock' && thickAir(g))) { farFall(g, n, size, lat, lon); return }
+  const hit = near.x < 1
+  const m: MeteorState = { n, kind, size: Math.round(size), t: 0, baseId: near.b.id, hit, luck: hit ? near.x ** 2 : (near.x ** 2 - 1) / (ZONE ** 2 - 1), lat, lon }
   m.t = s.t + fullLead(g, m) * HOUR
   s.meteor = m
 }
 
+/** One that comes down where nobody lives. */
+function farFall(g: Game, n: number, size: number, lat: number, lon: number): void {
+  const air = thickAir(g)
+  g.onEvent('meteor', { lat, lon, hit: false, size, air, heading: dice(g, n, 'heading') * Math.PI * 2, deaths: 0 } satisfies MeteorEvent)
+  if (air) {
+    const at = Terrain.tileAt(lat, lon)
+    if (size >= METEORS.house.size[0]) g.log('info', `一顆直徑約 ${Math.round(size)} 公尺的隕石在${g.tileName(at.col, at.row)}上空炸開，附近沒有人。`, { to: 'ship', who: WHO.agi })
+  } else crater(g, n, size, lat, lon)
+  after(g, n)
+}
+
+/** A new crater: found or not, and what it does to the country around it. */
+function crater(g: Game, n: number, size: number, lat: number, lon: number): void {
+  const s = g.state, { col, row } = Terrain.tileAt(lat, lon), i = Terrain.index(col, row)
+  const d = Math.round(size * CRATER / 5) * 5, name = g.tileName(col, row)
+  // Dust hangs over the region for days, seen or not.
+  const dusty = size >= DUSTY && g.planet.impacts === 'mars'
+  if (dusty) {
+    const r = Math.min(14, 4 + size / 10) * DEG
+    s.storms.push({ id: s.nextId++, lat, lon, radius: r * 0.4, maxRadius: r, startT: s.t, endT: s.t + (4 + size / 10) * g.solSeconds, vLat: 0, vLon: 0.5 * DEG })
+  }
+  // The telescope says where it will land; without one, somebody has to come across it in the pictures.
+  const watched = hasTelescope(g)
+  if (!watched && dice(g, n, 'found') > (size >= DUSTY ? 1 : 0.3)) return
+  s.craters = [...(s.craters ?? []), { lat, lon, d, t: s.t }].slice(-KEPT)
+  const pts = Math.min(25, Math.round(2 + d / 25))
+  s.research += pts
+  const bares = d >= BARES && !s.surveyed[i]
+  if (bares) {
+    s.surveyed[i] = 1
+    g.onEvent('surveyed', { col, row })
+  }
+  const under = g.planet.style === 'iceShell' ? '底下乾淨的冰' : '地底的岩層和冰'
+  g.log('info', `隕石在${name}砸出直徑約 ${d} 公尺的新坑，研究 +${pts}${bares ? '，這個區域的地面資料已確認' : ''}${dusty ? '。揚起的沙塵正在附近擴散' : ''}。`, {
+    to: 'ship', who: WHO.agi,
+    say: `${watched ? `望遠鏡先算出了落點，${name}多了一個` : `比對軌道影像，發現${name}多了一個`}直徑約 ${d} 公尺的新隕石坑。${bares ? `${under}都翻出來了，不用派探測器就能確認那一帶的地面。` : '光譜資料已經收下來分析。'}${dusty ? '沙塵會在那一帶飄好幾天。' : ''}`,
+  })
+}
+
+/** How long until the next: chance alone, at the planet's rate. */
 const schedule = (g: Game, n: number) => {
-  const gap = between(n ? EVERY : FIRST, dice(g, n, 'gap')) * (thickAir(g) ? EVERY_THICK : 1)
-  g.state.meteorNextT = g.state.t + gap * g.solSeconds
+  g.state.meteorNextT = g.state.t - Math.log(1 - dice(g, n, 'gap')) / impactsPerYear(g, smallest(g)) * YEAR
+}
+
+function after(g: Game, n: number): void {
+  g.state.meteorN = n + 1
+  schedule(g, n + 1)
 }
 
 const BY: Record<Observer, string> = { telescope: '太空望遠鏡', lab: '研究站的望遠鏡', ark: '方舟的導航相機' }
@@ -310,9 +387,6 @@ export function stepMeteors(g: Game): void {
     const n = s.meteorN ?? 0
     if (s.meteorNextT === undefined) schedule(g, n)
     if (s.t < s.meteorNextT!) return
-    // One trouble at a time: the planet's crisis goes first.
-    const c = s.crisis
-    if (c && (c.phase === 'on' || c.start - s.t < 10 * g.solSeconds)) { s.meteorNextT = c.end + 5 * g.solSeconds; return }
     create(g, n)
     return
   }
@@ -375,6 +449,7 @@ export function deflected(g: Game): void {
   m.hit = false
   // It still comes down, a few hundred km away.
   m.luck = Math.max(m.luck, 0.4)
+  if (m.lat !== undefined) m.lat += (m.lat > 0 ? -400 : 400) / g.planet.radiusKm
   if (m.clear) return
   m.clear = true
   standDown(g, m, b)
@@ -386,18 +461,20 @@ export function deflected(g: Game): void {
 
 function done(g: Game): void {
   const s = g.state
-  s.meteorN = (s.meteor?.n ?? -1) + 1
+  const n = s.meteor?.n ?? -1
   s.meteor = undefined
-  schedule(g, s.meteorN)
+  after(g, n)
 }
 
 function comeDown(g: Game, m: MeteorState, b: BaseState): void {
   const s = g.state, k = METEORS[m.kind], air = thickAir(g)
-  const event = (km: number, deaths: number) => g.onEvent('meteor', { base: b, hit: m.hit, size: m.size, air, km, luck: m.luck, deaths } satisfies MeteorEvent)
+  const c = Terrain.center(b.col, b.row), lat = m.lat ?? c.lat, lon = m.lon ?? c.lon
+  const event = (deaths: number) => g.onEvent('meteor', { lat, lon, base: b, hit: m.hit, size: m.size, air, heading: dice(g, m.n, 'heading') * Math.PI * 2, deaths } satisfies MeteorEvent)
   if (!m.hit) {
     // The later a miss showed, the closer it comes down.
-    const km = Math.round(k.reachKm * (1.3 + 5 * m.luck))
-    event(km, 0)
+    const km = Math.max(1, Math.round(k.reachKm * Math.sqrt(1 + (ZONE ** 2 - 1) * m.luck)))
+    event(0)
+    if (!air) crater(g, m.n, m.size, lat, lon)
     if (!m.clear) {
       standDown(g, m, b)
       g.log(m.seen === undefined ? 'warn' : 'good', air
@@ -410,7 +487,7 @@ function comeDown(g: Game, m: MeteorState, b: BaseState): void {
     done(g)
     return
   }
-  event(m.kind === 'rock' ? 0.15 : 0.1 + k.reachKm * 0.3 * Math.sqrt(m.luck), strike(g, m, b, air))
+  event(strike(g, m, b, air))
   done(g)
 }
 

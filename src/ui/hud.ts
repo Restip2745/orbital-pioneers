@@ -2217,7 +2217,7 @@ export class Hud {
       const say = id === 'relay' ? `中繼鏈路正常，${linked > cutOff.length ? `${linked - cutOff.length} 座哨站在線，` : ''}地面機器人隨時都有${AGI_NAME}協助。${cutOff.length ? `${cutOff.map(b => `「${b.name}」`).join('、')}因為天災暫時斷網，機器人先用本地模型工作。` : ''}`
         : id === 'weathersat' && !g.hasStorms ? '太陽活動監看中，各地天氣和太陽粒子事件能預報 6 sol。'
         : id === 'weathersat' ? `全球雲圖更新中，${obs ? `目前追蹤 ${obs} 場沙塵暴` : '目前沒有看到沙塵暴'}，沙塵暴可提前 ${g.stormLead} sol 預警，各地天氣能預報 6 sol。`
-        : def.telescope ? `巡天進行中，${meteorView(g) ? '正在追蹤一顆靠近的隕石。' : '目前沒有看到會靠近的隕石。'}`
+        : def.telescope ? `巡天進行中，${meteorView(g) ? '正在追蹤一顆靠近的隕石。' : g.state.craters?.length ? `已記錄 ${g.state.craters.length} 個新隕石坑，沒有隕石會落在哨站附近。` : '沒有隕石會落在哨站附近。'}`
         : def.refinery ? `${Object.values(s.mining?.pile ?? {}).some(v => v > 0) ? '正在煉小行星來的礦石。' : '拖船待命中，等待礦箱。'}`
         : id === 'powersat' ? `微波輸電運作中，總功率 ${f0(def.beamedPowerKw ?? 0)} kW，分給有整流天線的哨站。`
         : `${def.name}運作正常。`
@@ -2297,6 +2297,7 @@ export class Hud {
       <div class="mt-1">${isBase ? `<span class="muted">${g.tileName(col, row)}</span> ` : ''}
       ${v.surveyed ? '<span class="badge good">地面已確認</span>' : v.scan > 0 ? `<span class="badge">軌道掃描 ${pct(v.scan)}</span>` : '<span class="badge warn">未測繪</span>'}
       ${v.polarCap ? '<span class="badge">極冠</span>' : ''}
+      ${(g.state.craters ?? []).filter(c => { const t = Terrain.tileAt(c.lat, c.lon); return t.col === col && t.row === row }).slice(-1).map(c => `<span class="badge" data-tip="新隕石坑|${Math.round((g.state.t - c.t) / g.solSeconds)} sol 前砸出來的，直徑約 ${c.d} 公尺。">新隕石坑</span>`).join('')}
       ${base ? `<span class="badge lvl" data-tip="哨站等級|${esc(levelTip(base))}">Lv${levelOf(base)} ${levelDef(base).name}</span>` : ''}
       ${!base && annexAt(g, col, row) ? `<span class="badge good">${esc(annexTitle(annexAt(g, col, row)!.base, annexAt(g, col, row)!.annex))}</span>` : ''}
       ${base ? (() => {
