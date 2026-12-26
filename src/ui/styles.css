@@ -291,6 +291,9 @@ table.kv tr.sub td { color: var(--muted); font-size: var(--fs-cap); }
 #goal li em { font-style: normal; font-family: var(--mono); font-size: var(--fs-cap); color: var(--muted); margin-left: auto; padding-left: 8px; white-space: nowrap; }
 #goal .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); font-size: var(--fs-cap); }
 /* The planet's crisis: countdown card, readiness lists; the policy tab. */
+/* A meteorite strikes the outpost in view: one flash as it lands (render/meteorFall.ts FALL_S), then dark again. */
+.strike-flash { position: fixed; inset: 0; pointer-events: none; z-index: 5; opacity: 0; background: radial-gradient(circle at 50% 35%, #fff6e4, #ffb066 70%); animation: strike 1.6s ease-out 1.75s; }
+@keyframes strike { 0% { opacity: 0; } 6% { opacity: 0.85; } 100% { opacity: 0; } }
 #crisis { padding: 0; overflow: hidden; }
 #crisis[hidden] { display: none; }
 .crcard { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: 8px 12px; border: 0; background: none; text-align: left; }

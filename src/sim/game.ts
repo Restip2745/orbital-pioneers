@@ -24,7 +24,8 @@ import { policyFx } from './policy'
 import { charge, stepBudget, takeOn } from './budget'
 import { reformDue, stepRegimes } from './regime'
 import { moveDue, stepMoving } from './moving'
-import { adoptFeatures, stepUnlocks } from './unlock'
+import { meteorHold, stepMeteors } from './meteor'
+import { adoptFeatures, stepUnlocks, unlocked } from './unlock'
 import { OVERHAUL, doseFactor, fabFactor, reactorFactor, remember, saga, shiftTrust, stepSaga, trustLaborMul } from './saga'
 import {
   ANNEX_SLOTS, addAnnexLabor, annexAt, annexName, annexSites, buildingSite, findAnnex, haulLoss, lockReason, stepAnnexes, stepLevels, stepWorkshops,
@@ -1058,7 +1059,8 @@ export class Game {
   private heldByWeather(m: Mission, col: number, row: number): boolean {
     const s = this.state
     const low = m.kind === 'recon' && m.phase === 'surface' && !!m.supplyUntil && m.supplyUntil - s.t < 1.2 * this.solSeconds
-    const why = this.tileInStorm(col, row) || m.kind === 'rescue' || low ? '' : flightHold(this, col, row)
+    const rock = meteorHold(this, col, row)
+    const why = rock ? '隕石可能落在附近' : this.tileInStorm(col, row) || m.kind === 'rescue' || low ? '' : flightHold(this, col, row)
     if (!why) {
       if (m.wxHold && !this.tileInStorm(col, row)) {
         this.log('info', `${this.tileName(col, row)} 天氣好轉，登陸艇可以飛了。`, { to: `m:${m.id}`, say: '天氣好轉，可以飛了。' })
@@ -1068,9 +1070,9 @@ export class Game {
       return false
     }
     if (!m.wxHold) {
-      const eta = clearsIn(this, col, row)
-      const wait = eta === undefined ? '預報看不出什麼時候會好轉' : `預報約 ${Math.max(0.1, eta).toFixed(1)} sol 後好轉`
-      this.log('info', `${this.tileName(col, row)} 天氣不適合飛行（${why}），登陸艇等待中，${wait}。`, { to: `m:${m.id}`, say: `${why}，現在飛太冒險。先等等，${wait}。` })
+      const eta = rock ? 0 : clearsIn(this, col, row)
+      const wait = rock ? '等隕石落下再飛' : eta === undefined ? '預報看不出什麼時候會好轉' : `預報約 ${Math.max(0.1, eta).toFixed(1)} sol 後好轉`
+      this.log('info', `${this.tileName(col, row)} ${rock ? '' : '天氣'}不適合飛行（${why}），登陸艇等待中，${wait}。`, { to: `m:${m.id}`, say: `${why}，現在飛太冒險。先等等，${wait}。` })
     }
     m.wxHold = why
     m.stormHold = true
@@ -2252,6 +2254,8 @@ export class Game {
     const sh = this.state.ship
     const def = kind === 'product' ? this.tier.products.find(p => p.id === id) : this.tier.orbital.find(f => f.id === id)
     if (!def) return fail('未知項目。')
+    const el = kind === 'facility' ? this.tier.orbital.find(f => f.id === id)?.electronics ?? 0 : 0
+    if (id === 'telescope' && !unlocked(this, 'telescope')) return fail('還沒有這項設施。')
     if (kind === 'facility' && (sh.facilities.includes(id) || sh.fabQueue.some(j => j.id === id))) return fail('這項軌道設施已經有了。')
     const caps = this.caps()
     // Landers park in the hangar, and satellites are put together there before release.
@@ -2264,7 +2268,9 @@ export class Game {
     for (const k of Object.keys(def.cost) as (keyof Stock)[]) {
       if (sh.stock[k] < (def.cost[k] ?? 0)) return fail(`飛船${STOCK_NAMES[k]}不足。`)
     }
+    if ((sh.items.electronics ?? 0) < el) return fail(`需要 ${el} 組精密電子模組。`)
     for (const k of Object.keys(def.cost) as (keyof Stock)[]) sh.stock[k] -= def.cost[k] ?? 0
+    if (el) sh.items.electronics -= el
     sh.fabQueue.push({ id, kind, progress: 0 })
     return ok()
   }
@@ -2301,6 +2307,7 @@ export class Game {
     const s = this.state
     this.stepShip(dtSols)
     stepCrisis(this, dtSols)
+    stepMeteors(this)
     this.stepStorms(dtSols)
     stepOcean(this, dtSols)
     stepWeather(this, dtSols)

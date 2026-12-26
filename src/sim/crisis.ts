@@ -19,6 +19,7 @@ import type { Game } from './game'
 import type { BaseState, BuildingState, Stock, TransportPayload } from './state'
 import { seaWear } from './ocean'
 import { forecastsWaves, inWaveWindow } from './waves'
+import { hasTelescope, meteorShelter } from './meteor'
 import { policyFx } from './policy'
 import { remember, shiftTrust } from './saga'
 
@@ -45,6 +46,8 @@ export interface CrisisRecord { n: number; name: string; start: number; end: num
 const LEAD_SOLS = 45
 /** Warning time added by a weather satellite or an orbital or ground lab. */
 const LEAD_WATCH = 12
+/** Crises that come from space show in a telescope this much earlier. */
+const LEAD_SKY = 12
 /** Warning time added by each crisis lived through, up to three. */
 const LEAD_LORE = 5
 /** Facilities under a normal wear rate break this often per sol (see Game.computeRates). */
@@ -111,6 +114,7 @@ export function crisisOvercast(g: Game): boolean {
 
 /** This outpost is sitting the crisis out (at sea, any storm): only what keeps people alive runs. */
 export function sheltering(g: Game, b: BaseState): boolean {
+  if (meteorShelter(g, b) && !g.crisisPreview) return true
   if (!b.shelter) return false
   if (!g.terrain.ocean) return !!liveCrisis(g)
   // Working on between the extreme waves takes a forecast of them.
@@ -186,7 +190,7 @@ export function readiness(g: Game, b: BaseState): Readiness | null {
 
 export function crisisLead(g: Game): number {
   const watch = g.hasWeatherSat || g.caps().research > 0 || g.state.bases.some(b => g.hasBuilding(b, 'lab'))
-  return LEAD_SOLS + (watch ? LEAD_WATCH : 0) + LEAD_LORE * Math.min(3, g.state.crisisLog?.length ?? 0)
+  return LEAD_SOLS + (watch ? LEAD_WATCH : 0) + (crisisDef(g)?.sky && hasTelescope(g) ? LEAD_SKY : 0) + LEAD_LORE * Math.min(3, g.state.crisisLog?.length ?? 0)
 }
 
 // ── Preparing ─────────────────────────────────────────────────────────────

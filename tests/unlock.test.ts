@@ -27,6 +27,10 @@ describe('features that open as the colony grows', () => {
     a.adults = 12
     wait(g, 21)
     stepUnlocks(g)
+    expect(g.state.featureNews).toBe('telescope')
+    g.state.featureNews = undefined
+    wait(g, 1.1)
+    stepUnlocks(g)
     expect(g.state.featureNews).toBe('policy')
     // One introduction at a time, a sol apart.
     g.state.featureNews = undefined
@@ -68,7 +72,7 @@ describe('features that open as the colony grows', () => {
     const old = structuredClone(g.state)
     delete old.features
     const back = new Game({ load: old })
-    expect(back.state.features).toEqual(['requests', 'policy', 'sharing', 'network'])
+    expect(back.state.features).toEqual(['requests', 'telescope', 'policy', 'sharing', 'network'])
     stepUnlocks(back)
     expect(back.state.featureNews).toBeUndefined()
   })

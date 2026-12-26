@@ -1,12 +1,16 @@
 /** What someone says when a feature opens (see sim/unlock.ts), and where to find it. */
 import type { Game } from '../sim/game'
 import { introducer, type FeatureId } from '../sim/unlock'
+import { impactsPerYear, smallest } from '../sim/meteor'
 import { moored } from '../sim/ocean'
 import type { Person } from '../sim/roster'
 
 export interface IntroView { title: string; say: string; points: string[]; where: string; who?: Person }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
+
+/** How often, in Earth years. */
+const oftenWords = (perYear: number) => (perYear >= 1.5 ? `平均每年（地球年）約${Math.round(perYear) === 2 ? '兩' : ` ${Math.round(perYear)} `}次` : `平均每 ${Math.max(1, Math.round(1 / perYear))} 個地球年`)
 
 export function introView(g: Game, id: Exclude<FeatureId, 'lift'>): IntroView {
   const { who, base } = introducer(g, id)
@@ -50,6 +54,16 @@ export function introView(g: Game, id: Exclude<FeatureId, 'lift'>): IntroView {
         points: ['電力先供維生，再供定位，最後才給工廠。電不夠時，哨站會慢慢漂到別的海域。', '海流快一倍，定位用電就要八倍，所以選海流慢的地方很划算。', '漂浮的哨站可以整座搬走：避開氣旋，或搬到更暖、更平靜的海域。已經下錨的不能搬。', '海上沒有地，設施要站在甲板上，每座佔幾個甲板位置。位置用完就不能再蓋，每加蓋一座甲板模組，會多 5 個位置。'],
         where: '哨站「概況」分頁的「海況」卡片，以及地圖的「深度」和「海流」圖層',
       }
+    }
+    case 'telescope': return {
+      who, title: '太空望遠鏡',
+      say: `指揮官，地面上有人住了，我想多看著天空一點。這顆星球${oftenWords(impactsPerYear(g, smallest(g)))}，會有直徑 ${smallest(g)} 公尺以上的隕石落地。打中哨站的機會極小，但每個新坑都值得看。`,
+      points: [
+        '造一座太空望遠鏡，落點事先就算得出來，每個新隕石坑都能增加研究。直徑 100 公尺以上的坑，還會直接確認那個區域的地面資料。',
+        '沒有望遠鏡時，小的新坑大多不會被發現。',
+        '萬一真的有隕石朝哨站來，20 公尺的約兩天前就能預警，50 公尺的約一週，來得及掩蔽或撤離。',
+      ],
+      where: '「方舟」面板的「製造」分頁，「衛星」類',
     }
     case 'network': if (g.terrain.ocean) return {
       who, title: '哨站之間的航線',

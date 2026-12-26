@@ -427,16 +427,16 @@ export const EVENTS: EventDef[] = [
   {
     id: 'impact',
     art: 'impact',
-    // Any real atmosphere burns small meteoroids up or slows them to a harmless fall: even
-    // Mars-thin air stops most. Only near-vacuum worlds see fist-sized rocks hit at speed.
-    weight: (g, b) => (g.planet.pressureKPa < 5 && b.buildings.filter(x => x.done && x.def !== 'outpost').length >= 3 ? 1 : 0),
+    // Grains of a millimetre or two: common enough that an outpost takes one now and then, but any
+    // air at all, even as thin as Mars's, burns them up. Only airless worlds see this.
+    weight: (g, b) => (g.planet.airless && b.buildings.filter(x => x.done && x.def !== 'outpost').length >= 3 ? 1 : 0),
     create: (g, b) => {
       const x = victim(g, b.buildings.filter(y => y.done && !y.broken && y.def !== 'outpost'))
       const p = pickFor(g, b, FIXERS)
       return x && p ? { people: [p.id], vars: { uid: x.uid, def: x.def } } : null
     },
     title: () => '微隕石撞擊',
-    text: (g, ev, b) => `稀薄的大氣擋不住小隕石。一顆拳頭大的石塊擊穿了「${b.name}」${g.buildingDef(String(ev.vars.def)).name}的外殼，${who(g, ev)}正在現場評估損害。`,
+    text: (g, ev, b) => `沒有大氣能擋住碎屑。一粒米粒大小的碎屑以每秒幾十公里的速度擊穿了「${b.name}」${g.buildingDef(String(ev.vars.def)).name}的外殼，${who(g, ev)}正在現場評估損害。`,
     options: (g, ev, b) => {
       const x = b.buildings.find(y => y.uid === ev.vars.uid)
       const name = g.buildingDef(String(ev.vars.def)).name

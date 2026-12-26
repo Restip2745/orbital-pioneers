@@ -15,6 +15,7 @@ export const ARDEN: PlanetArchetype = {
   },
   description: '寒冷乾燥的岩質行星，大氣稀薄，以 CO₂ 為主，沒有全球磁場。極區與低窪盆地下埋有水冰。',
   radiusKm: 3900,
+  impacts: 'mars',
   gravity: 4.2,
   dayHours: 26.4,
   pressureKPa: 1.2,

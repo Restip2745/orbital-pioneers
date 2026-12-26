@@ -7,19 +7,22 @@
  * it is open as soon as there is a budget (see sim/budget.ts).
  */
 import { standing } from './setup'
+import { thickAir } from './meteor'
 import type { Game } from './game'
 import type { BaseState } from './state'
 import type { Person } from './roster'
 import { REFORM } from './regime'
 import { AGI } from '../data/agi'
 
-export type FeatureId = 'requests' | 'lift' | 'policy' | 'sharing' | 'network' | 'night' | 'afloat'
+export type FeatureId = 'requests' | 'lift' | 'policy' | 'sharing' | 'network' | 'night' | 'afloat' | 'telescope'
 type Stored = Exclude<FeatureId, 'lift'>
 
 /** People on the ground before standing policies are worth setting. */
 const POLICY_PEOPLE = 12
 /** Sols before the first sunset that someone explains the long night. */
 const NIGHT_NOTICE = 7
+/** Sols after the first outpost before someone thinks of watching the sky. */
+const SKY_AFTER = 12
 /** One introduction at a time: the next waits this long. */
 const GAP_SOLS = 1
 
@@ -40,6 +43,8 @@ export const FEATURES: Feature[] = [
   { id: 'requests', due: g => standing(g).length > 0 && !g.state.ship.landed, base: newest, crew: AGI.role },
   // Ocean worlds: staying in place, drifting, moving house.
   { id: 'afloat', due: g => g.terrain.ocean && standing(g).some(b => g.state.t - b.founded > g.solSeconds), base: newest, crew: '領航|船長|大副' },
+  // Something to protect on the ground now, and a yard in orbit to build with: watch what comes in from outside.
+  { id: 'telescope', due: g => !g.state.ship.landed && !thickAir(g) && standing(g).some(b => g.state.t - b.founded > SKY_AFTER * g.solSeconds), base: biggest, crew: AGI.role },
   // The first long night is drawing in on an outpost (worlds that turn slowly).
   { id: 'night', due: g => !!benighted(g), base: benighted, crew: AGI.role },
   {

@@ -114,6 +114,8 @@ export interface PlanetArchetype {
   /** How hard it is to settle, for the destination pickers (see data/difficulty.ts). */
   difficulty: Difficulty
   radiusKm: number
+  /** Which measured impact rate it goes by (see IMPACTS in sim/meteor.ts); missing = like Earth and the Moon. */
+  impacts?: 'mars' | 'inner' | 'outer'
   /** Surface gravity, m/s². μ = g·R². */
   gravity: number
   /** Sidereal day, hours (one sol). Tidally locked worlds: the orbital period. */
@@ -314,6 +316,10 @@ export interface OrbitalFacilityDef {
   robotEfficiency?: number
   /** Weather satellite: whole-planet storm tracking and forecasts. */
   weather?: boolean
+  /** Space telescope: sees meteorites coming (see sim/meteor.ts). */
+  telescope?: boolean
+  /** Precision electronics modules it takes. */
+  electronics?: number
   /** The orbital shipyard where the next ark is assembled (too big for the hangar; built alongside). */
   shipyard?: boolean
 }
