@@ -279,7 +279,7 @@ export function stepCrisis(g: Game, dtSols: number): void {
     // Teams that would be caught in the field get the usual pull-out question.
     if (def.globalStorm && !c.teams && s.t >= c.start - 2 * sol) {
       c.teams = true
-      for (const m of s.missions) if (m.kind === 'recon' && m.phase === 'surface' && !m.stormWarned) {
+      for (const m of s.missions) if (m.kind === 'recon' && !m.road && m.phase === 'surface' && !m.stormWarned) {
         m.stormWarned = true
         ;(s.stormAlerts ??= []).push(m.id)
         g.interrupted = true

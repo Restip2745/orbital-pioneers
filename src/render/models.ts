@@ -382,6 +382,39 @@ export function setRefineryBoxes(refinery: THREE.Object3D, share: number): void 
   q.children.forEach((c, i) => { c.visible = i === n || i < Math.ceil(share * n) })
 }
 
+/** What a recon team drives, metres, nose along +Z: the six-wheeled hauler with crew pods, or a catamaran work boat at sea. */
+export function buildReconVehicle(sea: boolean): THREE.Group {
+  const g = new THREE.Group()
+  if (!sea) {
+    const truck = cloneModel('Hauler'), pods = cloneModel('LoadPods')
+    if (truck) {
+      g.add(truck)
+      if (pods) g.add(pods)
+      return g
+    }
+  }
+  const box = (w: number, h: number, l: number, x: number, y: number, z: number, m: THREE.Material) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m)
+    b.position.set(x, y, z)
+    g.add(b)
+  }
+  // Two hulls (or wheel sets), a deck, the cabin forward and a mast.
+  for (const x of [-1.6, 1.6]) {
+    const hullShape = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 8, 6, 14), radiatorMat)
+    hullShape.rotation.x = Math.PI / 2
+    hullShape.position.set(x, 0.25, 0)
+    g.add(hullShape)
+  }
+  box(4, 0.18, 7.6, 0, 0.95, -0.2, hullDark)
+  box(2.7, 1.7, 3.2, 0, 1.9, 1.2, radiatorMat)
+  box(2.5, 0.5, 0.1, 0, 2.2, 2.82, panelMat)
+  box(2.2, 0.8, 1.8, 0, 1.45, -2.4, gold)
+  box(0.08, 2.4, 0.08, 0, 3.9, 0.4, hullDark)
+  box(1.1, 0.12, 0.3, 0, 4.6, 0.4, hull)
+  box(0.2, 0.2, 0.2, 0, 5.15, 0.4, warmLight)
+  return g
+}
+
 /** Recon penetrator probe, nose at y = 0 and tail up; the Blender model when loaded, a cone otherwise. */
 export function buildProbe(): THREE.Group {
   const g = new THREE.Group()

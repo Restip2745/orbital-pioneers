@@ -24,7 +24,7 @@ import { ArkDescent, CINE, type DescentInfo } from './arkDescent'
 import { ARRIVAL, HOME_VIEW, arrivalLag, arrivalPose, type ArrivalPose } from './arrival'
 import { Plume } from './prologue/common'
 import { buildLandedArk } from './arkLanded'
-import { buildBuilding, buildFlame, buildLander, buildProbe, buildSatellite, buildShip, buildModules, setRefineryBoxes, setWorldStyle, setYardMiner, setYardProgress } from './models'
+import { buildBuilding, buildFlame, buildLander, buildProbe, buildReconVehicle, buildSatellite, buildShip, buildModules, setRefineryBoxes, setWorldStyle, setYardMiner, setYardProgress } from './models'
 import { engineBurning } from './burn'
 import { buildNebula, buildSkyDome, buildStars, buildSun } from './sky'
 import { MAX_SITE_HOLES, addSurfaceDetail, setAnchor, type SurfaceUniforms } from './surface'
@@ -41,6 +41,7 @@ import { icon } from '../ui/icons'
 import { mapLook, onTheme } from '../ui/theme'
 import { heatColor } from '../ui/heat'
 import { along, convoyPos } from '../sim/network'
+import { roverPos } from '../sim/roadRecon'
 import { MOOR_KM, driftPath } from '../sim/ocean'
 import { seaHs } from '../sim/waves'
 import { surfaceTemp, tempSpan, weatherAt, type Weather } from '../sim/weather'
@@ -92,6 +93,9 @@ const PATCH_FROM_KM = 2500
 const RECON_FLAT_M = 420
 /** Loose rocks are drawn within this distance, km. */
 const ROCKS_FROM_KM = 5
+/** Recon rovers: length as drawn, and km per metre of the model (2.4 times life size, like the trucks). */
+const ROVER_KM = 0.02
+const ROVER_M = 0.0024
 const LANDER_KM = 0.021 // lander ≈ 25 m tall
 /** How far out a lander's floats lie at sea, metres. */
 const LANDER_FLOAT_R = 9
@@ -1835,7 +1839,7 @@ export class SceneView {
     if (!this.deckUp || m.kind === 'probe') return
     const wet = !this.seaPad(m.col, m.row)
     const out = wet && (m.phase === 'surface' || (m.phase === 'descent' && k > 0.93))
-    if (out && !v.floats) {
+    if (out && !v.floats && !m.road) {
       v.floats = landerFloats(LANDER_FLOAT_R)
       v.floats.scale.setScalar(0.001 / v.sizeKm)
       castsShadow(v.floats)
@@ -1977,13 +1981,13 @@ export class SceneView {
       let v = this.missions.get(m.id)
       if (!v) {
         const obj = new THREE.Group()
-        const body = m.kind === 'probe' ? buildProbe() : buildLander()
+        const body = m.road ? buildReconVehicle(this.deckUp > 0) : m.kind === 'probe' ? buildProbe() : buildLander()
         castsShadow(body)
         obj.add(body)
         const flame = buildFlame()
         obj.add(flame)
-        const sizeKm = m.kind === 'probe' ? PROBE_KM : LANDER_KM
-        obj.scale.setScalar(this.km(sizeKm))
+        const sizeKm = m.road ? ROVER_KM : m.kind === 'probe' ? PROBE_KM : LANDER_KM
+        obj.scale.setScalar(this.km(m.road ? ROVER_M : sizeKm))
         this.planetGroup.add(obj)
         const [ic, text, color] = MISSION_MARK[m.kind] ?? MISSION_MARK.transport
         const marker = makeMarker(ic, text, color)
@@ -1998,8 +2002,10 @@ export class SceneView {
       const span = Math.max(1, m.phaseEnd - m.phaseStart)
       const k = Math.min(1, Math.max(0, (s.t - m.phaseStart) / span))
       let pos: THREE.Vector3
-      const burning = engineBurning(m.phase, k, !!g.planet.airless)
-      if (m.phase === 'descent') {
+      const burning = !m.road && engineBurning(m.phase, k, !!g.planet.airless)
+      if (m.road && m.phase !== 'surface') {
+        pos = this.onTheRoad(m)
+      } else if (m.phase === 'descent') {
         const from = new THREE.Vector3(...m.from)
         pos = arc(from, site, easeInOut(k), 0.15)
       } else if (m.phase === 'hop' && m.hopFrom) {
@@ -2015,10 +2021,11 @@ export class SceneView {
       // Upright in flight, square to the ground once its feet are on it.
       const down = m.phase === 'surface' ? 1 : m.phase === 'descent' || m.phase === 'hop' ? THREE.MathUtils.smoothstep(easeInOut(k), 0.97, 1) : 0
       v.obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize().lerp(spot.normal, down).normalize())
+      if (m.road) this.steerRover(m, v, spot.normal)
       this.floatLander(m, v, k)
       v.flame.visible = burning
       if (burning) v.flame.scale.set(1, 0.8 + Math.random() * 0.5, 1)
-      if (m.kind !== 'probe') this.syncLandingDust(m, v, burning, k, realDt)
+      if (m.kind !== 'probe' && !m.road) this.syncLandingDust(m, v, burning, k, realDt)
       // Icon marker while the craft is too small to see.
       v.marker.position.copy(v.obj.position)
       const wp = this.planetGroup.localToWorld(v.obj.position.clone())
@@ -2038,6 +2045,43 @@ export class SceneView {
         this.missions.delete(id)
       }
     }
+  }
+
+  /** Where a recon team's rovers are on their way, on the drawn ground; both ends lie beside the buildings, where they park. */
+  private onTheRoad(m: Mission): THREE.Vector3 {
+    const r = m.road!
+    const end = (p: { lat: number; lon: number }): THREE.Vector3 => {
+      const t = Terrain.tileAt(p.lat, p.lon), c = Terrain.center(t.col, t.row)
+      const centre = Math.abs(c.lat - p.lat) < 1e-6 && Math.abs(c.lon - p.lon) < 1e-6
+      return centre ? this.landingSpot(t.col, t.row).point.normalize() : new THREE.Vector3(...dirFromLatLon(p.lat, p.lon))
+    }
+    const p = roverPos(m), k = r.km > 0 ? Math.min(1, r.done / r.km) : 1
+    const at = new THREE.Vector3(...dirFromLatLon(p.lat, p.lon))
+    // The way runs between region centres: shift it by what each end is off its centre.
+    const a = end(r.a).sub(new THREE.Vector3(...dirFromLatLon(r.a.lat, r.a.lon)))
+    const b = end(r.b).sub(new THREE.Vector3(...dirFromLatLon(r.b.lat, r.b.lon)))
+    return this.standOn(at.add(a.multiplyScalar(1 - k)).add(b.multiplyScalar(k)))
+  }
+
+  /** Turn the rovers along their way, square to the ground they stand on. */
+  private steerRover(m: Mission, v: MissionVisual, parked: THREE.Vector3): void {
+    const r = m.road!, at = v.obj.position
+    const up = m.phase === 'surface' ? parked.clone() : at.clone().normalize()
+    const to = new THREE.Vector3(...dirFromLatLon(r.b.lat, r.b.lon)), from = new THREE.Vector3(...dirFromLatLon(r.a.lat, r.a.lon))
+    const fwd = to.sub(from)
+    fwd.addScaledVector(up, -fwd.dot(up))
+    // Surveying round its own outpost: any way will do.
+    if (fwd.lengthSq() < 1e-12) fwd.copy(localFrame(at).north)
+    fwd.normalize()
+    if (m.phase !== 'surface') {
+      // Follow the slope ahead.
+      const step = this.km(0.01)
+      const a = this.standOn(at.clone().addScaledVector(fwd, step)), b = this.standOn(at.clone().addScaledVector(fwd, -step))
+      const slope = a.sub(b)
+      if (slope.lengthSq() > 0 && slope.angleTo(fwd) < 0.6) fwd.copy(slope.normalize())
+    }
+    const side = new THREE.Vector3().crossVectors(up, fwd).normalize()
+    v.obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, new THREE.Vector3().crossVectors(fwd, side), fwd))
   }
 
   /**
@@ -2122,6 +2166,7 @@ export class SceneView {
     const night = Math.min(1, Math.max(0, (0.1 - sunUp) / 0.15))
     if (!v.lamps) {
       v.lamps = landerLamps()
+      if (m.road) v.lamps.scale.setScalar(3.4)
       v.obj.add(v.lamps)
     }
     v.lamps.visible = night > 0.02

@@ -734,6 +734,37 @@ const SCENES: Record<string, SceneFn> = {
     }
   },
 
+  // A recon team that comes by road: the rovers roll in and stop, a robot starts scanning and a crew member looks round.
+  roadrecon: k => {
+    const truck = k.model('Hauler', -24, -30, 1, 0)
+    const pods = k.model('LoadPods', -24, -30, 1, 0)
+    const robot = k.robot(0, -12, 0.5), crew = k.astronaut(4, -13, 0.2)
+    const crewY = crew.position.y
+    return {
+      cam: { pos: [3, 2.4, 9], look: [-3, 2, -16], width: 24 },
+      still: 9,
+      update(t) {
+        const u = ease(clamp01(t / 7))
+        const x = -30 + u * 23, z = -34 + u * 15
+        for (const o of [truck, pods]) {
+          o.position.set(x, groundHeight(x, z), z)
+          o.rotation.y = Math.atan2(23, 15)
+        }
+        robot.visible = crew.visible = t > 8
+        const w = clamp01((t - 8) / 5)
+        robot.position.x = -5 + w * 5
+        robot.position.z = -15 + w * 4
+        walk(robot, groundHeight(robot.position.x, robot.position.z), t, w > 0 && w < 1)
+        if (w >= 1) act(robot, 'Scan')
+        crew.position.x = -3 + w * 6
+        crew.position.z = -17 + w * 4
+        walk(crew, crewY, t, w > 0 && w < 1)
+        crew.position.y += groundHeight(crew.position.x, crew.position.z) - crewY
+        if (t > 14) act(crew, 'Point', true)
+      },
+    }
+  },
+
   // The first lander touches down; its crew and robots carry the kit out, lay the pad, put up
   // the scaffold and build the outpost up ring by ring, welding each seam, then light it up.
   outpost: k => {

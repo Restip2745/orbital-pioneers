@@ -5,6 +5,8 @@ import './ui/starchart.css'
 import type { MeteorEvent } from './sim/meteor'
 import { THEMES, parseTheme, setTheme, theme } from './ui/theme'
 import { Game, type UnitReport } from './sim/game'
+import { roverPos } from './sim/roadRecon'
+import { Terrain } from './sim/terrain'
 import * as net from './sim/network'
 import { unlocked, type FeatureId } from './sim/unlock'
 import { SceneView } from './render/scene'
@@ -360,7 +362,11 @@ function ambientScene(g: Game, v: SceneView): AmbientScene | null {
     if (k === 'b') {
       const b = g.state.bases.find(x => x.id === id)
       if (b) { at = b; s.buildings = b.buildings.length }
-    } else if (k === 'm') at = g.state.missions.find(x => x.id === id)
+    } else if (k === 'm') {
+      const m = g.state.missions.find(x => x.id === id)
+      const p = m?.road && roverPos(m)
+      at = p ? Terrain.tileAt(p.lat, p.lon) : m
+    }
     else if (k === 'c') at = g.state.convoys?.find(x => x.id === id)
   }
   if (at) {

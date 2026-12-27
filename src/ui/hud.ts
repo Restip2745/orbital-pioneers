@@ -14,10 +14,11 @@ import { crisisCard, crisisRow, crisisSols, crisisView, policyPanel, unprepared 
 import { MODULES, MODULE_MAP, LINE_NAMES, fabLine } from '../data/modules'
 import { BULK_KEYS } from '../sim/blueprint'
 import { ROLE_INFO, FIND_INFO, reconRole, reconPreview, findAt } from '../sim/recon'
+import { ROAD_RECON, launchRoadRecon, reconOrigins, roadReconPlan, solsHome } from '../sim/roadRecon'
 import type { Game, UnitReport } from '../sim/game'
 import { FUEL_RUN_MIN_GAIN, ITEMS, STOCK_NAMES, PERSON, fmtLatLon } from '../sim/game'
 import type { SceneView, MapMode } from '../render/scene'
-import { STOCK_KEYS, type BaseState, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
+import { STOCK_KEYS, type BaseState, type Mission, type Stock, type TransportPayload, type SupplyRequest } from '../sim/state'
 import { DEG } from '../sim/geo'
 import { Terrain } from '../sim/terrain'
 import { AIR_GAP_M, bigWave, forecastsWaves, seaHs, waveWindow, windowWords } from '../sim/waves'
@@ -49,7 +50,7 @@ import { landArk } from '../sim/landing'
 import { face, talkingFace } from './faces'
 import { AGI, AGI_NAME } from '../data/agi'
 import { agiIcon, agiLook, agiNote } from './agi'
-import { forecastDelivery, forecastOutpost, forecastProbe, forecastRecon, forecastRescue, forecastStores, forecastStorm } from '../sim/forecast'
+import { forecastDelivery, forecastOutpost, forecastProbe, forecastRecon, forecastRescue, forecastRoadRecon, forecastStores, forecastStorm } from '../sim/forecast'
 import { forecastReserve } from '../sim/stormreserve'
 import { animatePortrait, type PortraitAnimator } from '../portrait/animate'
 import { COMM_ELEV, LAND_ELEV, OFFLINE_ROBOT_EFF, agiCut, contactVia, hasRelaySat, hasTower, nextPass } from '../sim/comms'
@@ -113,6 +114,9 @@ const DIALOG_SOUND: Partial<Record<DialogKind, SfxId>> = { event: 'event', reque
 /** How long the player watches a meteorite strike before the report comes up. */
 const STRIKE_MS = 3200
 
+/** Trades in the order they are most use to a recon team. */
+const RECON_RANK = (role: string): number => ['geo', 'pilot', 'med', 'chem', 'eng'].indexOf(reconRole(role) ?? '') + 1 || 9
+
 const f1 = (v: number) => v.toFixed(1)
 const f0 = (v: number) => Math.round(v).toLocaleString('en-US')
 const f2 = (v: number) => v.toFixed(2)
@@ -130,6 +134,8 @@ function st(ic: string, name: string, value: string, o: { cls?: string; tip?: st
 /** Where a side panel shows a region's weather, or every outpost's (filled in by setPanel). */
 const weatherSlot = (at?: { col: number; row: number }) => `<div class="wxslot"${at ? ` data-at="${at.col},${at.row}"` : ''}></div>`
 /** What a waiting lander is waiting out. */
+/** Can this recon team be called back now? One on the road can turn round at any time. */
+const canRecall = (m: Mission) => m.kind === 'recon' && (m.road ? m.phase !== 'return' : m.phase === 'surface' && !m.stormHold)
 const holdName = (m: { wxHold?: string }) => m.wxHold ?? '沙塵暴'
 const grid = (cells: string[]) => `<div class="sg">${cells.join('')}</div>`
 const STOCK_ICON: Record<string, string> = { metals: 'metals', polymers: 'polymers', parts: 'parts', water: 'water', food: 'food', oxygen: 'oxygen', methalox: 'methalox' }
@@ -160,7 +166,7 @@ export class Hud {
   private queueOpen = new Set<string>()
   private workArm = ''
   private orbitForm = { alt: 450, inc: 55 }
-  private reconForm = { robots: 4, crew: 2, sols: 5, ids: [] as number[] }
+  private reconForm = { robots: 4, crew: 2, sols: 5, ids: [] as number[], origin: 0 }
   private outpostForm = { name: '', colonists: 8, robots: 2 }
   private transportForm: Record<string, number> = {}
   private pioneerForm = { origin: 0, adults: 4, robots: 1, name: '' }
@@ -413,6 +419,8 @@ export class Hud {
     if (form === 'up') { this.upForm[key] = Math.max(0, (v as number) || 0); const e = this.dlgEl.querySelector('[data-est="uplift"]'); if (e) e.innerHTML = this.upliftEst() }
     if (form === 'pio' || form === 'mv') this.refreshNetEst()
     if (form === 'orbit' && el.type === 'range') this.renderLeft()
+    // Another outpost has other people and robots: pick a new team there.
+    if (field === 'recon.origin') { this.pickRecon(); this.renderDialog(); return }
     if (form === 'tr' || form === 'recon' || form === 'outpost') this.refreshEstimates()
   }
 
@@ -569,12 +577,12 @@ export class Hud {
         if (st) { this.view.select({ col: st.col, row: st.row }); this.openDialog('rescue', st.col, st.row, { reqId: st.id }) }
         break
       }
-      case 'recon': { const d = this.dialog; if (d) this.launch(g.launchRecon(d.col, d.row, this.reconForm.robots, this.reconForm.ids.length, this.reconForm.sols, this.reconForm.ids)); break }
+      case 'recon': { const d = this.dialog, f = this.reconForm; if (d) this.launch(g.state.ship.landed ? launchRoadRecon(g, f.origin, d.col, d.row, f.robots, f.ids, f.sols) : g.launchRecon(d.col, d.row, this.reconForm.robots, this.reconForm.ids.length, this.reconForm.sols, this.reconForm.ids)); break }
       case 'reconcrew': {
         const id = Number(arg), ids = this.reconForm.ids
         const i = ids.indexOf(id)
         if (i >= 0) ids.splice(i, 1)
-        else if (ids.length < Math.min(g.tier.lander.passengers, this.shipCrew().length - 1)) ids.push(id)
+        else if (ids.length < this.reconSeats()) ids.push(id)
         this.renderDialog()
         break
       }
@@ -870,10 +878,8 @@ export class Hud {
     const base = g.baseAt(col, row)
     if (kind === 'outpost') this.outpostForm.name = g.suggestBaseName()
     if (kind === 'recon') {
-      // Default team: a geologist and a pilot if aboard, else whoever is free.
-      const aboard = this.shipCrew()
-      const rank = (r: string) => ['geo', 'pilot', 'med', 'chem', 'eng'].indexOf(reconRole(r) ?? '') + 1 || 9
-      this.reconForm.ids = [...aboard].sort((a, b) => rank(a.role) - rank(b.role)).slice(0, Math.min(2, aboard.length - 1, g.tier.lander.passengers)).map(p => p.id)
+      this.reconForm.origin = reconOrigins(g, col, row)[0]?.base.id ?? 0
+      this.pickRecon()
     }
     if (kind === 'pioneer') {
       const o = pioneerOrigins(g, col, row)[0]
@@ -1014,7 +1020,7 @@ export class Hud {
     const alert = g.state.stormAlerts?.shift()
     if (alert !== undefined) {
       const m = g.state.missions.find(x => x.id === alert)
-      if (m && m.phase === 'surface') {
+      if (m && (m.phase === 'surface' || m.phase === 'drive')) {
         this.view.select({ col: m.col, row: m.row })
         this.openDialog('storm', m.col, m.row, { reqId: m.id })
         return
@@ -1248,17 +1254,17 @@ export class Hud {
     } else if (d.kind === 'storm') {
       const m = g.state.missions.find(x => x.id === d.reqId)
       title = '沙塵暴逼近偵查隊'
-      if (!m || m.phase !== 'surface') {
+      if (!m || (m.phase !== 'surface' && m.phase !== 'drive')) {
         desc = '偵查隊已經不在地面上了。'
         buttons = gotIt
       } else {
         const coming = g.stormComing(m.col, m.row)
         const o = coming?.storm
-        const left = (m.phaseEnd - g.state.t) / g.solSeconds
+        const left = m.phase === 'drive' ? m.staySols ?? 0 : (m.phaseEnd - g.state.t) / g.solSeconds
         const sup = m.supplyUntil ? (m.supplyUntil - g.state.t) / g.solSeconds : 0
         const ppl = g.peopleAt(`m${m.id}`)
-        desc = `${g.hasWeatherSat ? '氣象衛星' : esc(g.tier.ship.name)}預報${g.state.crisis?.phase === 'warn' && !o ? `「${crisisDef(g)?.name}」` : '沙塵暴'}將在 ${g.state.crisis?.phase === 'warn' && !o ? 2 : Math.ceil(coming?.sols ?? 1)} sol 內抵達偵查隊所在的 ${g.tileName(m.col, m.row)}。
-          沙塵暴中登陸艇無法起飛，隊員只能靠避難補給撐到它離開。${o && !o.global ? `這場沙塵暴半徑約 ${f0(o.radius * g.planet.radiusKm)} km。` : ''}`
+        desc = `${g.hasWeatherSat ? '氣象衛星' : esc(g.tier.ship.name)}預報${g.state.crisis?.phase === 'warn' && !o ? `「${crisisDef(g)?.name}」` : '沙塵暴'}將在 ${g.state.crisis?.phase === 'warn' && !o ? 2 : Math.ceil(coming?.sols ?? 1)} sol 內抵達偵查隊${m.phase === 'drive' ? '要去' : '所在'}的 ${g.tileName(m.col, m.row)}。
+          ${m.road ? `沙塵暴中探測車只能慢慢開。平常從那裡開回哨站約要 ${f1(solsHome(g, m))} sol。` : '沙塵暴中登陸艇無法起飛，隊員只能靠避難補給撐到它離開。'}${o && !o.global ? `這場沙塵暴半徑約 ${f0(o.radius * g.planet.radiusKm)} km。` : ''}`
         body = `${ppl.length ? `<div class="chips">${ppl.map(p => chip(p)).join('')}</div>` : ''}
           ${grid([
             st('clock', '原定調查剩餘', `${f1(Math.max(0, left))} sol`),
@@ -1266,9 +1272,9 @@ export class Hud {
             st('person', '隊員', `${m.payload.crew} 人`),
             st('robot', '機器人', `${m.payload.robots}`),
           ])}
-          <div class="hint">現在撤退只會完成著陸點這個區域的調查（停留超過一半則照常完成 9 個區域）；留下來則要賭沙塵暴在補給耗盡前過去。</div>${agiNote(forecastStorm(g, m))}`
+          <div class="hint">${m.road ? '現在撤退，已經查完的區域仍然算數；留下來的話，補給只夠回程時他們會自己折返。' : '現在撤退只會完成著陸點這個區域的調查（停留超過一半則照常完成 9 個區域）；留下來則要賭沙塵暴在補給耗盡前過去。'}</div>${agiNote(forecastStorm(g, m))}`
         buttons = `<button data-action="dlgclose">繼續調查</button>
-          <button class="primary" data-action="recall">立即撤退回方舟</button>`
+          <button class="primary" data-action="recall">立即撤退回${m.road ? '哨站' : '方舟'}</button>`
       }
     } else if (d.kind === 'rescue') {
       const sd = g.state.stranded?.find(x => x.id === d.reqId)
@@ -1297,6 +1303,32 @@ export class Hud {
         buttons = `<button data-action="dlgclose">稍後再說</button>
           <button class="primary" data-action="rescue" ${g.landersFree() < 1 ? 'disabled' : ''}>派出救援登陸艇</button>`
       }
+    } else if (d.kind === 'recon' && sh.landed) {
+      const rf = this.reconForm
+      const origins = reconOrigins(g, d.col, d.row)
+      title = '派遣偵查隊'
+      desc = `方舟落地後沒有登陸艇可用，偵查隊改從哨站開探測車出發，每 sol 約走 ${ROAD_RECON.speedKm} km。到了之後從停車的區域開始，由近而遠調查，最多 5×5 共 25 個區域，然後開回哨站。`
+      const b = g.state.bases.find(x => x.id === rf.origin)
+      if (!origins.length || !b) {
+        body = `<div class="hint warn">${ROAD_RECON.maxKm} km 內沒有可以派出偵查隊的哨站。先往那個方向建立新的哨站，就能走得更遠。</div>`
+        buttons = gotIt
+      } else {
+        const people = this.reconPeople()
+        rf.ids = rf.ids.filter(id => people.some(p => p.id === id))
+        const seats = this.reconSeats()
+        body = `
+        <div class="frm">
+          <label class="full"><span>${icon('house')} 出發哨站</span><select data-field="recon.origin">${origins.map(o => `<option value="${o.base.id}" ${o.base.id === b.id ? 'selected' : ''}>${esc(o.base.name)}（${f0(o.km)} km，${o.base.adults} 人）</option>`).join('')}</select></label>
+          <label><span>${icon('robot')} 機器人 <span class="muted">（哨站有 ${b.robots}，車上可載 ${ROAD_RECON.robots}）</span></span><input type="number" min="0" max="${Math.min(ROAD_RECON.robots, b.robots)}" value="${rf.robots}" data-field="recon.robots"></label>
+          <label><span>${icon('clock')} 停留</span><select data-field="recon.sols">${[3, 5, 10, 20].map(n => `<option value="${n}" ${n === rf.sols ? 'selected' : ''}>${n} sol</option>`).join('')}</select></label>
+        </div>
+        <div class="sub-h">${icon('person')} 隊員 <span class="muted">（已選 ${rf.ids.length} / ${seats}）</span></div>
+        <div class="chips pick">${people.map(p => this.reconChip(p)).join('')}</div>
+        <div class="estimate" data-est="recon">${this.reconEst()}</div>
+        <div data-est="agi">${this.agiEst()}</div>`
+        confirm = '派出偵查隊'
+        disabled = !!this.roadPlan()?.why
+      }
     } else if (d.kind === 'recon') {
       const rf = this.reconForm
       const aboard = this.shipCrew()
@@ -1309,11 +1341,7 @@ export class Hud {
           <label><span>${icon('clock')} 停留</span><select data-field="recon.sols">${[3, 5, 10, 20].map(n => `<option value="${n}" ${n === rf.sols ? 'selected' : ''}>${n} sol</option>`).join('')}</select></label>
         </div>
         <div class="sub-h">${icon('person')} 隨隊船員 <span class="muted">（已選 ${rf.ids.length} / ${Math.min(g.tier.lander.passengers, Math.max(0, aboard.length - 1))}，至少留一人在船上）</span></div>
-        <div class="chips pick">${aboard.map(p => {
-          const r = reconRole(p.role)
-          const tip = r ? `${ROLE_INFO[r].label}：${ROLE_INFO[r].effect}` : '沒有特別專長'
-          return `<button class="chip human ${rf.ids.includes(p.id) ? 'on' : ''}" data-action="reconcrew" data-arg="${p.id}" data-tip="${esc(p.name)}|${esc(p.role)} · ${esc(tip)}">${icon('person')}${esc(p.name)}<small>${esc(p.role)}</small>${r ? `<i>${ROLE_INFO[r].label}</i>` : ''}</button>`
-        }).join('')}</div>
+        <div class="chips pick">${aboard.map(p => this.reconChip(p)).join('')}</div>
         <div class="estimate" data-est="recon">${this.reconEst()}</div>
         <div data-est="agi">${this.agiEst()}</div>`
       confirm = '派出偵查隊'
@@ -1436,7 +1464,7 @@ export class Hud {
       const soon = now ? undefined : g.stormComing(d.col, d.row)
       if (now || soon) body = `<div class="card warnlist">${icon('risk')}${now ? '這裡目前被沙塵暴籠罩，登陸艇會在軌道上等到能見度恢復才降落。' : '預報沙塵暴即將抵達這裡，降落或停留期間可能被困。'}</div>` + body
     }
-    if (['probe', 'recon', 'outpost', 'transport', 'request', 'build', 'uplift', 'airlift'].includes(d.kind)) body += launchWeather(g, d.col, d.row)
+    if (['probe', 'recon', 'outpost', 'transport', 'request', 'build', 'uplift', 'airlift'].includes(d.kind) && !sh.landed) body += launchWeather(g, d.col, d.row)
     // Dead ends (nothing left to decide) offer only 知道了; dialogs that must be answered have no 取消.
     const mustAnswer = ['request', 'event', 'rescue', 'storm', 'stormnew', 'crisis', 'meteor', 'mining', 'budget', 'intro', 'study', 'next'].includes(d.kind)
     const cancel = mustAnswer || buttons === gotIt ? '' : '<button data-action="dlgclose">取消</button>'
@@ -1452,7 +1480,7 @@ export class Hud {
         ${body}
       </div>
       <div class="dlg-foot">
-        <div class="status muted">${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 甲烷液氧 ${f0(sh.stock.methalox)} t${kits} · 時間已暫停</div>
+        <div class="status muted">${sh.landed ? '' : `${icon('lander')} 登陸艇 ${g.landersFree()} / ${sh.landers} 待命 · 甲烷液氧 ${f0(sh.stock.methalox)} t${kits} · `}時間已暫停</div>
         ${cancel || action.trim() ? `<div class="foot-btns">${cancel}${action}</div>` : ''}
       </div></div>`)
     this.dlgEl.hidden = false
@@ -1460,7 +1488,7 @@ export class Hud {
     const art = this.dlgEl.querySelector<HTMLElement>('.dlg-art')!
     const stage = eventStage()
     if (stage) {
-      const kind = d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : crisis ? crisis.art : d.kind === 'intro' && d.defId === 'mining' ? 'mining' : d.kind
+      const kind = d.kind === 'event' ? eventArt(g.state.events?.find(x => x.id === d.evId)?.defId) : crisis ? crisis.art : d.kind === 'intro' && d.defId === 'mining' ? 'mining' : d.kind === 'recon' && sh.landed ? (g.terrain.ocean ? 'robot' : 'roadrecon') : d.kind
       stage.mount(art, kind, { ...g.planet, pressureKPa: g.planet.airless ? 0 : g.state.climate.pressureKPa }, {
         low: document.body.classList.contains('lowfx'),
         still: matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -2257,13 +2285,25 @@ export class Hud {
       if (m.phase === 'scheduled') say = `我們在船上待命，方舟約 ${hrs(left)}後經過 ${where} 上空就出發。`
       else if (m.phase === 'descent') say = m.stormHold ? `${where} 有${holdName(m)}，我們在軌道上盤旋等待。` : `下降中，約 ${hrs(left)}後在 ${where} 著陸。`
       else if (m.phase === 'ascent') say = `任務完成，正在返回${g.tier.ship.name}，約 ${hrs(left)}後對接。`
+      else if (m.phase === 'drive') say = m.stormHold ? '前面是沙塵暴，我們停車等待。' : `開往 ${where}，已走 ${f0(m.road!.done)} / ${f0(m.road!.km)} km，約 ${hrs(left)}後抵達。`
+      else if (m.phase === 'return') say = `任務完成，正在開回「${esc(s.bases.find(b => b.id === m.road!.home)?.name ?? '哨站')}」，還有 ${f0(Math.max(0, m.road!.km - m.road!.done))} km，約 ${hrs(left)}後抵達。`
       else if (m.phase === 'hop') say = `跳躍飛行中，約 ${hrs(left)}後抵達。`
+      if (m.road && m.phase !== 'surface') {
+        const supply = m.supplyUntil ? (m.supplyUntil - s.t) / g.solSeconds : 0
+        extra = `<div class="bar spaced"><i style="width:${Math.min(100, (m.road.done / Math.max(1, m.road.km)) * 100)}%"></i></div>
+          ${grid([
+            st('person', '隊員', `${p.crew}`, { sub: m.injured ? `${m.injured} 傷` : '' }),
+            st('robot', '機器人', `${p.robots}`, { sub: m.robotsDown ? `${m.robotsDown} 故障` : '' }),
+            ...(p.crew ? [st('food', '補給', `${f1(Math.max(0, supply))} sol`, { cls: supply < 2 ? 'bad' : supply < 4 ? 'warn' : '' })] : []),
+            st('research', '已調查', `${m.surveyedN ?? 0} 區域`),
+          ])}`
+      }
       if (m.kind === 'recon' && m.phase === 'surface') {
         const n = m.surveyedN ?? 0
         const finds = (s.finds ?? []).filter(x => x.t >= (m.landT ?? 0) && Math.abs(x.row - m.row) <= 2)
         const supply = m.supplyUntil ? (m.supplyUntil - s.t) / g.solSeconds : 0
         const stay = m.stormHold ? '' : `預定還要停留 ${hrs(left)}。`
-        say = `${m.stormHold ? `${holdName(m)}中無法起飛，大家待在登陸艇裡。` : ''}目前調查了 ${n} 個區域${finds.length ? `，找到${finds.map(x => FIND_INFO[x.kind].name).join('、')}` : '，還沒有特別的發現'}。${stay}補給還能撐 ${f1(Math.max(0, supply))} sol。${m.injured ? `有 ${m.injured} 人受傷。` : ''}${m.robotsDown ? `${m.robotsDown} 台機器人故障。` : ''}`
+        say = `${m.stormHold ? `${holdName(m)}中${m.road ? '先不上路，大家待在車裡' : '無法起飛，大家待在登陸艇裡'}。` : ''}目前調查了 ${n} 個區域${finds.length ? `，找到${finds.map(x => FIND_INFO[x.kind].name).join('、')}` : '，還沒有特別的發現'}。${stay}補給還能撐 ${f1(Math.max(0, supply))} sol。${m.injured ? `有 ${m.injured} 人受傷。` : ''}${m.robotsDown ? `${m.robotsDown} 台機器人故障。` : ''}`
         extra = `
           <div class="title mt-1"><span>調查進度</span><span class="num">${n} / 25 個區域</span></div>
           <div class="bar"><i style="width:${(n / 25) * 100}%"></i></div>
@@ -2281,7 +2321,7 @@ export class Hud {
         say = site ? `組員還住在艇上，等「${esc(site.name)}」完工我們才起飛${Number.isFinite(sols) ? `，大約還要 ${f1(sols)} sol` : ''}。` : `已在 ${where} 著陸，地面作業中，約 ${hrs(left)}後起飛。`
       }
       if (m.kind !== 'recon' && (p.colonists || p.crew || p.robots)) extra += grid([st('person', '乘員', `${p.colonists + p.crew}`), st('robot', '機器人', `${p.robots}`)])
-      const recall = m.kind === 'recon' && m.phase === 'surface' && !m.stormHold ? `<button class="primary" data-action="recall" data-arg="${m.id}">${icon('lander')} 撤退回方舟</button>` : ''
+      const recall = canRecall(m) ? `<button class="primary" data-action="recall" data-arg="${m.id}">${m.road ? `${icon('house')} 撤退回哨站` : `${icon('lander')} 撤退回方舟`}</button>` : ''
       return `${head(kinds[m.kind] ?? '任務', where)}<div class="panel-body">
         ${this.report(speaker, say || `${kinds[m.kind]}任務進行中。`)}
         ${extra}
@@ -2340,7 +2380,7 @@ export class Hud {
   private tileInfo(col: number, row: number): string {
     const g = this.game
     const v = g.tileView(col, row)
-    if (v.scan <= 0 && !v.surveyed) return '<div class="empty">這個區域還沒有被軌道掃描過。<br>調整軌道讓星下點軌跡經過這裡，或直接投放探測器。</div>'
+    if (v.scan <= 0 && !v.surveyed) return `<div class="empty">這個區域還沒有被軌道掃描過。<br>${g.state.ship.landed ? '方舟已經降落，要派偵查隊過去才知道這裡的狀況。' : '調整軌道讓星下點軌跡經過這裡，或直接投放探測器。'}</div>`
     const e = v.error
     const val = (x: number | undefined, fmt: (n: number) => string) => (x === undefined ? '<span class="muted">?</span>' : fmt(x))
     const err = (x: number | undefined, s: string) => (x === undefined || v.surveyed ? undefined : `±${s}`)
@@ -2417,7 +2457,10 @@ export class Hud {
     const findCard = fd ? `<div class="card find">${icon(FIND_INFO[fd.kind].icon)}<div><b>實地發現：${FIND_INFO[fd.kind].name}</b><small>${FIND_INFO[fd.kind].effect}</small></div></div>` : ''
     return `${sosCard}${findCard}${this.annexTileCard(col, row)}${g.terrain.ocean ? this.moveHereCard(col, row) : ''}<h3>行動</h3>
       <div class="acts">
-        ${sh.landed ? '' : `${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
+        ${sh.landed ? (() => {
+          const o = reconOrigins(g, col, row)[0]
+          return act('recon', 'robot', '派遣偵查隊', v.liquid ? '甲烷海上開不了車' : o ? `從「${esc(o.base.name)}」開車 ${f0(o.km)} km` : `${ROAD_RECON.maxKm} km 內沒有可派隊的哨站`, !o || !!v.liquid, !v.surveyed)
+        })() : `${act('probe', 'probe', '投放探測器', `庫存 ${sh.probes} · 取得地面真相`, v.surveyed || sh.probes < 1)}
         ${act('recon', 'robot', '派遣偵查隊', `由近而遠調查 · 可能有實地發現`, free < 1)}
         ${act('outpost', 'kit', '建立前哨', `套件 ${sh.outpostKits} · 8 人居住艙`, sh.outpostKits < 1 || free < 1 || !!v.polarCap, true)}`}
         ${g.state.bases.length ? (() => {
@@ -2425,7 +2468,7 @@ export class Hud {
           return act('pioneer', 'person', '派遣拓荒隊', o ? `從「${esc(o.base.name)}」陸路 ${f0(o.km)} km` : `${OVERLAND.maxKm} km 內沒有可派人的哨站`, !o || !!v.polarCap, !!o)
         })() : ''}
       </div>
-      ${!v.surveyed ? '<div class="hint warn">地面狀況還沒確認，建議先投放探測器。</div>' : ''}`
+      ${!v.surveyed ? `<div class="hint warn">地面狀況還沒確認，建議先${sh.landed ? '派偵查隊' : '投放探測器'}。</div>` : ''}`
   }
 
   /** Ocean worlds: bring a floating outpost here. */
@@ -2454,10 +2497,67 @@ export class Hud {
     return (this.game.state.roster ?? []).filter(p => p.loc === 'ship' && p.kind === 'human')
   }
 
+  /** Who a recon team can be picked from: the ark's crew, or once it has landed the best few of each trade at the outpost it leaves from. */
+  private reconPeople(): Person[] {
+    const g = this.game
+    if (!g.state.ship.landed) return this.shipCrew()
+    const n = new Map<string, number>()
+    return g.peopleAt(this.reconForm.origin).filter(p => {
+      const r = reconRole(p.role) ?? ''
+      n.set(r, (n.get(r) ?? 0) + 1)
+      return n.get(r)! <= 4
+    }).sort((a, b) => RECON_RANK(a.role) - RECON_RANK(b.role))
+  }
+
+  private reconSeats(): number {
+    const g = this.game
+    if (!g.state.ship.landed) return Math.min(g.tier.lander.passengers, this.shipCrew().length - 1)
+    const b = g.state.bases.find(x => x.id === this.reconForm.origin)
+    return Math.max(0, Math.min(ROAD_RECON.seats, (b?.adults ?? 0) - ROAD_RECON.stay))
+  }
+
+  /** Default team: a geologist and a pilot if there are any, else whoever is free. */
+  private pickRecon(): void {
+    const g = this.game, f = this.reconForm
+    const ranked = [...this.reconPeople()].sort((a, b) => RECON_RANK(a.role) - RECON_RANK(b.role))
+    // One of each trade before a second of any.
+    const first = ranked.filter((p, i) => ranked.findIndex(q => reconRole(q.role) === reconRole(p.role)) === i)
+    f.ids = [...first, ...ranked.filter(p => !first.includes(p))].slice(0, Math.max(0, Math.min(2, this.reconSeats()))).map(p => p.id)
+    if (g.state.ship.landed) f.robots = Math.min(4, g.state.bases.find(b => b.id === f.origin)?.robots ?? 0)
+  }
+
+  private reconChip(p: Person): string {
+    const r = reconRole(p.role)
+    const tip = r ? `${ROLE_INFO[r].label}：${ROLE_INFO[r].effect}` : '沒有特別專長'
+    return `<button class="chip human ${this.reconForm.ids.includes(p.id) ? 'on' : ''}" data-action="reconcrew" data-arg="${p.id}" data-tip="${esc(p.name)}|${esc(p.role)} · ${esc(tip)}">${icon('person')}${esc(p.name)}<small>${esc(p.role)}</small>${r ? `<i>${ROLE_INFO[r].label}</i>` : ''}</button>`
+  }
+
+  private reconRoles(): string[] {
+    return this.reconPeople().filter(p => this.reconForm.ids.includes(p.id)).map(p => p.role)
+  }
+
+  private roadPlan() {
+    const d = this.dialog, f = this.reconForm
+    return d ? roadReconPlan(this.game, f.origin, d.col, d.row, f.robots, this.reconRoles(), f.sols) : null
+  }
+
+  private roadEst(): string {
+    const p = this.roadPlan()
+    if (!p) return ''
+    const rf = this.reconForm, n = rf.ids.length, pv = p.pv
+    const eff = [...new Set(pv.traits.roles)].map(r => `<div>${icon('research')} <b>${ROLE_INFO[r].label}</b>：${ROLE_INFO[r].effect}</div>`).join('')
+    return `路程 ${f0(p.km)} km，單程約 ${f1(p.sols)} sol · 來回加停留約 <b>${f1(p.sols * 2 + rf.sols)}</b> sol<br>
+      預計調查 <b>${pv.tiles}</b> / ${pv.total} 個區域 · 每 sol 調查量 ${f1(pv.rate)}<br>
+      ${n ? `從哨站帶走補給 ${(pv.supplies.food + pv.supplies.oxygen + pv.supplies.water).toFixed(2)} t（可撐 ${f1(pv.supplySols)} sol）· 每人地表劑量約 ${f0(pv.dose)} mSv<br>` : '只派機器人：不消耗補給，但找到實地發現的機會減半<br>'}
+      ${p.why ? `<span class="bad">${esc(p.why)}</span>` : ''}
+      ${eff ? `<div class="effects">${eff}</div>` : ''}`
+  }
+
   private reconEst(): string {
     const g = this.game
     const d = this.dialog
     if (!d) return ''
+    if (g.state.ship.landed) return this.roadEst()
     const rf = this.reconForm
     const roles = this.shipCrew().filter(p => rf.ids.includes(p.id)).map(p => p.role)
     const mass = rf.robots * g.cargoMass('robot') + roles.length * 0.1
@@ -2482,7 +2582,11 @@ export class Hud {
     const d = this.dialog
     if (!d) return
     const r = this.dlgEl.querySelector('[data-est="recon"]')
-    if (r) r.innerHTML = this.reconEst()
+    if (r) {
+      r.innerHTML = this.reconEst()
+      const go = this.dlgEl.querySelector<HTMLButtonElement>('.foot-btns [data-action="recon"]')
+      if (go && g.state.ship.landed) go.disabled = !!this.roadPlan()?.why
+    }
     const o = this.dlgEl.querySelector('[data-est="outpost"]')
     if (o) {
       const m = g.tier.outpostKit.massT + this.outpostForm.robots * g.cargoMass('robot')
@@ -2502,6 +2606,7 @@ export class Hud {
     if (!d) return ''
     if (d.kind === 'outpost') return agiNote(forecastOutpost(g, d.col, d.row, this.outpostForm.colonists))
     const f = this.reconForm
+    if (g.state.ship.landed) return agiNote(forecastRoadRecon(g, f.origin, d.col, d.row, f.robots, this.reconRoles(), f.sols))
     return agiNote(forecastRecon(g, d.col, d.row, f.robots, this.shipCrew().filter(p => f.ids.includes(p.id)).map(p => p.role), f.sols))
   }
 
@@ -3105,7 +3210,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const g = this.game
     const s = g.state
     const sh = s.ship
-    const phases: Record<string, string> = { descent: '下降中', surface: '地面作業', hop: '跳躍飛行', ascent: '返航中' }
+    const phases: Record<string, string> = { descent: '下降中', surface: '地面作業', hop: '跳躍飛行', ascent: '返航中', drive: '前往途中', return: '開回哨站' }
     const kinds: Record<string, string> = { outpost: '建站隊', transport: '運輸', rescue: '救援', airlift: '空運' }
     const flying = s.missions.filter(m => m.phase !== 'scheduled')
     const held = (m: { stormHold?: boolean; wxHold?: string }) => (m.stormHold ? `${holdName(m)}中等待` : '')
@@ -3220,7 +3325,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
     const g = this.game
     const s = g.state
     const kinds = { probe: '探測器', recon: '偵查隊', outpost: '建站', transport: '運輸', rescue: '救援', airlift: '空運' }
-    const phases = { scheduled: '等待過頂', descent: '下降中', surface: '地面作業', hop: '跳躍飛行', ascent: '返航中' }
+    const phases = { scheduled: '等待過頂', descent: '下降中', surface: '地面作業', hop: '跳躍飛行', ascent: '返航中', drive: '前往途中', return: '開回哨站' }
     const convoys = (s.convoys ?? []).map(c => {
       const left = Math.max(0, c.km - c.done) / c.speedKm
       const what = c.kind === 'pioneer' ? `拓荒隊 → ${esc(c.name ?? '')}` : `遷移 → ${esc(s.bases.find(b => b.id === c.to)?.name ?? '')}`
@@ -3249,7 +3354,7 @@ ${g.state.ship.landed ? '' : `      <div class="acts mt-2">
       const left = Math.max(0, m.phaseEnd - s.t)
       const lt = left > 2 * 3600 ? `${f1(left / g.solSeconds)} sol` : `${f0(left / 60)} 分`
       const held = m.stormHold ? `<span class="warn">${holdName(m)}中等待</span>` : waitsFor(g, m) ? '等前哨完工' : `${phases[m.phase]} · ${lt}`
-      const recall = m.kind === 'recon' && m.phase === 'surface' && !m.stormHold ? ` <button data-action="recall" data-arg="${m.id}" title="提前撤退回方舟">撤退</button>` : ''
+      const recall = canRecall(m) ? ` <button data-action="recall" data-arg="${m.id}" title="提前撤退回${m.road ? '哨站' : '方舟'}">撤退</button>` : ''
       const prog = m.kind === 'recon' && m.phase === 'surface' ? ` · 已調查 ${m.surveyedN ?? 0} 個區域${m.injured ? ` · ${m.injured} 傷` : ''}${m.robotsDown ? ` · ${m.robotsDown} 台故障` : ''}` : ''
       const name = `${kinds[m.kind]} · ${g.tileName(m.col, m.row)}`
       return `<div class="mission"><span>${m.phase === 'scheduled' ? name : `<a class="unitlink" data-action="focusunit" data-arg="m:${m.id}" title="鏡頭跟隨">${name}</a>`}${prog}</span><span class="muted">${held}${recall}</span></div>`

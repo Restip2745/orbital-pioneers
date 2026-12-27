@@ -18,7 +18,7 @@ export const ROLE_INFO: Record<ReconRole, { label: string; effect: string }> = {
   geo: { label: '地質', effect: '調查速度 +60%，找到冰脈與礦脈的機會大增' },
   chem: { label: '化學', effect: '調查速度 +30%，環境研究速度加倍' },
   med: { label: '醫療', effect: '受傷不致命，補給耗盡後多撐 2 sol' },
-  pilot: { label: '駕駛', effect: '這趟登陸風險減半' },
+  pilot: { label: '駕駛', effect: '登陸風險減半；走陸路時車速 +25%' },
   eng: { label: '工程', effect: '機器人故障率 −70%，機器人效率 +25%' },
   supply: { label: '補給', effect: '補給消耗 −25%' },
   lead: { label: '指揮', effect: '全隊效率 +10%' },
@@ -41,7 +41,7 @@ export const FIND_INFO: Record<FindKind, { name: string; effect: string; icon: s
   oreVein: { name: '高品位礦脈', effect: '金屬產量 +50%', icon: 'metal', color: '#ffd36b' },
 }
 
-const SURVEY = {
+export const SURVEY = {
   humanWork: 1,
   robotWork: 0.5,
   /** Work per tile: the landing site, the ring of 8, the ring of 16. Already-mapped ground only needs a look around. */
@@ -153,7 +153,7 @@ export function findAt(g: Game, col: number, row: number) {
 }
 
 /** What a planned team would get done, for the launch dialog. */
-export function reconPreview(g: Game, col: number, row: number, robots: number, roles: string[], staySols: number) {
+export function reconPreview(g: Game, col: number, row: number, robots: number, roles: string[], staySols: number, travelSols = 0) {
   const tr = teamTraits(roles, roles.length)
   const rate = (tr.humanWork + robots * tr.robotWork) * tr.lead
   const order = surveyOrder(col, row)
@@ -164,14 +164,14 @@ export function reconPreview(g: Game, col: number, row: number, robots: number, 
     work -= c
     tiles++
   }
-  const supplySols = staySols + 3 + tr.graceSols
+  const supplySols = staySols + travelSols + 3 + tr.graceSols
   const k = roles.length * supplySols * tr.supplyMul
   const radiation = g.terrain.tiles[row * TILE_COLS + col].radiation
   return {
     traits: tr, rate, tiles, total: order.length,
     supplies: { food: PERSON.food * k, oxygen: PERSON.oxygen * k, water: PERSON.water * k },
     supplySols,
-    dose: roles.length ? radiation * SURVEY.doseFactor * staySols : 0,
+    dose: roles.length ? radiation * SURVEY.doseFactor * (staySols + travelSols) : 0,
   }
 }
 
@@ -194,7 +194,7 @@ export function surveyStepText(g: Game, m: Mission, t: { col: number; row: numbe
   const ringDone = order.slice(0, idx).filter(x => x.ring === t.ring).length
   const next = order.slice(idx).filter(x => x.ring === t.ring + 1).length
   if (idx >= order.length) return `${g.tileName(t.col, t.row)} 調查完成，整片 ${order.length} 個區域都調查完了！剩下的時間做細部搜查。`
-  if (t.ring === 0) return `著陸點這個區域調查完成。接下來往周圍 ${next} 個區域擴展。`
+  if (t.ring === 0) return `${m.road ? '停車的' : '著陸點'}這個區域調查完成。接下來往周圍 ${next} 個區域擴展。`
   if (ringDone === ringTotal) return `${g.tileName(t.col, t.row)} 調查完成，內圈 ${ringTotal} 個區域都做完了，目前共 ${n} 個區域。${next ? `開始往外圈 ${next} 個區域推進。` : ''}`
   return `${g.tileName(t.col, t.row)} 調查完成（${t.ring === 1 ? '周圍' : '外圈'}第 ${ringDone} / ${ringTotal} 個區域），目前共 ${n} 個區域。`
 }
@@ -228,7 +228,7 @@ export function stepRecon(g: Game, dtSols: number): void {
     if (healthy > 0 && g.rng.chance(healthy * SURVEY.injuryPerSol * dtSols)) {
       if (!tr.medic && g.rng.chance(SURVEY.injuryFatal)) {
         p.crew--
-        g.log('bad', `${where} 的偵查隊發生意外，一名隊員罹難。隊上沒有醫療人員。`, { to: [`m:${m.id}`, 'ship'], say: `出事了……一名隊員在野外作業時發生意外，我們沒有醫療人員，沒能救回來。` })
+        g.log('bad', `${where} 的偵查隊發生意外，一名隊員罹難。隊上沒有醫療人員。`, { to: [`m:${m.id}`, m.road ? `b:${m.road.home}` : 'ship'], say: `出事了……一名隊員在野外作業時發生意外，我們沒有醫療人員，沒能救回來。` })
       } else {
         m.injured = (m.injured ?? 0) + 1
         g.log('warn', `${where} 的偵查隊有一名隊員受傷，暫停野外工作。${tr.medic ? '隨隊醫療人員已處置。' : ''}`, { to: `m:${m.id}`, say: `一名隊員受傷，先停下野外工作。${tr.medic ? '隨隊醫療人員已經處置了。' : ''}` })
@@ -237,7 +237,7 @@ export function stepRecon(g: Game, dtSols: number): void {
     const working = Math.max(0, p.robots - (m.robotsDown ?? 0))
     if (working > 0 && g.rng.chance(working * tr.robotFail * dtSols)) {
       m.robotsDown = (m.robotsDown ?? 0) + 1
-      g.log('warn', `${where} 的偵查隊有一台機器人故障，回到方舟後需要零件維修。`, { to: `m:${m.id}`, say: '一台機器人故障了，只能等回方舟再用零件修。' })
+      g.log('warn', `${where} 的偵查隊有一台機器人故障，回到${m.road ? '哨站' : '方舟'}後需要零件維修。`, { to: `m:${m.id}`, say: `一台機器人故障了，只能等回${m.road ? '哨站' : '方舟'}再用零件修。` })
     }
     const hw = p.crew > 0 ? tr.humanWork * Math.max(0, p.crew - (m.injured ?? 0)) / p.crew : 0
     const rate = (hw + Math.max(0, p.robots - (m.robotsDown ?? 0)) * tr.robotWork) * tr.lead * wx.work
@@ -288,13 +288,34 @@ export function reconDock(g: Game, m: Mission): void {
     const before = sh.crew
     sh.crewDose = (sh.crewDose * before + (sh.crewDose + m.dose) * n) / Math.max(1, before + n)
   }
+  repairRobots(g, m, sh.stock, 'ship')
+}
+
+/** Broken-down robots are mended from the parts in store; what can't be is scrapped. */
+function repairRobots(g: Game, m: Mission, stock: { parts: number }, to: string): void {
   const down = Math.min(m.robotsDown ?? 0, m.payload.robots)
-  if (down > 0) {
-    const fix = Math.min(down, Math.floor(sh.stock.parts / SURVEY.repairParts))
-    sh.stock.parts -= fix * SURVEY.repairParts
-    m.payload.robots -= down - fix
-    g.log(fix < down ? 'warn' : 'info', `故障的 ${down} 台偵查機器人${fix ? `已用 ${(fix * SURVEY.repairParts).toFixed(1)} t 零件修好 ${fix} 台` : ''}${fix < down ? `${fix ? '，' : ''}零件不足，${down - fix} 台報廢` : ''}。`, { to: 'ship', who: '工程|技師|系統' })
+  if (down <= 0) return
+  const fix = Math.min(down, Math.floor(stock.parts / SURVEY.repairParts))
+  stock.parts -= fix * SURVEY.repairParts
+  m.payload.robots -= down - fix
+  g.log(fix < down ? 'warn' : 'info', `故障的 ${down} 台偵查機器人${fix ? `已用 ${(fix * SURVEY.repairParts).toFixed(1)} t 零件修好 ${fix} 台` : ''}${fix < down ? `${fix ? '，' : ''}零件不足，${down - fix} 台報廢` : ''}。`, { to, who: '工程|技師|系統' })
+}
+
+/** A team that drove out is back at its outpost: people, robots, leftover supplies and dose. */
+export function dockTeam(g: Game, m: Mission): void {
+  const s = g.state
+  const b = s.bases.find(x => x.id === m.road?.home) ?? s.bases[0]
+  if (!b) return
+  if (m.carried && m.supplyUntil) {
+    const left = Math.max(0, Math.min(1, (m.supplyUntil - s.t) / Math.max(1, m.supplyUntil - m.launchT)))
+    for (const k of ['food', 'oxygen', 'water'] as const) b.stock[k] += m.carried[k] * left
   }
+  repairRobots(g, m, b.stock, `b:${b.id}`)
+  const n = m.payload.crew
+  if (n > 0 && m.dose) b.dose += (m.dose * n) / (b.adults + n)
+  b.adults += n
+  b.robots += m.payload.robots
+  g.log('good', `偵查隊回到「${b.name}」：${[n ? `${n} 人` : '', m.payload.robots ? `${m.payload.robots} 台機器人` : ''].filter(Boolean).join('、') || '沒有人回來'}，一共調查了 ${m.surveyedN ?? 0} 個區域。`, { to: [`b:${b.id}`, `m:${m.id}`], say: `偵查隊回來了，這趟調查了 ${m.surveyedN ?? 0} 個區域。` })
 }
 
 /** Effects of a find under a base. */
