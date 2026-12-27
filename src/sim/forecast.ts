@@ -7,6 +7,8 @@ import { OUTPOST_STORES, STOCK_NAMES } from './game'
 import type { ArkLandingCheck } from './landing'
 import { LAND_ELEV, nextPass } from './comms'
 import { reconPreview } from './recon'
+import { roadReconPlan } from './roadRecon'
+import { crisisDef } from './crisis'
 import { agiGen, nextName } from './nextgen'
 import type { BaseState, Mission, Stranded, TransportPayload } from './state'
 
@@ -95,6 +97,21 @@ const aboutRecon = (g: Game, col: number, row: number, robots: number, roles: st
   }
 }
 
+/** A team that drives out: no landing to go wrong, so it is about the time and the weather. */
+const aboutRoadRecon = (g: Game, baseId: number, col: number, row: number, robots: number, roles: string[], stay: number): Forecast | null => {
+  if (robots + roles.length < 1) return null
+  const plan = roadReconPlan(g, baseId, col, row, robots, roles, stay)
+  const total = plan.sols * 2 + stay
+  const c = g.state.crisis, def = crisisDef(g)
+  const big = c?.phase === 'warn' && def?.globalStorm && (c.start - g.state.t) / g.solSeconds < total
+  const storm = g.stormComing(col, row)
+  return {
+    text: `來回約 ${sols(total)} sol，其中 ${stay} sol 調查，大概能查完 ${plan.pv.tiles} 個區域。${big ? `但「${def!.name}」會在他們回來前開始，我建議等它過去。` : storm ? '但風暴正在接近，我建議等它過去。' : ''}`,
+    sure: big || storm ? 'low' : 'mid',
+    why: big || storm ? '風暴中車開得很慢，補給可能不夠。' : '路程算得準，沿途的天氣說不準。',
+  }
+}
+
 const aboutOutpost = (g: Game, col: number, row: number, people: number): Forecast => {
   const air = people > 0 ? OUTPOST_STORES.oxygen / (people * g.personUse('oxygen')) : 0
   const sure = known(g, col, row)
@@ -127,7 +144,7 @@ const aboutStorm = (g: Game, m: Mission): Forecast | null => {
   const [lo, hi] = g.planet.storms?.sols ?? [15, 60]
   const people = m.payload.crew + m.payload.colonists > 0
   return {
-    text: !people ? '隊上只有機器人，留下來不會有人員傷亡，但登陸艇會被困到風暴離開。'
+    text: !people ? `隊上只有機器人，留下來不會有人員傷亡，但${m.road ? '探測車' : '登陸艇'}會被困到風暴離開。`
       : have >= hi ? `這裡的風暴通常持續 ${lo}–${hi} sol，補給還有 ${sols(Math.max(0, have))} sol，撐得過去。`
         : `這裡的風暴通常持續 ${lo}–${hi} sol，補給只剩 ${sols(Math.max(0, have))} sol。我建議撤退。`,
     sure: have < lo || !people ? 'high' : g.hasWeatherSat ? 'mid' : 'low',
@@ -161,6 +178,7 @@ export const forecastDelivery = by(aboutDelivery)
 export const forecastStores = by(aboutStores)
 export const forecastProbe = by(aboutProbe)
 export const forecastRecon = by(aboutRecon)
+export const forecastRoadRecon = by(aboutRoadRecon)
 export const forecastOutpost = by(aboutOutpost)
 export const forecastRescue = by(aboutRescue)
 /** A storm is coming at a recon team: can they sit it out? */

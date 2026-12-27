@@ -1,6 +1,7 @@
 import type { BuildingDef, MissionProfile, PlanetArchetype, TechTier, ResourceBag } from '../data/types'
 import { SAVE_VERSION, migrateState } from '../save/migrate'
 import { DEFAULT_PLANET, PLANETS, getPlanet, getTier, localize, tierForPlanet, MISSION_PROFILES } from '../data/registry'
+import { headHome, stepRoadRecon } from './roadRecon'
 import { stepRecon, reconDock, reconPreview, missionTraits, findAt, findMul } from './recon'
 import { MODULE_MAP, fabLine, shipCaps, LINE_NAMES, type ShipCaps } from '../data/modules'
 import { BULK_KEYS, blueprintOf, blueprintStats, type Blueprint } from './blueprint'
@@ -565,7 +566,7 @@ export class Game {
   // ── Missions ────────────────────────────────────────────────────────────
 
   landersFree(): number {
-    const busy = this.state.missions.filter(m => m.kind !== 'probe').length
+    const busy = this.state.missions.filter(m => m.kind !== 'probe' && !m.road).length
     return this.state.ship.landers - busy
   }
 
@@ -855,7 +856,8 @@ export class Game {
   private stepMissions(): void {
     const s = this.state
     for (const m of [...s.missions]) {
-      if (s.t < m.phaseEnd) continue
+      // Teams on the ground run on their own clock (sim/roadRecon.ts).
+      if (m.road || s.t < m.phaseEnd) continue
       if (m.phase === 'scheduled') this.startDescent(m)
       else if (m.phase === 'descent') this.arrive(m)
       else if (m.phase === 'hop') this.airliftArrive(m)
@@ -2330,6 +2332,7 @@ export class Game {
     stepSetup(this)
     this.stepClimate(dtSols)
     stepRecon(this, dtSols)
+    stepRoadRecon(this, dtSols)
     this.stepResearch(dtSols)
     stepLevels(this)
     if (allGood) s.selfSufficientSols += dtSols
@@ -3139,7 +3142,7 @@ export class Game {
     this.warnOutposts()
     // Teams pinned down past their supplies.
     for (const m of s.missions) {
-      if (m.kind !== 'recon' || m.phase !== 'surface' || !m.supplyUntil || s.t < m.supplyUntil || m.payload.crew === 0) continue
+      if (m.kind !== 'recon' || m.road || m.phase !== 'surface' || !m.supplyUntil || s.t < m.supplyUntil || m.payload.crew === 0) continue
       const n = m.payload.crew
       m.payload.crew = 0
       this.log('bad', `${this.tileName(m.col, m.row)} 的偵查隊補給耗盡，${n} 名隊員罹難。${m.payload.robots ? '機器人仍在等待起飛。' : ''}`, { to: [`m:${m.id}`, 'ship'], who: WHO.pilot })
@@ -3153,7 +3156,7 @@ export class Game {
       m.stormWarned = true
       s.stormAlerts ??= []
       s.stormAlerts.push(m.id)
-      this.log('warn', `沙塵暴正朝 ${this.tileName(m.col, m.row)} 的偵查隊移動，預計 ${ahead} sol 內抵達。被困住的話登陸艇無法起飛。`, { to: `m:${m.id}`, say: `氣象資料顯示沙塵暴正朝我們過來，大概 ${ahead} sol 內就到。被困住的話登陸艇沒辦法起飛。` })
+      this.log('warn', `沙塵暴正朝 ${this.tileName(m.col, m.row)} 的偵查隊移動，預計 ${ahead} sol 內抵達。${m.road ? '風暴中車開得很慢。' : '被困住的話登陸艇無法起飛。'}`, { to: `m:${m.id}`, say: `氣象資料顯示沙塵暴正朝我們過來，大概 ${ahead} sol 內就到。${m.road ? '風暴中車開得很慢，要走就得趁早。' : '被困住的話登陸艇沒辦法起飛。'}` })
       this.interrupted = true
     }
   }
@@ -3176,6 +3179,11 @@ export class Game {
   recallRecon(id: number): Result {
     const m = this.state.missions.find(x => x.id === id)
     if (!m || m.kind !== 'recon') return fail('找不到這支偵查隊。')
+    if (m.road) {
+      if (m.phase === 'return') return fail('偵查隊已經在回程路上。')
+      headHome(this, m, 'recalled')
+      return ok()
+    }
     if (m.phase !== 'surface') return fail('偵查隊不在地面上。')
     if (this.tileInStorm(m.col, m.row)) return fail('沙塵暴中登陸艇無法起飛，只能等待。')
     m.phaseEnd = this.state.t
@@ -3343,7 +3351,7 @@ export const STOCK_NAMES: Record<keyof Stock, string> = {
   metals: '金屬', polymers: '聚合物', parts: '零件', water: '水', food: '食物', oxygen: '氧氣', methalox: '甲烷液氧',
 }
 
-function emptyPayload(): TransportPayload {
+export function emptyPayload(): TransportPayload {
   return { colonists: 0, crew: 0, robots: 0, embryos: 0, stock: {}, items: {} }
 }
 

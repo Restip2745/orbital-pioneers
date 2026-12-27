@@ -335,7 +335,19 @@ export interface SupplyRequest {
 }
 
 export type MissionKind = 'probe' | 'recon' | 'outpost' | 'transport' | 'rescue' | 'airlift'
-export type MissionPhase = 'scheduled' | 'descent' | 'surface' | 'hop' | 'ascent'
+export type MissionPhase = 'scheduled' | 'descent' | 'surface' | 'hop' | 'ascent' | 'drive' | 'return'
+
+/** A recon team's way over the ground, there or back (sim/roadRecon.ts). */
+export interface RoadTrip {
+  /** The outpost it left from and goes back to. */
+  home: number
+  /** Start and end of the present leg, radians. */
+  a: { lat: number; lon: number }
+  b: { lat: number; lon: number }
+  km: number
+  done: number
+  speedKm: number
+}
 
 export interface TransportPayload {
   colonists: number
@@ -364,6 +376,8 @@ export interface Mission {
   /** Methalox reserved for the ascent if not refuelled on the ground. */
   ascentProp: number
   name?: string
+  /** Recon: drove out from an outpost instead of coming down in a lander. */
+  road?: RoadTrip
   /** Recon: sols to stay. */
   staySols?: number
   failed?: boolean
